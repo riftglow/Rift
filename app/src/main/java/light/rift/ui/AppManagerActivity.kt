@@ -401,8 +401,9 @@ class AppManagerActivity : ThemedActivity() {
                         .flatMap { packagesFromAsset(it.second) }.toSet()
                     if (packages.isEmpty()) return@setPositiveButton
                     if (proxiedUids.size() > 0) {
-                        RiftAlertDialogBuilder(this).setTitle(R.string.confirm)
-                            .setMessage(R.string.auto_select_proxy_apps_message)
+                        // 第二确认也不带说明文字：标题本身就是问题（应用内不写说明，
+                        // 新手指导真要写放 GitHub——用户 2026-11-30 重申）。
+                        RiftAlertDialogBuilder(this).setTitle(R.string.confirm_replace_selection)
                             .setPositiveButton(R.string.yes) { _, _ ->
                                 try {
                                     applyAutoSelection(packages)

@@ -30,6 +30,11 @@
     <string name="group_subscription_link">Subscription Link</string>
     <string name="group_create">Create group</string>
     <string name="update_all_subscription">Update all subscriptions</string>
+    <string name="clean_dead_subscriptions">Clean dead subscriptions</string>
+    <string name="no_dead_subscriptions">No dead subscriptions</string>
+    <string name="clean_dead_subscriptions_title">Remove dead subscriptions</string>
+    <string name="dead_subscription_no_nodes">no nodes</string>
+    <string name="dead_subscription_expired">expired</string>
     <string name="group_status_empty">Empty group</string>
     <string name="group_status_empty_subscription">Not updated yet</string>
     <string name="group_status_proxies">%d Proxies</string>

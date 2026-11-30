@@ -515,6 +515,11 @@
     <string name="move">移动</string>
     <string name="subscription_expire">过期: %s</string>
     <string name="update_all_subscription">更新所有订阅</string>
+    <string name="clean_dead_subscriptions">清理失效订阅</string>
+    <string name="no_dead_subscriptions">没有失效订阅</string>
+    <string name="clean_dead_subscriptions_title">删除失效订阅</string>
+    <string name="dead_subscription_no_nodes">无节点</string>
+    <string name="dead_subscription_expired">已过期</string>
     <string name="create_shortcut">创建快捷方式</string>
     <string name="app_tls_version">订阅最低 TLS 版本</string>
     <string name="hop_interval">端口跳跃间隔(秒)</string>

@@ -11,4 +11,8 @@
         android:icon="@drawable/ic_av_playlist_add"
         android:title="@string/group_create"
         app:showAsAction="always" />
+    <item
+        android:id="@+id/action_clean_dead_subscriptions"
+        android:title="@string/clean_dead_subscriptions"
+        app:showAsAction="never" />
 </menu>

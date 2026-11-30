@@ -125,8 +125,69 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                     .setNegativeButton(R.string.no, null)
                     .show()
             }
+
+            R.id.action_clean_dead_subscriptions -> {
+                cleanDeadSubscriptions()
+            }
         }
         return true
+    }
+
+    /** A3：批量清理失效订阅。失效 = 订阅组里一个节点都没了（且至少更新过一次，
+     * 排除从未更新过的新订阅与正在更新的组），或已过期。先列清单复核勾选再删，
+     * 删组走 GroupManager.deleteGroup（同事务删组内节点、清动态 key）。 */
+    private fun cleanDeadSubscriptions() {
+        runOnDefaultDispatcher {
+            val nowSec = System.currentTimeMillis() / 1000
+            val dead = RiftDatabase.groupDao.allGroups()
+                .filter { it.type == GroupType.SUBSCRIPTION }
+                .filter { it.id !in GroupUpdater.updating }
+                .mapNotNull { group ->
+                    val subscription = group.subscription ?: return@mapNotNull null
+                    val empty = RiftDatabase.proxyDao.countByGroup(group.id) == 0L &&
+                        subscription.lastUpdated > 0
+                    val expired = (subscription.expiryDate > 0 &&
+                        subscription.expiryDate < nowSec) ||
+                        userinfoExpire(subscription.subscriptionUserinfo)
+                            ?.let { it < nowSec } == true
+                    if (!empty && !expired) return@mapNotNull null
+                    val reasons = buildList {
+                        if (empty) add(app.getString(R.string.dead_subscription_no_nodes))
+                        if (expired) add(app.getString(R.string.dead_subscription_expired))
+                    }
+                    group to "${group.displayName()} (${reasons.joinToString(", ")})"
+                }
+            onMainDispatcher {
+                if (dead.isEmpty()) {
+                    snackbar(getString(R.string.no_dead_subscriptions)).show()
+                    return@onMainDispatcher
+                }
+                val checked = BooleanArray(dead.size) { true }
+                RiftAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.clean_dead_subscriptions_title)
+                    .setMultiChoiceItems(
+                        dead.map { it.second }.toTypedArray(), checked
+                    ) { _, which, isChecked -> checked[which] = isChecked }
+                    .setPositiveButton(R.string.delete) { _, _ ->
+                        val selected = dead.filterIndexed { index, _ -> checked[index] }
+                            .map { it.first }
+                        if (selected.isEmpty()) return@setPositiveButton
+                        runOnDefaultDispatcher {
+                            GroupManager.deleteGroup(selected)
+                            groupAdapter.reload()
+                        }
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    /** subscription-userinfo 里的 expire= 秒数（与 GroupHolder 展示用的同一字段）。 */
+    private fun userinfoExpire(userinfo: String): Long? {
+        if (userinfo.isBlank()) return null
+        return "expire=([0-9]+)".toRegex().find(userinfo)
+            ?.groupValues?.getOrNull(1)?.toLongOrNull()
     }
 
     private lateinit var selectedGroup: ProxyGroup

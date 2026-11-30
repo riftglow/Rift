@@ -604,8 +604,7 @@
     <string name="route_group_pick">选择一个分组</string>
     <string name="route_group_none">还没有分组，请先创建一个分组。</string>
     <string name="group_skipped">已跳过（不支持，未导入）：\n%1$s</string>
-    <string name="group_restored">恢复:
-        \n%1$s</string>
+    <string name="group_restored">恢复：\n%1$s</string>
 <string name="service_mode_proxy">仅代理</string>
 <string name="sniff_override">探测结果用于目标地址</string>
 <string name="sniff_routing">探测结果用于路由判断</string>

@@ -431,7 +431,7 @@
     <string name="webrtc_leak_conclusion_leak">Leak: STUN saw a public address (%1$s) different from the egress IP. Turn on the STUN block in Route settings.</string>
     <string name="webrtc_leak_conclusion_unknown">Egress IP unavailable, cannot tell whether the public address is the egress.</string>
     <string name="webrtc_leak_conclusion_direct">VPN is not connected — there is no tunnel to compare against, the check is meaningless.</string>
-    <string name="webrtc_leak_no_response">The STUN check got no response (page or network error), cannot tell.</string>
+    <string name="webrtc_leak_no_response">The STUN check got no response (local proxy not ready or network error), cannot tell.</string>
     <string name="url_check_test">URL Check</string>
     <string name="url_check_test_summary">Trace a real request to www.youtube.com end to end (DNS → connection → TLS → HTTP) and show which step fails. Sends one tiny probe request, not the full page.</string>
     <string name="streaming_test">Streaming Unlock</string>

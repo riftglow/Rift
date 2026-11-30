@@ -1,29 +1,18 @@
 package light.rift.ui
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
-import android.view.ViewGroup
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeoutOrNull
-import light.rift.BuildConfig
 import light.rift.Key
 import light.rift.R
 import light.rift.core.utils.Socks5Tunnel
-import light.rift.core.utils.WebViewUtil
 import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.databinding.LayoutNetworkBinding
@@ -31,7 +20,6 @@ import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
-import org.json.JSONArray
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -72,12 +60,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
 
     private var speedTesting = false
 
-    // WebRTC 泄露检测用的隐藏 WebView（-84）：检测时创建、跑完销毁；同一时间只存在一个。
-    private var webrtcWebView: WebView? = null
-    private var webrtcWebViewDestroyed = false
-
     override fun onDestroyView() {
-        destroyWebrtcWebView()
         super.onDestroyView()
     }
 
@@ -286,40 +269,31 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
     }
 
-    // WebRTC 泄露检测（-84）：藏一个 WebView 跑本地检测页（assets/webrtc-check.html，
-    // 不走第三方网站），用 RTCPeerConnection 问 STUN 服务器收 ICE 候选，对照出口 IP 判定。
+    // WebRTC 泄露检测（-84 返工）：原生 STUN 探针走本地 mixed 入站 SOCKS5
+    // UDP ASSOCIATE（StunProbe），不再用隐藏 WebView——App 自身流量默认不进
+    // TUN，WebView 的 STUN 包走直连，拦截开关对它不起作用。
     // 只测 STUN 候选，不是完整的浏览器指纹测试（DNS 卡同一口径）。
     // 做法照 doDnsLeakCheck：禁用按钮、“检测中”文案、后台等结果、回主线程显示、滚到底部按钮。
     private fun doWebrtcLeakCheck(binding: LayoutNetworkBinding) {
         setStartEnabled(binding.webrtcLeakTest, false)
         binding.webrtcLeakResult.isVisible = true
         binding.webrtcLeakResult.text = getString(R.string.egress_check_testing)
-        // 未连接 VPN 时没有隧道可对照，检测无意义：不建 WebView、不报假结论。
+        // 未连接 VPN 时没有隧道可对照，检测无意义：不发探针、不报假结论。
         if (!DataStore.serviceState.connected) {
             setStartEnabled(binding.webrtcLeakTest, true)
             binding.webrtcLeakResult.text = getString(R.string.webrtc_leak_conclusion_direct)
             scrollCardBottomIntoView(binding.webrtcLeakTest)
             return
         }
-        val deferred = CompletableDeferred<String?>()
-        val webView = createWebrtcWebView(binding, deferred) // 主线程创建
-        if (webView == null) {
-            setStartEnabled(binding.webrtcLeakTest, true)
-            binding.webrtcLeakResult.text = getString(R.string.webrtc_leak_no_response)
-            scrollCardBottomIntoView(binding.webrtcLeakTest)
-            return
-        }
         runOnLifecycleDispatcher {
             val result = try {
-                checkWebrtcLeak(deferred)
+                checkWebrtcLeak()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 getString(R.string.egress_check_error, e.readableMessage)
             }
             onMainDispatcher {
-                // 先销毁 WebView 再动 UI：检测跑完不留 WebView。
-                destroyWebrtcWebView()
                 if (!isAdded) return@onMainDispatcher
                 setStartEnabled(binding.webrtcLeakTest, true)
                 binding.webrtcLeakResult.text = result
@@ -328,12 +302,13 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
     }
 
-    // 等 JS 桥回传候选 JSON（检测页 10 秒收候选，这里多留 2 秒余量），再按规则判定。
-    // 超时没收到 = 页面或网络异常，判无响应，不拿空结果硬编结论。
-    private suspend fun checkWebrtcLeak(deferred: CompletableDeferred<String?>): String {
-        val json = withTimeoutOrNull(12_000) { deferred.await() }
-        // 出口对照：复用同一份出口查询（DNS 检测同一做法）。失败不致命，
-        // 无出口 IP 时只判“无法判断”，不把公网地址硬说成泄露。
+    // 两个服务器并行探（StunProbe.probeAll，总预算约 10 秒），再按规则判定。
+    // 出口对照：复用同一份出口查询（DNS 检测同一做法）。失败不致命，
+    // 无出口 IP 时只判“无法判断”，不把公网地址硬说成泄露。
+    // 两路都没拿到 relay（mixed 入站没起来）= 探针本身没跑通，判无响应，
+    // 不拿空结果硬编结论。
+    private suspend fun checkWebrtcLeak(): String {
+        val results = StunProbe.probeAll()
         val egressIp = try {
             EgressIp.queryJson().optString("query").ifBlank { null }
         } catch (_: Exception) {
@@ -354,48 +329,42 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             if (egressIp != null) {
                 appendLine(getString(R.string.dns_leak_egress, egressIp))
             }
-            if (json == null) {
+            if (results.none { it.relayOk }) {
                 append(getString(R.string.webrtc_leak_no_response))
-            } else {
-                val candidates = parseWebrtcCandidates(json)
-                // 本地地址列出来，不算泄露：host 候选只是本机内网地址。
-                candidates.filter { it.type == "host" }.map { it.ip }.distinct().forEach {
-                    appendLine(getString(R.string.webrtc_leak_host, it))
-                }
-                // 两个 STUN 服务器各一行：Google（国外 IP，走节点）与小米（国内 IP，走直连），
-                // 显示顺序固定，不依赖回传顺序。
-                val srflxByServer = candidates.filter { it.type == "srflx" }
-                    .groupBy({ it.server }, { it.ip })
-                    .mapValues { (_, ips) -> ips.distinct() }
-                var leakingIp: String? = null
-                for (server in listOf("google", "miwifi")) {
-                    val ips = srflxByServer[server].orEmpty()
-                    if (ips.isEmpty()) {
-                        appendLine(getString(R.string.webrtc_leak_server_none, serverName(server)))
-                    } else {
-                        ips.forEach {
-                            appendLine(
-                                getString(
-                                    R.string.webrtc_leak_server_srflx, serverName(server), it
-                                )
+                return@buildString
+            }
+            // 两个 STUN 服务器各一行：Google（国外 IP，走节点）与小米（国内 IP，走直连），
+            // 显示顺序固定，不依赖回传顺序。
+            val srflxByServer = results.filter { it.srflxIp != null }
+                .groupBy({ it.server }, { it.srflxIp!! })
+            var leakingIp: String? = null
+            for (server in listOf("google", "miwifi")) {
+                val ips = srflxByServer[server].orEmpty()
+                if (ips.isEmpty()) {
+                    appendLine(getString(R.string.webrtc_leak_server_none, serverName(server)))
+                } else {
+                    ips.forEach {
+                        appendLine(
+                            getString(
+                                R.string.webrtc_leak_server_srflx, serverName(server), it
                             )
-                            if (leakingIp == null && egressIp != null && it != egressIp) {
-                                leakingIp = it
-                            }
+                        )
+                        if (leakingIp == null && egressIp != null && it != egressIp) {
+                            leakingIp = it
                         }
                     }
                 }
-                val conclusion = when {
-                    srflxByServer.isEmpty() ->
-                        getString(R.string.webrtc_leak_conclusion_safe_no_srflx)
-                    egressIp == null ->
-                        getString(R.string.webrtc_leak_conclusion_unknown)
-                    leakingIp != null ->
-                        getString(R.string.webrtc_leak_conclusion_leak, leakingIp)
-                    else -> getString(R.string.webrtc_leak_conclusion_safe)
-                }
-                append(conclusion)
             }
+            val conclusion = when {
+                srflxByServer.isEmpty() ->
+                    getString(R.string.webrtc_leak_conclusion_safe_no_srflx)
+                egressIp == null ->
+                    getString(R.string.webrtc_leak_conclusion_unknown)
+                leakingIp != null ->
+                    getString(R.string.webrtc_leak_conclusion_leak, leakingIp)
+                else -> getString(R.string.webrtc_leak_conclusion_safe)
+            }
+            append(conclusion)
         }
     }
 
@@ -405,90 +374,6 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             else -> R.string.webrtc_leak_server_google
         }
     )
-
-    // 检测页回传的候选：[{server, type, ip}]（JS 侧已解析候选行、只留 IPv4）。
-    // 这里只做容错解析，坏行跳过，不让一条坏 JSON 毁掉整张结论。
-    private data class WebrtcCandidate(val server: String, val type: String, val ip: String)
-
-    private fun parseWebrtcCandidates(json: String): List<WebrtcCandidate> {
-        val out = mutableListOf<WebrtcCandidate>()
-        try {
-            val arr = JSONArray(json)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val server = obj.optString("server")
-                val type = obj.optString("type")
-                val ip = obj.optString("ip").trim()
-                if (server.isBlank() || type.isBlank() || ip.isBlank()) continue
-                out.add(WebrtcCandidate(server, type, ip))
-            }
-        } catch (_: Exception) {
-        }
-        return out
-    }
-
-    // 创建检测用的 WebView（必须主线程；调用方 doWebrtcLeakCheck 跑在主线程）。
-    // 照 WebviewFragment 的 setupWebView：开 JS + DOM 存储、WebViewClient 只记日志、
-    // 调试开关跟 BuildConfig。桥在 loadUrl 之前挂上，检测页一加载就能回传。
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebrtcWebView(
-        binding: LayoutNetworkBinding,
-        deferred: CompletableDeferred<String?>,
-    ): WebView? {
-        return try {
-            destroyWebrtcWebView() // 上一次的残留（正常跑完已销毁，这里是保险）
-            val webView = WebView(requireContext())
-            webrtcWebView = webView
-            webrtcWebViewDestroyed = false
-            WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-            webView.settings.domStorageEnabled = true
-            webView.settings.javaScriptEnabled = true
-            webView.webViewClient = object : WebViewClient() {
-                override fun onReceivedError(
-                    view: WebView?, request: WebResourceRequest?, error: WebResourceError?
-                ) {
-                    WebViewUtil.onReceivedError(view, request, error)
-                }
-            }
-            webView.addJavascriptInterface(WebrtcBridge(deferred), "RiftWebrtc")
-            // 1x1 挂在窗口内：detached 的 WebView JS 定时器会被节流，检测页的
-            // 10 秒超时收不齐候选；挂进来、跑完销毁，不留视觉痕迹。
-            webView.layoutParams = ViewGroup.LayoutParams(1, 1)
-            binding.webrtcWebViewHolder.addView(webView)
-            webView.loadUrl("file:///android_asset/webrtc-check.html")
-            webView
-        } catch (_: Exception) {
-            destroyWebrtcWebView()
-            null
-        }
-    }
-
-    // 停止并释放检测用的 WebView（照 WebviewFragment 的 destroyWebView：只销毁一次；
-    // 再加一步从挂载点摘掉——这里的 WebView 是运行时挂上去的，不摘会留在布局里）。
-    // 只在主线程调用（onMainDispatcher 回调与 onDestroyView 都是主线程）。
-    private fun destroyWebrtcWebView() {
-        val webView = webrtcWebView ?: return
-        if (webrtcWebViewDestroyed) return
-        webrtcWebViewDestroyed = true
-        webrtcWebView = null
-        try {
-            webView.onPause()
-            (webView.parent as? ViewGroup)?.removeView(webView)
-            webView.removeAllViews()
-            webView.destroy()
-        } catch (_: Exception) {
-        }
-    }
-
-    // JS 桥：@JavascriptInterface 方法跑在 WebView 的桥线程（非主线程），
-    // 只做一件事——把候选 JSON 交给等着的 deferred，不碰 UI。
-    // ProGuard：-keep class light.rift.** { *; } 已覆盖本类，方法不会被裁/改名。
-    inner class WebrtcBridge(private val deferred: CompletableDeferred<String?>) {
-        @JavascriptInterface
-        fun onCandidates(json: String) {
-            deferred.complete(json)
-        }
-    }
 
     // URL Check 诊断：真实请求全链路追踪（DNS → 连接 → TLS → HTTP），
     // 标出在哪一步失败。DNS 用系统解析单独测（与 DNS 泄露检测同一做法，

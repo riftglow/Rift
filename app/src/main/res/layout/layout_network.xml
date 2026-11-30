@@ -355,8 +355,8 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- WebRTC 泄露检测：藏一个 WebView 跑本地检测页（assets/webrtc-check.html），
-         用 RTCPeerConnection 问两个 STUN 服务器收 ICE 候选，对照出口 IP 判。
+    <!-- WebRTC 泄露检测：原生 STUN 探针走本地 mixed 入站 SOCKS5 UDP ASSOCIATE
+         （StunProbe），问两个 STUN 服务器收公网候选，对照出口 IP 判。
          只报 Google（国外 IP，走节点）+ 小米（国内 IP，走 geoip-cn 直连）：
          Google 一个测不出拦截开关的区别，小米那个才能验出拦截有没有拦住直连 STUN。
          只测 STUN 候选，不是完整的浏览器指纹测试，文案按实际能力写。 -->
@@ -631,14 +631,6 @@
 
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
-
-    <!-- WebRTC 检测用的隐藏 WebView 挂载点（1x1，不占视觉）：检测时才创建 WebView
-         挂进来，跑完销毁。WebView 必须挂在窗口内 JS 定时器才正常跑，detached
-         的 WebView 定时器会被节流，检测页的 10 秒超时就收不齐候选。 -->
-    <FrameLayout
-        android:id="@+id/webrtcWebViewHolder"
-        android:layout_width="1dp"
-        android:layout_height="1dp" />
 
 </LinearLayout>
 </ScrollView>

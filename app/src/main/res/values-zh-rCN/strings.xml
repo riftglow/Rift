@@ -396,7 +396,7 @@
     <string name="webrtc_leak_conclusion_leak">泄露：STUN 看到的公网地址（%1$s）与出口 IP 不同，真实 IP 被看到了。请到路由设置开启 STUN 拦截。</string>
     <string name="webrtc_leak_conclusion_unknown">出口 IP 未取到，无法判断公网地址是不是出口 IP。</string>
     <string name="webrtc_leak_conclusion_direct">未连接 VPN，没有隧道可对照，检测无意义。</string>
-    <string name="webrtc_leak_no_response">STUN 检测无响应（页面或网络异常），无法判断。</string>
+    <string name="webrtc_leak_no_response">STUN 检测无响应（本地代理未就绪或网络异常），无法判断。</string>
     <string name="url_check_test">URL Check 诊断</string>
     <string name="url_check_test_summary">对 www.youtube.com 做一次真实请求全链路追踪（DNS → 连接 → TLS → HTTP），标出在哪一步失败。只发一个很小的探测请求，不下载整页。</string>
     <string name="streaming_test">流媒体解锁</string>

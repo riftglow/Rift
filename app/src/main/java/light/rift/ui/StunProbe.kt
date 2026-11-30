@@ -61,7 +61,7 @@ object StunProbe {
     suspend fun probeAll(): List<ServerResult> = coroutineScope {
         SERVERS.map { server ->
             async(Dispatchers.IO) {
-                withTimeoutOrNull(TOTAL_TIMEOUT_MS) { probeOne(server) }
+                withTimeoutOrNull(TOTAL_TIMEOUT_MS.toLong()) { probeOne(server) }
                     ?: ServerResult(server.key, null, false)
             }
         }.awaitAll()
@@ -201,7 +201,7 @@ object StunProbe {
             write(request)
         }.toByteArray()
         DatagramSocket().use { udp ->
-            val deadline = SystemClock.elapsedRealtime() + PER_SERVER_TIMEOUT_MS
+            val deadline = SystemClock.elapsedRealtime() + PER_SERVER_TIMEOUT_MS.toLong()
             var sends = 0
             while (sends < MAX_SENDS) {
                 val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()

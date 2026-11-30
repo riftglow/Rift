@@ -102,14 +102,23 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     fun setNodeEgressCountry(nodeId: Long, countryCode: String) =
         configurationStore.putString("nodeEgressCountry_$nodeId", countryCode)
 
+    // B2(b)：订阅更新后“恢复的节点”检测——上次更新缺失的节点名集合，
+    // 按组存；下次更新时新列表里又出现的名字就是“恢复了”。
+    fun subLastMissing(groupId: Long): Set<String> =
+        configurationStore.getStringSet("subLastMissing_$groupId", mutableSetOf()) ?: setOf()
+
+    fun setSubLastMissing(groupId: Long, names: Set<String>) =
+        configurationStore.putStringSet("subLastMissing_$groupId", names.toMutableSet())
+
     // 删组/删节点时清掉对应的动态 key，不留孤 key 在 kv 表里。
-    // 组 key：出站模式、主节点、订阅提醒的三处去重标记。
+    // 组 key：出站模式、主节点、订阅提醒的三处去重标记、上次缺失集合。
     fun removeGroupKeys(groupId: Long) {
         configurationStore.remove("groupOutboundMode_$groupId")
         configurationStore.remove("groupPrimaryProfile_$groupId")
         configurationStore.remove("subReminderExpireDay_$groupId")
         configurationStore.remove("subReminderTraffic_$groupId")
         configurationStore.remove("subReminderExpired_$groupId")
+        configurationStore.remove("subLastMissing_$groupId")
     }
 
     // 节点 key：记住的出口国家。

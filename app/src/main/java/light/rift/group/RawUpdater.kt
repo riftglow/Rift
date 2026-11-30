@@ -170,6 +170,10 @@ object RawUpdater : GroupUpdater() {
 
         Logs.d("Unique profiles: ${nameMap.size}")
 
+        // B2(b)：上次更新缺失、本次又回来的节点就是“恢复了”。
+        val lastMissing = DataStore.subLastMissing(proxyGroup.id)
+        val restored = nameMap.keys.filter { it in lastMissing }
+
         // S-B1: a subscription update no longer deletes nodes that
         // are missing from the new list — they are kept (with any
         // custom overrides such as renames), and the user deletes
@@ -238,8 +242,10 @@ object RawUpdater : GroupUpdater() {
         // N4：保留节点仍用旧 userOrder，会与新列表的 1..N 编号撞车，
         // 同一组内 order 重复、列表顺序由 SQLite 平局决定。把保留节
         // 点重排到新列表之后，保持顺序确定。
+        val newMissing = mutableSetOf<String>()
         for (entity in exists) {
             if (!nameMap.contains(entity.displayName())) {
+                newMissing.add(entity.displayName())
                 entity.userOrder = userOrder++
                 toUpdate.add(entity)
             }
@@ -257,6 +263,9 @@ object RawUpdater : GroupUpdater() {
         Logs.d("Inserted profiles: ${toAdd.size}")
         Logs.d("Updated profiles: ${toUpdate.size}")
 
+        // B2(b)：把本次缺失的节点名存下来，供下次更新判断“恢复”。
+        DataStore.setSubLastMissing(proxyGroup.id, newMissing)
+
         val existCount = RiftDatabase.proxyDao.countByGroup(proxyGroup.id).toInt()
 
         // Retained nodes stay in the group, so the expected count
@@ -271,7 +280,7 @@ object RawUpdater : GroupUpdater() {
         AutoBackup.schedule()
 
         userInterface?.onUpdateSuccess(
-            proxyGroup, changed, added, updated, emptyList(), duplicate, byUser, lastSkipped
+            proxyGroup, changed, added, updated, emptyList(), duplicate, byUser, lastSkipped, restored
         )
     }
 

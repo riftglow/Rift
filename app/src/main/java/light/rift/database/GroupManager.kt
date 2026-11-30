@@ -28,7 +28,10 @@ object GroupManager {
             byUser: Boolean,
             // Batch 2 item 6: unsupported entries skipped during
             // import; empty for updaters that do not track them.
-            skipped: List<String> = emptyList()
+            skipped: List<String> = emptyList(),
+            // B2(b): nodes missing in the last update that came back
+            // in this one; empty for updaters that do not track them.
+            restored: List<String> = emptyList()
         )
 
         suspend fun onUpdateFailure(group: ProxyGroup, message: String)

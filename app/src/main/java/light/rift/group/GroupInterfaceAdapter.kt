@@ -34,9 +34,10 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
         deleted: List<String>,
         duplicate: List<String>,
         byUser: Boolean,
-        skipped: List<String>
+        skipped: List<String>,
+        restored: List<String>
     ) {
-        if (changed == 0 && duplicate.isEmpty() && skipped.isEmpty()) {
+        if (changed == 0 && duplicate.isEmpty() && skipped.isEmpty() && restored.isEmpty()) {
             if (byUser) context.snackbar(
                     context.getString(
                             R.string.group_no_difference, group.displayName()
@@ -73,6 +74,13 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
             if (skipped.isNotEmpty()) {
                 status += context.getString(
                         R.string.group_skipped, skipped.joinToString("\n", postfix = "\n\n")
+                )
+            }
+            // B2(b): nodes missing in the last update that came back
+            // in this one, shown in the same dialog.
+            if (restored.isNotEmpty()) {
+                status += context.getString(
+                        R.string.group_restored, restored.joinToString("\n", postfix = "\n\n")
                 )
             }
 

@@ -648,6 +648,7 @@
     <string name="route_group_pick">Pick a group</string>
     <string name="route_group_none">No groups yet. Create a group first.</string>
     <string name="group_skipped">Skipped (unsupported, not imported):\n%1$s</string>
+    <string name="group_restored">Restored:\n%1$s</string>
 <string name="service_mode_proxy">Proxy only</string>
 <string name="service_mode_vpn" translatable="false">VPN</string>
 <string name="sniff_override">Sniff result for destination</string>

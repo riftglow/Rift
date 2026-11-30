@@ -166,6 +166,9 @@
             android:name="light.rift.ui.profile.TuicSettingsActivity"
             android:configChanges="uiMode" />
         <activity
+            android:name="light.rift.ui.profile.SnellSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
             android:name="light.rift.ui.profile.ChainSettingsActivity"
             android:configChanges="uiMode" />
         <activity

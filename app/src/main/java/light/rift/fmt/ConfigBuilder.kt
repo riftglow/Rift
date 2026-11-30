@@ -17,6 +17,8 @@ import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.buildSingBoxOutboundSocksBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.ssh.buildSingBoxOutboundSSHBean
+import light.rift.fmt.snell.SnellBean
+import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.buildSingBoxOutboundTuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -670,6 +672,9 @@ fun buildConfig(
 
                         is AnyTLSBean ->
                             buildSingBoxOutboundAnyTLSBean(bean)
+
+                        is SnellBean ->
+                            buildSingBoxOutboundSnellBean(bean)
 
                         else -> throw IllegalStateException("can't reach")
                     }

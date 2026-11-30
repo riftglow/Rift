@@ -198,6 +198,16 @@
     <string name="action_vmess" translatable="false">VMess</string>
     <string name="action_trojan" translatable="false">Trojan</string>
     <string name="action_anytls" translatable="false">AnyTLS</string>
+    <string name="action_snell" translatable="false">Snell</string>
+    <string name="snell_psk">Pre-shared Key</string>
+    <string name="snell_userkey">User Key</string>
+    <string name="snell_version">Version</string>
+    <string name="snell_network">Network</string>
+    <string name="snell_obfs_mode">Obfs Mode</string>
+    <string name="snell_obfs_host">Obfs Host</string>
+    <string name="snell_mode">Mode</string>
+    <string name="snell_reuse">Reuse</string>
+    <string name="snell_reuse_summary">v4-v6 only</string>
     <string name="action_hysteria" translatable="false">Hysteria</string>
     <string name="action_ssh" translatable="false">SSH</string>
     <string name="action_tuic" translatable="false">TUIC</string>

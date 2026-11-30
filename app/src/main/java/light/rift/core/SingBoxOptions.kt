@@ -4708,4 +4708,63 @@ class SingBoxOptions {
 
     }
 
+    class Outbound_SnellOptions : Outbound() {
+
+        // Generate note: nested type DialerOptions
+        var detour: String? = null
+
+        var bind_interface: String? = null
+
+        var inet4_bind_address: String? = null
+
+        var inet6_bind_address: String? = null
+
+        var protect_path: String? = null
+
+        var routing_mark: Int? = null
+
+        var reuse_addr: Boolean? = null
+
+        var connect_timeout: String? = null
+
+        var tcp_fast_open: Boolean? = null
+
+        var tcp_multi_path: Boolean? = null
+
+        var udp_fragment: Boolean? = null
+
+        var domain_strategy: String? = null
+
+        var network_strategy: String? = null
+
+        var network_type: MutableList<String>? = null
+
+        var fallback_network_type: MutableList<String>? = null
+
+        var fallback_delay: String? = null
+
+        // Generate note: nested type ServerOptions
+        var server: String? = null
+
+        var server_port: Int? = null
+
+        // Snell specific options
+        var psk: String? = null
+
+        var userkey: String? = null
+
+        var version: Int? = null
+
+        var network: String? = null
+
+        var obfs_mode: String? = null
+
+        var obfs_host: String? = null
+
+        var mode: String? = null
+
+        var reuse: Boolean? = null
+
+    }
+
 }

@@ -8,6 +8,7 @@ import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.parseUniversal
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.parseSOCKS
+import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.v2ray.parseV2Ray
@@ -162,6 +163,8 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
                 tryParse("TUIC", ::parseTuic)
             link.startsWith("anytls://") ->
                 tryParse("anytls", ::parseAnytls)
+            link.startsWith("snell://") ->
+                tryParse("snell", ::parseSnell)
         }
     }
 

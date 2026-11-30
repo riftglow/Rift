@@ -9,6 +9,7 @@ import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.SOCKSBean
+import light.rift.fmt.snell.parseClashSnell
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -756,6 +757,10 @@ object RawUpdater : GroupUpdater() {
                                 }
                             }
                             proxies.add(bean)
+                        }
+
+                        "snell" -> {
+                            proxies.add(parseClashSnell(proxy))
                         }
 
                         // Batch 2 item 6: an unknown Clash proxy

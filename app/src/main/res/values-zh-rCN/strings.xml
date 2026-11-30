@@ -620,6 +620,15 @@
     <string name="anytls_idle_check_interval">空闲会话检查间隔（秒）</string>
     <string name="anytls_idle_timeout">空闲会话超时（秒）</string>
     <string name="anytls_min_idle_session">最少空闲会话数</string>
+    <string name="snell_psk">预共享密钥</string>
+    <string name="snell_userkey">用户密钥</string>
+    <string name="snell_version">版本</string>
+    <string name="snell_network">网络</string>
+    <string name="snell_obfs_mode">Obfs 模式</string>
+    <string name="snell_obfs_host">Obfs 主机</string>
+    <string name="snell_mode">模式</string>
+    <string name="snell_reuse">复用</string>
+    <string name="snell_reuse_summary">仅适用于 v4-v6</string>
     <string name="dns_optimistic">乐观 DNS</string>
     <string name="dns_optimistic_timeout">乐观缓存有效期</string>
     <string name="dns_optimistic_timeout_summary">过期多久以内的缓存还能返回。默认：核心默认（72 小时）。</string>

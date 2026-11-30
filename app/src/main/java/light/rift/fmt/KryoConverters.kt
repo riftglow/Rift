@@ -16,6 +16,7 @@ import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.internal.ChainBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.socks.SOCKSBean
+import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
@@ -136,6 +137,13 @@ object KryoConverters {
     fun anyTLSDeserialize(bytes: ByteArray?): AnyTLSBean? {
         if (JavaUtil.isEmpty(bytes)) return null
         return deserialize(AnyTLSBean(), bytes)
+    }
+
+    @TypeConverter
+    @JvmStatic
+    fun snellDeserialize(bytes: ByteArray?): SnellBean? {
+        if (JavaUtil.isEmpty(bytes)) return null
+        return deserialize(SnellBean(), bytes)
     }
 
     @TypeConverter

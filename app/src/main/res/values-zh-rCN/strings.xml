@@ -554,7 +554,6 @@
     <string name="test_concurrency">测试并发</string>
     <string name="mux_type">Mux 协议</string>
     <string name="auto_select_proxy_apps">自动选择需要代理的应用</string>
-    <string name="confirm_replace_selection">替换当前选择？</string>
     <string name="proxy_preset_all">全部常用</string>
     <string name="proxy_preset_social">社交</string>
     <string name="proxy_preset_browser">浏览器</string>

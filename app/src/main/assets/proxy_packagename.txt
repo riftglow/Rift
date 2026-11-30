@@ -85,6 +85,7 @@ com.google.android.apps.paidtasks
 com.google.android.apps.pdfviewer
 com.google.android.apps.photos
 com.google.android.apps.plus
+com.google.android.apps.subscriptions.red
 com.google.android.apps.translate
 com.google.android.gm
 com.google.android.gms
@@ -126,6 +127,7 @@ com.ltnnews.news
 com.mediapods.tumbpods
 com.mgoogle.android.gms
 com.microsoft.emmx
+com.microsoft.office.onenote
 com.microsoft.office.powerpoint
 com.microsoft.skydrive
 com.mixplorer
@@ -170,6 +172,8 @@ com.sonelli.juicessh
 com.sparkslab.dcardreader
 com.spotify.music
 com.spotify.lite
+com.ss.android.ugc.trill
+com.talkatone.android
 com.tencent.huatuo
 com.termux
 com.teslacoilsw.launcher
@@ -183,6 +187,7 @@ com.twitter.android
 com.u91porn
 com.u9porn
 com.ubisoft.dance.justdance2015companion
+com.UCMobile.intl
 com.udn.news
 com.utopia.pxview
 com.valvesoftware.android.steam.community
@@ -199,12 +204,14 @@ com.wire
 com.wuxiangai.refactor
 com.xda.labs
 com.xvideos.app
+com.yahoo.mobile.client.android.mail
 com.yahoo.mobile.client.android.superapp
 com.yandex.browser
 com.yandex.browser.beta
 com.yandex.browser.alpha
 com.z28j.feel
 com.zhiliaoapp.musically
+com.zoho.mail
 con.medium.reader
 de.apkgrabber
 de.robv.android.xposed.installer
@@ -249,6 +256,7 @@ org.torproject.android
 org.torproject.torbrowser_alpha
 org.wikipedia
 org.xbmc.kodi
+ph.com.globe.globeonesuperapp
 pl.zdunex25.updater
 tv.twitch.android.app
 tw.com.gamer.android.activecenter

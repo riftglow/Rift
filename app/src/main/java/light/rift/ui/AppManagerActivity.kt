@@ -385,8 +385,9 @@ class AppManagerActivity : ThemedActivity() {
         // A1：自动选择改成预设分组多选——勾哪些分组就套哪些包名，
         // 全勾“全部常用”等于以前的一键全套。未勾任何分组时什么都不做。
         // 注意：AlertDialog 有 message 时不显示列表（AlertController.setupContent
-        // 只在无 message 时才把 ListView 接进布局），所以说明不能放 setMessage；
-        // “将清除当前选择”的确认改在点“是”后、已有选择时再弹一次。
+        // 只在无 message 时才把 ListView 接进布局），所以说明不能放 setMessage。
+        // -89 起套用是只加不减：只把预设里的应用翻成走代理，其他应用一概不碰，
+        // 不再整批替换当前选择，所以也不再需要第二确认弹窗。
         val checked = BooleanArray(proxyPresets.size)
         RiftAlertDialogBuilder(this).setTitle(R.string.auto_select_proxy_apps)
             .setMultiChoiceItems(
@@ -400,22 +401,7 @@ class AppManagerActivity : ThemedActivity() {
                     val packages = proxyPresets.filterIndexed { index, _ -> checked[index] }
                         .flatMap { packagesFromAsset(it.second) }.toSet()
                     if (packages.isEmpty()) return@setPositiveButton
-                    if (proxiedUids.size() > 0) {
-                        // 第二确认也不带说明文字：标题本身就是问题（应用内不写说明，
-                        // 新手指导真要写放 GitHub——用户 2026-11-30 重申）。
-                        RiftAlertDialogBuilder(this).setTitle(R.string.confirm_replace_selection)
-                            .setPositiveButton(R.string.yes) { _, _ ->
-                                try {
-                                    applyAutoSelection(packages)
-                                } catch (e: Exception) {
-                                    Logs.e(e)
-                                }
-                            }
-                            .setNegativeButton(R.string.no, null)
-                            .show()
-                    } else {
-                        applyAutoSelection(packages)
-                    }
+                    applyAutoSelection(packages)
                 } catch (e: Exception) {
                     Logs.e(e)
                 }
@@ -443,32 +429,32 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     /**
-     * Picks the apps that need the proxy from the given package list (plus uid 1000,
-     * the system uid): in proxy mode those apps are selected, in bypass mode
-     * every other app is selected instead.
+     * Additive auto-select (-89): only flips preset-listed apps to the proxy
+     * and never touches anything else, so the user's manual per-app choices
+     * survive. The stored list (`DataStore.individual`) means different
+     * things per mode, so "to the proxy" flips opposite ways:
+     * - bypass mode: the list is the bypass (direct) list, so a preset app
+     *   is REMOVED from it (toggle OFF = through the proxy);
+     * - proxy mode: the list is the proxy list, so a preset app is ADDED to
+     *   it (toggle ON = through the proxy).
+     * A non-preset app is left exactly as it is: it is never forced direct,
+     * so a preset gap can no longer silently break a foreign app, and a new
+     * foreign app stays on the safe default (through the proxy in bypass
+     * mode). The old uid-1000 special case is gone with the replacement
+     * logic — it only ever made sense as part of a full rebuild.
      */
     private fun applyAutoSelection(needProxyAppsList: Collection<String>) {
         // M-9: 应用列表没加载出来（reload 抛错）时不要动已保存的选择，
         // 否则会把选择清空写回。
         if (apps.isEmpty()) return
         val bypass = DataStore.bypass
-        proxiedUids.clear()
         for (app in installedAppMap) {
-            val needProxy =
-                needProxyAppsList.contains(app.key) || (app.value.applicationInfo?.uid
-                    ?: 0) == 1000
-            if (needProxy) {
-                if (!bypass) {
-                    app.value.applicationInfo?.apply {
-                        proxiedUids[uid] = true
-                    }
-                }
+            if (!needProxyAppsList.contains(app.key)) continue
+            val uid = app.value.applicationInfo?.uid ?: continue
+            if (bypass) {
+                proxiedUids.delete(uid)
             } else {
-                if (bypass) {
-                    app.value.applicationInfo?.apply {
-                        proxiedUids[uid] = true
-                    }
-                }
+                proxiedUids[uid] = true
             }
         }
         refreshIndividual()

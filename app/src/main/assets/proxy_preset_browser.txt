@@ -21,3 +21,4 @@ com.sec.android.app.sbrowser
 com.sec.android.app.sbrowser.beta
 app.vanadium.browser
 com.duckduckgo.mobile.android
+com.UCMobile.intl

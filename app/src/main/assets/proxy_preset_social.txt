@@ -16,6 +16,7 @@ com.facebook.aura
 com.discord
 jp.naver.line.android
 com.slack
+com.talkatone.android
 ch.threema.app
 chat.simplex.app
 im.vector.app

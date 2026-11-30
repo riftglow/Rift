@@ -6,6 +6,7 @@ com.vanced.android.youtube
 com.kapp.youtube.final
 com.google.android.ogyoutube
 com.google.android.apps.youtube.creator
+com.ss.android.ugc.trill
 com.netflix.mediaclient
 tv.twitch.android.app
 com.vimeo.android.videoapp

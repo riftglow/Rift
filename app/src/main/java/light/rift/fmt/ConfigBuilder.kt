@@ -1072,6 +1072,20 @@ fun buildConfig(
             })
         }
 
+        // A4（2026-11-30）：HTTPS(65)/SVCB(64) 查询本地空响应。
+        // Chrome 等浏览器每次打开网页都会对子域名发 HTTPS 查询，穿透远程 DoH
+        // 才拿到空应答，白白多一次建连阻塞。sing-box 1.15 的 DNS 规则 predefined
+        // 动作（option/rule_action.go 的 DNSRouteActionPredefined，dns/router.go
+        // 的 RuleActionPredefined.Response）不配 answer 时直接回 NOERROR 空应答，
+        // 不查上游，0ms。HTTPS 记录只是连接参数提示，空应答时浏览器回落到 A/AAAA，
+        // 与 OwnBox 同款做法。不依赖 FakeDNS，不限 inbound；插在用户 DNS 规则之前，
+        // 用户规则配了 HTTPS 也不再穿透。
+        dns?.rules?.add(DNSRule_DefaultOptions().apply {
+            action = "predefined"
+            disable_cache = true
+            query_type = mutableListOf("HTTPS", "SVCB")
+        })
+
         // dns object user rules
         if (enableDnsRouting) {
             userDNSRuleList.forEach {

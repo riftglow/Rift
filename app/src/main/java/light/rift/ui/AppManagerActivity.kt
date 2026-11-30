@@ -393,8 +393,10 @@ class AppManagerActivity : ThemedActivity() {
         // 不再写死在 APK 里；“全部常用”是全表并集。
         // 注意：AlertDialog 有 message 时不显示列表（AlertController.setupContent
         // 只在无 message 时才把 ListView 接进布局），所以说明不能放 setMessage。
-        // -89 起套用是只加不减：只把预设里的应用翻成走代理，其他应用一概不碰，
-        // 不再整批替换当前选择，所以也不再需要第二确认弹窗。
+        // -89 起代理模式套用是只加不减：只把预设里的应用翻成走代理，
+        // 其他应用一概不碰，不再整批替换当前选择，所以也不再需要第二确认弹窗。
+        // -91 起绕过模式套用是补集：直连表 = 全部已装应用 − 预设包名，
+        // 预设应用移出直连表、不在预设里的勾进直连表（用户定）。
         val presets = loadPresetFile()
         if (presets.master.isEmpty()) return
         val entries = listOf(getString(R.string.proxy_preset_all) to presets.master) +
@@ -445,37 +447,55 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     /**
-     * Additive auto-select (-89): only flips preset-listed apps to the proxy
-     * and never touches anything else, so the user's manual per-app choices
-     * survive. The stored list (`DataStore.individual`) means different
-     * things per mode, so "to the proxy" flips opposite ways:
-     * - bypass mode: the list is the bypass (direct) list, so a preset app
-     *   is REMOVED from it (toggle OFF = through the proxy);
+     * Auto-select (-89/-91): flips preset-listed apps to the proxy.
+     * The stored list (`DataStore.individual`) means different things per
+     * mode, so "to the proxy" flips opposite ways:
      * - proxy mode: the list is the proxy list, so a preset app is ADDED to
-     *   it (toggle ON = through the proxy).
-     * A non-preset app is left exactly as it is: it is never forced direct,
-     * so a preset gap can no longer silently break a foreign app, and a new
-     * foreign app stays on the safe default (through the proxy in bypass
-     * mode). The old uid-1000 special case is gone with the replacement
-     * logic — it only ever made sense as part of a full rebuild.
+     *   it (toggle ON = through the proxy); non-preset apps are left alone
+     *   (additive-only, -89: hand-set choices survive);
+     * - bypass mode: the list is the bypass (direct) list, so it is set to
+     *   the complement of the preset list (-91, user's call): a preset app
+     *   is REMOVED from it (toggle OFF = through the proxy) and every other
+     *   installed app is ADDED to it (toggle ON = direct). A uid shared by
+     *   a preset and a non-preset app stays on the proxy (safe direction).
+     *   Trade-off, stated plainly: a foreign app missing from the preset
+     *   list gets ticked direct here, so gaps must be reported and added
+     *   to the list (same maintenance deal as proxy mode).
+     * The old uid-1000 special case is gone with the replacement logic —
+     * it only ever made sense as part of a full rebuild.
      */
     private fun applyAutoSelection(needProxyAppsList: Collection<String>) {
         // M-9: 应用列表没加载出来（reload 抛错）时不要动已保存的选择，
         // 否则会把选择清空写回。
         if (apps.isEmpty()) return
         val bypass = DataStore.bypass
-        // 实际翻动的个数：绕过模式是把预设应用移出直连表，代理模式是加进代理表。
-        // 0 个时也要给个提示，否则点了像没反应（-91：表本来就是对的时无反馈）。
+        // 实际翻动的个数：0 个时也要给个提示，否则点了像没反应。
         var changed = 0
-        for (app in installedAppMap) {
-            if (!needProxyAppsList.contains(app.key)) continue
-            val uid = app.value.applicationInfo?.uid ?: continue
-            if (bypass) {
-                if (proxiedUids[uid]) {
-                    proxiedUids.delete(uid)
-                    changed++
+        val installed = installedAppMap
+        if (bypass) {
+            // 绕过模式：直连表 = 全部已装应用 − 预设包名。
+            val proxyUids = installed.values
+                .filter { needProxyAppsList.contains(it.packageName) }
+                .mapNotNull { it.applicationInfo?.uid }
+                .toSet()
+            for (app in installed) {
+                val uid = app.value.applicationInfo?.uid ?: continue
+                if (proxyUids.contains(uid)) {
+                    if (proxiedUids[uid]) {
+                        proxiedUids.delete(uid)
+                        changed++
+                    }
+                } else {
+                    if (!proxiedUids[uid]) {
+                        proxiedUids[uid] = true
+                        changed++
+                    }
                 }
-            } else {
+            }
+        } else {
+            for (app in installed) {
+                if (!needProxyAppsList.contains(app.key)) continue
+                val uid = app.value.applicationInfo?.uid ?: continue
                 if (!proxiedUids[uid]) {
                     proxiedUids[uid] = true
                     changed++

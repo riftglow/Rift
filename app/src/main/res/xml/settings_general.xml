@@ -75,6 +75,15 @@
             app:key="alwaysShowAddress"
             app:title="@string/always_show_address" />
     </PreferenceCategory>
+    <PreferenceCategory app:title="@string/subscriptions">
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="1440"
+            app:entries="@array/subscription_default_update_delay_entries"
+            app:entryValues="@array/subscription_default_update_delay_values"
+            app:key="subscriptionDefaultAutoUpdateDelay"
+            app:title="@string/subscription_default_auto_update_delay"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_advanced">
         <light.rift.core.ui.LongClickListPreference
             app:defaultValue="0"

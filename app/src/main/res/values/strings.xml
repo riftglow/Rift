@@ -324,6 +324,13 @@
     <string name="update_settings">Update Settings</string>
     <string name="auto_update">Auto Update</string>
     <string name="auto_update_delay">Auto Update Delay (In minutes)</string>
+    <string name="subscription_default_auto_update_delay">Default auto-update interval for new subscriptions</string>
+    <string name="subscription_delay_60">About every hour</string>
+    <string name="subscription_delay_360">About every 6 hours</string>
+    <string name="subscription_delay_720">About every 12 hours</string>
+    <string name="subscription_delay_1440">About every day</string>
+    <string name="subscription_delay_2880">About every 2 days</string>
+    <string name="subscription_delay_10080">About every week</string>
     <string name="update_when_connected_only">Update only when connected</string>
     <string name="update_when_connected_only_sum">Prevent IP address leakage</string>
     <string name="subscription_user_agent">UserAgent</string>

@@ -60,7 +60,11 @@ class GroupSettingsActivity(
         DataStore.frontProxyTmp = if (frontProxy >= 0) 3 else 0
         DataStore.landingProxyTmp = if (landingProxy >= 0) 3 else 0
 
-        loadSubscriptionIntoCache(subscription ?: SubscriptionBean().applyDefaultValues())
+        // A2：新建分组时订阅间隔的初值取全局默认；已有订阅走存量值。
+        loadSubscriptionIntoCache(
+            subscription ?: SubscriptionBean().applyDefaultValues()
+                .also { it.autoUpdateDelay = DataStore.subscriptionDefaultAutoUpdateDelay }
+        )
     }
 
     private fun loadSubscriptionIntoCache(subscription: SubscriptionBean) {

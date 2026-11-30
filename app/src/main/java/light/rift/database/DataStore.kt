@@ -386,6 +386,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 2026-11-07：与 group_preferences.xml 默认值 1440 及 SubscriptionBean
     // （autoUpdateDelay == null 时补 1440）对齐，此前代码默认 360 是错的。
 
+    // A2：新订阅默认更新间隔（分钟）。只在新建订阅时盖一次章，不改核心配置，
+    // 改了不用重载，故不接 reloadListener；每订阅的 autoUpdateDelay 存量值不动。
+    var subscriptionDefaultAutoUpdateDelay by configurationStore.stringToInt(Key.SUBSCRIPTION_DEFAULT_AUTO_UPDATE_DELAY) { 1440 }
+
     // 2026-11-14，0.2.24 -19，M-12：从 profileCacheStore（TempDatabase，
     // 内存库，进程重启即清零）移到 configurationStore（PublicDatabase，
     // 落盘）。之前用户手动删光规则后，下次进程启动 getRules() 见 flag

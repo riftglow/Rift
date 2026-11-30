@@ -1080,9 +1080,10 @@ fun buildConfig(
         // 不查上游，0ms。HTTPS 记录只是连接参数提示，空应答时浏览器回落到 A/AAAA，
         // 与 OwnBox 同款做法。不依赖 FakeDNS，不限 inbound；插在用户 DNS 规则之前，
         // 用户规则配了 HTTPS 也不再穿透。
+        // 注意：predefined 动作没有 disable_cache 字段（只在 route 动作里），
+        // 加了整份配置解码失败、服务起不来（-85 教训，2026-11-30）。
         dns?.rules?.add(DNSRule_DefaultOptions().apply {
             action = "predefined"
-            disable_cache = true
             query_type = mutableListOf("HTTPS", "SVCB")
         })
 

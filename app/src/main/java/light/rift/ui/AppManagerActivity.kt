@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Filter
 import android.widget.Filterable
+import android.widget.Toast
 import androidx.annotation.UiThread
 import androidx.core.util.contains
 import androidx.core.util.set
@@ -463,18 +464,36 @@ class AppManagerActivity : ThemedActivity() {
         // 否则会把选择清空写回。
         if (apps.isEmpty()) return
         val bypass = DataStore.bypass
+        // 实际翻动的个数：绕过模式是把预设应用移出直连表，代理模式是加进代理表。
+        // 0 个时也要给个提示，否则点了像没反应（-91：表本来就是对的时无反馈）。
+        var changed = 0
         for (app in installedAppMap) {
             if (!needProxyAppsList.contains(app.key)) continue
             val uid = app.value.applicationInfo?.uid ?: continue
             if (bypass) {
-                proxiedUids.delete(uid)
+                if (proxiedUids[uid]) {
+                    proxiedUids.delete(uid)
+                    changed++
+                }
             } else {
-                proxiedUids[uid] = true
+                if (!proxiedUids[uid]) {
+                    proxiedUids[uid] = true
+                    changed++
+                }
             }
         }
         refreshIndividual()
         apps = sortApps(apps)
         applyFilter()
+        if (changed == 0) {
+            Toast.makeText(this, R.string.auto_select_no_change, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                getString(R.string.auto_select_adjusted, changed),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     override fun supportNavigateUpTo(upIntent: Intent) =

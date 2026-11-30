@@ -4,12 +4,53 @@ const val CONNECTION_TEST_URL = "http://cp.cloudflare.com/"
 
 // Per-app preset master list, downloaded from rift-rules (srs branch) and
 // shared by the Assets screen (download) and the per-app page (auto-select).
-// The APK-bundled proxy_packagename.txt stays the fallback.
+// The APK-bundled proxy-apps.txt stays the fallback.
 const val PROXY_APPS_FILE = "proxy-apps.txt"
 
 // Android package names: dot-separated segments; the platform package
 // itself is the single segment "android", so one segment is allowed.
 val PROXY_APP_PACKAGE_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$")
+
+/** Parsed proxy-apps.txt: categories in file order (display name -> packages) and the master set (union of every section plus uncategorised lines). */
+data class ProxyAppPresets(
+    val categories: List<Pair<String, List<String>>>,
+    val master: Set<String>,
+)
+
+/**
+ * Parses a proxy-apps preset file (downloaded or bundled asset).
+ * Format: '#' comment lines; '[category]' section headers (the header
+ * text is the display name shown in auto-select); bare package lines
+ * before the first header are uncategorised (master list only).
+ * A file with no headers (old plain format) parses as all-uncategorised.
+ * Returns null when invalid: bad package line, duplicate package,
+ * empty/duplicate header, or package count outside 100..2000.
+ */
+fun parseProxyAppsFile(text: String): ProxyAppPresets? {
+    val categories = mutableListOf<Pair<String, MutableList<String>>>()
+    val uncategorised = mutableListOf<String>()
+    val seen = mutableSetOf<String>()
+    var current: MutableList<String>? = null
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        if (line.isEmpty() || line.startsWith("#")) continue
+        if (line.startsWith("[") && line.endsWith("]")) {
+            val name = line.substring(1, line.length - 1).trim()
+            if (name.isEmpty() || categories.any { it.first == name }) return null
+            current = mutableListOf()
+            categories.add(name to current)
+            continue
+        }
+        if (!PROXY_APP_PACKAGE_REGEX.matches(line)) return null
+        if (!seen.add(line)) return null
+        (current ?: uncategorised).add(line)
+    }
+    if (seen.size !in 100..2000) return null
+    return ProxyAppPresets(
+        categories,
+        (uncategorised + categories.flatMap { it.second }).toSet(),
+    )
+}
 
 object Key {
 

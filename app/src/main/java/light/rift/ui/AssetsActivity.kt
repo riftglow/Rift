@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.delay
 import light.rift.PROXY_APPS_FILE
-import light.rift.PROXY_APP_PACKAGE_REGEX
+import light.rift.parseProxyAppsFile
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.bg.BaseService
@@ -784,12 +784,13 @@ class AssetsActivity : ThemedActivity() {
         }
     }
 
-    // Validates a downloaded proxy-apps.txt: non-empty, every line a
-    // package name, sane count, no duplicates. Same failure-visibility
-    // principle as verifySrsFile: a bad download throws before the
-    // stored copy is touched. The count band is deliberately looser
-    // than the repo-side gate ([400, 600]) so legitimate upstream
-    // growth does not brick updates on the phone.
+    // Validates a downloaded proxy-apps.txt with the same parser the
+    // per-app page uses, so a file the Assets screen accepts is one
+    // auto-select can read. Same failure-visibility principle as
+    // verifySrsFile: a bad download throws before the stored copy is
+    // touched. The count band (100..2000, in parseProxyAppsFile) is
+    // deliberately looser than the repo-side gate ([550, 700]) so
+    // legitimate upstream growth does not brick updates on the phone.
     private fun verifyProxyAppsFile(tmp: File) {
         if (!tmp.isFile || tmp.length() == 0L) {
             error("Downloaded preset list is empty: ${tmp.name}")
@@ -797,19 +798,13 @@ class AssetsActivity : ThemedActivity() {
         if (tmp.length() > 1024 * 1024) {
             error("Downloaded preset list is unexpectedly large: ${tmp.name}")
         }
-        val lines = tmp.readLines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.isEmpty()) {
-            error("Downloaded preset list is empty: ${tmp.name}")
+        val parsed = try {
+            parseProxyAppsFile(tmp.readText())
+        } catch (_: Exception) {
+            null
         }
-        val bad = lines.firstOrNull { !PROXY_APP_PACKAGE_REGEX.matches(it) }
-        if (bad != null) {
-            error("Downloaded preset list has an invalid line: $bad")
-        }
-        if (lines.size != lines.toSet().size) {
-            error("Downloaded preset list has duplicate entries")
-        }
-        if (lines.size !in 100..2000) {
-            error("Downloaded preset list has an unexpected size: ${lines.size} entries")
+        if (parsed == null) {
+            error("Downloaded preset list is invalid: ${tmp.name}")
         }
     }
 
@@ -820,7 +815,7 @@ class AssetsActivity : ThemedActivity() {
     // and checked sidecar. Returns the new version string, or null when
     // already on the latest branch commit. Any failure throws before the
     // stored file is touched. No versioned backup: the APK-bundled
-    // proxy_packagename.txt is always the fallback, so a bad download
+    // proxy-apps.txt is always the fallback, so a bad download
     // can never strand the user without a preset list.
     private suspend fun updateProxyAppsFile(file: File, versionFile: File): String? {
         val fileName = file.name

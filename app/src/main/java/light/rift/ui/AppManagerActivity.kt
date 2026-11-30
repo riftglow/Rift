@@ -28,7 +28,8 @@ import com.google.android.material.snackbar.Snackbar
 import com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
 import light.rift.BuildConfig
 import light.rift.PROXY_APPS_FILE
-import light.rift.PROXY_APP_PACKAGE_REGEX
+import light.rift.ProxyAppPresets
+import light.rift.parseProxyAppsFile
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.database.DataStore
@@ -387,22 +388,28 @@ class AppManagerActivity : ThemedActivity() {
     private fun selectProxyApp() {
         // A1：自动选择改成预设分组多选——勾哪些分组就套哪些包名，
         // 全勾“全部常用”等于以前的一键全套。未勾任何分组时什么都不做。
+        // 分组列表取自 proxy-apps.txt 的 [分类] 小节（-90 起路由资源下发），
+        // 不再写死在 APK 里；“全部常用”是全表并集。
         // 注意：AlertDialog 有 message 时不显示列表（AlertController.setupContent
         // 只在无 message 时才把 ListView 接进布局），所以说明不能放 setMessage。
         // -89 起套用是只加不减：只把预设里的应用翻成走代理，其他应用一概不碰，
         // 不再整批替换当前选择，所以也不再需要第二确认弹窗。
-        val checked = BooleanArray(proxyPresets.size)
+        val presets = loadPresetFile()
+        if (presets.master.isEmpty()) return
+        val entries = listOf(getString(R.string.proxy_preset_all) to presets.master) +
+            presets.categories.map { (name, packages) -> name to packages.toSet() }
+        val checked = BooleanArray(entries.size)
         RiftAlertDialogBuilder(this).setTitle(R.string.auto_select_proxy_apps)
             .setMultiChoiceItems(
-                proxyPresets.map { getString(it.first) }.toTypedArray(),
+                entries.map { it.first }.toTypedArray(),
                 checked
             ) { _, which, isChecked ->
                 checked[which] = isChecked
             }
             .setPositiveButton(R.string.yes) { _, _ ->
                 try {
-                    val packages = proxyPresets.filterIndexed { index, _ -> checked[index] }
-                        .flatMap { packagesFromAsset(it.second) }.toSet()
+                    val packages = entries.filterIndexed { index, _ -> checked[index] }
+                        .flatMap { it.second }.toSet()
                     if (packages.isEmpty()) return@setPositiveButton
                     applyAutoSelection(packages)
                 } catch (e: Exception) {
@@ -413,49 +420,26 @@ class AppManagerActivity : ThemedActivity() {
             .show()
     }
 
-    /** Preset groups for one-tap selection: (title, asset file). */
-    private val proxyPresets = listOf(
-        R.string.proxy_preset_all to "proxy_packagename.txt",
-        R.string.proxy_preset_social to "proxy_preset_social.txt",
-        R.string.proxy_preset_browser to "proxy_preset_browser.txt",
-        R.string.proxy_preset_video to "proxy_preset_video.txt",
-        R.string.proxy_preset_music to "proxy_preset_music.txt",
-    )
-
-    private fun packagesFromAsset(assetName: String): List<String> {
-        // The "all" preset prefers the downloaded proxy-apps.txt (Assets
-        // screen, manual update); the bundled asset is the fallback when
-        // there is no download or it fails validation. Category presets
-        // stay APK assets. The downloaded list only ever feeds this
-        // auto-select, which is additive-only (-89) — it never applies
-        // anything to the user's per-app settings on its own.
-        if (assetName == "proxy_packagename.txt") {
-            loadDownloadedMasterPreset()?.let { return it }
-        }
-        return try {
-            NGUtil.readTextFromAssets(app, assetName).split("\n")
-                .map { it.trim() }.filter { it.isNotEmpty() }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    // Downloaded master preset, or null when absent/invalid (caller falls
-    // back to the bundled asset). Validated the same way the Assets screen
-    // validates a download; a bad stored file is never used.
-    private fun loadDownloadedMasterPreset(): List<String>? {
-        return try {
+    // Preset file: the downloaded proxy-apps.txt (Assets screen, manual
+    // update) first; the bundled asset is the fallback when there is no
+    // download or it fails validation. The file only ever feeds this
+    // auto-select, which is additive-only (-89) — it never applies
+    // anything to the user's per-app settings on its own.
+    private fun loadPresetFile(): ProxyAppPresets {
+        try {
             val dir = getExternalFilesDir(null) ?: filesDir
             val file = File(dir, PROXY_APPS_FILE)
-            if (!file.isFile || file.length() == 0L || file.length() > 1024 * 1024) return null
-            val lines = file.readLines().map { it.trim() }.filter { it.isNotEmpty() }
-            if (lines.isEmpty() || lines.size !in 100..2000) return null
-            if (lines.size != lines.toSet().size) return null
-            if (lines.any { !PROXY_APP_PACKAGE_REGEX.matches(it) }) return null
-            lines
+            if (file.isFile && file.length() != 0L && file.length() <= 1024 * 1024) {
+                parseProxyAppsFile(file.readText())?.let { return it }
+            }
         } catch (e: Exception) {
             Logs.e(e)
-            null
+        }
+        return try {
+            parseProxyAppsFile(NGUtil.readTextFromAssets(app, PROXY_APPS_FILE))
+                ?: ProxyAppPresets(emptyList(), emptySet())
+        } catch (_: Exception) {
+            ProxyAppPresets(emptyList(), emptySet())
         }
     }
 

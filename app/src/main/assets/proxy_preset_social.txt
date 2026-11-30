@@ -12,6 +12,7 @@ com.instagram.lite
 com.facebook.katana
 com.facebook.orca
 com.facebook.lite
+com.facebook.aura
 com.discord
 jp.naver.line.android
 com.slack

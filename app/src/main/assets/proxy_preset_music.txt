@@ -1,6 +1,7 @@
 com.spotify.music
 com.spotify.lite
 com.google.android.music
+com.google.android.apps.youtube.music
 com.vanced.android.apps.youtube.music
 app.rvx.android.apps.youtube.music
 com.metrolist.music

@@ -388,3 +388,5 @@ ai.x.grok
 com.google.android.apps.weather
 com.metrolist.music
 com.google.android.apps.youtube.creator
+com.facebook.aura
+com.google.android.apps.youtube.music

@@ -621,6 +621,7 @@
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">用量统计</string>
     <string name="usage_today">今日流量</string>
+    <string name="usage_month">本月流量</string>
     <string name="usage_period">本期流量</string>
     <string name="usage_period_from">自 %1$d月%2$d日 起</string>
     <string name="usage_billing_day">结算日</string>

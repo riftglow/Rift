@@ -17,8 +17,8 @@ import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.widget.UsageChartView
 
 /**
- * 用量统计页（2026-11-12，0.2.21）：今日 / 本期（可设结算日）/
- * 最近 30 天柱状图 / 各节点累计流量。抽屉第二组（工具组）。
+ * 用量统计页（2026-11-12，0.2.21）：今日 / 本月（B1，自然月）/
+ * 本期（可设结算日）/ 最近 30 天柱状图 / 各节点累计流量。抽屉第二组（工具组）。
  *
  * 每节点流量取库里的累计 tx/rx：0.2.21 起链式只记链本身一次，
  * 但 0.2.21 之前已记下的三倍数还在库里，不会自动清掉——
@@ -27,6 +27,7 @@ import light.rift.widget.UsageChartView
 class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
     private lateinit var todayValue: TextView
+    private lateinit var monthValue: TextView
     private lateinit var periodValue: TextView
     private lateinit var periodSub: TextView
     private lateinit var billingValue: TextView
@@ -39,6 +40,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         toolbar.setTitle(R.string.menu_usage)
 
         todayValue = view.findViewById(R.id.usage_today_value)
+        monthValue = view.findViewById(R.id.usage_month_value)
         periodValue = view.findViewById(R.id.usage_period_value)
         periodSub = view.findViewById(R.id.usage_period_sub)
         billingValue = view.findViewById(R.id.usage_billing_value)
@@ -64,6 +66,9 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
         val (todayTx, todayRx) = TrafficStatsStore.getToday()
         todayValue.text = trafficText(todayTx, todayRx)
+
+        val (monthTx, monthRx) = TrafficStatsStore.getThisMonth()
+        monthValue.text = trafficText(monthTx, monthRx)
 
         val billingDay = DataStore.trafficBillingDay
         val (periodTx, periodRx) = TrafficStatsStore.getThisPeriod(billingDay)

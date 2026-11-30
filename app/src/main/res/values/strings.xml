@@ -665,6 +665,7 @@
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">Usage</string>
     <string name="usage_today">Today</string>
+    <string name="usage_month">This month</string>
     <string name="usage_period">This period</string>
     <string name="usage_period_from">Since %1$d/%2$d</string>
     <string name="usage_billing_day">Billing day</string>

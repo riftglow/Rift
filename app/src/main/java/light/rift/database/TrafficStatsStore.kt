@@ -168,6 +168,22 @@ object TrafficStatsStore {
         return tx to rx
     }
 
+    /** 本月：自然月 1 日起（含）到今天；只读，不动本期。 */
+    fun getThisMonth(): Pair<Long, Long> {
+        val today = LocalDate.now()
+        var tx = 0L
+        var rx = 0L
+        synchronized(lock) {
+            val map = loadLocked()
+            var d = today.withDayOfMonth(1)
+            while (!d.isAfter(today)) {
+                map[d.format(dateFmt)]?.let { tx += it.tx; rx += it.rx }
+                d = d.plusDays(1)
+            }
+        }
+        return tx to rx
+    }
+
     /** 最近 30 天（含今天），按日期升序；没有记录的天为 0。 */
     fun getLast30Days(): List<Pair<String, Long>> {
         val today = LocalDate.now()

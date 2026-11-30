@@ -384,9 +384,11 @@ class AppManagerActivity : ThemedActivity() {
     private fun selectProxyApp() {
         // A1：自动选择改成预设分组多选——勾哪些分组就套哪些包名，
         // 全勾“全部常用”等于以前的一键全套。未勾任何分组时什么都不做。
+        // 注意：AlertDialog 有 message 时不显示列表（AlertController.setupContent
+        // 只在无 message 时才把 ListView 接进布局），所以说明不能放 setMessage；
+        // “将清除当前选择”的确认改在点“是”后、已有选择时再弹一次。
         val checked = BooleanArray(proxyPresets.size)
         RiftAlertDialogBuilder(this).setTitle(R.string.auto_select_proxy_apps)
-            .setMessage(R.string.auto_select_proxy_apps_message)
             .setMultiChoiceItems(
                 proxyPresets.map { getString(it.first) }.toTypedArray(),
                 checked
@@ -398,7 +400,21 @@ class AppManagerActivity : ThemedActivity() {
                     val packages = proxyPresets.filterIndexed { index, _ -> checked[index] }
                         .flatMap { packagesFromAsset(it.second) }.toSet()
                     if (packages.isEmpty()) return@setPositiveButton
-                    applyAutoSelection(packages)
+                    if (proxiedUids.size() > 0) {
+                        RiftAlertDialogBuilder(this).setTitle(R.string.confirm)
+                            .setMessage(R.string.auto_select_proxy_apps_message)
+                            .setPositiveButton(R.string.yes) { _, _ ->
+                                try {
+                                    applyAutoSelection(packages)
+                                } catch (e: Exception) {
+                                    Logs.e(e)
+                                }
+                            }
+                            .setNegativeButton(R.string.no, null)
+                            .show()
+                    } else {
+                        applyAutoSelection(packages)
+                    }
                 } catch (e: Exception) {
                     Logs.e(e)
                 }

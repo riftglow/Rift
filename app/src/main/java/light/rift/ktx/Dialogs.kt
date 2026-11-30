@@ -2,6 +2,7 @@ package light.rift.ktx
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import light.rift.R
@@ -19,8 +20,18 @@ fun Fragment.alert(text: String) = requireContext().alert(text)
 /** Shows the dialog unless its host activity is already finishing or gone. */
 fun AlertDialog.tryToShow() {
     try {
-        val host = context as Activity
-        if (!host.isFinishing) show()
+        // The builder wraps the activity in a ContextThemeWrapper, so
+        // `context as Activity` always throws and the dialog never shows
+        // (-93: AssetsActivity "takes effect" dialog silently missing x3).
+        // Walk up the wrapper chain to find the host activity.
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) {
+                if (!ctx.isFinishing) show()
+                return
+            }
+            ctx = ctx.baseContext
+        }
     } catch (e: Exception) {
         Logs.e(e)
     }

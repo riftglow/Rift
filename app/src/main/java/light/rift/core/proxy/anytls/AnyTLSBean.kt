@@ -12,6 +12,10 @@ class AnyTLSBean : AbstractBean() {
     var alpn: String = ""
     var certificates: String = ""
     var utlsFingerprint: String = ""
+    // mTLS 客户端证书/私钥（B3，sing-box 1.13+ 原生字段 client_certificate /
+    // client_key）：PEM 内容，与 certificates 同一先例；只存内容，不存路径。
+    var clientCertificate: String = ""
+    var clientKey: String = ""
     var allowInsecure: Boolean = false
     // In sing-box, this seemed can be used with REALITY.
     // But even mihomo appended many options, it still not provide REALITY.
@@ -32,6 +36,8 @@ class AnyTLSBean : AbstractBean() {
         if (alpn == null) alpn = ""
         if (certificates == null) certificates = ""
         if (utlsFingerprint == null) utlsFingerprint = ""
+        if (clientCertificate == null) clientCertificate = ""
+        if (clientKey == null) clientKey = ""
         if (allowInsecure == null) allowInsecure = false
         if (echConfig == null) echConfig = ""
         if (idleSessionCheckInterval == null) idleSessionCheckInterval = 0
@@ -40,7 +46,7 @@ class AnyTLSBean : AbstractBean() {
     }
 
     override fun serialize(output: ByteBufferOutput) {
-        output.writeInt(1)
+        output.writeInt(2)
         super.serialize(output)
         output.writeString(password)
         output.writeString(sni)
@@ -52,6 +58,8 @@ class AnyTLSBean : AbstractBean() {
         output.writeInt(idleSessionCheckInterval!!)
         output.writeInt(idleSessionTimeout!!)
         output.writeInt(minIdleSession!!)
+        output.writeString(clientCertificate)
+        output.writeString(clientKey)
     }
 
     override fun deserialize(input: ByteBufferInput) {
@@ -72,6 +80,13 @@ class AnyTLSBean : AbstractBean() {
             idleSessionCheckInterval = 0
             idleSessionTimeout = 0
             minIdleSession = 0
+        }
+        if (version >= 2) {
+            clientCertificate = input.readString()
+            clientKey = input.readString()
+        } else {
+            clientCertificate = ""
+            clientKey = ""
         }
     }
 

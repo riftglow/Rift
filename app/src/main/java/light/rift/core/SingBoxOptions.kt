@@ -1894,6 +1894,11 @@ class SingBoxOptions {
 
         var certificate_path: String? = null
 
+        // mTLS 客户端证书/私钥（B3，sing-box 1.13+ 原生字段）：PEM 内容。
+        var client_certificate: String? = null
+
+        var client_key: String? = null
+
         var ech: OutboundECHOptions? = null
 
         var utls: OutboundUTLSOptions? = null

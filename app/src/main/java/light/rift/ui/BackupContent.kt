@@ -174,7 +174,10 @@ object BackupContent {
                 bean.customJSON = ""
             }
             is ShadowTLSBean -> bean.password = ""
-            is AnyTLSBean -> bean.password = ""
+            is AnyTLSBean -> {
+                bean.password = ""
+                bean.clientKey = ""
+            }
             is SnellBean -> {
                 bean.psk = ""
                 bean.userKey = ""

@@ -26,6 +26,8 @@ class AnyTLSSettingsActivity : ProfileSettingsActivity<AnyTLSBean>() {
     private val sni = bind(Type.Text, "sni")
     private val alpn = bind(Type.Text, "alpn")
     private val certificates = bind(Type.Text, "certificates")
+    private val clientCertificate = bind(Type.Text, "clientCertificate")
+    private val clientKey = bind(Type.Text, "clientKey")
     private val allowInsecure = bind(Type.Bool, "allowInsecure")
     private val utlsFingerprint = bind(Type.Text, "utlsFingerprint")
 
@@ -49,5 +51,6 @@ class AnyTLSSettingsActivity : ProfileSettingsActivity<AnyTLSBean>() {
         pref<EditTextPreference>(Key.SERVER_PORT)
             .setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
         pref<EditTextPreference>("password").summaryProvider = PasswordSummaryProvider
+        pref<EditTextPreference>("clientKey").summaryProvider = PasswordSummaryProvider
     }
 }

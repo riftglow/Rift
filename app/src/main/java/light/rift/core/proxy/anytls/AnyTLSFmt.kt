@@ -36,6 +36,14 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
             bean.certificates.blankAsNull()?.let {
                 certificate = it
             }
+            // mTLS（B3）：核心要求证书与私钥成对出现，只给一个会拒绝启动，
+            // 所以两个都填了才下发，缺一个当没配。
+            val clientCertificate = bean.clientCertificate.blankAsNull()
+            val clientKey = bean.clientKey.blankAsNull()
+            if (clientCertificate != null && clientKey != null) {
+                client_certificate = clientCertificate
+                client_key = clientKey
+            }
             bean.utlsFingerprint.blankAsNull()?.let {
                 utls = SingBoxOptions.OutboundUTLSOptions().apply {
                     enabled = true

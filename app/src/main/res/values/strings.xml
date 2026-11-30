@@ -587,6 +587,11 @@
     <string name="auto_select_proxy_apps">Auto select proxy apps</string>
     <string name="auto_select_proxy_apps_message">Auto select proxy apps, this will clear your
         current selection.</string>
+    <string name="proxy_preset_all">All common apps</string>
+    <string name="proxy_preset_social">Social</string>
+    <string name="proxy_preset_browser">Browsers</string>
+    <string name="proxy_preset_video">Video</string>
+    <string name="proxy_preset_music">Music</string>
     <string name="ech_config">ECH Config</string>
     <string name="http_upgrade_host">HTTPUpgrade Host</string>
     <string name="http_upgrade_path">HTTPUpgrade Path</string>

@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.text.TextUtils
 import android.util.SparseBooleanArray
 import android.view.KeyEvent
 import android.view.Menu
@@ -383,11 +382,23 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     private fun selectProxyApp() {
-        RiftAlertDialogBuilder(this).setTitle(R.string.confirm)
+        // A1：自动选择改成预设分组多选——勾哪些分组就套哪些包名，
+        // 全勾“全部常用”等于以前的一键全套。未勾任何分组时什么都不做。
+        val checked = BooleanArray(proxyPresets.size)
+        RiftAlertDialogBuilder(this).setTitle(R.string.auto_select_proxy_apps)
             .setMessage(R.string.auto_select_proxy_apps_message)
+            .setMultiChoiceItems(
+                proxyPresets.map { getString(it.first) }.toTypedArray(),
+                checked
+            ) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
             .setPositiveButton(R.string.yes) { _, _ ->
                 try {
-                    applyAutoSelection()
+                    val packages = proxyPresets.filterIndexed { index, _ -> checked[index] }
+                        .flatMap { packagesFromAsset(it.second) }.toSet()
+                    if (packages.isEmpty()) return@setPositiveButton
+                    applyAutoSelection(packages)
                 } catch (e: Exception) {
                     Logs.e(e)
                 }
@@ -396,16 +407,33 @@ class AppManagerActivity : ThemedActivity() {
             .show()
     }
 
+    /** Preset groups for one-tap selection: (title, asset file). */
+    private val proxyPresets = listOf(
+        R.string.proxy_preset_all to "proxy_packagename.txt",
+        R.string.proxy_preset_social to "proxy_preset_social.txt",
+        R.string.proxy_preset_browser to "proxy_preset_browser.txt",
+        R.string.proxy_preset_video to "proxy_preset_video.txt",
+        R.string.proxy_preset_music to "proxy_preset_music.txt",
+    )
+
+    private fun packagesFromAsset(assetName: String): List<String> {
+        return try {
+            NGUtil.readTextFromAssets(app, assetName).split("\n")
+                .map { it.trim() }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /**
-     * Picks the apps that need the proxy from the bundled list (plus uid 1000,
+     * Picks the apps that need the proxy from the given package list (plus uid 1000,
      * the system uid): in proxy mode those apps are selected, in bypass mode
      * every other app is selected instead.
      */
-    private fun applyAutoSelection() {
+    private fun applyAutoSelection(needProxyAppsList: Collection<String>) {
         // M-9: 应用列表没加载出来（reload 抛错）时不要动已保存的选择，
         // 否则会把选择清空写回。
         if (apps.isEmpty()) return
-        val needProxyAppsList = getAutoProxyApps("")
         val bypass = DataStore.bypass
         proxiedUids.clear()
         for (app in installedAppMap) {
@@ -429,22 +457,6 @@ class AppManagerActivity : ThemedActivity() {
         refreshIndividual()
         apps = sortApps(apps)
         applyFilter()
-    }
-
-    private fun getAutoProxyApps(content: String): List<String> {
-        var list = listOf<String>()
-        try {
-            val proxyApps = if (TextUtils.isEmpty(content)) {
-                NGUtil.readTextFromAssets(app, "proxy_packagename.txt")
-            } else {
-                content
-            }
-            if (!TextUtils.isEmpty(proxyApps)) {
-                list = proxyApps.split("\n")
-            }
-        } catch (_: Exception) {
-        }
-        return list
     }
 
     override fun supportNavigateUpTo(upIntent: Intent) =

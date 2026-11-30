@@ -1,0 +1,11 @@
+com.spotify.music
+com.spotify.lite
+com.google.android.music
+com.vanced.android.apps.youtube.music
+app.rvx.android.apps.youtube.music
+com.metrolist.music
+au.com.shiftyjelly.pocketcasts
+de.danoeh.antennapod
+net.programmierecke.radiodroid2
+com.audials
+com.melodis.midomiMusicIdentifier.freemium

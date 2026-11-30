@@ -12,6 +12,8 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.delay
+import light.rift.PROXY_APPS_FILE
+import light.rift.PROXY_APP_PACKAGE_REGEX
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.bg.BaseService
@@ -38,6 +40,8 @@ import java.util.zip.InflaterInputStream
 // downloaded only when the user taps, verified before replacing, the
 // replaced file is kept as a versioned backup, and the new file takes
 // effect on the next connection — never silently, never automatically.
+// proxy-apps.txt (the per-app preset list) is updated on this page too,
+// from the same repo and branch, with the same manual-only rule.
 class AssetsActivity : ThemedActivity() {
 
     lateinit var adapter: AssetAdapter
@@ -79,6 +83,11 @@ class AssetsActivity : ThemedActivity() {
             ): Int {
                 val index = viewHolder.bindingAdapterPosition
                 if (index < assetNames.size) return 0
+                // The preset list is protected like the bundled rule-sets:
+                // deleting it would only force a re-download, and its
+                // fallback is the bundled asset, so there is no reason
+                // to let a swipe remove it (and its version sidecars).
+                if ((viewHolder as AssetHolder).file.name == PROXY_APPS_FILE) return 0
                 return super.getSwipeDirs(recyclerView, viewHolder)
             }
 
@@ -224,6 +233,9 @@ class AssetsActivity : ThemedActivity() {
                 }
             assets.clear()
             assetNames.forEach { assets.add(File(filesDir, it)) }
+            // The downloaded preset list sits with the rule-sets: same
+            // screen, same manual update, same version sidecars.
+            assets.add(File(filesDir, PROXY_APPS_FILE))
             if (files != null) assets.addAll(files)
 
             layout.refreshLayout.post {
@@ -349,7 +361,8 @@ class AssetsActivity : ThemedActivity() {
 
             val isSrs = file.name.endsWith(".srs") &&
                 (file.name.startsWith("geoip-") || file.name.startsWith("geosite-"))
-            binding.rulesUpdate.isInvisible = !isSrs
+            val isProxyApps = file.name == PROXY_APPS_FILE
+            binding.rulesUpdate.isInvisible = !(isSrs || isProxyApps)
             binding.rulesUpdate.setOnClickListener {
                 updating.incrementAndGet()
                 layout.refreshLayout.isEnabled = false
@@ -357,14 +370,18 @@ class AssetsActivity : ThemedActivity() {
                 binding.rulesUpdate.isInvisible = true
                 runOnDefaultDispatcher {
                     runCatching {
-                        updateSrsFile(file, versionFile)
+                        if (isProxyApps) updateProxyAppsFile(file, versionFile)
+                        else updateSrsFile(file, versionFile)
                     }.onSuccess { newVersion ->
                         onMainDispatcher {
                             if (newVersion == null) {
                                 snackbar(R.string.route_asset_no_update).show()
-                            } else {
+                            } else if (!isProxyApps) {
                                 showTakesEffectDialog()
                             }
+                            // proxy-apps.txt: the reloaded row shows the new
+                            // date, and presets are read at the next
+                            // auto-select — there is nothing to reconnect for.
                         }
                     }.onFailure {
                         onMainDispatcher {
@@ -767,6 +784,107 @@ class AssetsActivity : ThemedActivity() {
         }
     }
 
+    // Validates a downloaded proxy-apps.txt: non-empty, every line a
+    // package name, sane count, no duplicates. Same failure-visibility
+    // principle as verifySrsFile: a bad download throws before the
+    // stored copy is touched. The count band is deliberately looser
+    // than the repo-side gate ([400, 600]) so legitimate upstream
+    // growth does not brick updates on the phone.
+    private fun verifyProxyAppsFile(tmp: File) {
+        if (!tmp.isFile || tmp.length() == 0L) {
+            error("Downloaded preset list is empty: ${tmp.name}")
+        }
+        if (tmp.length() > 1024 * 1024) {
+            error("Downloaded preset list is unexpectedly large: ${tmp.name}")
+        }
+        val lines = tmp.readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) {
+            error("Downloaded preset list is empty: ${tmp.name}")
+        }
+        val bad = lines.firstOrNull { !PROXY_APP_PACKAGE_REGEX.matches(it) }
+        if (bad != null) {
+            error("Downloaded preset list has an invalid line: $bad")
+        }
+        if (lines.size != lines.toSet().size) {
+            error("Downloaded preset list has duplicate entries")
+        }
+        if (lines.size !in 100..2000) {
+            error("Downloaded preset list has an unexpected size: ${lines.size} entries")
+        }
+    }
+
+    // Downloads proxy-apps.txt (the per-app preset master list) and, only
+    // after validation, replaces the stored copy. Same manual-only path
+    // as the .srs update: same screen, same rift-rules "srs" branch,
+    // same via-proxy HTTP client, same "<date> <sha>" version sidecar
+    // and checked sidecar. Returns the new version string, or null when
+    // already on the latest branch commit. Any failure throws before the
+    // stored file is touched. No versioned backup: the APK-bundled
+    // proxy_packagename.txt is always the fallback, so a bad download
+    // can never strand the user without a preset list.
+    private suspend fun updateProxyAppsFile(file: File, versionFile: File): String? {
+        val fileName = file.name
+        val localVersion = if (versionFile.isFile) {
+            try { versionFile.readText().trim() } catch (_: Throwable) { "" }
+        } else {
+            ""
+        }
+        val localSha = versionSha(localVersion)
+
+        val branchSha = branchHeadSha(riftRulesProvider.geositeRepo, riftRulesProvider.branch)
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha) {
+            val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
+            try {
+                writeTextAtomic(checkedFile, "${todayString()} $branchSha")
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+
+        val client = newHttpClient()
+        try {
+            val response = client.newRequest().apply {
+                setURL("https://raw.githubusercontent.com/${riftRulesProvider.geositeRepo}/${riftRulesProvider.branch}/$fileName")
+            }.execute()
+
+            val tmpFile = File(file.parentFile, file.name + ".tmp")
+            tmpFile.parentFile?.mkdirs()
+            // Same checked-download shape as updateSrsFile: Content-Length
+            // compared with bytes written, then validation; any failure
+            // deletes the tmp file and leaves the stored copy untouched.
+            try {
+                response.writeTo(tmpFile.canonicalPath)
+                val expected = try {
+                    Util.getStringBox(response.getHeader("Content-Length"))
+                        ?.toLongOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (expected != null && expected >= 0 && tmpFile.length() != expected) {
+                    error("Downloaded preset list size mismatch: expected $expected bytes, got ${tmpFile.length()}")
+                }
+                verifyProxyAppsFile(tmpFile)
+            } catch (e: Throwable) {
+                tmpFile.delete()
+                throw e
+            }
+
+            replaceSrsFile(tmpFile, file)
+
+            // No "downloaded" marker here: that marker is only read by
+            // libcore's extractSRSAsset for rule-sets, and nothing reads
+            // it for the preset list. Date + sha is the whole version.
+            if (branchSha != "unknown") {
+                val newVersion = "${todayString()} $branchSha"
+                writeTextAtomic(versionFile, newVersion)
+                return newVersion
+            }
+            return "${todayString()} $branchSha"
+        } finally {
+            client.close()
+        }
+    }
+
     private fun showRollbackDialog(file: File, versionFile: File, backups: List<File>) {
         val labels = backups.map { backupDisplayName(it, file) }.toTypedArray()
         RiftAlertDialogBuilder(this)
@@ -856,6 +974,9 @@ class AssetsActivity : ThemedActivity() {
             val filesDir = getExternalFilesDir(null) ?: filesDir
             val targets = LinkedHashSet<File>()
             assetNames.forEach { targets.add(File(filesDir, it)) }
+            // The preset list updates with the rule-sets, from the same
+            // repo and branch, through the same manual-only path.
+            targets.add(File(filesDir, PROXY_APPS_FILE))
             try {
                 val rules = RiftDatabase.rulesDao.allRules()
                 for (rule in rules) {
@@ -884,13 +1005,22 @@ class AssetsActivity : ThemedActivity() {
 
             val failed = ArrayList<String>()
             var updated = 0
+            var proxyAppsUpdated = 0
             for (target in targets) {
                 val versionFile = File(
                     target.parentFile,
                     "${target.nameWithoutExtension}.version.txt"
                 )
                 try {
-                    if (updateSrsFile(target, versionFile) != null) updated++
+                    val newVersion = if (target.name == PROXY_APPS_FILE) {
+                        updateProxyAppsFile(target, versionFile)
+                    } else {
+                        updateSrsFile(target, versionFile)
+                    }
+                    if (newVersion != null) {
+                        updated++
+                        if (target.name == PROXY_APPS_FILE) proxyAppsUpdated++
+                    }
                 } catch (e: Throwable) {
                     failed.add(target.name)
                     Logs.e(e)
@@ -909,7 +1039,13 @@ class AssetsActivity : ThemedActivity() {
                         if (failed.isNotEmpty()) {
                             snackbar(getString(R.string.route_update_partial, failed.joinToString(", "))).show()
                         }
-                        showTakesEffectDialog()
+                        // The reconnect dialog is about rule-sets taking
+                        // effect on connections; a proxy-apps-only update
+                        // has nothing to reconnect for (presets are read
+                        // at the next auto-select).
+                        if (updated > proxyAppsUpdated) {
+                            showTakesEffectDialog()
+                        }
                     }
                     else -> {
                         snackbar(R.string.route_asset_no_update).show()

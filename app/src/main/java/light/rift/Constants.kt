@@ -2,6 +2,15 @@ package light.rift
 
 const val CONNECTION_TEST_URL = "http://cp.cloudflare.com/"
 
+// Per-app preset master list, downloaded from rift-rules (srs branch) and
+// shared by the Assets screen (download) and the per-app page (auto-select).
+// The APK-bundled proxy_packagename.txt stays the fallback.
+const val PROXY_APPS_FILE = "proxy-apps.txt"
+
+// Android package names: dot-separated segments; the platform package
+// itself is the single segment "android", so one segment is allowed.
+val PROXY_APP_PACKAGE_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*$")
+
 object Key {
 
     const val DB_PUBLIC = "configuration.db"

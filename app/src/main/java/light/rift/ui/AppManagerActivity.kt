@@ -27,6 +27,8 @@ import light.rift.ktx.RiftAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
 import light.rift.BuildConfig
+import light.rift.PROXY_APPS_FILE
+import light.rift.PROXY_APP_PACKAGE_REGEX
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.database.DataStore
@@ -45,6 +47,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import light.rift.core.utils.NGUtil
 import kotlin.coroutines.coroutineContext
+import java.io.File
 
 class AppManagerActivity : ThemedActivity() {
     companion object {
@@ -420,11 +423,39 @@ class AppManagerActivity : ThemedActivity() {
     )
 
     private fun packagesFromAsset(assetName: String): List<String> {
+        // The "all" preset prefers the downloaded proxy-apps.txt (Assets
+        // screen, manual update); the bundled asset is the fallback when
+        // there is no download or it fails validation. Category presets
+        // stay APK assets. The downloaded list only ever feeds this
+        // auto-select, which is additive-only (-89) — it never applies
+        // anything to the user's per-app settings on its own.
+        if (assetName == "proxy_packagename.txt") {
+            loadDownloadedMasterPreset()?.let { return it }
+        }
         return try {
             NGUtil.readTextFromAssets(app, assetName).split("\n")
                 .map { it.trim() }.filter { it.isNotEmpty() }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    // Downloaded master preset, or null when absent/invalid (caller falls
+    // back to the bundled asset). Validated the same way the Assets screen
+    // validates a download; a bad stored file is never used.
+    private fun loadDownloadedMasterPreset(): List<String>? {
+        return try {
+            val dir = getExternalFilesDir(null) ?: filesDir
+            val file = File(dir, PROXY_APPS_FILE)
+            if (!file.isFile || file.length() == 0L || file.length() > 1024 * 1024) return null
+            val lines = file.readLines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty() || lines.size !in 100..2000) return null
+            if (lines.size != lines.toSet().size) return null
+            if (lines.any { !PROXY_APP_PACKAGE_REGEX.matches(it) }) return null
+            lines
+        } catch (e: Exception) {
+            Logs.e(e)
+            null
         }
     }
 

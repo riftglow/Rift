@@ -162,6 +162,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (nodeId == DataStore.selectedProxy) cachedExitCountry else null
 
     fun getCurrentGroupFragment(): GroupFragment? {
+        // -94: exit-IP fetch can finish before this fragment is attached;
+        // getChildFragmentManager() then throws (caught, but logs an error).
+        if (!isAdded) return null
         return try {
             childFragmentManager.findFragmentByTag("f" + DataStore.selectedGroup) as GroupFragment?
         } catch (e: Exception) {

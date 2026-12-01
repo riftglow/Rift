@@ -19,6 +19,7 @@ import light.rift.widget.UsageChartView
 /**
  * 用量统计页（2026-11-12，0.2.21）：今日 / 本月（B1，自然月）/
  * 本期（可设结算日）/ 最近 30 天柱状图 / 各节点累计流量。抽屉第二组（工具组）。
+ * 结算日=1 时本月卡隐藏（与本期重复，2026-12-01 用户让我定）。
  *
  * 每节点流量取库里的累计 tx/rx：0.2.21 起链式只记链本身一次，
  * 但 0.2.21 之前已记下的三倍数还在库里，不会自动清掉——
@@ -27,6 +28,7 @@ import light.rift.widget.UsageChartView
 class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
     private lateinit var todayValue: TextView
+    private lateinit var monthCard: View
     private lateinit var monthValue: TextView
     private lateinit var periodValue: TextView
     private lateinit var periodSub: TextView
@@ -40,6 +42,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         toolbar.setTitle(R.string.menu_usage)
 
         todayValue = view.findViewById(R.id.usage_today_value)
+        monthCard = view.findViewById(R.id.usage_month_card)
         monthValue = view.findViewById(R.id.usage_month_value)
         periodValue = view.findViewById(R.id.usage_period_value)
         periodSub = view.findViewById(R.id.usage_period_sub)
@@ -67,10 +70,12 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         val (todayTx, todayRx) = TrafficStatsStore.getToday()
         todayValue.text = trafficText(todayTx, todayRx)
 
+        val billingDay = DataStore.trafficBillingDay
+        // 结算日=1 时本月与本期是同一区间、数字完全相同，本月卡隐藏，免得两张重复卡。
+        monthCard.visibility = if (billingDay == 1) View.GONE else View.VISIBLE
         val (monthTx, monthRx) = TrafficStatsStore.getThisMonth()
         monthValue.text = trafficText(monthTx, monthRx)
 
-        val billingDay = DataStore.trafficBillingDay
         val (periodTx, periodRx) = TrafficStatsStore.getThisPeriod(billingDay)
         periodValue.text = trafficText(periodTx, periodRx)
         val start = TrafficStatsStore.periodStart(billingDay)

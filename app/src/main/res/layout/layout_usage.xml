@@ -52,8 +52,10 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 本月流量：自然月 1 日起（B1，只读卡片，不动本期）。 -->
+            <!-- 本月流量：自然月 1 日起（B1，只读卡片，不动本期）。
+                 结算日=1 时本月与本期数字完全相同，本月卡隐藏（UsageFragment.refresh）。 -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/usage_month_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"

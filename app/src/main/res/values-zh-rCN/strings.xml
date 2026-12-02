@@ -575,6 +575,10 @@
     <string name="use_selector">启用 selector （免重载切换节点）</string>
     <string name="front_proxy">前置代理</string>
     <string name="front_proxy_none">无</string>
+    <string name="set_dns">设置 DNS</string>
+    <string name="node_dns_hint">留空恢复默认，下次连接生效</string>
+    <string name="node_dns_input_hint">DNS 服务器，如 7.7.7.7</string>
+    <string name="node_dns_invalid">DNS 服务器格式不正确</string>
     <string name="landing_proxy">落地代理</string>
     <string name="protocol_version">协议版本</string>
     <string name="share_subscription">分享订阅</string>

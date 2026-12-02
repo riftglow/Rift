@@ -128,9 +128,19 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+/**
+ * Migration 11 -> 12: add dnsServer (per-node DNS). Plain ADD COLUMN with
+ * DEFAULT '': existing rows get "" (follow global DNS).
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `proxy_entities` ADD COLUMN `dnsServer` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class],
-    version = 11,
+    version = 12,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -160,7 +170,7 @@ abstract class RiftDatabase : RoomDatabase() {
                 RiftApp.application, RiftDatabase::class.java, Key.DB_PROFILE
             )
 //                .addMigrations(*RiftDatabase_Migrations.build())
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .allowMainThreadQueries()
                 .enableMultiInstanceInvalidation()

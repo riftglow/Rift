@@ -15,6 +15,9 @@
         android:id="@+id/action_item_edit"
         android:title="@string/edit" />
     <item
+        android:id="@+id/action_item_set_dns"
+        android:title="@string/set_dns" />
+    <item
         android:id="@+id/action_item_share"
         android:title="@string/share" />
     <item

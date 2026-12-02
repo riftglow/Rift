@@ -620,6 +620,10 @@
     <string name="use_selector">Use selector</string>
     <string name="front_proxy">Front proxy</string>
     <string name="front_proxy_none">None</string>
+    <string name="set_dns">Set DNS</string>
+    <string name="node_dns_hint">Leave empty to restore the default; takes effect on next connection</string>
+    <string name="node_dns_input_hint">DNS server, e.g. 7.7.7.7</string>
+    <string name="node_dns_invalid">Invalid DNS server address</string>
     <string name="landing_proxy">Landing Proxy</string>
     <string name="action_shadowtls" translatable="false">ShadowTLS</string>
     <string name="protocol_version">Protocol Version</string>

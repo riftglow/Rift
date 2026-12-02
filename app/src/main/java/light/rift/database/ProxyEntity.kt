@@ -52,6 +52,12 @@ data class ProxyEntity(
     // 指向不存在 / 自指 / 互指的节点时构建期直接报错，不下发坏配置。
     // 只有这一列参与前置，bean 字段不动（putBean 不碰它，订阅更新保留）。
     var frontProxyId: Long = 0L,
+    // 按节点设 DNS：解析该节点服务器域名用的 DNS 服务器，空 = 跟随全局。
+    // 出站经 domain_resolver 走 dns-node-<id> 服务器条目（ConfigBuilder 下发）；
+    // 只有这一列参与，bean 字段不动（putBean 不碰它，订阅更新保留）。
+    // 注意：备份不带这一列（Parcel 序列化 serializeToBuffer 只含 bean 与
+    // 既有标量，frontProxyId 同理；备份改造另议，不在这里顺手做）。
+    var dnsServer: String = "",
     var uuid: String = "",
     var error: String? = null,
     var socksBean: SOCKSBean? = null,
@@ -479,6 +485,11 @@ data class ProxyEntity(
         // （流量回写、自动轮次、订阅更新）会被整实体写回盖掉。
         @Query("UPDATE proxy_entities SET frontProxyId = :frontId WHERE id = :id")
         fun updateFrontProxy(id: Long, frontId: Long): Int
+
+        // 只写按节点 DNS（2026-12-02）：长按菜单“设置 DNS”改 dnsServer 时
+        // 用这个，不用整实体 @Update——同 updateFrontProxy 的理由。
+        @Query("UPDATE proxy_entities SET dnsServer = :server WHERE id = :id")
+        fun updateDnsServer(id: Long, server: String): Int
 
         // 只写测速结果（-79 B-I5）：自动轮次写回 status/ping/error 时用
         // 这个，不用整实体 @Update——读-改-写之间别的写入者（流量回写、

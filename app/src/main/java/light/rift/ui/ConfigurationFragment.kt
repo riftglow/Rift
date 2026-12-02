@@ -4,12 +4,14 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.format.Formatter
@@ -20,6 +22,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -78,6 +81,7 @@ import light.rift.ktx.dp2px
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.getColour
 import light.rift.ktx.isIpAddress
+import light.rift.ktx.isValidDnsServerAddress
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
@@ -3150,6 +3154,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     popup.menu.removeItem(R.id.action_item_share)
                     popup.menu.removeItem(R.id.action_item_qr)
                 }
+                // 按节点设 DNS：链式行不是单个出站，没有可设的节点，
+                // 各成员节点自己设。
+                if (proxyEntity.type == ProxyEntity.TYPE_CHAIN) {
+                    popup.menu.removeItem(R.id.action_item_set_dns)
+                }
                 // 主备组（2026-11-17，PRE -22）：组内多于 1 个节点、且不是当前主节点时，
                 // 显示“设为本组主节点”。holder 与 adapter 是平级（都在 GroupFragment 内），
                 // 列表要走 adapter?.configurationIdList，不能直接用（-22 #9 编译错的教训）。
@@ -3177,6 +3186,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             }
                         }
                         R.id.action_item_edit -> editProfile(proxyEntity)
+                        R.id.action_item_set_dns -> showSetDnsDialog(proxyEntity)
                         R.id.action_item_share -> showShare(anchor, proxyEntity)
                         R.id.action_item_qr -> showQrCode(proxyEntity)
                         R.id.action_item_delete -> deleteProfile(proxyEntity)
@@ -3184,6 +3194,48 @@ class ConfigurationFragment @JvmOverloads constructor(
                     true
                 }
                 popup.show()
+            }
+
+            /** ⋮ 菜单“设置 DNS”：给这个节点单独指定解析它服务器域名用的
+             * DNS 服务器；留空恢复默认（跟随全局），下次连接生效。
+             * 不自动重载、不自动重连——配置在下次连接时才重建。 */
+            private fun showSetDnsDialog(proxyEntity: ProxyEntity) {
+                val context = requireContext()
+                val input = EditText(context).apply {
+                    hint = getString(R.string.node_dns_input_hint)
+                    setText(proxyEntity.dnsServer)
+                    setSelection(text.length)
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                }
+                val hintView = TextView(context).apply {
+                    text = getString(R.string.node_dns_hint)
+                }
+                val container = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp2px(24), dp2px(4), dp2px(24), dp2px(4))
+                    addView(hintView)
+                    addView(input)
+                }
+                val dialog = RiftAlertDialogBuilder(context)
+                    .setTitle(R.string.set_dns)
+                    .setView(container)
+                    .setPositiveButton(R.string.confirm) { _, _ -> }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create()
+                dialog.show()
+                // 非法输入不关对话框：AlertDialog 的确定按钮默认一点就关，
+                // 这里接管点击事件，校验通过才写库关框。
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                    val value = input.text.toString().trim()
+                    if (value.isNotEmpty() && !isValidDnsServerAddress(value)) {
+                        Toast.makeText(context, R.string.node_dns_invalid, Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    runOnDefaultDispatcher {
+                        RiftDatabase.proxyDao.updateDnsServer(proxyEntity.id, value)
+                    }
+                    dialog.dismiss()
+                }
             }
 
             /** ⋮ 菜单“编辑”：原来卡上编辑按钮的逻辑。 */

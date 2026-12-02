@@ -32,6 +32,59 @@ fun String.isIpAddressV6(): Boolean {
     return NGUtil.isIpv6Address(this)
 }
 
+// 按节点设 DNS（2026-12-02）：校验用户在“设置 DNS”里填的服务器地址。
+// 接受的与 ConfigBuilder.buildDnsServer 能下发的同一语言：裸 IP
+// （v4/v6，可带 :port；v6 带端口用 [::1]:port）、或带 scheme 的地址
+// （udp/tcp/tls/quic/https/http/h3，host 为 IP 或带点域名，可带端口与
+// path）。裸主机名只接受带点的（dns.google 行，hello 不行）；
+// "local"/"hosts" 与空串不在此列（空串由调用方当“清除”处理）。
+// buildDnsServer 本身对非法 host 几乎不拦（只拦空 host 与坏端口），
+// 所以对话框必须用这一关先拦住，否则坏值进库后下次连接时才暴露。
+fun isValidDnsServerAddress(value: String): Boolean {
+    val v = value.trim()
+    if (v.isEmpty() || v.any { it.isWhitespace() }) return false
+    if (v.isIpAddress()) return true
+    // scheme://authority[/path]
+    if ("://" in v) {
+        val scheme = v.substringBefore("://").lowercase()
+        if (scheme !in setOf("udp", "tcp", "tls", "quic", "https", "http", "h3")) return false
+        val uri = runCatching { java.net.URI(v) }.getOrNull() ?: return false
+        val host = uri.host ?: return false
+        if (uri.port != -1 && uri.port !in 1..65535) return false
+        return isValidDnsHost(host)
+    }
+    // [v6] 或 [v6]:port
+    if (v.startsWith("[")) {
+        val host = v.substringAfter("[").substringBefore("]", "")
+        if (host.isEmpty() || !NGUtil.isIpv6Address(host)) return false
+        val rest = v.substringAfter("]", "")
+        if (rest.isEmpty()) return true
+        if (!rest.startsWith(":")) return false
+        val port = rest.removePrefix(":").toIntOrNull() ?: return false
+        return port in 1..65535
+    }
+    // host:port（单冒号，host 为 IPv4）或带点裸主机名
+    if (v.count { it == ':' } == 1) {
+        val host = v.substringBefore(":")
+        val port = v.substringAfter(":").toIntOrNull() ?: return false
+        return NGUtil.isIpv4Address(host) && port in 1..65535
+    }
+    if (v.contains(':')) return false // 多冒号又不是合法 IP（上面已筛过）
+    return isValidDnsHost(v)
+}
+
+private fun isValidDnsHost(host: String): Boolean {
+    if (host.isEmpty() || host.startsWith(".") || host.endsWith(".") ||
+        host.startsWith("-") || host.endsWith("-")
+    ) return false
+    if (host.isIpAddress()) return true
+    if (!host.contains('.')) return false
+    return host.split('.').all { label ->
+        label.isNotEmpty() && label.all { it.isLetterOrDigit() || it == '-' } &&
+            !label.startsWith('-') && !label.endsWith('-')
+    }
+}
+
 // [2001:4860:4860::8888] -> 2001:4860:4860::8888
 fun String.unwrapIPV6Host(): String {
     if (startsWith("[") && endsWith("]")) {

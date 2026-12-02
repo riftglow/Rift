@@ -548,6 +548,33 @@ fun buildConfig(
             _hack_config_map["default_domain_resolver"] = mapOf("server" to "dns-direct")
         }
 
+        // 按节点设 DNS：先给配了 dnsServer 的节点各建一条专用 DNS 服务器
+        // （tag dns-node-<id>，直连解析、hostname 型地址用 dns-local 解，
+        // 与 dns-direct 同路子）。domain_resolver.server 在核心里是 DNS
+        // 服务器 tag 引用（common/dialer/dialer.go NewDNSQueryOptions
+        // 按 tag 查表），裸 IP 直写会在启动时报 domain resolver not
+        // found，所以出站只写 tag，服务器条目在下面 dns.servers 里加。
+        // 非法值在这里滤掉（对话框已拦过，这是第二道关）：条目没建出来
+        // 的节点，出站也不注 resolver，不会留悬空引用把服务起挂。
+        // 测速实例 forTest 同样走这里——需要专属 DNS 才能解析的节点，
+        // 测速时也得用它，否则生产能连、测速却永远失败。
+        val nodeDnsServers = LinkedHashMap<Long, DNSServerOptions>()
+        RiftDatabase.proxyDao.getAll().forEach { entity ->
+            val address = entity.dnsServer.trim()
+            if (address.isEmpty()) return@forEach
+            try {
+                nodeDnsServers[entity.id] = buildDnsServer(
+                    address = address,
+                    tag = "dns-node-${entity.id}",
+                    detour = TAG_DIRECT,
+                    domainResolver = "dns-local",
+                    domainStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-direct"))
+                )
+            } catch (e: Exception) {
+                Logs.w("Node ${entity.displayName()} has invalid dnsServer '$address', ignoring: ${e.message}")
+            }
+        }
+
         // returns outbound tag
         fun buildChain(
             chainId: Long, entity: ProxyEntity
@@ -783,6 +810,24 @@ fun buildConfig(
                         // 切网/亮屏后节点长连接不易被误断；只对节点出站生效，
                         // 直连/绕过出站不动。探测间隔沿用核心默认 75 秒。
                         _hack_config_map["tcp_keep_alive"] = "45s"
+                    }
+
+                    // 按节点设 DNS：该节点配了 dnsServer 时，出站经
+                    // domain_resolver 走专用的 dns-node-<id> 服务器解析
+                    // 自己的服务器域名。只写 tag（见上面 nodeDnsServers
+                    // 的注释）；服务器条目没建出来的节点不注，不留悬空引用。
+                    // CustomSingBoxOption 同 Tier 2 的 detour 例外：JSON
+                    // type 在 DIALER_OUTBOUND_TYPES 里才注（该出站确有
+                    // DialerOptions）；其它 type 不注，自定义 JSON 里用户
+                    // 自己写 domain_resolver。
+                    if (nodeDnsServers.containsKey(proxyEntity.id)) {
+                        val nodeDnsType = (currentOutbound as? CustomSingBoxOption)
+                            ?.getBasicMap()?.get("type") as? String
+                        if (hasDialerOptions ||
+                            (nodeDnsType != null && nodeDnsType in DIALER_OUTBOUND_TYPES)
+                        ) {
+                            _hack_config_map["domain_resolver"] = "dns-node-${proxyEntity.id}"
+                        }
                     }
 
                     _hack_config_map["tag"] = tagOut
@@ -1111,6 +1156,10 @@ fun buildConfig(
                 )
             )
         }
+
+        // 按节点设 DNS 的服务器条目（见上面 nodeDnsServers）：未被任何
+        // 出站引用的条目是惰性的，只占一个 tag，不影响 DNS 规则与 final。
+        nodeDnsServers.values.forEach { dns?.servers?.add(it) }
 
         // 直连模式下 DNS 也走直连（dns-direct），否则 DNS 仍经代理
         // 解析，与“全部直连”不一致。

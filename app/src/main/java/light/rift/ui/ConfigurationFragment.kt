@@ -3231,6 +3231,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         Toast.makeText(context, R.string.node_dns_invalid, Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
+                    // 先同步内存里的值：对话框预填读的就是它，只写库不改它，
+                    // 再打开对话框还是旧值（-102 真机反馈）。
+                    proxyEntity.dnsServer = value
                     runOnDefaultDispatcher {
                         RiftDatabase.proxyDao.updateDnsServer(proxyEntity.id, value)
                     }

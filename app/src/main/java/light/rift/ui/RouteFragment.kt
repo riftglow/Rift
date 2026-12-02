@@ -587,6 +587,8 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 val spinner = rowSpinners[cat.id] ?: return
                 runOnDefaultDispatcher {
                     val profiles = ServiceMap.eligibleProfiles()
+                    val groupNames = RiftDatabase.groupDao.allGroups()
+                        .associate { it.id to it.displayName() }
                     onMainDispatcher {
                         if (profiles.isEmpty()) {
                             Toast.makeText(
@@ -595,7 +597,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             revertSpinner(cat, spinner)
                             return@onMainDispatcher
                         }
-                        val names = profiles.map { it.displayName() }.toTypedArray()
+                        // 节点名后挂分组：同名节点分属不同分组时才能分清，
+                        // 也一眼看出它是不是链式分组下面的。
+                        val names = profiles.map { profile ->
+                            val group = groupNames[profile.groupId]
+                            if (group.isNullOrBlank()) profile.displayName()
+                            else "${profile.displayName()}（$group）"
+                        }.toTypedArray()
                         val dialog = RiftAlertDialogBuilder(activity)
                             .setTitle(R.string.service_map_profile_pick)
                             .setItems(names) { _, which ->

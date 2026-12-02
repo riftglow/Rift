@@ -366,7 +366,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
         }
 
-        // 服务地图段（2026-12-02）：20 个全家桶各一行，下拉框选目标。
+        // 服务地图段（2026-12-02）：21 个全家桶各一行，下拉框选目标。
         // 目标分六档：未设置 / 代理 / 直连 / 拦截 / 分组… / 节点…；
         // 选分组…/节点…再弹一层选分组/节点。当前目标记在 targets 里，
         // 改完立即写库并刷新摘要；下载失败时 Toast 并把下拉框拨回原位。
@@ -384,6 +384,11 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             private var rowsBuilt = false
             // 程序化 setSelection / 换 adapter 时不触发选择逻辑。
             private var suppressSelection = false
+            // 程序化拨动的位置：setSelection 的回调在下一次 layout 才到，
+            // 那时 suppressSelection 早已复位，所以只靠它拦不住——这里按
+            // 分类记一笔，回调里对上号就吃掉（只吃一次）。没有这笔账，
+            // 取消节点选择器后的 revert 会立刻再把选择器弹回来，关不掉。
+            private val pendingSelection = HashMap<String, Int>()
 
             fun bind() {
                 if (!rowsBuilt) {
@@ -483,6 +488,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun refreshSpinner(cat: ServiceMap.Category, spinner: Spinner, current: Long?) {
+                pendingSelection[cat.id] = spinnerPosition(current)
                 suppressSelection = true
                 try {
                     spinner.adapter = ArrayAdapter(
@@ -507,6 +513,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         parent: AdapterView<*>?, view: View?, position: Int, id: Long
                     ) {
                         if (suppressSelection) return
+                        // 吃掉程序化拨动带来的那一次回调（见 pendingSelection）；
+                        // 位置对不上说明是用户真点了别的档，正常走。
+                        if (pendingSelection.remove(cat.id) == position) return
                         val current = targets[cat.id]
                         // 分组…/节点…两档每次都要弹选择器：当前已是某分组时，
                         // 再点“分组：xxx”也得能换到另一个分组，同位跳过会把路堵死。

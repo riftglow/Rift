@@ -26,12 +26,15 @@ import java.util.function.Consumer
  * translucent by lowering that drawable's alpha instead of swapping in
  * a hand-made shape: the corners always match, day and night.
  *
- * Not yet proven on device: whether the alpha trick makes the blur
- * visible through a Material dialog card. If the device test shows no
- * blur, the fallback is an explicit translucent rounded drawable.
+ * 2026-12-02 真机结论：小米 15 上 blur 标志为开但实际不模糊，alpha
+ * 192 只剩半透明、文字重叠看不清；弹窗背景改回不透明，玻璃只留
+ * 其他界面（首页毛玻璃栏等不受影响）。
  */
 private const val DIALOG_GLASS_BLUR_RADIUS = 60
-private const val DIALOG_GLASS_BACKGROUND_ALPHA = 192 // 75% opaque
+// 2026-12-02 真机结论（小米 15）：cross-window blur 的系统标志为开，
+// 但实际看不到模糊，只有 alpha 192 的半透明——背后内容透出来、文字
+// 重叠看不清（服务地图“选择一个节点”弹窗）。弹窗改回不透明。
+private const val DIALOG_GLASS_BACKGROUND_ALPHA = 255 // opaque
 
 /** Applies the glass effect to an already-shown dialog. Safe to call on any dialog. */
 fun Dialog.applyRiftGlass() {

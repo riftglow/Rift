@@ -574,6 +574,7 @@
     <string name="need_restart">重新启动应用程序以应用更改</string>
     <string name="use_selector">启用 selector （免重载切换节点）</string>
     <string name="front_proxy">前置代理</string>
+    <string name="front_proxy_none">无</string>
     <string name="landing_proxy">落地代理</string>
     <string name="protocol_version">协议版本</string>
     <string name="share_subscription">分享订阅</string>

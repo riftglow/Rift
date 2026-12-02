@@ -224,6 +224,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         menu.findItem(R.id.action_custom_config_json)?.isVisible = true
         // 粘贴套用只对已有节点：新建节点页没有可套用的实体，新建走列表页剪贴板导入。
         menu.findItem(R.id.action_paste_link)?.isVisible = DataStore.editingId != 0L
+        // 前置代理只对已有节点：新建节点页没有可设前置的实体。
+        menu.findItem(R.id.action_front_proxy)?.isVisible = DataStore.editingId != 0L
         return true
     }
 
@@ -460,6 +462,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 true
             }
 
+            R.id.action_front_proxy -> {
+                showFrontProxyDialog()
+                true
+            }
+
             else -> false
         }
 
@@ -499,6 +506,64 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 addView(list)
             }
             RiftAlertDialogBuilder(activity).setView(scrollView).show()
+        }
+
+        // 节点级前置代理（ShadowTLS Tier 2）：选另一节点作前置（出站经
+        // detour 走它），或选“无”清除；不选自己。目标被删后这里显示
+        // “节点已删除”，点它可清除悬空指针。改完直接写库（与移动分组
+        // 同路子，不走 serialize/保存断言——frontProxyId 不是 bean 字段），
+        // 下次连接生效。
+        private fun showFrontProxyDialog() {
+            val activity = requireActivity() as ProfileSettingsActivity<*>
+            val entity = activity.proxyEntity!!
+            val currentFront = RiftDatabase.proxyDao.getById(entity.frontProxyId)
+            val frontDeleted = entity.frontProxyId != 0L && currentFront == null
+            val groupNames = RiftDatabase.groupDao.allGroups().associate { it.id to it.displayName() }
+            val list = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            fun setFront(frontId: Long) {
+                runOnDefaultDispatcher {
+                    entity.frontProxyId = frontId
+                    ProfileManager.updateProfile(entity)
+                    runOnMainDispatcher {
+                        activity.finish()
+                    }
+                }
+            }
+            fun addRow(label: String, sub: String, checked: Boolean, onPick: () -> Unit) {
+                LayoutGroupItemBinding.inflate(layoutInflater, list, true).apply {
+                    edit.isVisible = false
+                    options.isVisible = false
+                    groupName.text = if (checked) "✓ $label" else label
+                    groupUpdate.text = sub
+                    root.setOnClickListener { onPick() }
+                }
+            }
+            addRow(getString(R.string.front_proxy_none), "", entity.frontProxyId == 0L) {
+                setFront(0L)
+            }
+            if (frontDeleted) {
+                addRow(getString(R.string.route_profile_deleted), "", true) {
+                    setFront(0L)
+                }
+            }
+            RiftDatabase.proxyDao.getAll()
+                .filter { it.id != entity.id }
+                .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+                .forEach { target ->
+                    addRow(
+                        target.displayName(),
+                        groupNames[target.groupId] ?: "",
+                        target.id == entity.frontProxyId
+                    ) {
+                        setFront(target.id)
+                    }
+                }
+            val scrollView = ScrollView(context).apply {
+                addView(list)
+            }
+            RiftAlertDialogBuilder(activity).setTitle(R.string.front_proxy).setView(scrollView).show()
         }
 
         override fun onDisplayPreferenceDialog(preference: Preference) {

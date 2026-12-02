@@ -8,6 +8,7 @@ import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.internal.InternalBean
 import light.rift.fmt.parseUniversal
+import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.parseSOCKS
 import light.rift.fmt.snell.parseSnell
@@ -16,6 +17,7 @@ import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.parseAnytls
+import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.utils.JavaUtil.gson
 import light.rift.core.utils.Util
 import okhttp3.HttpUrl
@@ -107,7 +109,21 @@ fun String.decodeBase64UrlSafe(): String {
 class SubscriptionFoundException(val link: String) : RuntimeException()
 
 /** Result of parsing a share-link batch: usable profiles plus one line per skipped entry (max 20). */
-data class ParseResult(val profiles: List<AbstractBean>, val skipped: List<String>)
+data class ParseResult(val profiles: List<AbstractBean>, val skipped: List<String>, val links: List<FrontLink> = emptyList())
+
+/**
+ * A node-level front proxy (ShadowTLS Tier 2): the node [FrontLink.bean]
+ * dials through another node. [Sibling] is a ShadowTLS node created in the
+ * same import batch (ss:// shadow-tls plugin split); [ByName] is a front
+ * named by a subscription (Clash dialer-proxy / sing-box detour), resolved
+ * to an id after insert.
+ */
+sealed class FrontTarget {
+    data class Sibling(val bean: AbstractBean) : FrontTarget()
+    data class ByName(val name: String) : FrontTarget()
+}
+
+data class FrontLink(val bean: AbstractBean, val target: FrontTarget)
 
 private val VALID_TRANSPORTS = setOf("tcp", "ws", "http", "quic", "grpc", "httpupgrade", "xhttp", "h2")
 private val VALID_SECURITY = setOf("", "tls", "reality", "none")
@@ -143,6 +159,14 @@ fun validateBean(bean: AbstractBean): String? {
             if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) return "unsupported xhttp mode: ${bean.xhttpMode}"
         }
     }
+    if (bean is ShadowTLSBean) {
+        // sing-box 1.15 shadowtls 客户端：v1 只做一次普通 TLS 握手，密码不进
+        // 握手（protocol/shadowtls/outbound.go 只在 v2/v3 调
+        // DefaultTLSHandshakeFunc(password)）；服务端同理，password 是 v2
+        // 专属、users 是 v3 专属。所以 v1 密码可空，v2/v3 必须有密码。
+        if (bean.version !in 1..3) return "unsupported shadowtls version: ${bean.version}"
+        if (bean.version in 2..3 && bean.password.isBlank()) return "shadowtls password required"
+    }
     return null
 }
 
@@ -155,6 +179,108 @@ fun linkHint(link: String): String {
     val scheme = link.substringBefore("://", "")
     val name = link.substringAfter('#', "").trim().take(24)
     return if (name.isNotEmpty()) "$name ($scheme)" else "$scheme://…"
+}
+
+/**
+ * Parse an SS `shadow-tls` plugin string (`shadow-tls;host=..;password=..;
+ * version=..[;fingerprint=..]`, SIP002 plugin shape) into its options,
+ * or null when the plugin is not shadow-tls. Values keep everything after
+ * the first `=` (a base64 password may itself contain `=`).
+ */
+fun parseShadowTlsPluginOpts(plugin: String): Map<String, String>? {
+    val parts = plugin.split(';')
+    if (parts.isEmpty() || parts[0].trim() != "shadow-tls") return null
+    val opts = HashMap<String, String>()
+    for (part in parts.drop(1)) {
+        val key = part.substringBefore('=').trim()
+        val value = part.substringAfter('=', "").trim()
+        if (key.isNotEmpty()) opts[key] = value
+    }
+    return opts
+}
+
+/**
+ * Build the sibling ShadowTLS node for an SS bean whose plugin is shadow-tls.
+ * The sibling reuses the SS node's server/port; host becomes the SNI,
+ * fingerprint becomes the uTLS fingerprint (default chrome), version
+ * defaults to 2 when absent or out of range (mihomo default). Returns null
+ * (with the reason appended to [skipped]) when the plugin opts cannot form
+ * a usable ShadowTLS node — no host means no camouflage, so the SS node
+ * must be skipped too, never imported with a dangling plugin.
+ * The sibling name is the SS name + " (ShadowTLS)", de-duplicated against
+ * [existingNames] (batch names must be unique for the insert-time lookup).
+ */
+fun buildShadowTlsSibling(
+    ssBean: ShadowsocksBean,
+    existingNames: Set<String>,
+    skipped: MutableList<String>
+): ShadowTLSBean? {
+    val opts = parseShadowTlsPluginOpts(ssBean.plugin) ?: return null
+    val host = opts["host"].orEmpty()
+    if (host.isBlank()) {
+        skipped.add("${ssBean.displayName()} (shadow-tls plugin: missing host)")
+        return null
+    }
+    val sibling = ShadowTLSBean()
+    sibling.initializeDefaultValues()
+    sibling.serverAddress = ssBean.serverAddress
+    sibling.serverPort = ssBean.serverPort
+    sibling.password = opts["password"].orEmpty()
+    sibling.version = opts["version"]?.toIntOrNull()?.takeIf { it in 1..3 } ?: 2
+    sibling.sni = host
+    sibling.utlsFingerprint = opts["fingerprint"]?.takeIf { it.isNotBlank() } ?: "chrome"
+    val reason = validateBean(sibling)
+    if (reason != null) {
+        skipped.add("${ssBean.displayName()} (shadow-tls front invalid: $reason)")
+        return null
+    }
+    var name = "${ssBean.displayName()} (ShadowTLS)"
+    var index = 2
+    val taken = existingNames.toMutableSet()
+    while (name in taken) {
+        name = "${ssBean.displayName()} (ShadowTLS $index)"
+        index++
+    }
+    sibling.name = name
+    return sibling
+}
+
+/**
+ * Expand every SS bean carrying a `shadow-tls` plugin into the SS bean
+ * (plugin cleared) plus a sibling ShadowTLS bean, linked by a FrontLink.
+ * Runs after validation in every import path (share links, Clash
+ * subscriptions, sing-box JSON). The plugin must never reach config
+ * generation: sing-box 1.15 implements SS `plugin` as SIP003 (spawns a
+ * plugin binary at dial time) and Android has no shadow-tls binary, so
+ * passthrough can never connect — the split is the only working form.
+ * A sibling that cannot be built drops its SS bean too, with a skipped
+ * line. A dialer-proxy / detour link already recorded for the SS node is
+ * retargeted to the sibling: the SS node's front is the sibling, and the
+ * dialer-proxy becomes the sibling's front (entry→exit: dialer-proxy,
+ * sibling, SS).
+ */
+fun expandShadowTlsFronts(
+    beans: MutableList<AbstractBean>,
+    links: MutableList<FrontLink>,
+    skipped: MutableList<String>
+) {
+    val names = beans.map { it.displayName() }.toMutableSet()
+    val ssBeans = beans.filterIsInstance<ShadowsocksBean>()
+        .filter { parseShadowTlsPluginOpts(it.plugin) != null }
+    for (ssBean in ssBeans) {
+        val sibling = buildShadowTlsSibling(ssBean, names, skipped)
+        if (sibling == null) {
+            beans.removeAll { it === ssBean }
+            continue
+        }
+        ssBean.plugin = ""
+        names.add(sibling.displayName())
+        beans.add(sibling)
+        for (i in links.indices) {
+            if (links[i].bean === ssBean) links[i] = links[i].copy(bean = sibling)
+        }
+        links.add(FrontLink(ssBean, FrontTarget.Sibling(sibling)))
+    }
 }
 
 suspend fun parseProxies(text: String): ParseResult {
@@ -248,6 +374,7 @@ suspend fun parseProxies(text: String): ParseResult {
     }
     val valid = ArrayList<AbstractBean>()
     val allSkipped = ArrayList<String>()
+    val links = ArrayList<FrontLink>()
     allSkipped.addAll(failed.distinct())
     for (bean in parsed) {
         val reason = validateBean(bean)
@@ -258,7 +385,8 @@ suspend fun parseProxies(text: String): ParseResult {
         }
     }
     valid.forEach { it.initializeDefaultValues() }
-    return ParseResult(valid, allSkipped.distinct().take(20))
+    expandShadowTlsFronts(valid, links, allSkipped)
+    return ParseResult(valid, allSkipped.distinct().take(20), links)
 }
 
 /**

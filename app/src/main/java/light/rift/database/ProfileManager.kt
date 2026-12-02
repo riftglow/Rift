@@ -7,6 +7,8 @@ import android.widget.Toast
 import light.rift.R
 import light.rift.aidl.TrafficData
 import light.rift.fmt.AbstractBean
+import light.rift.ktx.FrontLink
+import light.rift.ktx.FrontTarget
 import light.rift.ktx.Logs
 import light.rift.ktx.app
 import light.rift.ktx.applyDefaultValues
@@ -102,6 +104,63 @@ object ProfileManager {
             iterator { onUpdated(it, false) }
         }
         AutoBackup.schedule()
+    }
+
+    /**
+     * Resolve front-proxy links recorded during an import (share links,
+     * Clash subscriptions, sing-box JSON) after the beans have been
+     * inserted: each link's bean must already be in [beanToId] (identity
+     * map — beans implement value equality, so a plain HashMap would
+     * collide on two equal beans). Sibling targets resolve via the batch
+     * first, then by name among the group's existing nodes (covers a
+     * sibling dropped as a duplicate on clipboard import); ByName targets
+     * resolve against the batch first, then the group's existing nodes.
+     * Unresolvable targets get a skipped line — never a silent drop.
+     * The first link per bean wins; a link whose bean was not imported
+     * in this batch (dedup-dropped, or stale from an earlier parse) is
+     * skipped silently — the node already exists, its front is untouched.
+     * Applies via the column-level DAO update, never a whole-entity write.
+     */
+    fun applyFrontLinks(
+        groupId: Long,
+        links: List<FrontLink>,
+        beanToId: Map<AbstractBean, Long>
+    ): List<String> {
+        if (links.isEmpty()) return emptyList()
+        val skipped = ArrayList<String>()
+        val existing = RiftDatabase.proxyDao.getByGroup(groupId)
+        val byName = existing.associateBy { it.displayName() }
+        val batchByName = HashMap<String, Long>()
+        for ((bean, id) in beanToId) batchByName.putIfAbsent(bean.displayName(), id)
+        val applied = HashSet<Long>()
+        for (link in links) {
+            val beanId = beanToId[link.bean] ?: continue
+            if (!applied.add(beanId)) {
+                skipped.add("${link.bean.displayName()} (front proxy: only one front proxy is kept)")
+                continue
+            }
+            val targetId = when (val target = link.target) {
+                is FrontTarget.Sibling -> beanToId[target.bean]
+                    ?: byName[target.bean.displayName()]?.id
+
+                is FrontTarget.ByName -> batchByName[target.name]
+                    ?: byName[target.name]?.id
+            }
+            if (targetId == null) {
+                val targetName = when (val target = link.target) {
+                    is FrontTarget.Sibling -> target.bean.displayName()
+                    is FrontTarget.ByName -> target.name
+                }
+                skipped.add("${link.bean.displayName()} (front proxy $targetName not found)")
+                continue
+            }
+            if (targetId == beanId) {
+                skipped.add("${link.bean.displayName()} (front proxy points to itself)")
+                continue
+            }
+            RiftDatabase.proxyDao.updateFrontProxy(beanId, targetId)
+        }
+        return skipped
     }
 
     // 只写流量（2026-11-23 -66）：TrafficLooper 回写 rx/tx 时用这个，

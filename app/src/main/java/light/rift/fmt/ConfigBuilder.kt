@@ -62,6 +62,18 @@ fun groupOutboundId(groupId: Long): Long = GROUP_OUTBOUND_BASE - groupId
 fun outboundGroupId(outbound: Long): Long? =
     if (outbound <= GROUP_OUTBOUND_BASE) GROUP_OUTBOUND_BASE - outbound else null
 
+// ShadowTLS Tier 2：sing-box 1.15 里带 DialerOptions（即可接受顶层 detour）
+// 的出站类型，逐个对过 option/*.go（shadowsocks/vless/vmess/trojan/
+// hysteria2/tuic/anytls/snell/http/ssh/shadowtls 各嵌一个 DialerOptions，
+// socks 的 SOCKSOutboundOptions 在 option/simple.go）。wireguard 不在列：
+// 1.15 已删 WireGuard 出站。ConfigBean 的 JSON type 在此表里时，detour
+// 注入才是安全的；其它类型（selector/urltest/block/dns/任意未知 type）
+// 仍按 S-C3 跳过。
+private val DIALER_OUTBOUND_TYPES = setOf(
+    "shadowsocks", "vless", "vmess", "trojan", "hysteria2", "tuic",
+    "anytls", "snell", "socks", "http", "ssh", "shadowtls"
+)
+
 class ConfigBuildResult(
     var config: String,
     var externalIndex: List<IndexEntity>,
@@ -137,6 +149,40 @@ fun buildConfig(
         return resolveChainInternal(HashSet<Long>(), 0)
     }
 
+    // 节点级前置代理（ShadowTLS Tier 2）：把本节点的前置（及其链成员与更前
+    // 一跳）展开到链尾。最终 hop 顺序 [分组落地, 链出口 … 链入口, 节点前置…,
+    // 分组前置]（exit→entry；反过来读就是 [分组前置, 节点前置…, 链入口 …
+    // 链出口, 分组落地]，与鸿蒙 buildProfileGraph 一致）。前置不存在 /
+    // 自指 / 互指时直接抛错，不下发缺了前置的坏配置；前置自身是链式时，
+    // 链内成环仍按 resolveChainInternal 的老规矩跳过记日志。
+    fun ProxyEntity.expandNodeFront(list: MutableList<ProxyEntity>) {
+        val visited = HashSet<Long>()
+        visited.add(id)
+        var current = this
+        while (true) {
+            val frontId = current.frontProxyId
+            if (frontId == 0L) return
+            if (frontId == current.id) {
+                throw IllegalStateException("节点 ${current.displayName()} 的前置代理指向自身")
+            }
+            if (!visited.add(frontId)) {
+                throw IllegalStateException("节点 ${displayName()} 的前置代理形成环路")
+            }
+            val front = RiftDatabase.proxyDao.getById(frontId)
+                ?: throw IllegalStateException("节点 ${current.displayName()} 的前置代理不存在")
+            val members = front.resolveChainInternal()
+            // 前置本身刚记进 visited（叶子前置时 members 就是 [front]），
+            // 只查除它之外的成员是否与头节点 / 更前一跳重复。
+            val dup = members.firstOrNull { it.id != frontId && it.id in visited }
+            if (dup != null) {
+                throw IllegalStateException("节点 ${current.displayName()} 的前置代理与已有节点 ${dup.displayName()} 重复")
+            }
+            list.addAll(members)
+            visited.addAll(members.map { it.id })
+            current = front
+        }
+    }
+
     fun selectorName(name_: String): String {
         var name = name_
         var count = 0
@@ -153,6 +199,7 @@ fun buildConfig(
         val frontProxy = thisGroup?.frontProxy?.let { RiftDatabase.proxyDao.getById(it) }
         val landingProxy = thisGroup?.landingProxy?.let { RiftDatabase.proxyDao.getById(it) }
         val list = resolveChainInternal()
+        expandNodeFront(list)
         if (frontProxy != null) {
             list.add(frontProxy)
         }
@@ -596,7 +643,16 @@ fun buildConfig(
                         // 真有 detour 字段再注入；不接受时跳过并记日志警告。
                         // 注意不能静默跳过：跳过意味着上一跳改直拨、链路
                         // 走错路，警告必须留下。
-                        val acceptsDetour = findField(pastOutbound.javaClass, "detour") != null
+                        // ShadowTLS Tier 2：CustomSingBoxOption 例外——它的
+                        // JSON type 若在 DIALER_OUTBOUND_TYPES 里，顶层
+                        // detour 就是该出站的合法字段（对过 sing-box 1.15
+                        // option 结构），经 _hack_config_map 注入，序列化
+                        // 时 mergeMap 盖掉 JSON 里原有的 detour；其它 type
+                        // 仍跳过。
+                        val rawType = (pastOutbound as? CustomSingBoxOption)
+                            ?.getBasicMap()?.get("type") as? String
+                        val acceptsDetour = findField(pastOutbound.javaClass, "detour") != null ||
+                            (rawType != null && rawType in DIALER_OUTBOUND_TYPES)
                         if (acceptsDetour) {
                             pastOutbound._hack_config_map["detour"] = tagOut
                         } else {

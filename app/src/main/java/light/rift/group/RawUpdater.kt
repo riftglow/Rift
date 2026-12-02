@@ -24,6 +24,7 @@ import libcore.Libcore
 import light.rift.core.Protocols
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.core.proxy.config.ConfigBean
+import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.utils.Util
 import light.rift.ui.AutoBackup
 import org.ini4j.Ini
@@ -44,6 +45,13 @@ object RawUpdater : GroupUpdater() {
     // doUpdate reads this after parseRaw and passes it to the update
     // UI, so a bad entry is never imported silently.
     var lastSkipped: List<String> = emptyList()
+        private set
+
+    // ShadowTLS Tier 2: front-proxy links recorded by the last parseRaw
+    // call (Clash dialer-proxy / sing-box detour / ss:// shadow-tls plugin
+    // split). doUpdate / import() resolve them to node ids after insert,
+    // mirroring lastSkipped.
+    var lastFrontLinks: List<FrontLink> = emptyList()
         private set
 
     @SuppressLint("Recycle")
@@ -321,6 +329,19 @@ object RawUpdater : GroupUpdater() {
         Logs.d("Inserted profiles: ${toAdd.size}")
         Logs.d("Updated profiles: ${toUpdate.size}")
 
+        // ShadowTLS Tier 2：订阅解析时记下的前置链接（Clash dialer-proxy /
+        // sing-box detour / ss:// shadow-tls 插件），入库后按名解析成 id；
+        // 解析不到的并进跳过清单，不静默丢。名字在 nameMap 里唯一，入库后
+        // 按名反查 id；putBean 不动 frontProxyId，已有节点的前置保留。
+        val beanToId = java.util.IdentityHashMap<AbstractBean, Long>()
+        RiftDatabase.proxyDao.getByGroup(proxyGroup.id).forEach { entity ->
+            nameMap[entity.displayName()]?.let { beanToId[it] = entity.id }
+        }
+        val linkSkipped = ProfileManager.applyFrontLinks(proxyGroup.id, lastFrontLinks, beanToId)
+        if (linkSkipped.isNotEmpty()) {
+            lastSkipped = (lastSkipped + linkSkipped).take(20)
+        }
+
         // B2(b)：把本次缺失的节点名存下来，供下次更新判断“恢复”。
         DataStore.setSubLastMissing(proxyGroup.id, newMissing)
 
@@ -384,10 +405,14 @@ object RawUpdater : GroupUpdater() {
     private suspend fun parseRawInternal(text: String, fileName: String = ""): List<AbstractBean>? {
 
         lastSkipped = emptyList()
+        lastFrontLinks = emptyList()
         val proxies = mutableListOf<AbstractBean>()
         // Batch 2 item 6: unsupported entries collected here, reported
         // by doUpdate instead of being imported silently as broken nodes.
         val skipped = mutableListOf<String>()
+        // ShadowTLS Tier 2：本批解析记下的前置链接（dialer-proxy /
+        // detour / shadow-tls 插件拆分），入库后由 doUpdate 按名解析。
+        val frontLinks = mutableListOf<FrontLink>()
 
         if (looksLikeClashYaml(text)) {
 
@@ -410,6 +435,9 @@ object RawUpdater : GroupUpdater() {
                     // subscription — a per-node failure is recorded
                     // in the skipped list and parsing continues.
                     try {
+                    // dialer-proxy 记账用：when 每分支只加一个 bean，记下
+                    // 加之前的长度，事后就知道本次加的是哪一个。
+                    val sizeBefore = proxies.size
                     when (proxy["type"] as String) {
                         "socks5" -> {
                             proxies.add(SOCKSBean().apply {
@@ -455,6 +483,27 @@ object RawUpdater : GroupUpdater() {
                                             add("host=" + (opts["host"]?.toString() ?: ""))
                                             add("path=" + (opts["path"]?.toString() ?: ""))
                                             if (opts["mux"]?.toString() == "true") add("mux=8")
+                                        }
+                                    }
+
+                                    "shadow-tls" -> {
+                                        // ShadowTLS Tier 2：不直通 plugin（Android 上没有
+                                        // shadow-tls 二进制，SIP003 直通连不上）。记成
+                                        // plugin 串，尾部统一转成 ShadowTLS 兄弟节点。
+                                        // 没 host 等于没法伪装，留空串，尾部按缺 host
+                                        // 跳过该节点并记账。
+                                        opts["host"]?.toString()?.takeIf { it.isNotBlank() }?.let { host ->
+                                            ssPlugin.add("shadow-tls")
+                                            ssPlugin.add("host=$host")
+                                            opts["password"]?.toString()?.takeIf { it.isNotBlank() }?.let {
+                                                ssPlugin.add("password=$it")
+                                            }
+                                            opts["version"]?.toString()?.takeIf { it.isNotBlank() }?.let {
+                                                ssPlugin.add("version=$it")
+                                            }
+                                            opts["fingerprint"]?.toString()?.takeIf { it.isNotBlank() }?.let {
+                                                ssPlugin.add("fingerprint=$it")
+                                            }
                                         }
                                     }
                                 }
@@ -851,6 +900,23 @@ object RawUpdater : GroupUpdater() {
                             proxies.add(parseClashSnell(proxy))
                         }
 
+                        "shadowtls" -> {
+                            // ShadowTLS Tier 2：面板以 Clash YAML 下发 ShadowTLS
+                            // 节点（生态没有 shadowtls:// 分享链接）。version 只取
+                            // 1–3，其它值后面 validateBean 拦下，不静默改。
+                            val bean = ShadowTLSBean()
+                            bean.serverAddress = proxy["server"]?.toString() ?: continue
+                            bean.serverPort = proxy["port"]?.toString()?.toIntOrNull() ?: continue
+                            bean.password = proxy["password"]?.toString() ?: ""
+                            bean.version = proxy["version"]?.toString()?.toIntOrNull()?.takeIf { it in 1..3 } ?: 3
+                            bean.sni = proxy["sni"]?.toString() ?: proxy["servername"]?.toString() ?: ""
+                            bean.alpn = (proxy["alpn"] as? List<Any>)?.joinToString("\n") ?: ""
+                            bean.allowInsecure = proxy["skip-cert-verify"] as? Boolean == true
+                            bean.utlsFingerprint = proxy["client-fingerprint"]?.toString() ?: ""
+                            bean.name = proxy["name"]?.toString() ?: ""
+                            proxies.add(bean)
+                        }
+
                         // Batch 2 item 6: an unknown Clash proxy
                         // type used to fall through silently and
                         // vanish. Record it so the update dialog
@@ -859,6 +925,16 @@ object RawUpdater : GroupUpdater() {
                             "${proxy["name"]?.toString() ?: "?"} " +
                                 "(type: ${proxy["type"]})"
                         )
+                    }
+                    // ShadowTLS Tier 2：Clash dialer-proxy——本节点之外前面
+                    // 还要挂一跳。只记链接，入库后再按名解析成 id；解析不到
+                    // 的进跳过，不静默丢。ss+shadow-tls 插件的情形下，尾部
+                    // expand 会把这条链接改指到兄弟 ShadowTLS 节点上
+                    // （SS 的前置是兄弟，dialer-proxy 是兄弟的前置）。
+                    if (proxies.size > sizeBefore) {
+                        proxy["dialer-proxy"]?.toString()?.takeIf { it.isNotBlank() }?.let { frontName ->
+                            frontLinks.add(FrontLink(proxies[sizeBefore], FrontTarget.ByName(frontName)))
+                        }
                     }
                     } catch (e: Exception) {
                         Logs.w(e)
@@ -897,6 +973,11 @@ object RawUpdater : GroupUpdater() {
                         }
                     }
                 }
+                // ShadowTLS Tier 2：ss:// shadow-tls 插件拆成兄弟节点
+                // （验证之后拆，兄弟本身在 expand 里验；拆失败的 SS 节点
+                // 一并跳过并记账）。
+                expandShadowTlsFronts(proxies, frontLinks, skipped)
+                lastFrontLinks = frontLinks
                 lastSkipped = skipped.take(20)
                 return proxies
             } catch (e: YAMLException) {
@@ -928,7 +1009,8 @@ object RawUpdater : GroupUpdater() {
         // in parseJSON); invalid entries are validated out there.
         try {
             val json = JSONTokener(text).nextValue()
-            val parsed = parseJSON(json, skipped)
+            val parsed = parseJSON(json, skipped, frontLinks)
+            lastFrontLinks = frontLinks
             lastSkipped = skipped.take(20)
             return parsed
         } catch (ignored: Exception) {
@@ -936,6 +1018,7 @@ object RawUpdater : GroupUpdater() {
 
         try {
             val result = parseProxies(text.decodeBase64UrlSafe())
+            lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
             return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: Exception) {
@@ -944,6 +1027,7 @@ object RawUpdater : GroupUpdater() {
 
         try {
             val result = parseProxies(text)
+            lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
             return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: SubscriptionFoundException) {
@@ -1008,49 +1092,107 @@ object RawUpdater : GroupUpdater() {
         return valid
     }
 
-    fun parseJSON(json: Any, skipped: MutableList<String> = mutableListOf()): List<AbstractBean> {
+    /**
+     * sing-box JSON subscription: each outbound becomes a node. ShadowTLS
+     * and Shadowsocks entries become real beans (so a front proxy can be
+     * attached and detour-injected); anything else stays a ConfigBean
+     * carrying the raw JSON. A `detour` on any entry is recorded as a
+     * FrontLink and stripped from the raw JSON — the build re-injects the
+     * correct detour for the Rift-assigned tag, and a stale tag must never
+     * survive into the stored config.
+     */
+    fun parseJSON(
+        json: Any,
+        skipped: MutableList<String> = mutableListOf(),
+        links: MutableList<FrontLink> = mutableListOf()
+    ): List<AbstractBean> {
         val proxies = ArrayList<AbstractBean>()
 
         if (json is JSONObject) {
             when {
                 json.has("method") -> {
-                    return listOf(json.parseShadowsocks()).validateAndInit(skipped)
+                    val beans = listOf(json.parseShadowsocks()).validateAndInit(skipped).toMutableList()
+                    expandShadowTlsFronts(beans, links, skipped)
+                    return beans
                 }
 
                 json.has("outbounds") -> {
-                    return json.getJSONArray("outbounds")
-                        .filterIsInstance<JSONObject>()
-                        .mapNotNull {
-                            val ty = it.getStr("type")
-                            if (ty == null || ty == "" ||
-                                ty == "dns" || ty == "block" || ty == "direct" || ty == "selector" || ty == "urltest"
-                            ) {
-                                null
-                            } else {
-                                it
+                    val beans = ArrayList<AbstractBean>()
+                    for (entry in json.getJSONArray("outbounds").filterIsInstance<JSONObject>()) {
+                        val ty = entry.getStr("type")
+                        if (ty.isNullOrBlank() ||
+                            ty == "dns" || ty == "block" || ty == "direct" || ty == "selector" || ty == "urltest"
+                        ) {
+                            continue
+                        }
+                        val tag = entry.getStr("tag") ?: ""
+                        val detourTag = entry.getStr("detour")
+                        when (ty) {
+                            "shadowtls" -> {
+                                val bean = ShadowTLSBean()
+                                bean.serverAddress = entry.getStr("server") ?: ""
+                                bean.serverPort = entry.getIntNya("server_port") ?: 0
+                                bean.password = entry.getStr("password") ?: ""
+                                bean.version = entry.getIntNya("version")?.takeIf { it in 1..3 } ?: 3
+                                entry.optJSONObject("tls")?.let { tls ->
+                                    bean.sni = tls.getStr("server_name") ?: ""
+                                    bean.alpn = tls.optJSONArray("alpn")?.let { alpn ->
+                                        (0 until alpn.length()).joinToString("\n") { alpn.optString(it) }
+                                    } ?: ""
+                                    bean.allowInsecure = tls.optBoolean("insecure", false)
+                                    tls.optJSONObject("utls")?.let {
+                                        bean.utlsFingerprint = it.getStr("fingerprint") ?: ""
+                                    }
+                                }
+                                bean.name = tag
+                                beans.add(bean)
+                                if (detourTag != null) links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
                             }
-                        }.map {
-                            ConfigBean().apply {
-                                applyDefaultValues()
-                                type = 1
-                                config = it.toStringPretty()
-                                name = it.getStr("tag") ?: ""
+
+                            "shadowsocks" -> {
+                                val bean = entry.parseShadowsocks()
+                                if (bean.name.isBlank()) bean.name = tag
+                                beans.add(bean)
+                                if (detourTag != null) links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
                             }
-                        }.validateAndInit(skipped)
+
+                            else -> {
+                                val bean = ConfigBean().apply {
+                                    applyDefaultValues()
+                                    type = 1
+                                    name = tag
+                                }
+                                if (detourTag != null) {
+                                    links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
+                                    entry.remove("detour")
+                                }
+                                bean.config = entry.toStringPretty()
+                                beans.add(bean)
+                            }
+                        }
+                    }
+                    val valid = beans.validateAndInit(skipped).toMutableList()
+                    expandShadowTlsFronts(valid, links, skipped)
+                    return valid
                 }
 
                 json.has("server") && json.has("server_port") -> {
-                    return listOf(ConfigBean().applyDefaultValues().apply {
+                    val bean = ConfigBean().applyDefaultValues().apply {
                         type = 1
-                        config = json.toStringPretty()
-                    }).validateAndInit(skipped)
+                    }
+                    json.getStr("detour")?.let { detourTag ->
+                        links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
+                        json.remove("detour")
+                    }
+                    bean.config = json.toStringPretty()
+                    return listOf(bean).validateAndInit(skipped)
                 }
             }
         } else {
             json as JSONArray
             json.forEach { _, it ->
                 if (isJsonObjectValid(it)) {
-                    proxies.addAll(parseJSON(it, skipped))
+                    proxies.addAll(parseJSON(it, skipped, links))
                 }
             }
         }

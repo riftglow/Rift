@@ -26,6 +26,10 @@
         android:title="@string/move"
         android:visible="false" />
     <item
+        android:id="@+id/action_front_proxy"
+        android:title="@string/front_proxy"
+        android:visible="false" />
+    <item
         android:id="@+id/action_custom_outbound_json"
         android:title="@string/custom_outbound_json"
         android:visible="false" />

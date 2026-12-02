@@ -47,6 +47,11 @@ data class ProxyEntity(
     var ping: Int = 0,
     // 下载测速结果（同行批第 4 项）：平均速度 bytes/s，0 = 未测过。
     var downloadSpeed: Long = 0L,
+    // 节点级前置代理（ShadowTLS Tier 2）：另一节点的 id，0 = 无。
+    // 出站经 detour 走该节点（ConfigBuilder.resolveChain 展开）；
+    // 指向不存在 / 自指 / 互指的节点时构建期直接报错，不下发坏配置。
+    // 只有这一列参与前置，bean 字段不动（putBean 不碰它，订阅更新保留）。
+    var frontProxyId: Long = 0L,
     var uuid: String = "",
     var error: String? = null,
     var socksBean: SOCKSBean? = null,
@@ -468,6 +473,12 @@ data class ProxyEntity(
         // TrafficData 广播，不依赖 updateProfile 的 onUpdated 通知。
         @Query("UPDATE proxy_entities SET rx = :rx, tx = :tx WHERE id = :id")
         fun updateTraffic(id: Long, rx: Long, tx: Long): Int
+
+        // 只写前置代理（ShadowTLS Tier 2）：导入解析前置链接、编辑页选择器
+        // 改前置时用这个，不用整实体 @Update——读-改-写之间别的写入者
+        // （流量回写、自动轮次、订阅更新）会被整实体写回盖掉。
+        @Query("UPDATE proxy_entities SET frontProxyId = :frontId WHERE id = :id")
+        fun updateFrontProxy(id: Long, frontId: Long): Int
 
         // 只写测速结果（-79 B-I5）：自动轮次写回 status/ping/error 时用
         // 这个，不用整实体 @Update——读-改-写之间别的写入者（流量回写、

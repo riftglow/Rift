@@ -855,12 +855,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                 unique.add(proxy)
             }
         }
+        val beanToId = java.util.IdentityHashMap<AbstractBean, Long>()
         for (proxy in unique) {
-            ProfileManager.createProfile(targetId, proxy)
+            beanToId[proxy] = ProfileManager.createProfile(targetId, proxy).id
         }
         // 跳过清单由 parseRaw 记账（RawUpdater.lastSkipped），import() 的两处
         // 调用方（剪贴板、文件）都刚调过 parseRaw，这里直接读就是本次的。
-        val skipped = RawUpdater.lastSkipped
+        // 前置链接同理（RawUpdater.lastFrontLinks）：按入库后的 id 解析，
+        // 解析不到的并进跳过清单。
+        val linkSkipped = ProfileManager.applyFrontLinks(targetId, RawUpdater.lastFrontLinks, beanToId)
+        val skipped = (RawUpdater.lastSkipped + linkSkipped).distinct().take(20)
         val groupName = RiftDatabase.groupDao.getById(targetId)?.displayName() ?: ""
         onMainDispatcher {
             DataStore.editingGroup = targetId

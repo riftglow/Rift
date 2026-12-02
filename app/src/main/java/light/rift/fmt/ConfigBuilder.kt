@@ -213,6 +213,13 @@ fun buildConfig(
     // 分流模式（2026-11-10）：全局/直连模式下用户规则不参与生成，
     // 流量直接落到 route.final_；规则模式下与原来完全一致。
     val rulesToApply = if (DataStore.routeMode == 0) extraRules else emptyList()
+    // 服务地图（2026-12-02）：全家桶规则（family 非空）一律排在用户自定
+    // 义规则之后、final 之前下发。自定义规则更具体，冲突时它先匹配赢。
+    // 不用 userOrder 排：用户后建的自定义规则 order 更大，全家桶会
+    // 被顶到自定义规则后面去，所以这里按 family 分区定序。DNS 规则
+    // 在同一循环里镜像生成，顺序跟着一起走。
+    val orderedRules =
+        rulesToApply.filter { it.family.isBlank() } + rulesToApply.filter { it.family.isNotBlank() }
     val extraProxies =
         if (forTest) mapOf() else RiftDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
             rule.outbound.takeIf { it > 0 && it != proxy.id }
@@ -917,8 +924,8 @@ fun buildConfig(
             }
         }
 
-        // apply user rules
-        for (rule in rulesToApply) {
+        // apply user rules (service-map family rules last, see orderedRules)
+        for (rule in orderedRules) {
             if (rule.packages.isNotEmpty()) {
                 PackageCache.awaitLoadSync()
             }

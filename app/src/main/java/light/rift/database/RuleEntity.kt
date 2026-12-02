@@ -25,6 +25,10 @@ data class RuleEntity(
     var protocol: String = "",
     var outbound: Long = 0,
     var packages: Set<String> = emptySet(),
+    // 服务地图（2026-12-02）：全家桶分类 id，空 = 普通自定义规则。
+    // 非空的规则只在服务地图里改，不进自定义规则列表。
+    @ColumnInfo(defaultValue = "")
+    var family: String = "",
 ) : Parcelable {
 
     fun displayName(): String {
@@ -80,6 +84,15 @@ data class RuleEntity(
 
         @Query("SELECT * FROM rules ORDER BY userOrder")
         fun allRules(): List<RuleEntity>
+
+        // 服务地图：自定义规则列表只显示 family 为空的规则，全家桶规则
+        // 不在这里出现（只在服务地图里改，避免两边打架）。
+        @Query("SELECT * FROM rules WHERE family = '' ORDER BY userOrder")
+        fun customRules(): List<RuleEntity>
+
+        // 服务地图：某分类的全部规则（域名规则 + telegram 的 IP 伴生规则）。
+        @Query("SELECT * FROM rules WHERE family = :family ORDER BY userOrder")
+        fun familyRules(family: String): List<RuleEntity>
 
         @Query("SELECT * FROM rules WHERE enabled = :enabled ORDER BY userOrder")
         fun enabledRules(enabled: Boolean = true): List<RuleEntity>

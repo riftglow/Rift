@@ -638,6 +638,20 @@
     <string name="route_group_name">分组：%1$s</string>
     <string name="route_group_pick">选择一个分组</string>
     <string name="route_group_none">还没有分组，请先创建一个分组。</string>
+    <!-- 服务地图（2026-12-02）：分流页里的全家桶分流段。 -->
+    <string name="service_map_title">服务地图</string>
+    <string name="service_map_summary_set">已设置 %1$d 个全家桶，点开展开查看。</string>
+    <string name="service_map_summary_none">未设置任何全家桶，点开展开设置。</string>
+    <string name="service_map_target_unset">未设置</string>
+    <string name="service_map_target_proxy">代理</string>
+    <string name="service_map_target_direct">直连</string>
+    <string name="service_map_target_block">拦截</string>
+    <string name="service_map_target_group">分组…</string>
+    <string name="service_map_target_profile">节点…</string>
+    <string name="service_map_target_group_name">分组：%1$s</string>
+    <string name="service_map_profile_pick">选择一个节点</string>
+    <string name="service_map_profile_none">没有可选节点</string>
+    <string name="service_map_download_failed">规则集下载失败，请检查网络后重试</string>
     <string name="group_skipped">已跳过（不支持，未导入）：\n%1$s</string>
     <string name="group_restored">恢复：\n%1$s</string>
 <string name="service_mode_proxy">仅代理</string>

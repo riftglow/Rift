@@ -443,6 +443,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 此后删光不再重种；路由页“重置”仍显式置 false 触发补种。
     var rulesFirstCreate by configurationStore.boolean("rulesFirstCreate")
 
+    // 服务地图（2026-12-02）：分流页服务地图段是否展开，默认收起。
+    var serviceMapExpanded by configurationStore.boolean("serviceMapExpanded")
+
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
     }
 }

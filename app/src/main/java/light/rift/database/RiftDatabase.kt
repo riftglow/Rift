@@ -138,9 +138,19 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+/**
+ * Migration 12 -> 13: add family (service map). Plain ADD COLUMN with
+ * DEFAULT '': existing rows get "" (ordinary custom rules).
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `rules` ADD COLUMN `family` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class],
-    version = 12,
+    version = 13,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -170,7 +180,7 @@ abstract class RiftDatabase : RoomDatabase() {
                 RiftApp.application, RiftDatabase::class.java, Key.DB_PROFILE
             )
 //                .addMigrations(*RiftDatabase_Migrations.build())
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .allowMainThreadQueries()
                 .enableMultiInstanceInvalidation()

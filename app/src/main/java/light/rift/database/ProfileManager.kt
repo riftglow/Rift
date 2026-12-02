@@ -308,8 +308,7 @@ object ProfileManager {
     }
 
     suspend fun getRules(): List<RuleEntity> {
-        var rules = RiftDatabase.rulesDao.allRules()
-        if (rules.isEmpty() && !DataStore.rulesFirstCreate) {
+        if (RiftDatabase.rulesDao.allRules().isEmpty() && !DataStore.rulesFirstCreate) {
             DataStore.rulesFirstCreate = true
             createRule(
                 RuleEntity(
@@ -357,9 +356,10 @@ object ProfileManager {
                     ), false
                 )
             }
-            rules = RiftDatabase.rulesDao.allRules()
         }
-        return rules
+        // 服务地图：列表只显示自定义规则，全家桶规则（family 非空）不
+        // 在这里出现；种子检查上面仍看全表，用户只剩全家桶规则时不重建默认规则。
+        return RiftDatabase.rulesDao.customRules()
     }
 
 }

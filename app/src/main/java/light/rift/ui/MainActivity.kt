@@ -42,6 +42,7 @@ import light.rift.aidl.SpeedDisplayData
 import light.rift.aidl.TrafficData
 import light.rift.bg.BaseService
 import light.rift.bg.RiftConnection
+import light.rift.core.ServiceMap
 import light.rift.database.RiftDatabase
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
@@ -649,6 +650,9 @@ class MainActivity : ThemedActivity(),
             setHomeStatsBarVisible(it.shouldShowStatsBar())
         }
         if (state == BaseService.State.Connected) {
+            // 服务地图预取（三个时机之一：会话连上；启动时 VPN 往往还没
+            // 起来，下载会被 reset，连上后再跑一次才可靠）。
+            ServiceMap.prefetch()
             // 底栏第二行追加出口 IP（OwnBox 式常驻显示）。静默失败：
             // 查不到就只显示节点名，不打扰用户。
             // 底栏第一行右端显示当前节点延时 + 重测（设计图）。

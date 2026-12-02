@@ -29,6 +29,7 @@ import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 import libcore.Libcore
 import light.rift.core.NativeInterface
+import light.rift.core.ServiceMap
 import light.rift.core.net.LocalResolverImpl
 import light.rift.core.utils.JavaUtil
 import light.rift.core.utils.cleanWebview
@@ -78,6 +79,9 @@ class RiftApp : Application(),
     private fun setupMainProcess() {
         Theme.apply(this)
         Theme.applyNightTheme()
+        // 服务地图预取（三个时机之一：App 启动；启动时 VPN 往往还没起来，
+        // 失败静默记日志，连上后还会再跑一次）。
+        ServiceMap.prefetch()
         runOnDefaultDispatcher {
             DefaultNetworkListener.start(this) {
                 underlyingNetwork = it

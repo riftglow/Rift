@@ -5,19 +5,27 @@ import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import light.rift.R
+import light.rift.core.ServiceMap
 import light.rift.database.DataStore
 import light.rift.database.ProfileManager
 import light.rift.database.RuleEntity
 import light.rift.database.RiftDatabase
 import light.rift.databinding.LayoutEmptyRouteBinding
 import light.rift.databinding.LayoutRouteItemBinding
+import light.rift.databinding.LayoutServiceMapBinding
+import light.rift.databinding.LayoutServiceMapItemBinding
+import light.rift.fmt.groupOutboundId
+import light.rift.fmt.outboundGroupId
 import light.rift.ktx.*
 import light.rift.widget.ListListener
 import light.rift.widget.UndoSnackbarManager
@@ -47,19 +55,27 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         undoManager = UndoSnackbarManager(activity, ruleAdapter)
 
         RuleTouchCallback().attachToRecyclerView(ruleListView)
+
+        // 服务地图预取（三个时机之一：打开分流页）。
+        ServiceMap.prefetch()
     }
 
     /**
-     * Drag to reorder, swipe to delete. The header row (position 0) is not a
-     * rule, so it can neither be dragged nor swiped; a drop onto it is refused
-     * and the new order is only written to the database once the drag ends.
+     * Drag to reorder, swipe to delete. The two header rows (service map,
+     * position 0; document link, position 1) are not rules, so they can
+     * neither be dragged nor swiped; a drop onto either is refused and the
+     * new order is only written to the database once the drag ends.
      */
     private inner class RuleTouchCallback : ItemTouchHelper(
         object : SimpleCallback(UP or DOWN, START) {
+            private fun isHeader(viewHolder: RecyclerView.ViewHolder) =
+                viewHolder is RuleAdapter.DocumentHolder ||
+                    viewHolder is RuleAdapter.ServiceMapHolder
+
             override fun getSwipeDirs(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
-            ) = if (viewHolder is RuleAdapter.DocumentHolder) {
+            ) = if (isHeader(viewHolder)) {
                 0
             } else {
                 super.getSwipeDirs(recyclerView, viewHolder)
@@ -68,7 +84,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             override fun getDragDirs(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
-            ) = if (viewHolder is RuleAdapter.DocumentHolder) {
+            ) = if (isHeader(viewHolder)) {
                 0
             } else {
                 super.getDragDirs(recyclerView, viewHolder)
@@ -84,7 +100,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder,
             ): Boolean {
-                return if (target is RuleAdapter.DocumentHolder) {
+                return if (target is RuleAdapter.DocumentHolder ||
+                    target is RuleAdapter.ServiceMapHolder
+                ) {
                     false
                 } else {
                     ruleAdapter.move(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
@@ -220,40 +238,54 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             parent: ViewGroup,
             viewType: Int,
         ): RecyclerView.ViewHolder {
-            return if (viewType == 0) {
-                DocumentHolder(LayoutEmptyRouteBinding.inflate(layoutInflater, parent, false))
-            } else {
-                RuleHolder(LayoutRouteItemBinding.inflate(layoutInflater, parent, false))
+            return when (viewType) {
+                0 -> ServiceMapHolder(
+                    LayoutServiceMapBinding.inflate(layoutInflater, parent, false)
+                )
+                1 -> DocumentHolder(
+                    LayoutEmptyRouteBinding.inflate(layoutInflater, parent, false)
+                )
+                else -> RuleHolder(
+                    LayoutRouteItemBinding.inflate(layoutInflater, parent, false)
+                )
             }
         }
 
+        // View types: 0 = service map section, 1 = document link,
+        // 2 = custom rule. Rules live at ruleList[position - 2].
         override fun getItemViewType(position: Int): Int {
-            if (position == 0) return 0
-            return 1
+            return when (position) {
+                0 -> 0
+                1 -> 1
+                else -> 2
+            }
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            if (holder is DocumentHolder) {
+            if (holder is ServiceMapHolder) {
+                holder.bind()
+            } else if (holder is DocumentHolder) {
                 holder.bind()
             } else if (holder is RuleHolder) {
-                holder.bind(ruleList[position - 1])
+                holder.bind(ruleList[position - 2])
             }
         }
 
         override fun getItemCount(): Int {
-            return ruleList.size + 1
+            return ruleList.size + 2
         }
 
         override fun getItemId(position: Int): Long {
-            if (position == 0) return 0L
-            return ruleList[position - 1].id
+            if (position == 0) return -1L
+            if (position == 1) return 0L
+            return ruleList[position - 2].id
         }
 
         private val updated = HashSet<RuleEntity>()
         fun move(from: Int, to: Int) {
-            val first = ruleList[from - 1]
+            val first = ruleList[from - 2]
             var previousOrder = first.userOrder
-            val (step, range) = if (from < to) Pair(1, from - 1 until to - 1) else Pair(-1, to downTo from - 1)
+            val (step, range) = if (from < to) Pair(1, from - 2 until to - 2) else Pair(-1, to downTo from - 2)
             for (i in range) {
                 val next = ruleList[i + step]
                 val order = next.userOrder
@@ -263,7 +295,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 updated.add(next)
             }
             first.userOrder = previousOrder
-            ruleList[to - 1] = first
+            ruleList[to - 2] = first
             updated.add(first)
             notifyItemMoved(from, to)
         }
@@ -277,13 +309,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         fun remove(index: Int) {
-            ruleList.removeAt(index - 1)
+            ruleList.removeAt(index - 2)
             notifyItemRemoved(index)
         }
 
         override fun undo(actions: List<Pair<Int, RuleEntity>>) {
             for ((index, item) in actions) {
-                ruleList.add(index - 1, item)
+                ruleList.add(index - 2, item)
                 notifyItemInserted(index)
             }
         }
@@ -298,7 +330,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         override suspend fun onAdd(rule: RuleEntity) {
             ruleListView.post {
                 ruleList.add(rule)
-                ruleAdapter.notifyItemInserted(ruleList.size)
+                ruleAdapter.notifyItemInserted(ruleList.size + 1)
                 needReload()
             }
         }
@@ -308,7 +340,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             if (index == -1) return
             ruleListView.post {
                 ruleList[index] = rule
-                ruleAdapter.notifyItemChanged(index + 1)
+                ruleAdapter.notifyItemChanged(index + 2)
                 needReload()
             }
         }
@@ -321,7 +353,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 }
             } else ruleListView.post {
                 ruleList.removeAt(index)
-                ruleAdapter.notifyItemRemoved(index + 1)
+                ruleAdapter.notifyItemRemoved(index + 2)
                 needReload()
             }
         }
@@ -331,6 +363,243 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 ruleList.clear()
                 ruleAdapter.notifyDataSetChanged()
                 needReload()
+            }
+        }
+
+        // 服务地图段（2026-12-02）：20 个全家桶各一行，下拉框选目标。
+        // 目标分六档：未设置 / 代理 / 直连 / 拦截 / 分组… / 节点…；
+        // 选分组…/节点…再弹一层选分组/节点。当前目标记在 targets 里，
+        // 改完立即写库并刷新摘要；下载失败时 Toast 并把下拉框拨回原位。
+        inner class ServiceMapHolder(binding: LayoutServiceMapBinding) :
+            RecyclerView.ViewHolder(binding.root) {
+
+            private val header = binding.serviceMapHeader
+            private val chevron = binding.serviceMapChevron
+            private val summary = binding.serviceMapSummary
+            private val rowsContainer = binding.serviceMapRows
+
+            // 分类 id -> 当前 outbound（null = 未设置）。
+            private val targets = HashMap<String, Long?>()
+            private val rowSpinners = HashMap<String, Spinner>()
+            private var rowsBuilt = false
+            // 程序化 setSelection / 换 adapter 时不触发选择逻辑。
+            private var suppressSelection = false
+
+            fun bind() {
+                if (!rowsBuilt) {
+                    rowsBuilt = true
+                    for (cat in ServiceMap.CATEGORIES) {
+                        val row = LayoutServiceMapItemBinding.inflate(
+                            layoutInflater, rowsContainer, true
+                        )
+                        row.serviceMapName.text = cat.label
+                        if (cat.hint.isNullOrBlank()) {
+                            row.serviceMapHint.visibility = View.GONE
+                        } else {
+                            row.serviceMapHint.text = cat.hint
+                        }
+                        rowSpinners[cat.id] = row.serviceMapTarget
+                        setupSpinner(cat, row.serviceMapTarget)
+                    }
+                }
+                header.setOnClickListener {
+                    DataStore.serviceMapExpanded = !DataStore.serviceMapExpanded
+                    applyExpanded()
+                }
+                refresh()
+            }
+
+            private fun applyExpanded() {
+                val expanded = DataStore.serviceMapExpanded
+                rowsContainer.visibility = if (expanded) View.VISIBLE else View.GONE
+                chevron.rotation = if (expanded) 90f else 0f
+            }
+
+            private fun refresh() {
+                applyExpanded()
+                runOnDefaultDispatcher {
+                    val current = ServiceMap.currentTargets()
+                    onMainDispatcher {
+                        targets.clear()
+                        for (cat in ServiceMap.CATEGORIES) {
+                            targets[cat.id] = current[cat.id]
+                        }
+                        refreshSummary()
+                        for (cat in ServiceMap.CATEGORIES) {
+                            rowSpinners[cat.id]?.let {
+                                refreshSpinner(cat, it, targets[cat.id])
+                            }
+                        }
+                    }
+                }
+            }
+
+            private fun refreshSummary() {
+                val count = targets.values.count { it != null }
+                summary.text = if (count > 0) {
+                    getString(R.string.service_map_summary_set, count)
+                } else {
+                    getString(R.string.service_map_summary_none)
+                }
+            }
+
+            private fun spinnerPosition(current: Long?): Int = when {
+                current == null -> 0
+                current == 0L -> 1
+                current == -1L -> 2
+                current == -2L -> 3
+                outboundGroupId(current) != null -> 4
+                else -> 5
+            }
+
+            private fun spinnerItems(cat: ServiceMap.Category, current: Long?): List<String> {
+                val target = current?.let { ServiceMap.targetOf(it) }
+                val groupLabel = when (target) {
+                    is ServiceMap.Target.Group -> {
+                        val name = RiftDatabase.groupDao.getById(target.groupId)?.displayName()
+                        if (name != null) {
+                            getString(R.string.service_map_target_group_name, name)
+                        } else {
+                            getString(R.string.route_group_deleted)
+                        }
+                    }
+                    else -> getString(R.string.service_map_target_group)
+                }
+                val profileLabel = when (target) {
+                    is ServiceMap.Target.Profile -> {
+                        ProfileManager.getProfile(target.profileId)?.displayName()
+                            ?: getString(R.string.route_profile_deleted)
+                    }
+                    else -> getString(R.string.service_map_target_profile)
+                }
+                return listOf(
+                    getString(R.string.service_map_target_unset),
+                    getString(R.string.service_map_target_proxy),
+                    getString(R.string.service_map_target_direct),
+                    getString(R.string.service_map_target_block),
+                    groupLabel,
+                    profileLabel,
+                )
+            }
+
+            private fun refreshSpinner(cat: ServiceMap.Category, spinner: Spinner, current: Long?) {
+                suppressSelection = true
+                try {
+                    spinner.adapter = ArrayAdapter(
+                        activity, android.R.layout.simple_spinner_item,
+                        spinnerItems(cat, current)
+                    ).apply {
+                        setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    }
+                    spinner.setSelection(spinnerPosition(current))
+                } finally {
+                    suppressSelection = false
+                }
+            }
+
+            private fun revertSpinner(cat: ServiceMap.Category, spinner: Spinner) {
+                refreshSpinner(cat, spinner, targets[cat.id])
+            }
+
+            private fun setupSpinner(cat: ServiceMap.Category, spinner: Spinner) {
+                spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(
+                        parent: AdapterView<*>?, view: View?, position: Int, id: Long
+                    ) {
+                        if (suppressSelection) return
+                        val current = targets[cat.id]
+                        // 分组…/节点…两档每次都要弹选择器：当前已是某分组时，
+                        // 再点“分组：xxx”也得能换到另一个分组，同位跳过会把路堵死。
+                        if (position == spinnerPosition(current) && position < 4) return
+                        when (position) {
+                            0 -> applyTarget(cat, null)
+                            1 -> applyTarget(cat, 0L)
+                            2 -> applyTarget(cat, -1L)
+                            3 -> applyTarget(cat, -2L)
+                            4 -> pickGroup(cat)
+                            5 -> pickProfile(cat)
+                        }
+                    }
+
+                    override fun onNothingSelected(parent: AdapterView<*>?) {}
+                }
+            }
+
+            private fun applyTarget(cat: ServiceMap.Category, target: Long?) {
+                runOnDefaultDispatcher {
+                    val ok = ServiceMap.setFamilyTarget(cat.id, target)
+                    onMainDispatcher {
+                        if (ok) {
+                            targets[cat.id] = target
+                            rowSpinners[cat.id]?.let { refreshSpinner(cat, it, target) }
+                            refreshSummary()
+                            needReload()
+                        } else {
+                            Toast.makeText(
+                                activity,
+                                R.string.service_map_download_failed,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            rowSpinners[cat.id]?.let { revertSpinner(cat, it) }
+                        }
+                    }
+                }
+            }
+
+            private fun pickGroup(cat: ServiceMap.Category) {
+                val spinner = rowSpinners[cat.id] ?: return
+                runOnDefaultDispatcher {
+                    val groups = RiftDatabase.groupDao.allGroups()
+                    onMainDispatcher {
+                        if (groups.isEmpty()) {
+                            Toast.makeText(
+                                activity, R.string.route_group_none, Toast.LENGTH_SHORT
+                            ).show()
+                            revertSpinner(cat, spinner)
+                            return@onMainDispatcher
+                        }
+                        val names = groups.map { it.displayName() }.toTypedArray()
+                        val dialog = RiftAlertDialogBuilder(activity)
+                            .setTitle(R.string.route_group_pick)
+                            .setItems(names) { _, which ->
+                                applyTarget(cat, groupOutboundId(groups[which].id))
+                            }
+                            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                                revertSpinner(cat, spinner)
+                            }
+                            .create()
+                        dialog.setOnCancelListener { revertSpinner(cat, spinner) }
+                        dialog.tryToShow()
+                    }
+                }
+            }
+
+            private fun pickProfile(cat: ServiceMap.Category) {
+                val spinner = rowSpinners[cat.id] ?: return
+                runOnDefaultDispatcher {
+                    val profiles = ServiceMap.eligibleProfiles()
+                    onMainDispatcher {
+                        if (profiles.isEmpty()) {
+                            Toast.makeText(
+                                activity, R.string.service_map_profile_none, Toast.LENGTH_SHORT
+                            ).show()
+                            revertSpinner(cat, spinner)
+                            return@onMainDispatcher
+                        }
+                        val names = profiles.map { it.displayName() }.toTypedArray()
+                        val dialog = RiftAlertDialogBuilder(activity)
+                            .setTitle(R.string.service_map_profile_pick)
+                            .setItems(names) { _, which ->
+                                applyTarget(cat, profiles[which].id)
+                            }
+                            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                                revertSpinner(cat, spinner)
+                            }
+                            .create()
+                        dialog.setOnCancelListener { revertSpinner(cat, spinner) }
+                        dialog.tryToShow()
+                    }
+                }
             }
         }
 

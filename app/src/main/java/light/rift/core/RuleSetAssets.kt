@@ -1,0 +1,288 @@
+package light.rift.core
+
+import light.rift.RiftApp
+import light.rift.database.DataStore
+import light.rift.core.utils.Util
+import libcore.Libcore
+import org.json.JSONArray
+import java.io.File
+import java.io.FileInputStream
+import java.text.SimpleDateFormat
+import java.util.*
+import java.util.zip.InflaterInputStream
+
+// Rule-set (.srs) download / verify / install, shared by the routing-assets
+// page (AssetsActivity) and the service map (ServiceMap). Moved verbatim
+// out of AssetsActivity (2026-12-02) so both paths run the same checks:
+// the SRS header is the real validation (magic "SRS" + version 1..5 +
+// full zlib inflate); the size floor only blocks empty/garbage replies
+// and is 32 bytes — never 256, which would reject the legal small sets
+// (zoom 69 B, reddit 194 B, linkedin 204 B).
+object RuleSetAssets {
+
+    // Rule assets come only from Rift's own compiled table
+    // (riftglow/rift-rules, branch "srs"): it merges MetaCubeX +
+    // SagerNet + Rift's own supplement, so the old third-party
+    // providers (official/soffchen/Iran/Antizapret) are gone.
+    const val RIFT_RULES_REPO = "riftglow/rift-rules"
+    const val RIFT_RULES_BRANCH = "srs"
+
+    fun srsFile(fileName: String): File =
+        File(RiftApp.application.externalAssets, fileName)
+
+    fun versionSha(version: String): String? {
+        val parts = version.trim().split(" ")
+        return if (parts.size >= 2) parts[1] else null
+    }
+
+    fun todayString(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    // Writes text via tmp+rename, never a direct in-place overwrite, so
+    // a crash mid-write cannot leave a half-written version file (B10
+    // pattern, applied to Kotlin-side version files too).
+    fun writeTextAtomic(file: File, text: String) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) {
+            tmp.delete()
+            error("Failed to write ${file.name}")
+        }
+    }
+
+    // Verifies a .srs file. Level implemented (A4): header magic "SRS"
+    // plus a supported version byte (1..5), followed by a full inflate
+    // of the remaining bytes to EOF. In sing-box's binary format the
+    // bytes after the 4-byte header are a zlib stream (see
+    // sing-box/common/srs Read: magic + version, then zlib), so
+    // inflating catches truncation and corruption that a header-only
+    // check cannot — a truncated download still starts with the right
+    // 4 bytes. This is a structural integrity check, NOT a full
+    // rule-item parse: Kotlin has no srs.Read binding to call, and the
+    // kernel does the full srs.Read parse at the next start, with the
+    // versioned backup as fallback. A file that passes here but fails
+    // there is therefore still caught before it can route traffic.
+    fun verifySrsFile(tmp: File) {
+        if (!tmp.isFile || tmp.length() < 32) {
+            error("Downloaded rule-set is empty or too small: ${tmp.name}")
+        }
+        FileInputStream(tmp).use { input ->
+            val header = ByteArray(4)
+            var off = 0
+            while (off < 4) {
+                val n = input.read(header, off, 4 - off)
+                if (n < 0) error("Downloaded rule-set is truncated: ${tmp.name}")
+                off += n
+            }
+            if (!(header[0] == 0x53.toByte() && header[1] == 0x52.toByte() &&
+                    header[2] == 0x53.toByte() && header[3].toInt() in 1..5)
+            ) {
+                error("Downloaded file is not a valid sing-box rule-set (.srs)")
+            }
+            var decompressed = 0L
+            InflaterInputStream(input).use { inflater ->
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = inflater.read(buf)
+                    if (n < 0) break
+                    decompressed += n
+                    if (decompressed > 64L * 1024 * 1024) {
+                        error("Downloaded rule-set is unexpectedly large: ${tmp.name}")
+                    }
+                }
+            }
+            if (decompressed == 0L) {
+                error("Downloaded rule-set has an empty payload: ${tmp.name}")
+            }
+        }
+    }
+
+    // Versioned backup of the file being replaced (never a single .bak
+    // that the next update overwrites). B6: a current file that fails
+    // verification is NOT added to the backup chain — a damaged backup
+    // is worse than no backup, it only wastes a slot the fallback
+    // would have to parse and skip.
+    fun backupCurrentFile(file: File, versionFile: File) {
+        if (!file.isFile || file.length() == 0L) return
+        try {
+            verifySrsFile(file)
+        } catch (_: Throwable) {
+            return
+        }
+        val localVersion = try {
+            if (versionFile.isFile) versionFile.readText().trim() else ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val oldKey = if (localVersion.isNotBlank()) {
+            localVersion.replace(" ", "-")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        } else {
+            "unknown-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US)
+                .format(Date(file.lastModified()))
+        }
+        val backup = File(file.parentFile, "${file.name}.bak-$oldKey")
+        if (!backup.isFile) {
+            // S-B10: stage the backup through a tmp file and rename
+            // it into place — a crash mid-copy must not leave a
+            // half-written .bak occupying the slot (a rollback
+            // would then have to parse and reject it). The tmp name
+            // deliberately does NOT start with "<name>.bak-", so a
+            // leftover tmp can never show up in the rollback list.
+            val tmp = File(file.parentFile, "${file.name}.bak.tmp")
+            try {
+                file.copyTo(tmp, overwrite = true)
+                if (!tmp.renameTo(backup)) {
+                    tmp.delete()
+                    error("Failed to back up ${file.name}")
+                }
+            } catch (e: Throwable) {
+                tmp.delete()
+                throw e
+            }
+        }
+        pruneBackups(file)
+    }
+
+    // S-B10: backups are kept per version; prune to the newest 3
+    // so repeated updates cannot pile up .bak files forever.
+    // Names sort chronologically ("<name>.bak-<date>-<sha>").
+    private fun pruneBackups(file: File) {
+        val dir = file.parentFile ?: return
+        val backups = dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(file.name + ".bak-") }
+            ?.sortedByDescending { it.name }
+            ?: return
+        backups.drop(3).forEach { it.delete() }
+    }
+
+    // A4: replacement is uniformly tmp+rename. There is deliberately no
+    // copyTo-overwrite fallback: a failed rename must fail the update
+    // (tmp deleted, original untouched), not silently leave a file that
+    // may have been half-copied over the good one.
+    fun replaceSrsFile(tmpFile: File, target: File) {
+        if (!tmpFile.renameTo(target)) {
+            tmpFile.delete()
+            error("Failed to install rule-set ${target.name}")
+        }
+    }
+
+    fun newHttpClient() = Libcore.newHttpClient().apply {
+        modernTLS()
+        keepAlive()
+        // 本地代理认证（0.2.29 -26）：mixed 入口开了 users 就得带账号密码。
+        if (DataStore.localProxyAuthEnabled) {
+            trySocks5Auth(DataStore.mixedPort, DataStore.mixedInboundUser, DataStore.mixedInboundPass)
+        } else {
+            trySocks5(DataStore.mixedPort)
+        }
+    }
+
+    // Branch HEAD commit (short SHA) for a repo's rule-set branch, via the
+    // GitHub API. Best effort: if the API fails or rate-limits, the
+    // caller still downloads the file with sha "unknown" rather than
+    // failing the whole update — the .srs download itself is the hard gate.
+    suspend fun branchHeadSha(repo: String, branch: String): String {
+        return try {
+            val client = newHttpClient()
+            try {
+                val response = client.newRequest().apply {
+                    setURL("https://api.github.com/repos/$repo/commits?sha=$branch&per_page=1")
+                }.execute()
+                val commits = JSONArray(Util.getStringBox(response.contentString))
+                if (commits.length() > 0) {
+                    commits.getJSONObject(0).optString("sha").take(7)
+                } else {
+                    "unknown"
+                }
+            } finally {
+                client.close()
+            }
+        } catch (_: Throwable) {
+            "unknown"
+        }
+    }
+
+    // Downloads one .srs file and, only after verification, replaces the
+    // current file (keeping it as a versioned backup first).
+    // Returns the new version string, or null when already on the latest
+    // branch commit (in which case only the checked date is recorded).
+    // Any failure throws before the current file is touched.
+    suspend fun updateSrsFile(file: File, versionFile: File): String? {
+        val fileName = file.name
+        val repo = RIFT_RULES_REPO
+        val branch = RIFT_RULES_BRANCH
+        val localVersion = if (versionFile.isFile) {
+            try { versionFile.readText().trim() } catch (_: Throwable) { "" }
+        } else {
+            ""
+        }
+        val localSha = versionSha(localVersion)
+
+        val branchSha = branchHeadSha(repo, branch)
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha) {
+            val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
+            try {
+                writeTextAtomic(checkedFile, "${todayString()} $branchSha")
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+
+        val client = newHttpClient()
+        try {
+            val response = client.newRequest().apply {
+                setURL("https://raw.githubusercontent.com/$repo/$branch/$fileName")
+            }.execute()
+
+            val tmpFile = File(file.parentFile, file.name + ".tmp")
+            tmpFile.parentFile?.mkdirs()
+            // A4: in gomobile bindings a Go error return surfaces as a
+            // Kotlin exception, so writeTo is "checked" by catching it;
+            // on top of that, an expected Content-Length (when the
+            // server sends one) is compared with the bytes actually
+            // written, so a silently short body cannot pass either.
+            // Any failure deletes the tmp file and leaves the original
+            // untouched.
+            try {
+                response.writeTo(tmpFile.canonicalPath)
+                val expected = try {
+                    Util.getStringBox(response.getHeader("Content-Length"))
+                        ?.toLongOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (expected != null && expected >= 0 && tmpFile.length() != expected) {
+                    error("Downloaded rule-set size mismatch: expected $expected bytes, got ${tmpFile.length()}")
+                }
+                verifySrsFile(tmpFile)
+            } catch (e: Throwable) {
+                tmpFile.delete()
+                throw e
+            }
+
+            backupCurrentFile(file, versionFile)
+            replaceSrsFile(tmpFile, file)
+
+            // S-B9: an unknown branch SHA must never overwrite a
+            // known version — the download itself succeeded, but
+            // stamping it "unknown" would destroy the last good
+            // version record (and a "Custom" marker). Leave the
+            // version file untouched; the return value still reports
+            // the update, and the next update re-checks the SHA.
+            if (branchSha != "unknown") {
+                // -79 Go I-1：手动下载的规则永远不被新版 APK 自带的覆盖——
+                // 版本串第三段打 "downloaded" 标记，libcore 的
+                // extractSRSAsset 认这个标记、永不覆盖。Kotlin 侧解析
+                // 只取第 0/1 段（日期/sha），标记不影响显示与过期判断；
+                // 备份文件名与回滚重建的版本串也会带上它。
+                val newVersion = "${todayString()} $branchSha downloaded"
+                writeTextAtomic(versionFile, newVersion)
+                return newVersion
+            }
+            return "${todayString()} $branchSha"
+        } finally {
+            client.close()
+        }
+    }
+}

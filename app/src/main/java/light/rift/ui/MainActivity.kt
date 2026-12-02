@@ -462,7 +462,55 @@ class MainActivity : ThemedActivity(),
             binding.stats.performHide()
             binding.fab.hide()
             binding.statsBlur.isVisible = false
+        } else {
+            // -97：从节点页顶部态（allowShow=false、底栏藏着）切到别的页时，
+            // showBottomBar 开着的话底栏要回来——原来切页时底栏恒是显着的，
+            // 这个分支是 no-op；现在顶部态会把它藏掉，不补这一下，非节点页
+            // 就一直没底栏，连上时 changeState 的 show 也会被 allowShow 拦住。
+            // allowShow 无条件恢复 true（不断开时的重连 show 靠它），
+            // 但 performShow 只在已连接时跑：断开时 changeState 本来就藏栏，
+            // 切页不该把它重新顶出来。
+            binding.stats.allowShow = true
+            if (DataStore.serviceState.connected) {
+                binding.stats.performShow()
+                binding.statsBlur.isVisible = isGlassBottomBarEnabled()
+            }
         }
+    }
+
+    // 首页改版 -97：节点页底栏由列表滚动驱动，只在当前页是
+    // ConfigurationFragment 时由它调，别处页面一律不走这条路。
+    // 展开态（顶部）：只留悬浮 FAB，底栏藏起来；折叠态（上滑后）：底栏淡入，
+    // 就是现有的 StatsBar（网速/延迟重测/出口 IP 都在里面，不用新建迷你栏）。
+    // allowShow 跟着走：顶部态把它关掉，StatsBar.changeState 里 Connected
+    // 分支的 `if (allowShow) performShow()`（100ms 后跑）就不会把底栏重新
+    // 顶出来；折叠态再打开，show 正常走。performShow/performHide 本身不走
+    // YourBehavior 单参 slideUp/slideDown 的 allowShow 门（那门只管滚动
+    // 驱动的那条路，见 StatsBar.YourBehavior；仓内现有证据：
+    // applyStatsBarVisibility 非节点页分支就是先关 allowShow 再 performHide，
+    // 栏照样藏得掉），所以这里的显式 show/hide 不受 allowShow 影响。
+    // 磨砂（statsBlur）跟底栏走，与 applyStatsBarVisibility 同一套规则。
+    fun setHomeStatsBarCollapsed(collapsed: Boolean) {
+        // 复核补门（-97）：底栏只在“已连接”时才按滚动显隐。未连接时
+        // StatsBar.changeState 本来就会藏栏（100ms 后 performHide），
+        // 不加这道门，断开后滚一下列表/回一次前台，底栏又会冒出来停在
+        // “未连接”上；连上时 MainActivity.changeState 的同步调用会
+        // 按折叠状态重套一次，门不会挡住重连后的正常显示。
+        if (collapsed && DataStore.serviceState.connected) {
+            binding.stats.allowShow = true
+            binding.stats.performShow()
+            binding.statsBlur.isVisible = isGlassBottomBarEnabled()
+        } else {
+            binding.stats.allowShow = false
+            binding.stats.performHide()
+            binding.statsBlur.isVisible = false
+        }
+    }
+
+    // -97 第 1 项：状态卡延迟 pill 点一下重测，与底栏点击同一条路
+    //（binding.stats.setOnClickListener 那行）。
+    fun retestCurrentNode() {
+        if (DataStore.serviceState.connected) binding.stats.testConnection()
     }
 
     // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0，模糊目标是包住列表页的
@@ -589,6 +637,14 @@ class MainActivity : ThemedActivity(),
 
         binding.fab.changeState(state, DataStore.serviceState, animate)
         binding.stats.changeState(state, profileName)
+        // -97：底栏显隐由节点页滚动状态说了算。StatsBar.changeState 的
+        // Connected 分支在 100ms 后 `if (allowShow) performShow()`，
+        // 顶部态时 allowShow 是 false（setHomeStatsBarCollapsed 关的），
+        // 那一下直接跳过、不会把底栏顶出来；这里再按当前折叠状态同步一次，
+        // 兜住其他入口（比如进页瞬间还没同步完就连上了）的 show。
+        currentConfigurationFragment()?.let {
+            setHomeStatsBarCollapsed(it.isStatusCardCollapsed())
+        }
         if (state == BaseService.State.Connected) {
             // 底栏第二行追加出口 IP（OwnBox 式常驻显示）。静默失败：
             // 查不到就只显示节点名，不打扰用户。

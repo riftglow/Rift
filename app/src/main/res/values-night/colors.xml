@@ -9,6 +9,9 @@
     <color name="color_rift_accent_dark">#E8A33D</color>
     <!-- 淡底夜色：审计批深暖色 #2A2113。 -->
     <color name="color_rift_100">#2A2113</color>
+    <!-- 节点筛选 chip 选中底（-97）：暗琥珀，比现有夜间暖色 #2A2113 略亮，
+         在夜间灰药丸（#2A2A2A）与页面底（#121212）上才分得清。 -->
+    <color name="color_rift_filter_chip_selected_bg">#3A2C16</color>
     <color name="color_rift_300">#121212</color>
     <color name="color_rift_primary_text">#A7BBC0</color>
     <color name="color_rift_secondary_text">#8A9BA8</color>
@@ -39,4 +42,9 @@
     <!-- 首页悬浮感（2026-11-13）：夜间两值与现有夜间底/卡同色，夜间不动。 -->
     <color name="color_rift_page_bg">#121212</color>
     <color name="color_rift_status_card_bg">#1E1E1E</color>
+    <!-- 选中节点卡（-97）：深暖底 + 暗琥珀描边。底比夜间卡片 #1E1E1E 亮一档、
+         比抽屉选中 #2A2113 略亮；描边比夜间强调色 #E8A33D 暗两档，
+         夜间不刺眼、在深暖底上仍可辨，琥珀竖线（selected_view）不受影响。 -->
+    <color name="color_rift_selected_card_bg">#332A1A</color>
+    <color name="color_rift_selected_card_border">#8A6D3B</color>
 </resources>

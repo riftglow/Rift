@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 节点筛选 chip 背景（-97）：选中琥珀描边 + 浅橙底，未选中灰药丸。
+     日志页 chip_log_filter_bg 是共用的，不改它，这里单独立一份。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:drawable="@drawable/bg_node_filter_selected_pill" />
+    <item android:drawable="@drawable/bg_grey_pill" />
+</selector>

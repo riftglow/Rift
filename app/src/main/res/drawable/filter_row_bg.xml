@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 筛选行吸顶底色（-97）：底层页面底色 + 底部 1dp 极淡分割线。
+     背景画在 filter_row 自身上，不另加分割线 View，
+     显隐与 Kotlin 的逻辑同步，不会错位。1px 按 Android 惯例取 1dp。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/color_rift_page_bg" />
+    <item android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <size android:height="1dp" />
+            <solid android:color="#14000000" />
+        </shape>
+    </item>
+</layer-list>

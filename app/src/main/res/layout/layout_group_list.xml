@@ -54,111 +54,129 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="16dp"
-            android:paddingTop="12dp"
+            android:paddingTop="10dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="6dp">
 
-            <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：左边绿“已连接”（未连接时灰“未连接”），
-                 右边当前节点延时（有测速结果才显示）。设计图里这行在节点名上面。 -->
+            <!-- 卡顶单行（-97）：状态 + 节点名（weight 1，超长 ellipsize）+ 延迟 pill。
+                 home_status_conn / home_status_node / home_status_ping 三个 id 不动，
+                 ConfigurationFragment 在用；ping 点按重测的监听由 Kotlin 侧接。 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/home_status_conn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:textColor="@color/color_rift_success" />
+
+                <TextView
+                    android:id="@+id/home_status_node"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="@color/color_rift_success" />
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/home_status_node_none"
+                    android:textAppearance="?attr/textAppearanceSubtitle1"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/home_status_ping"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_amber_outline_pill"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
                     android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="@color/color_rift_accent"
                     android:visibility="gone" />
 
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/home_status_node"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="@string/home_status_node_none"
-                android:textAppearance="?attr/textAppearanceSubtitle1"
-                android:textStyle="bold" />
-
-            <!-- 上下行速度（2026-11-12 首页重设计）：设计图是左右两个大数字，
-                 下载在左、上传在右，各带小标签；原来的一行小字不够主角。
-                 数字只在变化时写（防闪），与原来同一套 guard。 -->
-            <LinearLayout
+            <!-- 速度区 + 波形沉底（-97）：波形不再独占一行，作速度行的背景。
+                 注意：SparklineView 没有复写 onMeasure，wrap_content/match_parent
+                 在 AT_MOST 下会量到整屏高、把卡撑爆，所以波形给固定 48dp 高、
+                 FrameLayout 仍 wrap_content（字号放大时速度行可撑高，不裁字）。
+                 id 不动，ConfigurationFragment 每秒喂点。 -->
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
+                android:layout_marginTop="4dp">
 
+                <light.rift.widget.SparklineView
+                    android:id="@+id/home_status_sparkline"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:alpha="0.45" />
+
+                <!-- 上下行速度（2026-11-12 首页重设计）：设计图是左右两个大数字，
+                     下载在左、上传在右，各带小标签；原来的一行小字不够主角。
+                     数字只在变化时写（防闪），与原来同一套 guard。 -->
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:orientation="horizontal">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="▼ 下载"
-                        android:textAppearance="?attr/textAppearanceBody2"
-                        android:textColor="?android:attr/textColorSecondary" />
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/home_status_rx"
-                        android:layout_width="wrap_content"
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="▼ 下载"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="?android:attr/textColorSecondary" />
+
+                        <TextView
+                            android:id="@+id/home_status_rx"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="?attr/textAppearanceHeadline6"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceHeadline6"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textStyle="bold" />
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="▲ 上传"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="?android:attr/textColorSecondary" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/home_status_tx"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="?attr/textAppearanceHeadline6"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="▲ 上传"
-                        android:textAppearance="?attr/textAppearanceBody2"
-                        android:textColor="?android:attr/textColorSecondary" />
-
-                    <TextView
-                        android:id="@+id/home_status_tx"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceHeadline6"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textStyle="bold" />
-
-                </LinearLayout>
+                    </LinearLayout>
 
             </LinearLayout>
 
-            <!-- 实时下行速度波形（2026-11-12，0.2.21）：ConfigurationFragment 每秒喂点。
-                 首页重设计（2026-11-12）：波形是首页主角，加高到 48dp、整卡通宽；
-                 空闲（0 B/s）时 View 自己画贴底基线，不留大片空白。
-                 2026-11-13（0.2.23 -4）：波形只是装饰、看走势，留白能压就压，高度
-                 48dp 压到 28dp；尖峰由 SparklineView 平滑曲线磨圆成波浪。 -->
-            <light.rift.widget.SparklineView
-                android:id="@+id/home_status_sparkline"
-                android:layout_width="match_parent"
-                android:layout_height="28dp"
-                android:layout_marginTop="8dp" />
+            </FrameLayout>
 
             <!-- 出口 IP 行（2026-11-12 首页重设计 -4）：设计图里出口 IP 在波形下面，
                  左边是“出口 IP：国旗 IP”，右边是国家 · 英文城市（“美国 · Los Angeles”），
@@ -176,7 +194,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="?android:attr/textColorSecondary" />
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="12sp" />
 
                 <TextView
                     android:id="@+id/home_status_location"
@@ -184,6 +203,7 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="?attr/textAppearanceBody2"
                     android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="12sp"
                     android:visibility="gone" />
 
             </LinearLayout>
@@ -197,8 +217,8 @@
             <LinearLayout
                 android:id="@+id/route_mode_group"
                 android:layout_width="match_parent"
-                android:layout_height="32dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="34dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/route_mode_group_bg"
                 android:clipToOutline="true"
                 android:orientation="horizontal"

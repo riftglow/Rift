@@ -1,7 +1,11 @@
 package light.rift.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
@@ -38,6 +42,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import light.rift.ktx.RiftAlertDialogBuilder
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import light.rift.GroupOrder
@@ -146,6 +151,12 @@ class ConfigurationFragment @JvmOverloads constructor(
     private lateinit var statusConn: TextView
     private lateinit var statusPing: TextView
     private lateinit var sparkline: SparklineView
+    // 首页改版 -97：状态卡随列表滚动折叠（手动折叠，不用 CoordinatorLayout）。
+    // 卡全程保持 VISIBLE，只改 layoutParams.height（0 ↔ 实测 wrap 高），
+    // 每秒的 refreshStatusCard / onSpeedUpdate 继续写同一批 view。
+    private lateinit var statusCard: View
+    private var statusCardCollapsed = false
+    private var statusCardAnimator: ValueAnimator? = null
     private var lastTxRate = 0L
     private var lastRxRate = 0L
     // 波形图（2026-11-12，0.2.21 -5）：service 记的历史只在进首页时
@@ -232,6 +243,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (adapter.groupList.size > position) {
                 DataStore.selectedGroup = adapter.groupList[position].id
             }
+        }
+
+        // -97：切分组页时重置——新页从顶部开始，状态卡回到展开态、底栏藏起来。
+        override fun onPageSelected(position: Int) {
+            onListScrolled(false)
         }
     }
 
@@ -345,9 +361,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         statusLocation = view.findViewById(R.id.home_status_location)
         statusConn = view.findViewById(R.id.home_status_conn)
         statusPing = view.findViewById(R.id.home_status_ping)
+        // -97 第 1 项：点延迟 pill 重测，与底栏点击同一条路
+        //（MainActivity.retestCurrentNode → StatsBar.testConnection）。
+        // 只接一次，不放进每秒跑的 refreshStatusCard；pill 没延时时是 GONE，点不到。
+        statusPing.setOnClickListener { (activity as? MainActivity)?.retestCurrentNode() }
+        statusCard = view.findViewById(R.id.home_status_card)
         // 波形图（2026-11-12，0.2.21）：状态卡里的实时下行速度线，View 自己攒点。
         sparkline = view.findViewById(R.id.home_status_sparkline)
         refreshStatusCard()
+        // -97：进页先按当前列表滚动位置同步一次（一般在顶部 → 底栏藏起来；
+        // applyStatsBarVisibility 进页时先 performShow，这里把它压回去，
+        // 同一帧内先 show 后 hide）。post 到布局后：ViewPager2 的子页
+        // 那时才建好，canScrollVertically 才准。
+        view.post { syncScrollState() }
 
         toolbar.setOnClickListener {
             val fragment = getCurrentGroupFragment()
@@ -389,6 +415,97 @@ class ConfigurationFragment @JvmOverloads constructor(
             sparkline.addSample(rxRate)
         }
         refreshStatusCard()
+    }
+
+    // 首页改版 -97：列表滚动折叠状态卡 + 底部智能切换。
+    // GroupFragment 的滚动监听调这里（collapsed = 还能往上滚，即已离开顶部）；
+    // 切页回调与 onResume 经 syncScrollState 走同一条路。
+    // 状态不变直接 return：onScrolled 每帧都来，不在这里重复做动画/显隐。
+    fun onListScrolled(collapsed: Boolean) {
+        if (!isAdded || !::statusCard.isInitialized) return
+        if (collapsed == statusCardCollapsed) return
+        statusCardCollapsed = collapsed
+        animateStatusCard(collapsed)
+        (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
+    }
+
+    // MainActivity.changeState 读：按当前折叠状态重同步底栏显隐用。
+    fun isStatusCardCollapsed(): Boolean = statusCardCollapsed
+
+    // 按当前可见分组列表的实际滚动位置同步一次。post 到列表布局后：
+    // 刚进页/刚切页时子页 view 可能还没量好，canScrollVertically 不准。
+    // 初始同步里 onListScrolled 状态不变时直接 return，所以这里无条件
+    // 再按实测状态套一次底栏显隐（进页时 applyStatsBarVisibility 先
+    // performShow 的那一下就靠这里压回去）。
+    fun syncScrollState() {
+        val fragment = getCurrentGroupFragment() ?: return
+        if (!fragment::configurationListView.isInitialized) return
+        fragment.configurationListView.post {
+            if (!isAdded || !::statusCard.isInitialized) return@post
+            val collapsed = fragment.configurationListView.canScrollVertically(-1)
+            onListScrolled(collapsed)
+            (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
+        }
+    }
+
+    // 状态卡高度动画（-97）：200ms，0 ↔ 实测 wrap 高；结束时展开态落回
+    // WRAP_CONTENT（内容变了如下次刷出城市名，高度自己跟得上），折叠态落 0。
+    // 全程 VISIBLE，refreshStatusCard / onSpeedUpdate 继续写同一批 view。
+    private fun animateStatusCard(collapsed: Boolean) {
+        val card = statusCard
+        statusCardAnimator?.cancel()
+        statusCardAnimator = null
+        val fromHeight = card.height
+        val toHeight = if (collapsed) 0 else measureStatusCardHeight(card)
+        // 还没量好（刚进页、宽还是 0）：直接落 WRAP_CONTENT，不循环 post
+        // 等布局——这时用户还没见过卡，瞬时展开与动画展开看不出区别。
+        if (toHeight == 0 && !collapsed) {
+            card.layoutParams = card.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+        if (fromHeight == toHeight) {
+            card.layoutParams = card.layoutParams.apply {
+                height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+        val animator = ValueAnimator.ofInt(fromHeight, toHeight).apply {
+            duration = 200
+            addUpdateListener {
+                card.layoutParams = card.layoutParams.apply {
+                    height = it.animatedValue as Int
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (statusCardAnimator !== animation) return
+                    statusCardAnimator = null
+                    card.layoutParams = card.layoutParams.apply {
+                        height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                }
+            })
+        }
+        statusCardAnimator = animator
+        animator.start()
+    }
+
+    // 实测状态卡的 wrap 高：卡折叠时 layoutParams.height 是 0，height 读不到，
+    // 用 UNSPECIFIED 高重测一次（卡是 VISIBLE，子 view 内容都在，能量出真高）。
+    private fun measureStatusCardHeight(card: View): Int {
+        val lp = card.layoutParams as? ViewGroup.MarginLayoutParams
+        val width = card.width.takeIf { it > 0 }
+            ?: ((card.parent as? View)?.width?.takeIf { it > 0 }?.let {
+                it - (lp?.marginStart ?: 0) - (lp?.marginEnd ?: 0)
+            } ?: 0)
+        if (width <= 0) return 0
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        return card.measuredHeight
     }
 
     // 波形图（2026-11-12，0.2.21 -5）：service 每 60 秒把最近 60 个下行
@@ -473,6 +590,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         refreshRouteMode()
         // 波形图 -5：回首页时把 service 记的历史种进去，后台流量也有记录。
         seedSparklineFromHistory()
+        // -97：回来时按当前列表滚动位置重同步一次（applyStatsBarVisibility
+        // 可能在切页回来时把底栏重新 show 出来）。
+        syncScrollState()
     }
 
     private fun refreshStatusCard() {
@@ -1849,6 +1969,17 @@ class ConfigurationFragment @JvmOverloads constructor(
         lateinit var layoutManager: LinearLayoutManager
         lateinit var configurationListView: RecyclerView
 
+        // 首页改版 -97：状态卡随列表滚动折叠。canScrollVertically(-1) =
+        // 还能往上滚，即已离开顶部；调父 fragment 的 onListScrolled。
+        // 复用字段 + 先 remove 再 add：onViewCreated 会重跑
+        //（onViewStateRestored / onResume 补调），不去重会挂多个监听。
+        private val collapseScrollListener = object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                (parentFragment as? ConfigurationFragment)
+                    ?.onListScrolled(recyclerView.canScrollVertically(-1))
+            }
+        }
+
         // 批三第 4 项：订阅卡（分组有订阅且非选择模式时显示）。
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionName: TextView
@@ -2068,6 +2199,12 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             }
 
+            // -97：状态卡滚动折叠的监听（见 collapseScrollListener）。
+            // 挂在这里、ItemTouchHelper 之后：attachToRecyclerView 已完成，
+            // 列表已是最终形态。remove 再 add 防 onViewCreated 重跑时重复挂。
+            configurationListView.removeOnScrollListener(collapseScrollListener)
+            configurationListView.addOnScrollListener(collapseScrollListener)
+
         }
 
         // 批三第 4 项：订阅卡。分组有订阅且非选择模式时显示订阅名 + 上次更新时间；
@@ -2164,7 +2301,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 built.add(FilterChip(chip, kind, value))
             }
             addChip(getString(R.string.log_filter_all), 0, null)
-            if (facets.statusBuckets.isNotEmpty()) filterChips.addView(makeFilterDivider())
             if (1 in facets.statusBuckets) {
                 addChip(getString(R.string.streaming_available), 1, "1")
             }
@@ -2174,29 +2310,20 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (0 in facets.statusBuckets) {
                 addChip(getString(R.string.node_filter_untested), 1, "0")
             }
-            if (facets.protocols.isNotEmpty()) filterChips.addView(makeFilterDivider())
             for (type in facets.protocols) addChip(type, 2, type)
-            if (facets.countries.isNotEmpty() || facets.hasUnknownCountry) {
-                filterChips.addView(makeFilterDivider())
-            }
-            for (code in facets.countries) {
-                addChip("${EgressIp.flagEmoji(code)} $code", 3, code)
-            }
-            if (facets.hasUnknownCountry) {
-                addChip(getString(R.string.node_filter_unknown), 3, "")
-            }
             filterChipViews = built
             refreshFilterChipStates()
             updateFilterUi()
         }
 
-        // 复用日志页 chip 样式（chip_log_filter_bg / chip_log_filter_text）：
-        // 选中态琥珀描边，未选中灰药丸，isSelected 驱动。
+        // 节点筛选 chip 专用样式（chip_node_filter_bg / chip_log_filter_text）：
+        // 选中态琥珀描边 + 浅橙底，未选中灰药丸，isSelected 驱动。
+        // 不复用 chip_log_filter_bg（日志页共用，改它会连带改日志页）。
         private fun makeFilterChip(label: String, kind: Int, value: String?): TextView {
             return TextView(requireContext()).apply {
                 text = label
                 textSize = 13f
-                setBackgroundResource(R.drawable.chip_log_filter_bg)
+                setBackgroundResource(R.drawable.chip_node_filter_bg)
                 setTextColor(
                     ContextCompat.getColorStateList(context, R.color.chip_log_filter_text)
                 )
@@ -2206,16 +2333,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp2px(8) }
                 setOnClickListener { onFilterChipClicked(kind, value) }
-            }
-        }
-
-        private fun makeFilterDivider(): View {
-            return View(requireContext()).apply {
-                layoutParams = LinearLayout.LayoutParams(dp2px(1), dp2px(24)).apply {
-                    marginEnd = dp2px(8)
-                }
-                setBackgroundColor(requireContext().getColour(R.color.color_rift_secondary_text))
-                alpha = 0.4f
             }
         }
 
@@ -2768,6 +2885,38 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
 
+            // 选中高亮（-97）：卡片背景 + 描边与左侧竖条同步。默认值只在
+            // 第一次绑定时从刚 inflate 的卡片上取（此时尚未涂过选中态），
+            // 未选中时原样恢复——不写死白色，夜间深色卡片不受影响。
+            private var defaultCardBackground: ColorStateList? = null
+            private var defaultStrokeColor: ColorStateList? = null
+            private var defaultStrokeWidth = -1
+
+            private fun applySelectedCard(selected: Boolean) {
+                val card = view as? MaterialCardView ?: return
+                if (defaultCardBackground == null) {
+                    defaultCardBackground = card.cardBackgroundColor
+                    defaultStrokeColor = card.strokeColor
+                    defaultStrokeWidth = card.strokeWidth
+                }
+                val bg = defaultCardBackground
+                val stroke = defaultStrokeColor
+                val width = defaultStrokeWidth
+                if (selected) {
+                    card.setCardBackgroundColor(
+                        requireContext().getColour(R.color.color_rift_selected_card_bg)
+                    )
+                    card.strokeColor = ColorStateList.valueOf(
+                        requireContext().getColour(R.color.color_rift_selected_card_border)
+                    )
+                    card.strokeWidth = dp2px(1)
+                } else if (bg != null && stroke != null && width >= 0) {
+                    card.cardBackgroundColor = bg
+                    card.strokeColor = stroke
+                    card.strokeWidth = width
+                }
+            }
+
             fun bind(proxyEntity: ProxyEntity, trafficData: TrafficData? = null) {
                 if (parentFragment !is ConfigurationFragment) return
 
@@ -2843,6 +2992,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val selected = (selectedItem?.id ?: DataStore.selectedProxy) == proxyEntity.id
                     onMainDispatcher {
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+                        applySelectedCard(selected)
                     }
                 }
             }
@@ -2888,6 +3038,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         DataStore.selectedProxy = proxyEntity.id
                         onMainDispatcher {
                             selectedView.visibility = View.VISIBLE
+                            // 新行不等重绑就先上高亮（postUpdate 只重绑旧行）；
+                            // 旧行靠下面的 postUpdate(lastSelected) 重绑后恢复默认。
+                            applySelectedCard(true)
                         }
                     }
 

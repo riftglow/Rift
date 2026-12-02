@@ -273,6 +273,8 @@
     <color name="color_rift_accent">#D97706</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>
+    <!-- 节点筛选 chip 选中底（-97）：浅橙，白天 #FDF0E0。 -->
+    <color name="color_rift_filter_chip_selected_bg">#FDF0E0</color>
     <color name="color_rift_300">#F2F4F3</color>
     <color name="color_rift_primary_text">#16224A</color>
     <color name="color_rift_secondary_text">#5B6B7A</color>
@@ -311,5 +313,9 @@
          白天底 #EDEAE3、状态卡 #FFFBF0；夜间两值与现有夜间底/卡同色，夜间不动。 -->
     <color name="color_rift_page_bg">#EDEAE3</color>
     <color name="color_rift_status_card_bg">#FFFBF0</color>
+    <!-- 选中节点卡（-97）：极浅暖橙底 + 淡琥珀描边，
+         ConfigurationFragment.applySelectedCard 引用（底色 + 1dp 描边）。 -->
+    <color name="color_rift_selected_card_bg">#FFF8EE</color>
+    <color name="color_rift_selected_card_border">#F2C996</color>
 
 </resources>

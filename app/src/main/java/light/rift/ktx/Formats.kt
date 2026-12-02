@@ -4,13 +4,16 @@ import com.google.gson.JsonParser
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.Serializable
 import light.rift.fmt.http.parseHttp
+import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.parseHysteria2
+import light.rift.fmt.internal.InternalBean
 import light.rift.fmt.parseUniversal
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.parseSOCKS
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
+import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.parseAnytls
 import light.rift.core.utils.JavaUtil.gson
@@ -103,14 +106,67 @@ fun String.decodeBase64UrlSafe(): String {
 
 class SubscriptionFoundException(val link: String) : RuntimeException()
 
-suspend fun parseProxies(text: String): List<AbstractBean> {
+/** Result of parsing a share-link batch: usable profiles plus one line per skipped entry (max 20). */
+data class ParseResult(val profiles: List<AbstractBean>, val skipped: List<String>)
+
+private val VALID_TRANSPORTS = setOf("tcp", "ws", "http", "quic", "grpc", "httpupgrade", "xhttp", "h2")
+private val VALID_SECURITY = setOf("", "tls", "reality", "none")
+private val VALID_XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
+
+/**
+ * Post-parse check, run before initializeDefaultValues() so a missing
+ * value is reported instead of silently defaulted (port 0 -> 1080,
+ * blank server -> 127.0.0.1). Returns null when the bean is usable,
+ * or a short reason when it must be skipped instead of imported.
+ * Whitelists are the values buildSingBoxOutboundStreamSettings and
+ * the parsers actually emit; normalizeXhttpMode defines the xhttp modes.
+ */
+fun validateBean(bean: AbstractBean): String? {
+    // Raw sing-box JSON (ConfigBean) and chain nodes carry no server/port.
+    if (bean is InternalBean) return null
+    if (bean.serverAddress.isBlank()) return "empty server"
+    if (bean is HysteriaBean) {
+        // Hysteria2 uses serverPorts (single port, range or list), not serverPort.
+        val firstPort = bean.serverPorts.substringBefore('-').substringBefore(',').trim().toIntOrNull()
+        if (firstPort == null || firstPort !in 1..65535) return "invalid port"
+        return null
+    }
+    if (bean.serverPort !in 1..65535) return "invalid port"
+    if (bean is StandardV2RayBean) {
+        val type = bean.type.lowercase()
+        if (type.isNotBlank() && type !in VALID_TRANSPORTS) return "unsupported transport: ${bean.type}"
+        val security = bean.security.lowercase()
+        if (security !in VALID_SECURITY) return "unsupported security: ${bean.security}"
+        if (security == "reality" && bean.realityPubKey.isNullOrBlank()) return "reality public key required"
+        if (type == "xhttp") {
+            val mode = bean.xhttpMode.trim().lowercase()
+            if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) return "unsupported xhttp mode: ${bean.xhttpMode}"
+        }
+    }
+    return null
+}
+
+/**
+ * One-line summary of a link that failed to parse, for the skipped list.
+ * Only the #fragment (node name) is used, never the link body: the body
+ * holds base64 credentials and must not land in the update dialog.
+ */
+fun linkHint(link: String): String {
+    val scheme = link.substringBefore("://", "")
+    val name = link.substringAfter('#', "").trim().take(24)
+    return if (name.isNotEmpty()) "$name ($scheme)" else "$scheme://…"
+}
+
+suspend fun parseProxies(text: String): ParseResult {
     val spaceSplitLinks = text.split('\n').flatMap { it.trim().split(' ') }
     val lineSplitLinks = text.split('\n').map { it.trim() }
 
     val entities = ArrayList<AbstractBean>()
     val entitiesByLine = ArrayList<AbstractBean>()
+    val skipped = ArrayList<String>()
+    val skippedByLine = ArrayList<String>()
 
-    fun String.parseLink(entities: ArrayList<AbstractBean>) {
+    fun String.parseLink(entities: ArrayList<AbstractBean>, skipped: MutableList<String>) {
         if (startsWith("clash://install-config?") || startsWith("sn://subscription?")) {
             throw SubscriptionFoundException(this)
         }
@@ -121,7 +177,10 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
         fun tryParse(
             label: String,
             parse: (String) -> AbstractBean,
-            onFailure: (Throwable) -> Unit = { Logs.w(it) }
+            onFailure: (Throwable) -> Unit = {
+                Logs.w(it)
+                skipped.add(linkHint(link))
+            }
         ) {
             // 只记协议名与链接长度，不记整条链接：链接里含 base64 用户名密码与
             // 服务器地址，整条打进日志等于把节点凭据写进 rift.log（导出时脱敏
@@ -169,20 +228,37 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
     }
 
     for (link in spaceSplitLinks) {
-        link.parseLink(entities)
+        link.parseLink(entities, skipped)
     }
     for (link in lineSplitLinks) {
-        link.parseLink(entitiesByLine)
+        link.parseLink(entitiesByLine, skippedByLine)
     }
 
-    entities.forEach { it.initializeDefaultValues() }
-    entitiesByLine.forEach { it.initializeDefaultValues() }
     if (entities.size == entitiesByLine.size) {
         // Same node parsed two ways but with a different display name:
         // noted for diagnosis only, it does not change which list is returned.
         hasDisplayNameDrift(entities, entitiesByLine)
     }
-    return if (entities.size > entitiesByLine.size) entities else entitiesByLine
+    // The winning split's failures are the ones to report; a line that
+    // failed in one split but parsed in the other is not a skip.
+    val (parsed, failed) = if (entities.size > entitiesByLine.size) {
+        entities to skipped
+    } else {
+        entitiesByLine to skippedByLine
+    }
+    val valid = ArrayList<AbstractBean>()
+    val allSkipped = ArrayList<String>()
+    allSkipped.addAll(failed.distinct())
+    for (bean in parsed) {
+        val reason = validateBean(bean)
+        if (reason == null) {
+            valid.add(bean)
+        } else {
+            allSkipped.add("${bean.displayName()} (invalid: $reason)")
+        }
+    }
+    valid.forEach { it.initializeDefaultValues() }
+    return ParseResult(valid, allSkipped.distinct().take(20))
 }
 
 /**

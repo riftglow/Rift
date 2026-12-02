@@ -29,6 +29,7 @@ import androidx.preference.PreferenceFragmentCompat
 import com.github.shadowsocks.plugin.Empty
 import com.github.shadowsocks.plugin.fragment.AlertDialogFragment
 import light.rift.*
+import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
@@ -36,6 +37,8 @@ import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.databinding.LayoutGroupItemBinding
 import light.rift.fmt.AbstractBean
+import light.rift.fmt.KryoConverters
+import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.ktx.*
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
@@ -146,13 +149,61 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 finish()
                 return
             }
+            // 保存前快照断言：serialize() 只应改 UI 绑定字段。未绑定字段
+            // （如 Hysteria 的 hopIntervalMax/bbrProfile、AnyTLS 的
+            // echConfig/会话复用）若被改动，说明某处误写——拦下保存、
+            // 把内存 bean 恢复到快照，只记日志，不静默覆盖。
+            val bean = entity.requireBean()
+            val snapshot = bean.clone()
+            (bean as T).serialize()
+            val lost = unboundFieldsChanged(snapshot, bean)
+            if (lost.isNotEmpty()) {
+                Logs.e(
+                    "saveAndExit: refusing to save ${bean.javaClass.simpleName} " +
+                            "id=$editingId, serialize() changed unbound fields: $lost"
+                )
+                KryoConverters.deserialize(bean, KryoConverters.serialize(snapshot))
+                return
+            }
             if (entity.id == DataStore.selectedProxy) {
                 RiftApp.stopService()
             }
-            ProfileManager.updateProfile(entity.apply { (requireBean() as T).serialize() })
+            ProfileManager.updateProfile(entity)
         }
         finish()
 
+    }
+
+    // serialize() 只应改 UI 绑定字段。返回被改动的未绑定字段名；
+    // 未覆盖的 Bean 类型返回空（其未绑定字段尚未逐项核对）。
+    private fun unboundFieldsChanged(before: AbstractBean, after: AbstractBean): List<String> {
+        return when {
+            before is HysteriaBean && after is HysteriaBean -> buildList {
+                // 已绑定（HysteriaSettingsActivity init/serialize 双向映射）：
+                // name/protocolVersion/protocol/serverAddress/serverPorts/hopPorts/
+                // obfuscation/authPayload/sni/caText/allowInsecure/uploadMbps/
+                // downloadMbps/hopInterval —— 不断言。
+                if (before.hopIntervalMax != after.hopIntervalMax) add("hopIntervalMax")
+                if (before.bbrProfile != after.bbrProfile) add("bbrProfile")
+                if (before.disableChromeParrot != after.disableChromeParrot) add("disableChromeParrot")
+                if (before.brutalDebug != after.brutalDebug) add("brutalDebug")
+                if (before.streamReceiveWindow != after.streamReceiveWindow) add("streamReceiveWindow")
+                if (before.connectionReceiveWindow != after.connectionReceiveWindow) add("connectionReceiveWindow")
+                if (before.disableMtuDiscovery != after.disableMtuDiscovery) add("disableMtuDiscovery")
+                if (before.authPayloadType != after.authPayloadType) add("authPayloadType")
+                if (before.alpn != after.alpn) add("alpn")
+            }
+            before is AnyTLSBean && after is AnyTLSBean -> buildList {
+                // 已绑定（AnyTLSSettingsActivity pbm）：name/serverAddress/serverPort/
+                // password/sni/alpn/certificates/clientCertificate/clientKey/
+                // allowInsecure/utlsFingerprint —— 不断言。
+                if (before.echConfig != after.echConfig) add("echConfig")
+                if (before.idleSessionCheckInterval != after.idleSessionCheckInterval) add("idleSessionCheckInterval")
+                if (before.idleSessionTimeout != after.idleSessionTimeout) add("idleSessionTimeout")
+                if (before.minIdleSession != after.minIdleSession) add("minIdleSession")
+            }
+            else -> emptyList()
+        }
     }
 
     val child by lazy { supportFragmentManager.findFragmentById(R.id.settings) as MyPreferenceFragmentCompat }
@@ -171,10 +222,78 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // shared menu items
         menu.findItem(R.id.action_custom_outbound_json)?.isVisible = true
         menu.findItem(R.id.action_custom_config_json)?.isVisible = true
+        // 粘贴套用只对已有节点：新建节点页没有可套用的实体，新建走列表页剪贴板导入。
+        menu.findItem(R.id.action_paste_link)?.isVisible = DataStore.editingId != 0L
         return true
     }
 
-    override fun onOptionsItemSelected(item: MenuItem) = child.onOptionsItemSelected(item)
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_paste_link) {
+            pasteLinkToCurrent()
+            return true
+        }
+        return child.onOptionsItemSelected(item)
+    }
+
+    // 编辑页粘贴（2026-12-02）：读剪贴板解析出节点，类型与当前页一致时
+    // 套用到当前节点。只改内存 bean + DataStore 键，重新挂载表单刷新显示；
+    // 未绑定字段按保存逻辑保留，不随粘贴丢。保存前快照断言照常守 serialize()。
+    private fun pasteLinkToCurrent() {
+        val text = RiftApp.getClipboardText()
+        if (text.isBlank()) {
+            Toast.makeText(this, R.string.clipboard_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        runOnDefaultDispatcher {
+            try {
+                val parsed = parseProxies(text).profiles.firstOrNull()
+                if (parsed == null) {
+                    onMainDispatcher {
+                        Toast.makeText(
+                            this@ProfileSettingsActivity,
+                            R.string.no_proxies_found_in_clipboard, Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return@runOnDefaultDispatcher
+                }
+                val entity = proxyEntity ?: return@runOnDefaultDispatcher
+                val current = entity.requireBean()
+                if (parsed::class != current::class) {
+                    onMainDispatcher {
+                        Toast.makeText(
+                            this@ProfileSettingsActivity,
+                            R.string.paste_type_mismatch, Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return@runOnDefaultDispatcher
+                }
+                onMainDispatcher {
+                    // 整 bean 换内容（同实例原地反序列化），再经 init() 把值
+                    // 推回 DataStore 键，重新挂载表单刷新显示。
+                    KryoConverters.deserialize(current, KryoConverters.serialize(parsed))
+                    (current as T).init()
+                    attachPreferenceFragment()
+                    // 新表单 onViewCreated 会把 dirty 清掉，先把挂起的事务
+                    // 执行完再置位，否则粘贴改动丢了也不提示。
+                    supportFragmentManager.executePendingTransactions()
+                    DataStore.dirty = true
+                }
+            } catch (e: SubscriptionFoundException) {
+                // 订阅链接不是节点，编辑页不处理，只提示。
+                onMainDispatcher {
+                    Toast.makeText(
+                        this@ProfileSettingsActivity,
+                        R.string.no_proxies_found_in_clipboard, Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Logs.w(e)
+                onMainDispatcher {
+                    Toast.makeText(this@ProfileSettingsActivity, e.readableMessage, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     override fun onBackPressed() {
         if (DataStore.dirty) {

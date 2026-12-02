@@ -1,0 +1,137 @@
+package light.rift.fmt
+
+import light.rift.core.proxy.anytls.AnyTLSBean
+import light.rift.fmt.hysteria.HysteriaBean
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * 各 Bean 的 Kryo 往返单测：模拟“编辑-保存-重读”里的保存/重读两步
+ * （serialize() 写库 blob → deserialize() 从库读回），断言未绑定字段
+ * 在往返后不变。编辑页那一步（UI serialize() 只改绑定字段）由
+ * ProfileSettingsActivity.saveAndExit() 的保存前快照断言在运行时守。
+ *
+ * 只覆盖 Kryo 序列化本身，不涉及 Android API，可在 JVM 单测里跑：
+ * 往返路径只经过 KryoConverters / ByteBuffer 流 / 纯 Kotlin 的
+ * initializeDefaultValues（JavaUtil.isNullOrBlank / isMultiPort 均为
+ * 纯字符串操作），不调 Parcel、Log 或 libcore。
+ */
+class BeanKryoRoundTripTest {
+
+    @Test
+    fun hysteria_unboundFieldsSurviveRoundTrip() {
+        val bean = HysteriaBean().apply {
+            name = "hy2-test"
+            serverAddress = "example.com"
+            serverPort = 443
+            serverPorts = "443"
+            hopPorts = "24000-32000"
+            authPayload = "secret"
+            hopInterval = 10
+            hopIntervalMax = 30
+            bbrProfile = "cubic"
+            disableChromeParrot = true
+            brutalDebug = true
+            streamReceiveWindow = 12345
+            connectionReceiveWindow = 67890
+            disableMtuDiscovery = true
+            authPayloadType = HysteriaBean.TYPE_STRING
+            alpn = "h3"
+        }
+        val restored = KryoConverters.deserialize(HysteriaBean(), KryoConverters.serialize(bean))
+
+        assertEquals("24000-32000", restored.hopPorts)
+        assertEquals(30, restored.hopIntervalMax)
+        assertEquals("cubic", restored.bbrProfile)
+        assertEquals(true, restored.disableChromeParrot)
+        assertEquals(true, restored.brutalDebug)
+        assertEquals(12345, restored.streamReceiveWindow)
+        assertEquals(67890, restored.connectionReceiveWindow)
+        assertEquals(true, restored.disableMtuDiscovery)
+        assertEquals(HysteriaBean.TYPE_STRING, restored.authPayloadType)
+        assertEquals("h3", restored.alpn)
+        // 绑定字段同样往返无损（对照组）。
+        assertEquals("example.com", restored.serverAddress)
+        assertEquals(443, restored.serverPort)
+        assertEquals("443", restored.serverPorts)
+        assertEquals("secret", restored.authPayload)
+    }
+
+    @Test
+    fun hysteria_clonePreservesUnboundFields() {
+        // saveAndExit() 的快照就是 clone()：它本身也是一次 Kryo 往返，
+        // 快照若丢字段，断言会误报。直接断言 clone() 的保真度。
+        val bean = HysteriaBean().apply {
+            hopPorts = "24000-32000"
+            hopIntervalMax = 30
+            bbrProfile = "cubic"
+            disableChromeParrot = true
+            brutalDebug = true
+        }
+        val snapshot = bean.clone()
+        assertEquals("24000-32000", snapshot.hopPorts)
+        assertEquals(30, snapshot.hopIntervalMax)
+        assertEquals("cubic", snapshot.bbrProfile)
+        assertEquals(true, snapshot.disableChromeParrot)
+        assertEquals(true, snapshot.brutalDebug)
+    }
+
+    @Test
+    fun anytls_unboundFieldsSurviveRoundTrip() {
+        val bean = AnyTLSBean().apply {
+            name = "anytls-test"
+            serverAddress = "example.com"
+            serverPort = 443
+            password = "secret"
+            clientCertificate = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
+            clientKey = "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----"
+            echConfig = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+            idleSessionCheckInterval = 60
+            idleSessionTimeout = 300
+            minIdleSession = 2
+        }
+        val restored = KryoConverters.deserialize(AnyTLSBean(), KryoConverters.serialize(bean))
+
+        assertEquals(
+            "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
+            restored.clientCertificate
+        )
+        assertEquals(
+            "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----",
+            restored.clientKey
+        )
+        assertEquals("AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=", restored.echConfig)
+        assertEquals(60, restored.idleSessionCheckInterval)
+        assertEquals(300, restored.idleSessionTimeout)
+        assertEquals(2, restored.minIdleSession)
+        // 绑定字段同样往返无损（对照组）。
+        assertEquals("example.com", restored.serverAddress)
+        assertEquals(443, restored.serverPort)
+        assertEquals("secret", restored.password)
+    }
+
+    @Test
+    fun anytls_clonePreservesUnboundFields() {
+        val bean = AnyTLSBean().apply {
+            clientCertificate = "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
+            clientKey = "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----"
+            echConfig = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+            idleSessionCheckInterval = 60
+            idleSessionTimeout = 300
+            minIdleSession = 2
+        }
+        val snapshot = bean.clone()
+        assertEquals(
+            "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
+            snapshot.clientCertificate
+        )
+        assertEquals(
+            "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----",
+            snapshot.clientKey
+        )
+        assertEquals("AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=", snapshot.echConfig)
+        assertEquals(60, snapshot.idleSessionCheckInterval)
+        assertEquals(300, snapshot.idleSessionTimeout)
+        assertEquals(2, snapshot.minIdleSession)
+    }
+}

@@ -85,22 +85,45 @@ object RawUpdater : GroupUpdater() {
                 }
             }
             try {
-                val response = client.newRequest().apply {
-                    if (DataStore.allowInsecureOnRequest) {
-                        allowInsecure()
+                // UA 回退：订阅端以 403/429 拒默认 UA 时，用浏览器 UA 再试一次。
+                // 自定义 UA 不参与回退；传输层失败（超时/DNS）换 UA 也无用，不重试。
+                // libcore Execute() 在 HTTP >= 400 时抛错，错误串为 "HTTP <状态>: <正文片段>"，故可据此判定。
+                val userAgents = if (subscription.customUserAgent.isBlank()) {
+                    listOf(USER_AGENT, SUBSCRIPTION_FALLBACK_USER_AGENT)
+                } else {
+                    listOf(subscription.customUserAgent)
+                }
+                var body = ""
+                var userinfo = ""
+                var disposition = ""
+                for ((index, ua) in userAgents.withIndex()) {
+                    try {
+                        val response = client.newRequest().apply {
+                            if (DataStore.allowInsecureOnRequest) {
+                                allowInsecure()
+                            }
+                            setURL(subscription.link)
+                            setUserAgent(ua)
+                        }.execute()
+                        body = Util.getStringBox(response.contentString)
+                        userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
+                        disposition = Util.getStringBox(response.getHeader("content-disposition"))
+                        break
+                    } catch (e: Exception) {
+                        val retryable = index < userAgents.lastIndex &&
+                            (e.message?.contains("HTTP 403") == true || e.message?.contains("HTTP 429") == true)
+                        if (!retryable) throw e
+                        Logs.w("Subscription fetch rejected, retrying with fallback UA: ${e.readableMessage}")
                     }
-                    setURL(subscription.link)
-                    setUserAgent(subscription.customUserAgent.takeIf { it.isNotBlank() } ?: USER_AGENT)
-                }.execute()
-                proxies = parseRaw(Util.getStringBox(response.contentString))
+                }
+                proxies = parseRaw(body)
                     ?: error(app.getString(R.string.no_proxies_found))
 
-                subscription.subscriptionUserinfo =
-                    Util.getStringBox(response.getHeader("Subscription-Userinfo"))
+                subscription.subscriptionUserinfo = userinfo
 
                 // 修改默认名字
                 if (proxyGroup.name?.startsWith("Subscription #") == true) {
-                    var remoteName = Util.getStringBox(response.getHeader("content-disposition"))
+                    var remoteName = disposition
                     if (remoteName.isNotBlank()) {
                         remoteName = Util.decodeFilename(remoteName)
                         if (remoteName.isNotBlank()) {
@@ -301,6 +324,27 @@ object RawUpdater : GroupUpdater() {
         return result.filterNot { it is WireGuardBean }
     }
 
+    /**
+     * Structured format checks for parseRawInternal. The old substring
+     * sniffs stay only as cheap pre-filters; the branch decision is
+     * structural: Clash requires a YAML map with a "proxies" list,
+     * WireGuard requires an Ini file with an [Interface] section.
+     * A text that merely contains "proxies:" but is not Clash YAML
+     * used to enter the Clash branch and fail the whole update with
+     * "no_proxies_found_in_file" instead of falling through to link parsing.
+     */
+    private fun looksLikeClashYaml(text: String): Boolean {
+        if (!text.contains("proxies:")) return false
+        return runCatching {
+            Yaml().loadAs(text, Map::class.java)?.get("proxies") is List<*>
+        }.getOrDefault(false)
+    }
+
+    private fun looksLikeWireGuardConf(text: String): Boolean {
+        if (!text.contains("[Interface]")) return false
+        return runCatching { Ini(StringReader(text))["Interface"] != null }.getOrDefault(false)
+    }
+
     @Suppress("UNCHECKED_CAST")
     private suspend fun parseRawInternal(text: String, fileName: String = ""): List<AbstractBean>? {
 
@@ -310,7 +354,7 @@ object RawUpdater : GroupUpdater() {
         // by doUpdate instead of being imported silently as broken nodes.
         val skipped = mutableListOf<String>()
 
-        if (text.contains("proxies:")) {
+        if (looksLikeClashYaml(text)) {
 
             // clash & meta
 
@@ -790,6 +834,19 @@ object RawUpdater : GroupUpdater() {
                     }
                 }
 
+                // Validate before initializeDefaultValues(): a blank
+                // server or an out-of-range port must be skipped, not
+                // silently defaulted (port 0 -> 1080, blank -> 127.0.0.1).
+                val invalid = proxies.mapNotNull { bean ->
+                    validateBean(bean)?.let { bean to it }
+                }
+                invalid.forEach { (bean, reason) ->
+                    skipped.add("${bean.displayName()} (invalid: $reason)")
+                }
+                if (invalid.isNotEmpty()) {
+                    proxies.removeAll(invalid.map { it.first }.toSet())
+                }
+
                 // Fix ent
                 proxies.forEach {
                     it.initializeDefaultValues()
@@ -805,12 +862,12 @@ object RawUpdater : GroupUpdater() {
                         }
                     }
                 }
-                lastSkipped = skipped
+                lastSkipped = skipped.take(20)
                 return proxies
             } catch (e: YAMLException) {
                 Logs.w(e)
             }
-        } else if (text.contains("[Interface]")) {
+        } else if (looksLikeWireGuardConf(text)) {
             // wireguard
             try {
                 val wgBeans = parseWireGuard(text).map {
@@ -824,7 +881,7 @@ object RawUpdater : GroupUpdater() {
                 wgBeans.forEach {
                     skipped.add("${it.name ?: "?"} (type: wireguard)")
                 }
-                lastSkipped = skipped
+                lastSkipped = skipped.take(20)
                 proxies.addAll(wgBeans)
                 return proxies
             } catch (e: Exception) {
@@ -832,21 +889,28 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
+        // JSON branch is already structural (JSONTokener + key checks
+        // in parseJSON); invalid entries are validated out there.
         try {
             val json = JSONTokener(text).nextValue()
-            return parseJSON(json)
+            val parsed = parseJSON(json, skipped)
+            lastSkipped = skipped.take(20)
+            return parsed
         } catch (ignored: Exception) {
         }
 
         try {
-            return parseProxies(text.decodeBase64UrlSafe()).takeIf { it.isNotEmpty() }
-                ?: error("Not found")
+            val result = parseProxies(text.decodeBase64UrlSafe())
+            lastSkipped = (skipped + result.skipped).take(20)
+            return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: Exception) {
             Logs.w(e)
         }
 
         try {
-            return parseProxies(text).takeIf { it.isNotEmpty() } ?: error("Not found")
+            val result = parseProxies(text)
+            lastSkipped = (skipped + result.skipped).take(20)
+            return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: SubscriptionFoundException) {
             throw e
         } catch (ignored: Exception) {
@@ -891,13 +955,31 @@ object RawUpdater : GroupUpdater() {
         return beans
     }
 
-    fun parseJSON(json: Any): List<AbstractBean> {
+    /**
+     * Validate before defaults (see validateBean): invalid entries go to
+     * [skipped] and never reach the library; the rest get their defaults.
+     */
+    private fun List<AbstractBean>.validateAndInit(skipped: MutableList<String>): List<AbstractBean> {
+        val valid = ArrayList<AbstractBean>()
+        for (bean in this) {
+            val reason = validateBean(bean)
+            if (reason == null) {
+                bean.initializeDefaultValues()
+                valid.add(bean)
+            } else {
+                skipped.add("${bean.displayName()} (invalid: $reason)")
+            }
+        }
+        return valid
+    }
+
+    fun parseJSON(json: Any, skipped: MutableList<String> = mutableListOf()): List<AbstractBean> {
         val proxies = ArrayList<AbstractBean>()
 
         if (json is JSONObject) {
             when {
                 json.has("method") -> {
-                    return listOf(json.parseShadowsocks())
+                    return listOf(json.parseShadowsocks()).validateAndInit(skipped)
                 }
 
                 json.has("outbounds") -> {
@@ -919,27 +1001,26 @@ object RawUpdater : GroupUpdater() {
                                 config = it.toStringPretty()
                                 name = it.getStr("tag") ?: ""
                             }
-                        }
+                        }.validateAndInit(skipped)
                 }
 
                 json.has("server") && json.has("server_port") -> {
                     return listOf(ConfigBean().applyDefaultValues().apply {
                         type = 1
                         config = json.toStringPretty()
-                    })
+                    }).validateAndInit(skipped)
                 }
             }
         } else {
             json as JSONArray
             json.forEach { _, it ->
                 if (isJsonObjectValid(it)) {
-                    proxies.addAll(parseJSON(it))
+                    proxies.addAll(parseJSON(it, skipped))
                 }
             }
         }
 
-        proxies.forEach { it.initializeDefaultValues() }
-        return proxies
+        return proxies.validateAndInit(skipped)
     }
 
 }

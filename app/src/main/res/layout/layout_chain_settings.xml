@@ -21,6 +21,19 @@
         android:background="@android:color/darker_gray"
         android:orientation="horizontal" />
 
+    <!-- 跳数方向（2026-12-02）：只标序号含义一行，不加说明。 -->
+    <TextView
+        android:id="@+id/chain_hop_direction"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:text="@string/chain_hop_direction"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:textColor="?android:attr/textColorSecondary" />
+
     <com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
         android:id="@+id/configuration_list"
         android:layout_width="match_parent"

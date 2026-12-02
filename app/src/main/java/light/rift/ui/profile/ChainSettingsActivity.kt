@@ -137,12 +137,20 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             proxyList[to - 1] = proxyList[from - 1]
             proxyList[from - 1] = toMove
             notifyItemMoved(from, to)
+            // 序号徽标按行位显示：拖动只换内存顺序，中间行的徽标不会自动
+            // 重绑，把 from..to 一段重刷，徽标才跟新顺序对上。
+            val start = minOf(from, to)
+            notifyItemRangeChanged(start, maxOf(from, to) - start + 1)
             DataStore.dirty = true
         }
 
         fun remove(index: Int) {
             proxyList.removeAt(index - 1)
             notifyItemRemoved(index)
+            // 删后下面的行各进一位，徽标重刷才对得上。
+            if (index < itemCount) {
+                notifyItemRangeChanged(index, itemCount - index)
+            }
             DataStore.dirty = true
         }
 
@@ -166,7 +174,8 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             if (holder is AddHolder) {
                 holder.bind()
             } else if (holder is ProfileHolder) {
-                holder.bind(proxyList[position - 1])
+                // position 0 是添加行，成员行 position 即跳数（proxyList 下标+1）。
+                holder.bind(proxyList[position - 1], position)
             }
         }
 
@@ -254,14 +263,24 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         val profileName = binding.profileName
         val profileType = binding.profileType
         val trafficText: TextView = binding.trafficText
+        val hopText: TextView = binding.profileHop
         // 2026-11-13，0.2.23 -5：节点卡改两行后编辑/分享按钮没了；链式页只有
         // “换成员”这一个动作，直接挂在 ⋮ 上，点 ⋮ 就是换节点（原来编辑按钮的逻辑）。
         val overflowButton = binding.overflow
 
-        fun bind(proxyEntity: ProxyEntity) {
+        fun bind(proxyEntity: ProxyEntity, hopNumber: Int) {
 
             profileName.text = proxyEntity.displayName()
             profileType.text = proxyEntity.displayType()
+
+            // 跳数序号（2026-12-02）：徽标 = 行位 = 跳数。ConfigBuilder
+            // resolveChainInternal 把 bean.proxies 反序后建 detour 链，
+            // buildChain 注释“first profile set as global”在 lastIndex、
+            // “last profile set as proxy”在 index 0，前置追加在末、落地
+            // 插在 0 号位——反序后 bean.proxies[0] 即第一跳（入口侧），
+            // 末位即最后一跳（出口）。故 proxyList 下标+1 就是跳数。
+            hopText.isVisible = true
+            hopText.text = hopNumber.toString()
 
             val rx = proxyEntity.rx
             val tx = proxyEntity.tx

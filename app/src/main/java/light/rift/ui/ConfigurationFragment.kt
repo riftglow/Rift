@@ -680,16 +680,55 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     suspend fun import(proxies: List<AbstractBean>) {
         val targetId = DataStore.selectedGroupForImport()
+        // 入库前去重：与订阅更新同一把尺子（server+port+type），先去粘贴
+        // 内部的重复，再去与目标分组已有节点重复的；重复的跳过不建档。
+        val seen = LinkedHashSet<Protocols.Deduplication>()
+        RiftDatabase.proxyDao.getByGroup(targetId).forEach {
+            val bean = it.requireBean()
+            seen.add(Protocols.Deduplication(bean, bean.javaClass.toString()))
+        }
+        var duplicate = 0
+        val unique = ArrayList<AbstractBean>()
         for (proxy in proxies) {
+            if (!seen.add(Protocols.Deduplication(proxy, proxy.javaClass.toString()))) {
+                duplicate++
+            } else {
+                unique.add(proxy)
+            }
+        }
+        for (proxy in unique) {
             ProfileManager.createProfile(targetId, proxy)
         }
+        // 跳过清单由 parseRaw 记账（RawUpdater.lastSkipped），import() 的两处
+        // 调用方（剪贴板、文件）都刚调过 parseRaw，这里直接读就是本次的。
+        val skipped = RawUpdater.lastSkipped
+        val groupName = RiftDatabase.groupDao.getById(targetId)?.displayName() ?: ""
         onMainDispatcher {
             DataStore.editingGroup = targetId
-            snackbar(
-                requireContext().resources.getQuantityString(
-                    R.plurals.added, proxies.size, proxies.size
-                )
-            ).show()
+            if (skipped.isEmpty() && duplicate == 0) {
+                snackbar(
+                    requireContext().resources.getQuantityString(
+                        R.plurals.added, unique.size, unique.size
+                    )
+                ).show()
+            } else {
+                snackbar(
+                    getString(
+                        R.string.import_result, unique.size, skipped.size, duplicate
+                    )
+                ).show()
+            }
+            // 跳过行摘要与订阅更新同一套展示（group_skipped），不能只在
+            // 日志里，M>0 时弹出来让用户看到是哪几条没进来。
+            if (skipped.isNotEmpty()) {
+                RiftAlertDialogBuilder(requireContext()).setTitle(
+                    getString(R.string.group_diff, groupName)
+                ).setMessage(
+                    getString(
+                        R.string.group_skipped, skipped.joinToString("\n", postfix = "\n\n")
+                    )
+                ).setPositiveButton(android.R.string.ok, null).show()
+            }
         }
 
     }

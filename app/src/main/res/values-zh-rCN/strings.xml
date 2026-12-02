@@ -99,6 +99,8 @@
     <string name="profile_empty">请选择一个服务器配置</string>
     <string name="connect">连接</string>
     <string name="clipboard_empty">剪切板没有内容</string>
+    <string name="paste_from_clipboard">从剪贴板粘贴</string>
+    <string name="paste_type_mismatch">粘贴的链接与当前节点协议不同</string>
     <!-- menu category -->
     <string name="settings">设置</string>
     <string name="edit">编辑</string>
@@ -127,6 +129,8 @@
     <plurals name="added">
         <item quantity="other">已添加 %d 个配置</item>
     </plurals>
+    <string name="import_result">已导入 %1$d 个，跳过 %2$d 个（去重 %3$d 个）</string>
+    <string name="chain_hop_direction">1 号为第一跳，序号越大越靠近出口</string>
     <string name="undo">还原</string>
     <!-- tasker -->
     <!-- status -->

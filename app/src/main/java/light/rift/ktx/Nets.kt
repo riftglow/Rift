@@ -64,3 +64,7 @@ fun mkPort(): Int {
 }
 
 const val USER_AGENT = "Rift/Android/" + BuildConfig.VERSION_NAME + " (Prefer ClashMeta Format)"
+
+// 订阅拉取被 403/429 拒时的回退 UA：与 libcore 规则下载用的浏览器 UA 同款。
+const val SUBSCRIPTION_FALLBACK_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"

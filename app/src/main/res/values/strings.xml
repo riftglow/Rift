@@ -193,6 +193,8 @@
     <string name="profile_empty">Please select a profile</string>
     <string name="connect">Connect</string>
     <string name="clipboard_empty">Clipboard is empty</string>
+    <string name="paste_from_clipboard">Paste from clipboard</string>
+    <string name="paste_type_mismatch">Pasted link is a different protocol from this profile</string>
     <!-- menu category -->
     <string name="settings">Settings</string>
     <string name="edit">Edit</string>
@@ -221,6 +223,7 @@
     <string name="proxy_chain">Proxy Chain</string>
     <string name="custom_config">Custom Config</string>
     <string name="chain_settings">Chain Settings</string>
+    <string name="chain_hop_direction">1 号为第一跳，序号越大越靠近出口</string>
     <string name="config_settings">Config Settings</string>
     <string name="circular_reference">Circular reference</string>
     <string name="circular_reference_sum">The route cannot contain itself.</string>
@@ -253,6 +256,7 @@
         <item quantity="one">Added</item>
         <item quantity="other">%d proxies added</item>
     </plurals>
+    <string name="import_result">%1$d imported, %2$d skipped (%3$d duplicates)</string>
     <string name="undo">Undo</string>
     <!-- tasker -->
     <!-- status -->

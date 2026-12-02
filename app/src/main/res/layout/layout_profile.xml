@@ -167,6 +167,17 @@
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?android:attr/textColorSecondary" />
 
+                <!-- 下载速度（同行批第 4 项）：测过且当前可用时显示，默认 gone。 -->
+                <TextView
+                    android:id="@+id/profile_speed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:textAppearance="?android:attr/textAppearanceSmall"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:text="17.3 Mbps" />
+
             </LinearLayout>
 
         </LinearLayout>

@@ -10,4 +10,6 @@ interface IRiftAppService {
   oneway void unregisterCallback(in IRiftAppServiceCallback cb);
 
   int urlTest();
+
+  String routeMatch(String target, int port);
 }

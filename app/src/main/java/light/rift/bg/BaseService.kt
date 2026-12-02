@@ -196,6 +196,19 @@ class BaseService {
             }
         }
 
+        override fun routeMatch(target: String, port: Int): String {
+            if (data?.proxy?.box == null) {
+                error("core not started")
+            }
+            try {
+                return Libcore.routeMatch(
+                    data!!.proxy!!.box, target, port
+                )
+            } catch (e: Exception) {
+                error(Protocols.genFriendlyMsg(e.readableMessage))
+            }
+        }
+
         fun stateChanged(s: State, msg: String?) = launch {
             val profileName = profileName
             broadcast { it.stateChanged(s.ordinal, profileName, msg) }

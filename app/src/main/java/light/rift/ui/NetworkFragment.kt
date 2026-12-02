@@ -518,7 +518,14 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding.streamingResultList.removeAllViews()
         runOnLifecycleDispatcher {
             val result: Pair<List<StreamingUnlock.Result>?, String?> = try {
-                StreamingUnlock.checkAll() to null
+                // VPN 连着时先探节点活否：不通则整卡判节点连不上，不再逐个探服务。
+                // 直连模式无节点可判，跳过这一步（cp.cloudflare.com 不通即无网，
+                // 各服务自会报不可用，不误标为节点问题）。
+                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
+                    null to getString(R.string.streaming_node_down)
+                } else {
+                    StreamingUnlock.checkAll() to null
+                }
             } catch (e: Exception) {
                 null to getString(R.string.egress_check_error, e.readableMessage)
             }
@@ -548,7 +555,13 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                             r.service.name,
                             stateText(r.state),
                             r.latencyMs,
-                            r.detail,
+                            when (r.verdict) {
+                                StreamingUnlock.Verdict.PRIMARY_ISSUE ->
+                                    getString(R.string.streaming_primary_issue, r.fallbackCode)
+                                StreamingUnlock.Verdict.ADDRESS_UNREACHABLE ->
+                                    getString(R.string.streaming_node_ok_address_down)
+                                StreamingUnlock.Verdict.NONE -> r.detail
+                            },
                         )
                         textSize = 13f
                         setTextColor(

@@ -33,27 +33,40 @@ class TestInstance(
     private val testCachePath = "cache-test-${UUID.randomUUID()}.db"
 
     /** Run the probe and return the measured latency in milliseconds. */
-    suspend fun doTest(): Int = suspendCoroutine { continuation ->
-        processes = GuardedProcessPool { failure ->
-            Logs.w(failure)
-            continuation.tryResumeWithException(failure)
-        }
-        runOnDefaultDispatcher {
-            use {
-                try {
-                    init()
-                    launch()
-                    if (processes.processCount > 0) {
-                        // Give plugin processes a moment to come up.
-                        delay(500)
+    suspend fun doTest(): Int = runProbe { Libcore.urlTest(it, link, timeout) }
+
+    /**
+     * Run the download probe: GET [link] through this core's default
+     * outbound, at most [maxBytes] bytes / [maxSeconds] seconds. Returns the
+     * raw JSON from Libcore.downloadTest (bytes/ms/mbps/timeout). The
+     * constructor [timeout] is only for [doTest]; the download uses its own
+     * caps passed here.
+     */
+    suspend fun doDownloadTest(link: String, maxBytes: Long, maxSeconds: Int): String =
+        runProbe { Libcore.downloadTest(it, link, maxBytes, maxSeconds) }
+
+    private suspend fun <T> runProbe(probe: (libcore.BoxInstance) -> T): T =
+        suspendCoroutine { continuation ->
+            processes = GuardedProcessPool { failure ->
+                Logs.w(failure)
+                continuation.tryResumeWithException(failure)
+            }
+            runOnDefaultDispatcher {
+                use {
+                    try {
+                        init()
+                        launch()
+                        if (processes.processCount > 0) {
+                            // Give plugin processes a moment to come up.
+                            delay(500)
+                        }
+                        continuation.tryResume(probe(box))
+                    } catch (e: Exception) {
+                        continuation.tryResumeWithException(e)
                     }
-                    continuation.tryResume(Libcore.urlTest(box, link, timeout))
-                } catch (e: Exception) {
-                    continuation.tryResumeWithException(e)
                 }
             }
         }
-    }
 
     override fun buildConfig() {
         config = buildConfig(profile, true, testCachePath = testCachePath)

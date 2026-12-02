@@ -256,6 +256,13 @@ class MainActivity : ThemedActivity(),
         return connection.service!!.urlTest()
     }
 
+    fun routeMatch(target: String, port: Int): String {
+        if (!DataStore.serviceState.connected || connection.service == null) {
+            error("not started")
+        }
+        return connection.service!!.routeMatch(target, port)
+    }
+
     suspend fun importSubscription(uri: Uri) {
         val group: ProxyGroup
 

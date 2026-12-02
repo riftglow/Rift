@@ -108,9 +108,19 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+/**
+ * Migration 9 -> 10: add downloadSpeed (bytes/s) for per-node download test.
+ * Plain ADD COLUMN with DEFAULT 0: existing rows get 0 (no speed measured).
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `proxy_entities` ADD COLUMN `downloadSpeed` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class],
-    version = 9,
+    version = 10,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -140,7 +150,7 @@ abstract class RiftDatabase : RoomDatabase() {
                 RiftApp.application, RiftDatabase::class.java, Key.DB_PROFILE
             )
 //                .addMigrations(*RiftDatabase_Migrations.build())
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .allowMainThreadQueries()
                 .enableMultiInstanceInvalidation()

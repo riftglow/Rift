@@ -321,6 +321,28 @@
         <item>60</item>
         <item>360</item>
     </string-array>
+    <string-array name="download_test_seconds_entries">
+        <item>@string/download_test_seconds_10</item>
+        <item>@string/download_test_seconds_30</item>
+        <item>@string/download_test_seconds_60</item>
+    </string-array>
+    <string-array name="download_test_seconds_values">
+        <item>10</item>
+        <item>30</item>
+        <item>60</item>
+    </string-array>
+    <string-array name="download_test_mb_entries">
+        <item>1 MB</item>
+        <item>5 MB</item>
+        <item>10 MB</item>
+        <item>20 MB</item>
+    </string-array>
+    <string-array name="download_test_mb_values">
+        <item>1</item>
+        <item>5</item>
+        <item>10</item>
+        <item>20</item>
+    </string-array>
     <string-array name="subscription_default_update_delay_entries">
         <item>@string/subscription_delay_60</item>
         <item>@string/subscription_delay_360</item>
@@ -336,6 +358,16 @@
         <item>1440</item>
         <item>2880</item>
         <item>10080</item>
+    </string-array>
+    <string-array name="subscription_fetch_mode_entries">
+        <item>@string/subscription_fetch_mode_proxy_first</item>
+        <item>@string/subscription_fetch_mode_proxy_only</item>
+        <item>@string/subscription_fetch_mode_direct_only</item>
+    </string-array>
+    <string-array name="subscription_fetch_mode_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
     </string-array>
     <string-array name="auto_speed_test_mode_entries">
         <item>URL</item>

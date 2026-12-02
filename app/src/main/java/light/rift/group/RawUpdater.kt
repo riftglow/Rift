@@ -2,6 +2,7 @@ package light.rift.group
 
 import android.annotation.SuppressLint
 import light.rift.R
+import light.rift.SubscriptionFetchMode
 import light.rift.database.*
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.http.HttpBean
@@ -70,16 +71,28 @@ object RawUpdater : GroupUpdater() {
             // releases its transport. Close only after the body and
             // headers are read.
             val client = Libcore.newHttpClient().apply {
-                // 本地代理认证（0.2.29 -26）：mixed 入口开了 users 就得带账号密码。
-                if (DataStore.localProxyAuthEnabled) {
-                    trySocks5Auth(DataStore.mixedPort, DataStore.mixedInboundUser, DataStore.mixedInboundPass)
-                } else {
-                    trySocks5(DataStore.mixedPort)
+                // 订阅更新连接方式三档（2026-12-02）：
+                // 0 优先代理（默认，现状语义）：先走 SOCKS5 隧道，只有 VPN
+                //   没连时才回退 H3 直连；VPN 连着但 mixed 端口挂了则大声失败。
+                // 1 仅代理：只走 SOCKS5，不置 H3 直连；VPN 没连时更新直接失败。
+                // 2 仅直连：不调 trySocks5，只置 H3 直连（Execute 的
+                //   tryH3Direct && !trySocks5 分支直接走直连）。
+                when (DataStore.subscriptionFetchMode) {
+                    SubscriptionFetchMode.DIRECT_ONLY -> tryH3Direct()
+                    else -> {
+                        // 本地代理认证（0.2.29 -26）：mixed 入口开了 users 就得带账号密码。
+                        if (DataStore.localProxyAuthEnabled) {
+                            trySocks5Auth(DataStore.mixedPort, DataStore.mixedInboundUser, DataStore.mixedInboundPass)
+                        } else {
+                            trySocks5(DataStore.mixedPort)
+                        }
+                        // H10: H3-direct is only a fallback when the VPN is
+                        // down. When it is up but the mixed port is dead, the
+                        // update must fail loudly, not silently fetch direct.
+                        if (DataStore.subscriptionFetchMode == SubscriptionFetchMode.PROXY_FIRST
+                            && !DataStore.serviceState.connected) tryH3Direct()
+                    }
                 }
-                // H10: H3-direct is only a fallback when the VPN is
-                // down. When it is up but the mixed port is dead, the
-                // update must fail loudly, not silently fetch direct.
-                if (!DataStore.serviceState.connected) tryH3Direct()
                 when (DataStore.appTLSVersion) {
                     "1.3" -> restrictedTLS()
                 }

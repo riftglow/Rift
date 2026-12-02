@@ -2,6 +2,7 @@ package light.rift.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -15,6 +16,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -23,6 +25,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -45,6 +48,7 @@ import light.rift.RiftApp
 import light.rift.aidl.TrafficData
 import light.rift.bg.AutoSpeedTest
 import light.rift.bg.BaseService
+import light.rift.bg.proto.DownloadTest
 import light.rift.bg.proto.UrlTest
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
@@ -218,6 +222,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val canTest = !adapter.selectionMode || adapter.selectedIds.isNotEmpty()
         toolbar.menu.findItem(R.id.action_connection_tcp_ping)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_url_test)?.isEnabled = canTest
+        toolbar.menu.findItem(R.id.action_connection_download_test)?.isEnabled = canTest
     }
 
     val updateSelectedCallback = object : ViewPager2.OnPageChangeCallback() {
@@ -1027,6 +1032,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.id.action_connection_url_test -> {
                 urlTest()
             }
+
+            R.id.action_connection_download_test -> {
+                downloadTest()
+            }
         }
         return true
     }
@@ -1047,6 +1056,9 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         val dialogStatus = AtomicInteger(0) // 1: hidden 2: cancelled
         var notification: ConnectionTestNotification? = null
+
+        /** 下载测速覆盖行状态文案：成功时显示速度而不是延时；返回 null 沿用原有分支。 */
+        var statusTextOverride: ((ProxyEntity) -> String?)? = null
 
         val results: MutableSet<ProxyEntity> = ConcurrentHashMap.newKeySet()
         var proxyN = 0
@@ -1073,7 +1085,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 var profileStatusText: String? = null
                 var profileStatusColor = 0
 
-                when (profile.status) {
+                // 下载测速：成功行显示速度而不是延时；失败沿用原有分支。
+                val overrideText = statusTextOverride?.invoke(profile)
+                if (overrideText != null) {
+                    profileStatusText = overrideText
+                    profileStatusColor = context.getColour(R.color.material_green_500)
+                } else when (profile.status) {
                     -1 -> {
                         profileStatusText = profile.error
                         profileStatusColor = context.getColorAttr(android.R.attr.textColorSecondary)
@@ -1523,6 +1540,136 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 按节点下载测速（同行批第 4 项）：⋮ 菜单入口，与 TCP ping / URL test
+     * 并列，复用多选批量（只测选中 / 全部）。移动数据下先弹一次确认
+     * （每节点约消耗设置里的 MB 数）；WiFi 下直接跑。自动测速不跑下载。
+     */
+    fun downloadTest() {
+        if (DataStore.runningTest) return
+        if (!isWifiConnected()) {
+            RiftAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
+                .setMessage(
+                    getString(R.string.download_test_mobile_data, DataStore.downloadTestMaxMB)
+                )
+                .setPositiveButton(R.string.yes) { _, _ -> startDownloadTest() }
+                .setNegativeButton(R.string.no, null)
+                .show()
+            return
+        }
+        startDownloadTest()
+    }
+
+    /** WiFi 判断复用自动测速的写法（AutoSpeedTest.networkOk）。 */
+    private fun isWifiConnected(): Boolean {
+        val cm = RiftApp.connectivity
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun startDownloadTest() {
+        if (DataStore.runningTest) return else DataStore.runningTest = true
+        // Cross-process mutex (step ②)：与 urlTest / pingTest 同一把锁，
+        // 自动轮次跑着时不抢跑。
+        val testStartMs = System.currentTimeMillis()
+        if (!DataStore.configurationStore.tryAcquireTestMutex(
+                AutoSpeedTest.MUTEX_KEY, "manual:$testStartMs", "auto:",
+                testStartMs, AutoSpeedTest.MUTEX_TTL_MS
+            )
+        ) {
+            DataStore.runningTest = false
+            context?.let {
+                Toast.makeText(it, R.string.auto_speed_test_running, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val test = TestDialog()
+        // 下载测速行状态：速度代替延时（一位小数 Mbps）。
+        test.statusTextOverride = { profile ->
+            if (profile.status == 1 && profile.downloadSpeed > 0) {
+                "%.1f Mbps".format(profile.downloadSpeed * 8.0 / 1_000_000.0)
+            } else null
+        }
+        val dialog = test.builder.show()
+        val testJobs = mutableListOf<Job>()
+        val group = DataStore.currentGroup()
+
+        val mainJob = runOnDefaultDispatcher {
+            val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
+            // Multi-select (step ②): batch-test only the checked rows.
+            val adapter = getCurrentGroupFragment()?.adapter
+            val profilesList =
+                if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
+                    allProfiles.filter { it.id in adapter.selectedIds }
+                } else allProfiles
+            test.proxyN = profilesList.size
+            val profiles = ConcurrentLinkedQueue(profilesList)
+            // 下载测速并发 2：带宽争抢会互相压低数值，不与 URL 测速共用 5 并发。
+            repeat(2) {
+                testJobs.add(launch(Dispatchers.IO) {
+                    val downloadTest = DownloadTest()
+                    while (isActive) {
+                        val profile = profiles.poll() ?: break
+                        profile.status = 0
+
+                        try {
+                            val result = downloadTest.doTest(profile)
+                            profile.status = 1
+                            profile.downloadSpeed = result.bytesPerSecond
+                            profile.error = null
+                        } catch (e: Exception) {
+                            profile.status = 3
+                            profile.error = e.readableMessage
+                        }
+
+                        // 只写下载结果列（-79 B-I5 的教训）：整实体写回会盖掉并发的
+                        // 流量回写与自动轮次的延迟；行刷新走 postUpdate，不动库。
+                        try {
+                            RiftDatabase.proxyDao.updateDownloadResult(
+                                profile.id, profile.status, profile.downloadSpeed, profile.error
+                            )
+                        } catch (e: Exception) {
+                            Logs.w(e)
+                        }
+                        test.update(profile)
+                        ProfileManager.postUpdate(profile)
+                    }
+                })
+            }
+
+            testJobs.joinAll()
+
+            runOnMainDispatcher {
+                test.cancel()
+            }
+        }
+        test.cancel = {
+            test.dialogStatus.set(2)
+            dialog.dismiss()
+            runOnDefaultDispatcher {
+                mainJob.cancel()
+                testJobs.forEach { it.cancel() }
+                // 结果已逐条落盘（列级写回），取消时不再整实体写回。
+                // Cross-process mutex (step ②): release our manual-test lock.
+                val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
+                if (curMutex.startsWith("manual:")) {
+                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
+                }
+                DataStore.runningTest = false
+            }
+        }
+        test.minimize = {
+            test.dialogStatus.set(1)
+            test.notification = ConnectionTestNotification(
+                dialog.context,
+                "[${group.displayName()}] ${getString(R.string.connection_test)}"
+            )
+            dialog.hide()
+        }
+    }
+
     inner class GroupPagerAdapter : FragmentStateAdapter(this),
         ProfileManager.Listener,
         GroupManager.Listener {
@@ -1711,6 +1858,27 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 17 项：空状态（节点数为 0 时显示）。
         private lateinit var emptyState: View
         private lateinit var emptyStateAdd: View
+        private lateinit var emptyStateText: TextView
+
+        // 同行批第 1 项第一批：筛选 chips 行 + 结果计数。chips 只取当前分组
+        // 实际出现的值，动态建；行常驻（非空分组），选择模式下不显示。
+        private lateinit var filterRow: HorizontalScrollView
+        private lateinit var filterChips: LinearLayout
+        private lateinit var filterCount: TextView
+        private var filterChipViews = listOf<FilterChip>()
+        private var lastFilterFacets: FilterFacets? = null
+
+        // 筛选 chip：kind 0=全部（清所有筛选），1=可用桶，2=协议，3=地区。
+        // value：可用桶是 "0"/"1"/"2"，协议是 displayType()，地区是 ISO 码
+        // （""=未知桶），全部是 null。
+        private data class FilterChip(val view: TextView, val kind: Int, val value: String?)
+
+        private data class FilterFacets(
+            val statusBuckets: Set<Int>,
+            val protocols: List<String>,
+            val countries: List<String>,
+            val hasUnknownCountry: Boolean,
+        )
 
         val select by lazy {
             try {
@@ -1820,6 +1988,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 空状态只由 adapter 回调驱动：初次加载前 itemCount 是 0，不在这里
             // 预判，避免没数据时闪一下。
             emptyState = view.findViewById(R.id.empty_state)
+            emptyStateText = view.findViewById(R.id.empty_state_text)
             emptyStateAdd = view.findViewById(R.id.empty_state_add)
             emptyStateAdd.setOnClickListener {
                 val popup = PopupMenu(requireContext(), emptyStateAdd)
@@ -1830,6 +1999,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 popup.show()
             }
+            // 同行批第 1 项第一批：筛选 chips 行 + 结果计数。值由 reloadProfiles /
+            // 增删改回调里 rebuildFilterChips() 填，这里只接 view。
+            filterRow = view.findViewById(R.id.filter_row)
+            filterChips = view.findViewById(R.id.filter_chips)
+            filterCount = view.findViewById(R.id.filter_count)
+
             adapter?.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                 override fun onChanged() {
                     syncSubscriptionCard()
@@ -1862,7 +2037,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                     override fun getDragDirs(
                         recyclerView: RecyclerView,
                         viewHolder: RecyclerView.ViewHolder,
-                    ) = if (isEnabled) super.getDragDirs(recyclerView, viewHolder) else 0
+                    ) = if (isEnabled && adapter?.isFiltering() != true) super.getDragDirs(
+                        recyclerView, viewHolder
+                    ) else 0
+                    // 筛选中禁拖拽（同行批第 1 项）：move() 按可视位置改 userOrder，
+                    // 筛过的列表拖动会写乱顺序。getDragDirs 每次触摸都重算，
+                    // 筛选清空后拖拽自动恢复，不用另行通知。
 
                     override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
                     }
@@ -1914,9 +2094,173 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         // 批三第 17 项：空状态。只由 adapter 回调驱动，不在加载前预判。
+        // 筛选结果为 0 时不说“还没有节点”：只报找到 0 个，不给添加按钮。
         private fun syncEmptyState() {
-            if (!::emptyState.isInitialized) return
-            emptyState.isVisible = (adapter?.itemCount ?: 0) == 0
+            if (!::emptyState.isInitialized || !::emptyStateText.isInitialized ||
+                !::emptyStateAdd.isInitialized
+            ) return
+            val adapter = adapter
+            val empty = (adapter?.itemCount ?: 0) == 0
+            emptyState.isVisible = empty
+            if (empty && adapter?.isFiltering() == true) {
+                emptyStateText.text = getString(R.string.node_filter_count, 0)
+                emptyStateAdd.isGone = true
+            } else {
+                emptyStateText.text = getString(R.string.home_empty_state)
+                emptyStateAdd.isVisible = true
+            }
+        }
+
+        // ---- 同行批第 1 项第一批：筛选 chips ----
+        // 值域只取当前分组实际出现的值；值域不变时不重建，避免后台更新把
+        // chips 横向滚动位置 yank 回 0。选中值不在新值域时清掉（节点删了 /
+        // 测完变桶），不留指空的选中态；清掉后重算一遍列表。
+        private fun rebuildFilterChips() {
+            if (!::filterChips.isInitialized || select) return
+            val adapter = adapter ?: return
+            val profiles = adapter.configurationList.values.toList()
+            filterRow.isVisible = profiles.isNotEmpty()
+            if (profiles.isEmpty()) {
+                // 分组空了：chip 筛选无意义，清掉——否则行藏起来后用户
+                // 没地方点“全部”，下次加节点仍被旧筛选挡住。
+                adapter.statusFilter = null
+                adapter.protocolFilter = null
+                adapter.countryFilter = null
+                filterChips.removeAllViews()
+                filterChipViews = emptyList()
+                lastFilterFacets = null
+                return
+            }
+            val facets = FilterFacets(
+                statusBuckets = profiles.map { adapter.statusBucketOf(it.status) }.toSet(),
+                protocols = profiles.mapNotNull { adapter.safeDisplayType(it) }.distinct().sorted(),
+                countries = profiles.mapNotNull { adapter.countryCodeOf(it) }.distinct().sorted(),
+                hasUnknownCountry = profiles.any { adapter.countryCodeOf(it) == null },
+            )
+            if (facets == lastFilterFacets) return
+            lastFilterFacets = facets
+            var cleared = false
+            if (adapter.statusFilter != null && adapter.statusFilter !in facets.statusBuckets) {
+                adapter.statusFilter = null
+                cleared = true
+            }
+            if (adapter.protocolFilter != null && adapter.protocolFilter !in facets.protocols) {
+                adapter.protocolFilter = null
+                cleared = true
+            }
+            val countryOk = adapter.countryFilter == null ||
+                adapter.countryFilter in facets.countries ||
+                (adapter.countryFilter == "" && facets.hasUnknownCountry)
+            if (!countryOk) {
+                adapter.countryFilter = null
+                cleared = true
+            }
+            if (cleared) adapter.applyFilter()
+            filterChips.removeAllViews()
+            val built = mutableListOf<FilterChip>()
+            fun addChip(label: String, kind: Int, value: String?) {
+                val chip = makeFilterChip(label, kind, value)
+                filterChips.addView(chip)
+                built.add(FilterChip(chip, kind, value))
+            }
+            addChip(getString(R.string.log_filter_all), 0, null)
+            if (facets.statusBuckets.isNotEmpty()) filterChips.addView(makeFilterDivider())
+            if (1 in facets.statusBuckets) {
+                addChip(getString(R.string.streaming_available), 1, "1")
+            }
+            if (2 in facets.statusBuckets) {
+                addChip(getString(R.string.unavailable), 1, "2")
+            }
+            if (0 in facets.statusBuckets) {
+                addChip(getString(R.string.node_filter_untested), 1, "0")
+            }
+            if (facets.protocols.isNotEmpty()) filterChips.addView(makeFilterDivider())
+            for (type in facets.protocols) addChip(type, 2, type)
+            if (facets.countries.isNotEmpty() || facets.hasUnknownCountry) {
+                filterChips.addView(makeFilterDivider())
+            }
+            for (code in facets.countries) {
+                addChip("${EgressIp.flagEmoji(code)} $code", 3, code)
+            }
+            if (facets.hasUnknownCountry) {
+                addChip(getString(R.string.node_filter_unknown), 3, "")
+            }
+            filterChipViews = built
+            refreshFilterChipStates()
+            updateFilterUi()
+        }
+
+        // 复用日志页 chip 样式（chip_log_filter_bg / chip_log_filter_text）：
+        // 选中态琥珀描边，未选中灰药丸，isSelected 驱动。
+        private fun makeFilterChip(label: String, kind: Int, value: String?): TextView {
+            return TextView(requireContext()).apply {
+                text = label
+                textSize = 13f
+                setBackgroundResource(R.drawable.chip_log_filter_bg)
+                setTextColor(
+                    ContextCompat.getColorStateList(context, R.color.chip_log_filter_text)
+                )
+                setPadding(dp2px(14), dp2px(6), dp2px(14), dp2px(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp2px(8) }
+                setOnClickListener { onFilterChipClicked(kind, value) }
+            }
+        }
+
+        private fun makeFilterDivider(): View {
+            return View(requireContext()).apply {
+                layoutParams = LinearLayout.LayoutParams(dp2px(1), dp2px(24)).apply {
+                    marginEnd = dp2px(8)
+                }
+                setBackgroundColor(requireContext().getColour(R.color.color_rift_secondary_text))
+                alpha = 0.4f
+            }
+        }
+
+        private fun onFilterChipClicked(kind: Int, value: String?) {
+            val adapter = adapter ?: return
+            when (kind) {
+                0 -> {
+                    adapter.statusFilter = null
+                    adapter.protocolFilter = null
+                    adapter.countryFilter = null
+                }
+                1 -> {
+                    val bucket = value!!.toInt()
+                    adapter.statusFilter = if (adapter.statusFilter == bucket) null else bucket
+                }
+                2 -> adapter.protocolFilter =
+                    if (adapter.protocolFilter == value) null else value
+                3 -> adapter.countryFilter =
+                    if (adapter.countryFilter == value) null else value
+            }
+            adapter.applyFilter()
+            refreshFilterChipStates()
+        }
+
+        private fun refreshFilterChipStates() {
+            val adapter = adapter ?: return
+            for ((view, kind, value) in filterChipViews) {
+                // “全部”只表示没挂 chip 筛选，文本查询不影响它。
+                view.isSelected = when (kind) {
+                    0 -> adapter.statusFilter == null && adapter.protocolFilter == null &&
+                        adapter.countryFilter == null
+                    1 -> adapter.statusFilter?.toString() == value
+                    2 -> adapter.protocolFilter == value
+                    else -> adapter.countryFilter == value
+                }
+            }
+        }
+
+        // 结果计数：只在筛选中且有结果时显示一行小字；0 结果走空状态。
+        private fun updateFilterUi() {
+            if (!::filterCount.isInitialized) return
+            val adapter = adapter ?: return
+            val show = adapter.isFiltering() && adapter.itemCount > 0
+            filterCount.isVisible = show
+            if (show) filterCount.text = getString(R.string.node_filter_count, adapter.itemCount)
         }
 
         override fun onDestroy() {
@@ -1946,6 +2290,46 @@ class ConfigurationFragment @JvmOverloads constructor(
             // Multi-select for manual batch test (step ②): long-press a row to enter.
             val selectedIds = LinkedHashSet<Long>()
             var selectionMode = false
+
+            // 同行批第 1 项第一批：筛选状态，与文本查询叠加，都走 applyFilter()。
+            var queryText = ""
+            var statusFilter: Int? = null // null=全部，0=未测，1=可用，2=不可用（status 2/3）
+            var protocolFilter: String? = null // displayType() 精确值
+            var countryFilter: String? = null // ISO 码；""=未知桶（名字与缓存都查不到）
+
+            fun isFiltering(): Boolean =
+                queryText.isNotEmpty() || statusFilter != null || protocolFilter != null ||
+                    countryFilter != null
+
+            fun statusBucketOf(status: Int): Int = when {
+                status == 1 -> 1
+                status == 2 || status == 3 -> 2
+                else -> 0
+            }
+
+            // 地区判定与列表国旗同源（NodeFlag）：先名字解析，再读 IP 归属缓存；
+            // 两路都查不到进未知桶，不触发联网查询（筛选是同步过滤）。
+            fun countryCodeOf(profile: ProxyEntity): String? {
+                val name = try {
+                    profile.displayName()
+                } catch (_: Exception) {
+                    return null
+                }
+                NodeFlag.countryCodeForName(name)?.let { return it }
+                val server = try {
+                    profile.requireBean().serverAddress
+                } catch (_: Exception) {
+                    null
+                }
+                if (server.isNullOrBlank()) return null
+                return NodeFlag.cachedCountryCode(server)
+            }
+
+            fun safeDisplayType(profile: ProxyEntity): String? = try {
+                profile.displayType()
+            } catch (_: Exception) {
+                null
+            }
 
             fun exitSelectionMode() {
                 if (!selectionMode && selectedIds.isEmpty()) return
@@ -1996,21 +2380,41 @@ class ConfigurationFragment @JvmOverloads constructor(
             private val updated = HashSet<ProxyEntity>()
 
             fun filter(name: String) {
-                if (name.isEmpty()) {
+                queryText = name
+                if (name.isEmpty() && statusFilter == null && protocolFilter == null &&
+                    countryFilter == null
+                ) {
                     reloadProfiles()
                     return
                 }
+                applyFilter()
+            }
+
+            // 文本查询与三组 chip 筛选叠加。只在主线程调：改
+            // configurationIdList + notifyDataSetChanged。configurationList
+            // 始终是全量分组，过滤只动可视 id 表（与旧 filter() 同理）。
+            fun applyFilter() {
+                val lower = queryText.lowercase()
                 configurationIdList.clear()
-                val lower = name.lowercase()
-                configurationIdList.addAll(configurationList.filter {
-                    it.value.displayName().lowercase().contains(lower) ||
-                            it.value.displayType().lowercase().contains(lower) ||
-                            it.value.displayAddress().lowercase().contains(lower)
+                configurationIdList.addAll(configurationList.filter { (_, profile) ->
+                    (lower.isEmpty() ||
+                        profile.displayName().lowercase().contains(lower) ||
+                        profile.displayType().lowercase().contains(lower) ||
+                        profile.displayAddress().lowercase().contains(lower)) &&
+                        (statusFilter == null ||
+                            statusBucketOf(profile.status) == statusFilter) &&
+                        (protocolFilter == null ||
+                            safeDisplayType(profile) == protocolFilter) &&
+                        (countryFilter == null || countryCodeOf(profile) == countryFilter)
                 }.keys)
                 notifyDataSetChanged()
+                updateFilterUi()
             }
 
             fun move(from: Int, to: Int) {
+                // 筛选中禁拖拽：getDragDirs 已拦住手势，这里再守一道——筛过
+                // 的可视位置不是真实顺序，写 userOrder 会写乱。
+                if (isFiltering()) return
                 val first = getItemAt(from)
                 var previousOrder = first.userOrder
                 val (step, range) = if (from < to) Pair(1, from until to) else Pair(
@@ -2067,17 +2471,33 @@ class ConfigurationFragment @JvmOverloads constructor(
                     if (::undoManager.isInitialized) {
                         undoManager.flush()
                     }
-                    val pos = itemCount
                     configurationList[profile.id] = profile
-                    configurationIdList.add(profile.id)
-                    notifyItemInserted(pos)
+                    if (isFiltering()) {
+                        // 筛选中新节点不一定在筛选范围内，重算一遍，不直插。
+                        applyFilter()
+                    } else {
+                        val pos = itemCount
+                        configurationIdList.add(profile.id)
+                        notifyItemInserted(pos)
+                    }
+                    rebuildFilterChips()
                 }
             }
 
             override suspend fun onUpdated(profile: ProxyEntity, noTraffic: Boolean) {
                 if (profile.groupId != proxyGroup.id) return
                 val index = configurationIdList.indexOf(profile.id)
-                if (index < 0) return
+                if (index < 0) {
+                    // 筛选中：刚测完的节点可能新落进筛选范围（或掉出去），重算一遍。
+                    if (isFiltering()) {
+                        configurationListView.post {
+                            configurationList[profile.id] = profile
+                            applyFilter()
+                            rebuildFilterChips()
+                        }
+                    }
+                    return
+                }
                 configurationListView.post {
                     if (::undoManager.isInitialized) {
                         undoManager.flush()
@@ -2097,6 +2517,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             )
                         }
                     }
+                    rebuildFilterChips()
                 }
             }
 
@@ -2120,12 +2541,13 @@ class ConfigurationFragment @JvmOverloads constructor(
             override suspend fun onRemoved(groupId: Long, profileId: Long) {
                 if (groupId != proxyGroup.id) return
                 val index = configurationIdList.indexOf(profileId)
-                if (index < 0) return
-
                 configurationListView.post {
-                    configurationIdList.removeAt(index)
                     configurationList.remove(profileId)
-                    notifyItemRemoved(index)
+                    if (index >= 0) {
+                        configurationIdList.removeAt(index)
+                        notifyItemRemoved(index)
+                    }
+                    rebuildFilterChips()
                 }
             }
 
@@ -2178,7 +2600,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 configurationListView.post {
                     configurationIdList.clear()
                     configurationIdList.addAll(newProfileIds)
-                    notifyDataSetChanged()
+                    // 筛选状态不随重载丢：重载先铺全量，再按现有筛选重算一遍。
+                    if (isFiltering()) applyFilter() else notifyDataSetChanged()
+                    rebuildFilterChips()
+                    updateFilterUi()
 
                     if (selectedProfileIndex != -1) {
                         configurationListView.scrollTo(selectedProfileIndex, true)
@@ -2209,6 +2634,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             val profileCheckbox: CheckBox = view.findViewById(R.id.profile_checkbox)
 
             val trafficText: TextView = view.findViewById(R.id.traffic_text)
+            val profileSpeed: TextView = view.findViewById(R.id.profile_speed)
             val selectedView: LinearLayout = view.findViewById(R.id.selected_view)
             val overflowButton: ImageView = view.findViewById(R.id.overflow)
 
@@ -2231,6 +2657,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                         R.string.traffic,
                         Formatter.formatFileSize(view.context, tx),
                         Formatter.formatFileSize(view.context, rx)
+                    )
+                }
+
+                // 下载速度（同行批第 4 项）：测过且当前可用才显示一位小数 Mbps；
+                // 失败/未测不显示旧值（与延时行一致：status != 1 时不显示旧值）。
+                val showSpeed = proxyEntity.status == 1 && proxyEntity.downloadSpeed > 0
+                profileSpeed.isVisible = showSpeed
+                if (showSpeed) {
+                    profileSpeed.text = "%.1f Mbps".format(
+                        proxyEntity.downloadSpeed * 8.0 / 1_000_000.0
                     )
                 }
 
@@ -2360,7 +2796,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 }
 
-                profileName.text = proxyEntity.displayName()
+                // 搜索高亮（同行批第 1 项）：只描查询词在名字里的命中子串
+                // （沿用本文件测速弹窗的 ForegroundColorSpan 写法）；复用
+                // holder 时查询为空要回到纯文本，不留旧 span。
+                profileName.text = highlightQuery(
+                    proxyEntity.displayName(), adapter?.queryText.orEmpty()
+                )
                 profileType.text = proxyEntity.displayType()
                 // 主备组（2026-11-17，PRE -22）：本组主节点显示“主”标记。
                 profilePrimary.isVisible =
@@ -2404,6 +2845,27 @@ class ConfigurationFragment @JvmOverloads constructor(
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
                     }
                 }
+            }
+
+            private fun highlightQuery(name: String, query: String): CharSequence {
+                if (query.isEmpty()) return name
+                val lowerName = name.lowercase()
+                val lowerQuery = query.lowercase()
+                val span = SpannableStringBuilder(name)
+                var from = 0
+                while (from < lowerName.length) {
+                    val start = lowerName.indexOf(lowerQuery, from)
+                    // 大小写折叠可能改变长度，命中尾越过原串时停，不硬描。
+                    if (start < 0 || start + query.length > name.length) break
+                    span.setSpan(
+                        ForegroundColorSpan(
+                            requireContext().getColour(R.color.color_rift_accent)
+                        ),
+                        start, start + query.length, SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    from = start + query.length
+                }
+                return span
             }
 
             /** Multi-select (step ②): flip one row's selection, rebind it, sync menu. */

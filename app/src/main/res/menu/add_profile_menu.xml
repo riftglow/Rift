@@ -87,6 +87,9 @@
                 android:id="@+id/action_connection_url_test"
                 android:title="@string/connection_test_url_test" />
             <item
+                android:id="@+id/action_connection_download_test"
+                android:title="@string/connection_test_download_test" />
+            <item
                 android:id="@+id/action_update_subscription"
                 android:title="@string/update_current_subscription" />
             <item

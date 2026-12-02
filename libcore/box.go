@@ -3,13 +3,16 @@ package libcore
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"libcore/device"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"runtime"
@@ -24,6 +27,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/experimental/v2rayapi"
 	"github.com/sagernet/sing-box/protocol/group"
+	R "github.com/sagernet/sing-box/route/rule"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/constant"
@@ -31,6 +35,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/service"
 	"github.com/sagernet/sing/service/pause"
 )
@@ -658,6 +663,353 @@ func urlTest(instance *BoxInstance, link string, timeout int32) (int32, error) {
 		latency = 1
 	}
 	return latency, nil
+}
+
+// routeMatchResult 是 RouteMatch 的 JSON 返回体（gomobile 只导出基础类型，
+// 故用 JSON 字符串；Kotlin 侧按字段解析）。
+type routeMatchResult struct {
+	Rule       string `json:"rule"`        // 命中规则的描述（rule.String()），未命中任何规则时为空
+	RuleIndex  int    `json:"rule_index"`  // 命中规则在路由表中的下标，未命中时为 -1
+	Action     string `json:"action"`      // route | bypass | reject | hijack-dns | final
+	Outbound   string `json:"outbound"`    // 动作指向的出口 tag（已解到真实节点；reject/hijack-dns 为空）
+	ResolvedIP string `json:"resolved_ip"` // 域名输入解析到的 IP（优先 IPv4）；IP 输入时回显该 IP
+}
+
+// RouteMatch 离线查询一条目标（域名或 IP + 端口）会命中哪条路由规则。
+// 做法是对照 route.Router.matchRule 的终态选择逻辑复刻匹配循环：按顺序取第一条
+// 动作是终态（route / bypass 带出口 / reject / hijack-dns）的规则；sniff 与
+// resolve 是非终态动作，直接跳过（sniff 无报文可嗅，resolve 由本函数在匹配前
+// 代做，见下）。
+//
+// 为什么不用 Router.PreMatch（调研报告的原方案，逐条核对后推翻）：
+//   - PreMatchResult 里根本没有规则字段，规则描述只出现在 debug 日志里，
+//     调 PreMatch 拿不到“命中了哪条规则”；
+//   - Rift 规则表以无条件的 sniff 规则开头，PreMatch 在 TCP 且无首包时遇到
+//     sniff 动作直接返回 PreMatchContinue，不再往下匹配；
+//   - preMatchFlow 对未解析的域名目的地址同样直接返回 Continue。
+//     所以 PreMatch 是给 TUN 真实流量用的，离线查询必须自己走 Rules() 循环。
+//
+// 域名输入先解析再匹配（对应配置里无条件生成的 resolve 规则：geoip/ip_cidr
+// 类规则是纯 IP 匹配，域名不先解析成 IP 就永远判不上）。Box 没有 DNS()
+// 出口，解析走默认出站：经出站向 8.8.8.8:53（失败换 1.1.1.1）发 TCP DNS
+// 查询，拿到的是经隧道出口看到的 IP，与真实流量的 resolve 语义一致。
+// 解析失败直接报错——与真实流量一致（resolve 失败时连接直接失败，不走 final）。
+//
+// 局限（已核实，改不了）：
+//   - rule_set 类规则的描述只到 tag 一级（RuleSetItem.String() 只返回
+//     rule_set=<tag>），内层具体命中哪一行取不到——RuleSet.Match 只返回 bool；
+//   - 查询没有来源（无源 IP/入站/进程信息），带 source/inbound/package_name
+//     条件的规则不会命中；协议由端口映射（constant.PortProtocols，53=dns、
+//     443=quic、3478=stun、123=ntp），无报文可嗅。
+//   - 服务没连时跑不了（与 urlTest 一致，须传已建好的 box）。
+func RouteMatch(i *BoxInstance, target string, port int32) (result string, err error) {
+	defer device.DeferPanicToError("box.RouteMatch", func(err_ error) { err = err_ })
+	if i == nil {
+		i = mainInstance.Load()
+	}
+	if i == nil || i.Box == nil {
+		return "", errors.New("box not running")
+	}
+	if port <= 0 {
+		port = 443
+	}
+	if port > 65535 {
+		return "", E.New("invalid port: ", port)
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", errors.New("empty target")
+	}
+
+	var isIP bool
+	var ipAddr netip.Addr
+	var domain string
+	var addresses []netip.Addr
+	if parsed, parseErr := netip.ParseAddr(target); parseErr == nil {
+		isIP = true
+		ipAddr = parsed
+		addresses = []netip.Addr{ipAddr}
+	} else {
+		domain = strings.TrimSuffix(target, ".")
+		if domain == "" || strings.ContainsAny(domain, " /") || strings.Contains(domain, "..") {
+			return "", E.New("invalid target: ", target)
+		}
+		outbound := i.Outbound().Default()
+		if outbound == nil {
+			return "", E.New("no default outbound")
+		}
+		resolveCtx, resolveCancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer resolveCancel()
+		resolved, resolveErr := resolveDomainViaOutbound(resolveCtx, outbound, domain)
+		if resolveErr != nil {
+			return "", E.Cause(resolveErr, "resolve ", domain)
+		}
+		addresses = resolved
+	}
+
+	// 首选 IPv4 作为展示与 IPVersion 依据（与 fake-ip 段同为 IPv4 的惯例一致）。
+	primary := addresses[0]
+	for _, addr := range addresses {
+		if addr.Is4() {
+			primary = addr
+			break
+		}
+	}
+
+	metadata := adapter.InboundContext{
+		Network:              N.NetworkTCP,
+		Protocol:             constant.PortProtocols[uint16(port)],
+		DestinationAddresses: addresses,
+	}
+	if primary.Is4() {
+		metadata.IPVersion = 4
+	} else if primary.Is6() {
+		metadata.IPVersion = 6
+	}
+	if isIP {
+		metadata.Destination = M.Socksaddr{Addr: ipAddr, Port: uint16(port)}
+	} else {
+		metadata.Destination = M.Socksaddr{Fqdn: domain, Port: uint16(port)}
+		metadata.Domain = domain
+	}
+
+	matched := routeMatchResult{RuleIndex: -1, ResolvedIP: primary.String()}
+	for index, currentRule := range i.Router().Rules() {
+		metadata.ResetRuleCache()
+		if !currentRule.Match(&metadata) {
+			continue
+		}
+		switch action := currentRule.Action().(type) {
+		case *R.RuleActionSniff:
+			// 无报文可嗅；协议已按端口预填，跳过。
+			continue
+		case *R.RuleActionResolve:
+			// 域名已在匹配前解析过，等价于执行了这条 resolve。
+			continue
+		case *R.RuleActionRouteOptions:
+			applyRouteMatchOverride(&metadata, action)
+			continue
+		case *R.RuleActionRoute:
+			applyRouteMatchOverride(&metadata, &action.RuleActionRouteOptions)
+			matched.Rule = currentRule.String()
+			matched.RuleIndex = index
+			matched.Action = action.Type()
+			matched.Outbound = routeMatchOutboundTag(i, action.Outbound)
+			return marshalRouteMatchResult(matched)
+		case *R.RuleActionBypass:
+			if action.Outbound == "" {
+				// 与 matchRule 一致：无出口的 bypass 不选中，继续往下找。
+				continue
+			}
+			applyRouteMatchOverride(&metadata, &action.RuleActionRouteOptions)
+			matched.Rule = currentRule.String()
+			matched.RuleIndex = index
+			matched.Action = action.Type()
+			matched.Outbound = routeMatchOutboundTag(i, action.Outbound)
+			return marshalRouteMatchResult(matched)
+		case *R.RuleActionReject:
+			matched.Rule = currentRule.String()
+			matched.RuleIndex = index
+			matched.Action = action.Type()
+			return marshalRouteMatchResult(matched)
+		case *R.RuleActionHijackDNS:
+			matched.Rule = currentRule.String()
+			matched.RuleIndex = index
+			matched.Action = action.Type()
+			return marshalRouteMatchResult(matched)
+		default:
+			// evaluate 等非终态动作：继续往下找。
+			continue
+		}
+	}
+	// 未命中任何规则：走 final（未显式设 final 时即默认出站）。
+	matched.Action = "final"
+	matched.Outbound = routeMatchOutboundTag(i, "")
+	return marshalRouteMatchResult(matched)
+}
+
+func marshalRouteMatchResult(result routeMatchResult) (string, error) {
+	out, err := json.Marshal(result)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// resolveDomainViaOutbound 经默认出站向公共解析器发 TCP DNS 查询。
+// 强制 TCP：UDP 经出站不稳定；解析结果只用于规则匹配，不走系统 DNS、不泄漏。
+func resolveDomainViaOutbound(ctx context.Context, outbound adapter.Outbound, domain string) ([]netip.Addr, error) {
+	var lastErr error
+	for _, server := range []string{"8.8.8.8:53", "1.1.1.1:53"} {
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				return outbound.DialContext(ctx, "tcp", M.ParseSocksaddr(server))
+			},
+		}
+		addresses, err := resolver.LookupNetIP(ctx, "ip", domain)
+		if err == nil && len(addresses) > 0 {
+			return addresses, nil
+		}
+		if err != nil {
+			lastErr = err
+		} else {
+			lastErr = E.New("no address for ", domain)
+		}
+	}
+	return nil, lastErr
+}
+
+// applyRouteMatchOverride 是 sing-box route.applyRouteOptionsOverride
+// （route/route.go:444）中影响后续规则匹配的部分（改写目的地址/端口）。
+// UDPTimeout 只影响 UDP 超时，与 TCP 查询无关，不搬。
+func applyRouteMatchOverride(metadata *adapter.InboundContext, routeOptions *R.RuleActionRouteOptions) {
+	if routeOptions.OverrideAddress.IsValid() {
+		metadata.Destination = M.Socksaddr{
+			Addr: routeOptions.OverrideAddress.Addr,
+			Port: metadata.Destination.Port,
+			Fqdn: routeOptions.OverrideAddress.Fqdn,
+		}
+		// 与 matchRule 一致：改写地址后旧解析结果作废；新地址是 IP 则直接可用。
+		metadata.DestinationAddresses = nil
+		if routeOptions.OverrideAddress.Addr.IsValid() {
+			metadata.DestinationAddresses = []netip.Addr{routeOptions.OverrideAddress.Addr}
+		}
+	}
+	if routeOptions.OverridePort > 0 {
+		metadata.Destination = M.Socksaddr{
+			Addr: metadata.Destination.Addr,
+			Port: routeOptions.OverridePort,
+			Fqdn: metadata.Destination.Fqdn,
+		}
+	}
+}
+
+// routeMatchOutboundTag 把动作指向的出口 tag 解到真实节点 tag
+// （selector 这类分组出站要按当前选中解一层，与 GetActiveOutboundTag 同路）。
+// tag 为空即默认出站；查不到的 tag 原样返回，不报错。
+func routeMatchOutboundTag(instance *BoxInstance, tag string) string {
+	var detour adapter.Outbound
+	if tag == "" {
+		detour = instance.Outbound().Default()
+	} else {
+		var ok bool
+		detour, ok = instance.Outbound().Outbound(tag)
+		if !ok {
+			return tag
+		}
+	}
+	if detour == nil {
+		return tag
+	}
+	if real := resolveRealTag(detour, "tcp"); real != "" {
+		return real
+	}
+	return tag
+}
+
+type downloadTestResult struct {
+	Bytes   int64   `json:"bytes"`   // 实际下载字节数
+	Ms      int64   `json:"ms"`      // 耗时毫秒
+	Mbps    float64 `json:"mbps"`    // 速度 Mbit/s（保留两位小数）
+	Timeout bool    `json:"timeout"` // 是否撞上 maxSeconds 上限（此时 bytes/ms 仍是有效下限值）
+}
+
+const defaultDownloadTestURL = "https://speed.cloudflare.com/__down?bytes=5000000"
+
+// DownloadTest 经默认出站对 link 做一次限量下载测速：GET 后最多读 maxBytes
+// 字节、最多等 maxSeconds 秒，返回 JSON（bytes/ms/mbps/timeout）。
+// 写法照 urlTest：同一条 Outbound().Default() 直拨 + http.Transport + h2。
+// maxBytes<=0 默认 5MB，maxSeconds<=0 默认 30 秒（与工具页测速同值）；
+// link 为空默认 Cloudflare 测速地址；HTTP 状态 >=400 按失败算（量错误页没有意义）。
+func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32) (result string, err error) {
+	defer device.DeferPanicToError("box.DownloadTest", func(err_ error) { err = err_ })
+	if i == nil {
+		i = mainInstance.Load()
+	}
+	if i == nil || i.Box == nil {
+		return "", errors.New("box not running")
+	}
+	outbound := i.Outbound().Default()
+	if outbound == nil {
+		return "", E.New("no default outbound")
+	}
+	if link == "" {
+		link = defaultDownloadTestURL
+	}
+	linkURL, err := url.Parse(link)
+	if err != nil {
+		return "", E.Cause(err, "parse test link")
+	}
+	hostname := linkURL.Hostname()
+	if maxBytes <= 0 {
+		maxBytes = 5000000
+	}
+	if maxSeconds <= 0 {
+		maxSeconds = 30
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(maxSeconds)*time.Second)
+	defer cancel()
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return outbound.DialContext(ctx, network, M.ParseSocksaddr(addr))
+		},
+		TLSClientConfig: &tls.Config{
+			ServerName: hostname,
+			NextProtos: []string{"h2", "http/1.1"},
+		},
+		ForceAttemptHTTP2: true,
+		DisableKeepAlives: false,
+		MaxIdleConns:      5,
+		IdleConnTimeout:   10 * time.Second,
+	}
+	_ = http2.ConfigureTransport(transport)
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", browserUserAgent)
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("HTTP error %d", resp.StatusCode)
+	}
+	n, copyErr := io.CopyN(io.Discard, resp.Body, maxBytes)
+	elapsed := time.Since(start)
+	timedOut := false
+	if copyErr != nil && copyErr != io.EOF {
+		if errors.Is(copyErr, context.DeadlineExceeded) {
+			timedOut = true
+		} else {
+			return "", copyErr
+		}
+	}
+	ms := elapsed.Milliseconds()
+	if ms <= 0 {
+		ms = 1
+	}
+	mbps := math.Round(float64(n)*8/(float64(ms)/1000)/1000000*100) / 100
+	out, err := json.Marshal(downloadTestResult{Bytes: n, Ms: ms, Mbps: mbps, Timeout: timedOut})
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
 }
 
 var protectCloser io.Closer

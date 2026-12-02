@@ -9,6 +9,25 @@
             app:key="connectionTestURL"
             app:title="@string/connection_test_url"
             app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="https://speed.cloudflare.com/__down?bytes=5000000"
+            app:key="downloadTestURL"
+            app:title="@string/download_test_url"
+            app:useSimpleSummaryProvider="true" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="30"
+            app:entries="@array/download_test_seconds_entries"
+            app:entryValues="@array/download_test_seconds_values"
+            app:key="downloadTestMaxSeconds"
+            app:title="@string/download_test_max_seconds"
+            app:useSimpleSummaryProvider="true" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="5"
+            app:entries="@array/download_test_mb_entries"
+            app:entryValues="@array/download_test_mb_values"
+            app:key="downloadTestMaxMB"
+            app:title="@string/download_test_max_mb"
+            app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:defaultValue="false"
             app:icon="@drawable/ic_baseline_speed_24"

@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import androidx.work.multiprocess.RemoteWorkManager
 import light.rift.R
 import light.rift.RiftApp
+import light.rift.SubscriptionFetchMode
 import light.rift.core.utils.Util
 import light.rift.database.DataStore
 import light.rift.database.ProxyGroup
@@ -94,6 +95,15 @@ object SubscriptionUpdater {
             if (!DataStore.serviceState.connected) {
                 Logs.d("work: not connected")
                 subscriptions = subscriptions.filter { !it.subscription!!.updateWhenConnectedOnly }
+            }
+
+            // 仅代理档：VPN 没连时自动更新直接跳过，只记日志，不弹错、不重试。
+            if (DataStore.subscriptionFetchMode == SubscriptionFetchMode.PROXY_ONLY
+                && !DataStore.serviceState.connected
+            ) {
+                Logs.d("work: skip auto update, proxy-only fetch mode and not connected")
+                nm.cancel(2)
+                return Result.success()
             }
 
             if (subscriptions.isNotEmpty()) for (profile in subscriptions) {

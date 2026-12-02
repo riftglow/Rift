@@ -3,6 +3,7 @@ package light.rift.database
 import android.os.Binder
 import androidx.preference.PreferenceDataStore
 import light.rift.CONNECTION_TEST_URL
+import light.rift.DOWNLOAD_TEST_URL
 import light.rift.GroupType
 import light.rift.IPv6Mode
 import light.rift.Key
@@ -276,6 +277,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var appendHttpProxy by configurationStore.boolean(Key.APPEND_HTTP_PROXY)
     var connectionTestURL by configurationStore.string(Key.CONNECTION_TEST_URL) { CONNECTION_TEST_URL }
     var connectionTestConcurrent by configurationStore.int("connectionTestConcurrent") { 5 }
+    // Download test (peer batch item 4, 2026-12-02): read at test time, no reload.
+    var downloadTestURL by configurationStore.string(Key.DOWNLOAD_TEST_URL) { DOWNLOAD_TEST_URL }
+    var downloadTestMaxSeconds by configurationStore.stringToInt(Key.DOWNLOAD_TEST_MAX_SECONDS) { 30 }
+    var downloadTestMaxMB by configurationStore.stringToInt(Key.DOWNLOAD_TEST_MAX_MB) { 5 }
     // Auto speed test (step ②, 2026-11-25): periodic test of the current group, :bg worker.
     var autoSpeedTestEnabled by configurationStore.boolean(Key.AUTO_SPEED_TEST_ENABLED) { false }
     var autoSpeedTestInterval by configurationStore.stringToInt(Key.AUTO_SPEED_TEST_INTERVAL) { 60 }
@@ -398,6 +403,11 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // A2：新订阅默认更新间隔（分钟）。只在新建订阅时盖一次章，不改核心配置，
     // 改了不用重载，故不接 reloadListener；每订阅的 autoUpdateDelay 存量值不动。
     var subscriptionDefaultAutoUpdateDelay by configurationStore.stringToInt(Key.SUBSCRIPTION_DEFAULT_AUTO_UPDATE_DELAY) { 1440 }
+
+    // 订阅更新连接方式三档（2026-12-02）：0 优先代理（默认）、1 仅代理、2 仅直连。
+    // 更新时现读，改了不用重载，故不接 reloadListener；默认值须与
+    // settings_general.xml 的 app:defaultValue="0" 一致。
+    var subscriptionFetchMode by configurationStore.stringToInt(Key.SUBSCRIPTION_FETCH_MODE) { 0 }
 
     // 2026-11-14，0.2.24 -19，M-12：从 profileCacheStore（TempDatabase，
     // 内存库，进程重启即清零）移到 configurationStore（PublicDatabase，

@@ -45,6 +45,8 @@ data class ProxyEntity(
     var rx: Long = 0L,
     var status: Int = 0,
     var ping: Int = 0,
+    // 下载测速结果（同行批第 4 项）：平均速度 bytes/s，0 = 未测过。
+    var downloadSpeed: Long = 0L,
     var uuid: String = "",
     var error: String? = null,
     var socksBean: SOCKSBean? = null,
@@ -109,7 +111,7 @@ data class ProxyEntity(
     }
 
     override fun serializeToBuffer(output: ByteBufferOutput) {
-        output.writeInt(0)
+        output.writeInt(1)
 
         output.writeLong(id)
         output.writeLong(groupId)
@@ -127,6 +129,9 @@ data class ProxyEntity(
         output.writeBytes(data)
 
         output.writeBoolean(dirty)
+
+        // v1（同行批第 4 项）：字段追加末尾，旧版数据无此字段。
+        output.writeLong(downloadSpeed)
     }
 
     override fun deserializeFromBuffer(input: ByteBufferInput) {
@@ -145,6 +150,9 @@ data class ProxyEntity(
         putByteArray(input.readBytes(input.readVarInt(true)))
 
         dirty = input.readBoolean()
+
+        // v1（同行批第 4 项）：version 0 的旧数据无此字段，读 0。
+        downloadSpeed = if (version >= 1) input.readLong() else 0L
     }
 
 
@@ -466,6 +474,12 @@ data class ProxyEntity(
         // 订阅更新、用户改配置）会被整实体写回盖掉。
         @Query("UPDATE proxy_entities SET status = :status, ping = :ping, error = :error WHERE id = :id")
         fun updateTestResult(id: Long, status: Int, ping: Int, error: String?): Int
+
+        // 只写下载结果（同行批第 4 项）：与 updateTestResult 同理，列级写回，
+        // 不用整实体 @Update 盖掉并发的流量回写与自动轮次的延迟。status 必须
+        // 一起写，否则重进列表读库还是旧状态、速度行又被藏起来。
+        @Query("UPDATE proxy_entities SET status = :status, downloadSpeed = :downloadSpeed, error = :error WHERE id = :id")
+        fun updateDownloadResult(id: Long, status: Int, downloadSpeed: Long, error: String?): Int
 
         @Insert
         fun addProxy(proxy: ProxyEntity): Long

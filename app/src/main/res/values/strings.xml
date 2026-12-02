@@ -301,6 +301,14 @@
     <string name="connection_test_clear_results">Clear test results</string>
     <string name="connection_test_tcp_ping">TCPing</string>
     <string name="connection_test_url_test">URL Test</string>
+    <string name="connection_test_download_test">Download Test</string>
+    <string name="download_test_url">Download test URL</string>
+    <string name="download_test_max_seconds">Per-node time limit</string>
+    <string name="download_test_max_mb">Per-node size limit</string>
+    <string name="download_test_mobile_data">You are on mobile data. Download test uses about %1$d MB per node. Continue?</string>
+    <string name="download_test_seconds_10">10 s</string>
+    <string name="download_test_seconds_30">30 s</string>
+    <string name="download_test_seconds_60">60 s</string>
     <string name="connection_test_delete_slow">Clear slow profiles</string>
     <string name="connection_test_domain_not_found">Domain not found</string>
     <string name="connection_test_refused">Connection refused</string>
@@ -336,6 +344,10 @@
     <string name="auto_update">Auto Update</string>
     <string name="auto_update_delay">Auto Update Delay (In minutes)</string>
     <string name="subscription_default_auto_update_delay">Default auto-update interval for new subscriptions</string>
+    <string name="subscription_fetch_mode">Subscription update connection</string>
+    <string name="subscription_fetch_mode_proxy_first">Prefer proxy</string>
+    <string name="subscription_fetch_mode_proxy_only">Proxy only</string>
+    <string name="subscription_fetch_mode_direct_only">Direct only</string>
     <string name="subscription_delay_60">About every hour</string>
     <string name="subscription_delay_360">About every 6 hours</string>
     <string name="subscription_delay_720">About every 12 hours</string>
@@ -459,6 +471,9 @@
     <string name="streaming_available">Available</string>
     <string name="streaming_restricted">Restricted</string>
     <string name="streaming_unavailable">Unavailable</string>
+    <string name="streaming_node_down">Node unreachable</string>
+    <string name="streaming_primary_issue">Primary address failed (fallback HTTP %1$d)</string>
+    <string name="streaming_node_ok_address_down">Node reachable but test address unreachable</string>
     <string name="egress_speed_tap_hint">Tap the IP to test speed</string>
     <string name="egress_speed_testing">Testing speed…</string>
     <string name="egress_speed_result">Downlink about %1$s (%2$s, %3$s)</string>
@@ -487,6 +502,17 @@
     <string name="nat_stun_server_hint">Stun server</string>
     <string name="nat_result_hint">NAT check result</string>
     <string name="tools_network">Network</string>
+    <string name="route_query">Route Query</string>
+    <string name="route_query_target">Domain or IP</string>
+    <string name="route_query_port">Port</string>
+    <string name="route_query_query">Query</string>
+    <string name="route_query_rule">Matched rule</string>
+    <string name="route_query_action">Action</string>
+    <string name="route_query_outbound">Outbound</string>
+    <string name="route_query_resolved_ip">Resolved IP</string>
+    <string name="route_query_not_connected">Please connect first</string>
+    <string name="route_query_empty_target">Enter a domain or IP</string>
+    <string name="route_query_invalid_port">Invalid port (1–65535)</string>
     <string name="mtu" translatable="false">MTU</string>
 
     <string name="backup">Backup</string>
@@ -685,6 +711,10 @@
     <string name="home_subscription_update">Update</string>
     <string name="home_empty_state">No nodes here yet — add one to get started.</string>
     <string name="home_empty_add">Add node</string>
+    <!-- 节点筛选（同行批第 1 项第一批） -->
+    <string name="node_filter_count">Found %1$d</string>
+    <string name="node_filter_untested">Untested</string>
+    <string name="node_filter_unknown">Unknown</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 Settings</string>
     <string name="cag_anytls">AnyTLS Settings</string>

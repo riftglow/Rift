@@ -1,6 +1,7 @@
 package light.rift
 
 const val CONNECTION_TEST_URL = "http://cp.cloudflare.com/"
+const val DOWNLOAD_TEST_URL = "https://speed.cloudflare.com/__down?bytes=5000000"
 
 // Per-app preset master list, downloaded from rift-rules (srs branch) and
 // shared by the Assets screen (download) and the per-app page (auto-select).
@@ -105,6 +106,11 @@ object Key {
     const val APPEND_HTTP_PROXY = "appendHttpProxy"
 
     const val CONNECTION_TEST_URL = "connectionTestURL"
+
+    // Download test (peer batch item 4, 2026-12-02).
+    const val DOWNLOAD_TEST_URL = "downloadTestURL"
+    const val DOWNLOAD_TEST_MAX_SECONDS = "downloadTestMaxSeconds"
+    const val DOWNLOAD_TEST_MAX_MB = "downloadTestMaxMB"
 
     // Auto speed test (step ②, 2026-11-25): periodic URL/TCP test of the current group.
     const val AUTO_SPEED_TEST_ENABLED = "autoSpeedTestEnabled"
@@ -253,6 +259,7 @@ object Key {
     const val SUBSCRIPTION_AUTO_UPDATE = "subscriptionAutoUpdate"
     const val SUBSCRIPTION_AUTO_UPDATE_DELAY = "subscriptionAutoUpdateDelay"
     const val SUBSCRIPTION_DEFAULT_AUTO_UPDATE_DELAY = "subscriptionDefaultAutoUpdateDelay"
+    const val SUBSCRIPTION_FETCH_MODE = "subscriptionFetchMode"
 
     //
 
@@ -264,6 +271,14 @@ object TunImplementation {
     const val GVISOR = 0
     const val SYSTEM = 1
     const val MIXED = 2
+}
+
+// 订阅更新连接方式（2026-12-02）：0 优先代理（默认，现状语义）、
+// 1 仅代理（VPN 没连时更新直接失败）、2 仅直连。
+object SubscriptionFetchMode {
+    const val PROXY_FIRST = 0
+    const val PROXY_ONLY = 1
+    const val DIRECT_ONLY = 2
 }
 
 object IPv6Mode {

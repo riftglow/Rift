@@ -263,6 +263,14 @@
     <string name="connection_test_clear_results">清理测试结果</string>
     <string name="connection_test_tcp_ping">TCP 批量测速</string>
     <string name="connection_test_url_test">URL 批量测速</string>
+    <string name="connection_test_download_test">下载测速</string>
+    <string name="download_test_url">下载测速地址</string>
+    <string name="download_test_max_seconds">单节点限时</string>
+    <string name="download_test_max_mb">单节点限量</string>
+    <string name="download_test_mobile_data">当前是移动数据，下载测速每节点约消耗 %1$d MB 流量，继续吗？</string>
+    <string name="download_test_seconds_10">10 秒</string>
+    <string name="download_test_seconds_30">30 秒</string>
+    <string name="download_test_seconds_60">60 秒</string>
     <string name="connection_test_delete_slow">清理慢节点</string>
     <string name="connection_test_domain_not_found">域名不存在</string>
     <string name="connection_test_refused">连接重置</string>
@@ -298,6 +306,10 @@
     <string name="auto_update">自动更新</string>
     <string name="auto_update_delay">自动更新间隔 (分)</string>
     <string name="subscription_default_auto_update_delay">新订阅默认更新间隔</string>
+    <string name="subscription_fetch_mode">订阅更新连接方式</string>
+    <string name="subscription_fetch_mode_proxy_first">优先代理</string>
+    <string name="subscription_fetch_mode_proxy_only">仅代理</string>
+    <string name="subscription_fetch_mode_direct_only">仅直连</string>
     <string name="subscription_delay_60">约每 1 小时</string>
     <string name="subscription_delay_360">约每 6 小时</string>
     <string name="subscription_delay_720">约每 12 小时</string>
@@ -419,6 +431,9 @@
     <string name="streaming_available">可用</string>
     <string name="streaming_restricted">受限</string>
     <string name="streaming_unavailable">不可用</string>
+    <string name="streaming_node_down">节点连不上</string>
+    <string name="streaming_primary_issue">主地址问题（备用地址 HTTP %1$d）</string>
+    <string name="streaming_node_ok_address_down">节点可用但测试地址打不开</string>
     <string name="egress_speed_tap_hint">点 IP 测速</string>
     <string name="egress_speed_testing">测速中…</string>
     <string name="egress_speed_result">下行约 %1$s（%2$s，%3$s）</string>
@@ -444,6 +459,17 @@
     <string name="stun_attest_loading">这可能需要几分钟的时间…</string>
     <string name="route_play_store">%s Play 商店规则</string>
     <string name="tools_network">网络</string>
+    <string name="route_query">路由查询</string>
+    <string name="route_query_target">域名或 IP</string>
+    <string name="route_query_port">端口</string>
+    <string name="route_query_query">查询</string>
+    <string name="route_query_rule">命中规则</string>
+    <string name="route_query_action">动作</string>
+    <string name="route_query_outbound">出口</string>
+    <string name="route_query_resolved_ip">解析后 IP</string>
+    <string name="route_query_not_connected">请先连接</string>
+    <string name="route_query_empty_target">请输入域名或 IP</string>
+    <string name="route_query_invalid_port">端口无效（1–65535）</string>
     <string name="backup">备份</string>
     <string name="backup_groups_and_configurations">分组和配置</string>
     <string name="backup_import">导入</string>
@@ -640,6 +666,10 @@
     <string name="home_subscription_update">更新</string>
     <string name="home_empty_state">这里还没有节点，先添加一个吧</string>
     <string name="home_empty_add">添加节点</string>
+    <!-- 节点筛选（同行批第 1 项第一批） -->
+    <string name="node_filter_count">找到 %1$d 个</string>
+    <string name="node_filter_untested">未测</string>
+    <string name="node_filter_unknown">未知</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 设置</string>
     <string name="cag_anytls">AnyTLS 设置</string>

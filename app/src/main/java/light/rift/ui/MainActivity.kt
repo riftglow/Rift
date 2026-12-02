@@ -490,13 +490,14 @@ class MainActivity : ThemedActivity(),
     // applyStatsBarVisibility 非节点页分支就是先关 allowShow 再 performHide，
     // 栏照样藏得掉），所以这里的显式 show/hide 不受 allowShow 影响。
     // 磨砂（statsBlur）跟底栏走，与 applyStatsBarVisibility 同一套规则。
-    fun setHomeStatsBarCollapsed(collapsed: Boolean) {
-        // 复核补门（-97）：底栏只在“已连接”时才按滚动显隐。未连接时
-        // StatsBar.changeState 本来就会藏栏（100ms 后 performHide），
-        // 不加这道门，断开后滚一下列表/回一次前台，底栏又会冒出来停在
-        // “未连接”上；连上时 MainActivity.changeState 的同步调用会
-        // 按折叠状态重套一次，门不会挡住重连后的正常显示。
-        if (collapsed && DataStore.serviceState.connected) {
+    // -99：迷你栏显隐。参数语义是“是否显示迷你栏”，不再等于状态卡
+    // 折叠（短组里卡展开但栏常驻）。只在“已连接”时才显示；未连接时
+    // StatsBar.changeState 本来就会藏栏（100ms 后 performHide），
+    // 不加这道门，断开后滚一下列表/回一次前台，底栏又会冒出来停在
+    // “未连接”上；连上时 MainActivity.changeState 的同步调用会
+    // 按迷你栏规则重套一次，门不会挡住重连后的正常显示。
+    fun setHomeStatsBarVisible(show: Boolean) {
+        if (show && DataStore.serviceState.connected) {
             binding.stats.allowShow = true
             binding.stats.performShow()
             binding.statsBlur.isVisible = isGlassBottomBarEnabled()
@@ -637,13 +638,15 @@ class MainActivity : ThemedActivity(),
 
         binding.fab.changeState(state, DataStore.serviceState, animate)
         binding.stats.changeState(state, profileName)
-        // -97：底栏显隐由节点页滚动状态说了算。StatsBar.changeState 的
-        // Connected 分支在 100ms 后 `if (allowShow) performShow()`，
-        // 顶部态时 allowShow 是 false（setHomeStatsBarCollapsed 关的），
-        // 那一下直接跳过、不会把底栏顶出来；这里再按当前折叠状态同步一次，
-        // 兜住其他入口（比如进页瞬间还没同步完就连上了）的 show。
+        // -97/-99：底栏显隐由迷你栏自己的规则说了算（ConfigurationFragment
+        // .shouldShowStatsBar：卡已折叠，或当前列表根本滑不动）。StatsBar
+        // .changeState 的 Connected 分支在 100ms 后 `if (allowShow) performShow()`，
+        // 长组顶部态时 allowShow 是 false，那一下直接跳过、不会把底栏顶出来；
+        // 短组里 allowShow 是 true，那一下会把栏显示出来，正是想要的；
+        // 这里再按迷你栏规则同步一次，兜住其他入口（比如进页瞬间还没同步
+        // 完就连上了）的 show。
         currentConfigurationFragment()?.let {
-            setHomeStatsBarCollapsed(it.isStatusCardCollapsed())
+            setHomeStatsBarVisible(it.shouldShowStatsBar())
         }
         if (state == BaseService.State.Connected) {
             // 底栏第二行追加出口 IP（OwnBox 式常驻显示）。静默失败：

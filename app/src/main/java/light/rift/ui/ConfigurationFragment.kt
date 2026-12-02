@@ -441,11 +441,21 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (collapsed == statusCardCollapsed) return
         statusCardCollapsed = collapsed
         animateStatusCard(collapsed, animate)
-        (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
+        (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
     }
 
-    // MainActivity.changeState 读：按当前折叠状态重同步底栏显隐用。
+    // 状态卡折叠状态的读口（-97/-98 用；-99 起底栏同步改走 shouldShowStatsBar）。
     fun isStatusCardCollapsed(): Boolean = statusCardCollapsed
+
+    // -99：迷你栏显隐与状态卡折叠拆开。栏显示条件 = 卡已折叠，或当前
+    // 列表根本滑不动（短组，内容塞不满一屏）。列表未建好时回退到折叠
+    // 状态，别在未布局时读 range/height。
+    fun shouldShowStatsBar(): Boolean {
+        if (statusCardCollapsed) return true
+        val fragment = getCurrentGroupFragment() ?: return statusCardCollapsed
+        if (!fragment.isConfigurationListReady()) return statusCardCollapsed
+        return !fragment.isListScrollable()
+    }
 
     // 按当前可见分组列表的实际滚动位置同步一次。post 到列表布局后：
     // 刚进页/刚切页时子页 view 可能还没量好，滚动偏移不准。
@@ -460,7 +470,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             val collapsed = fragment.configurationListView.computeVerticalScrollOffset() >
                 dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
             onListScrolled(collapsed)
-            (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
+            (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
         }
     }
 
@@ -1998,6 +2008,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         // .isInitialized 编不过（#89：Backing field not accessible）。
         fun isConfigurationListReady(): Boolean = ::configurationListView.isInitialized
 
+        // -99：列表能不能滑出折叠阈值。最大可滚距离 = range - extent；
+        // 只有超过 24dp 时，用户才真能把卡滑走（与 -98 的折叠阈值同一
+        // 把尺子，避免“能滑一点点但到不了阈值、栏永远不出”的夹缝组；
+        // 列表的 76dp 底边距也由此被 extent 吃掉，不再单独算）。
+        // 必须在布局完成后读；还没量出高时按能滑算，shouldShowStatsBar
+        // 回退到旧规则（只看折叠状态）。
+        fun isListScrollable(): Boolean {
+            if (configurationListView.height == 0) return true
+            val range = configurationListView.computeVerticalScrollRange()
+            val extent = configurationListView.computeVerticalScrollExtent()
+            return range - extent > dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
+        }
+
         // 首页改版 -97：状态卡随列表滚动折叠。
         // -98：按真实滚动距离判——滑出阈值才算离开顶部；切页时列表
         // 布局一动也会回调 onScrolled，偏移到不了阈值就不会误判折叠。
@@ -2559,6 +2582,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }.keys)
                 notifyDataSetChanged()
                 updateFilterUi()
+                // -99：可见行数变了，列表可能从能滑变滑不动（或反过来），
+                // 迷你栏显隐要重算。syncScrollState 自带 post，布局后才读
+                // range/height；文本查询与三组 chip 都走这里。
+                (parentFragment as? ConfigurationFragment)?.syncScrollState()
             }
 
             fun move(from: Int, to: Int) {
@@ -2763,6 +2790,9 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                     // A reload ends multi-select (step ②); sync the menu.
                     (parentFragment as? ConfigurationFragment)?.refreshSelectionMenu()
+                    // -99：重载后可见行数可能变了（清筛选回满、订阅更新后
+                    // 增删节点），迷你栏显隐要重算；已在 post 里，布局后才读。
+                    (parentFragment as? ConfigurationFragment)?.syncScrollState()
                 }
             }
 

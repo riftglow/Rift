@@ -70,6 +70,7 @@
         android:paddingStart="8dp"
         android:paddingTop="6dp"
         android:paddingEnd="8dp"
+        android:paddingBottom="8dp"
         android:scrollbars="none"
         android:visibility="gone">
 

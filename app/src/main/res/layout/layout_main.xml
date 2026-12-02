@@ -32,7 +32,7 @@
         <eightbitlab.com.blurview.BlurView
             android:id="@+id/stats_blur"
             android:layout_width="match_parent"
-            android:layout_height="68dp"
+            android:layout_height="56dp"
             android:visibility="gone"
             app:layout_anchor="@id/stats"
             app:layout_anchorGravity="bottom" />
@@ -52,7 +52,7 @@
             app:trackThickness="8dp" />
 
         <!-- 我们的版本：开关固定在底部中间，不锚在栏上，不随栏藏显而动。
-             开关 48dp，圆心落在栏顶边上（底边距 44dp = 68dp 栏高 - 24dp 半径），
+             开关 48dp，圆心落在栏顶边上（底边距 32dp = 56dp 栏高 - 24dp 半径），
              上半截露出栏顶、下半截嵌进栏顶的缺口（StatsBar 缺口背景，半径 32dp）。
              右边两行：状态/延时 + 当前节点名，左边两行速度，左右信息量对齐，
              不再一侧空着。 -->
@@ -61,7 +61,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="44dp"
+            android:layout_marginBottom="32dp"
             android:elevation="6dp"
             android:nextFocusDown="@+id/stats"
             app:backgroundTint="?fabColorBackground"
@@ -72,7 +72,7 @@
         <light.rift.widget.StatsBar
             android:id="@+id/stats"
             android:layout_width="match_parent"
-            android:layout_height="68dp"
+            android:layout_height="56dp"
             android:layout_gravity="bottom"
             android:nextFocusUp="@+id/fab"
             app:contentInsetStart="0dp">

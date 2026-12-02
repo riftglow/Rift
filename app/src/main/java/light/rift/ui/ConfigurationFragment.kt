@@ -125,6 +125,11 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
+// -98：状态卡折叠阈值（dp）。列表滑出这么多才算离开顶部；切页时列表
+// 布局一动也会回调 onScrolled，偏移到不了这个数就不会误判折叠。
+// 两处共用（滚动监听 + syncScrollState），改只改这里。
+private const val STATUS_CARD_COLLAPSE_THRESHOLD_DP = 24
+
 class ConfigurationFragment @JvmOverloads constructor(
     val select: Boolean = false, val selectedItem: ProxyEntity? = null, val titleRes: Int = 0
 ) : ToolbarFragment(R.layout.layout_group_list),
@@ -246,8 +251,17 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         // -97：切分组页时重置——新页从顶部开始，状态卡回到展开态、底栏藏起来。
+        // -98：切页那路不要跑 200ms 高度动画（与 ViewPager 滑动叠加会闪），直接落位。
         override fun onPageSelected(position: Int) {
-            onListScrolled(false)
+            onListScrolled(false, animate = false)
+        }
+
+        // -98：切页滑停后强制对一次状态。切页时列表布局一动可能误触发
+        // 折叠监听把卡收走，滑停后按真实滚动位置复位，卡住也能自己回来。
+        override fun onPageScrollStateChanged(state: Int) {
+            if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                syncScrollState()
+            }
         }
     }
 
@@ -372,7 +386,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // -97：进页先按当前列表滚动位置同步一次（一般在顶部 → 底栏藏起来；
         // applyStatsBarVisibility 进页时先 performShow，这里把它压回去，
         // 同一帧内先 show 后 hide）。post 到布局后：ViewPager2 的子页
-        // 那时才建好，canScrollVertically 才准。
+        // 那时才建好，滚动偏移才准。
         view.post { syncScrollState() }
 
         toolbar.setOnClickListener {
@@ -418,14 +432,15 @@ class ConfigurationFragment @JvmOverloads constructor(
     }
 
     // 首页改版 -97：列表滚动折叠状态卡 + 底部智能切换。
-    // GroupFragment 的滚动监听调这里（collapsed = 还能往上滚，即已离开顶部）；
+    // GroupFragment 的滚动监听调这里（collapsed = 列表滑出阈值，即已离开顶部）；
     // 切页回调与 onResume 经 syncScrollState 走同一条路。
     // 状态不变直接 return：onScrolled 每帧都来，不在这里重复做动画/显隐。
-    fun onListScrolled(collapsed: Boolean) {
+    // animate 默认 true（手指滚动）；切页那路传 false，直接落位不跑动画。
+    fun onListScrolled(collapsed: Boolean, animate: Boolean = true) {
         if (!isAdded || !::statusCard.isInitialized) return
         if (collapsed == statusCardCollapsed) return
         statusCardCollapsed = collapsed
-        animateStatusCard(collapsed)
+        animateStatusCard(collapsed, animate)
         (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
     }
 
@@ -433,7 +448,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     fun isStatusCardCollapsed(): Boolean = statusCardCollapsed
 
     // 按当前可见分组列表的实际滚动位置同步一次。post 到列表布局后：
-    // 刚进页/刚切页时子页 view 可能还没量好，canScrollVertically 不准。
+    // 刚进页/刚切页时子页 view 可能还没量好，滚动偏移不准。
     // 初始同步里 onListScrolled 状态不变时直接 return，所以这里无条件
     // 再按实测状态套一次底栏显隐（进页时 applyStatsBarVisibility 先
     // performShow 的那一下就靠这里压回去）。
@@ -442,7 +457,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (!fragment.isConfigurationListReady()) return
         fragment.configurationListView.post {
             if (!isAdded || !::statusCard.isInitialized) return@post
-            val collapsed = fragment.configurationListView.canScrollVertically(-1)
+            val collapsed = fragment.configurationListView.computeVerticalScrollOffset() >
+                dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
             onListScrolled(collapsed)
             (activity as? MainActivity)?.setHomeStatsBarCollapsed(collapsed)
         }
@@ -451,10 +467,18 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 状态卡高度动画（-97）：200ms，0 ↔ 实测 wrap 高；结束时展开态落回
     // WRAP_CONTENT（内容变了如下次刷出城市名，高度自己跟得上），折叠态落 0。
     // 全程 VISIBLE，refreshStatusCard / onSpeedUpdate 继续写同一批 view。
-    private fun animateStatusCard(collapsed: Boolean) {
+    private fun animateStatusCard(collapsed: Boolean, animate: Boolean = true) {
         val card = statusCard
         statusCardAnimator?.cancel()
         statusCardAnimator = null
+        // -98：不要动画时直接落位（0 或 WRAP_CONTENT），正在跑的 animator
+        // 上面已经 cancel + 置空，不会再回来改高度。
+        if (!animate) {
+            card.layoutParams = card.layoutParams.apply {
+                height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
         val fromHeight = card.height
         val toHeight = if (collapsed) 0 else measureStatusCardHeight(card)
         // 还没量好（刚进页、宽还是 0）：直接落 WRAP_CONTENT，不循环 post
@@ -1974,14 +1998,18 @@ class ConfigurationFragment @JvmOverloads constructor(
         // .isInitialized 编不过（#89：Backing field not accessible）。
         fun isConfigurationListReady(): Boolean = ::configurationListView.isInitialized
 
-        // 首页改版 -97：状态卡随列表滚动折叠。canScrollVertically(-1) =
-        // 还能往上滚，即已离开顶部；调父 fragment 的 onListScrolled。
+        // 首页改版 -97：状态卡随列表滚动折叠。
+        // -98：按真实滚动距离判——滑出阈值才算离开顶部；切页时列表
+        // 布局一动也会回调 onScrolled，偏移到不了阈值就不会误判折叠。
         // 复用字段 + 先 remove 再 add：onViewCreated 会重跑
         //（onViewStateRestored / onResume 补调），不去重会挂多个监听。
         private val collapseScrollListener = object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 (parentFragment as? ConfigurationFragment)
-                    ?.onListScrolled(recyclerView.canScrollVertically(-1))
+                    ?.onListScrolled(
+                        recyclerView.computeVerticalScrollOffset() >
+                            dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
+                    )
             }
         }
 

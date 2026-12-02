@@ -18,6 +18,7 @@ import light.rift.R
 import light.rift.RiftApp
 import light.rift.bg.BaseService
 import light.rift.core.RuleSetAssets
+import light.rift.core.ServiceMap
 import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.databinding.LayoutAssetItemBinding
@@ -39,6 +40,10 @@ import java.util.concurrent.atomic.AtomicInteger
 // effect on the next connection — never silently, never automatically.
 // proxy-apps.txt (the per-app preset list) is updated on this page too,
 // from the same repo and branch, with the same manual-only rule.
+// Service-map rule-sets (2026-12-03) share one pack row instead of 21:
+// the 21 geosite-<id>.srs files stay separate on disk (the config
+// references each by tag), only the list groups them — one version line,
+// one update button for all 21, tap the row to expand the members.
 class AssetsActivity : ThemedActivity() {
 
     lateinit var adapter: AssetAdapter
@@ -85,6 +90,8 @@ class AssetsActivity : ThemedActivity() {
                 // fallback is the bundled asset, so there is no reason
                 // to let a swipe remove it (and its version sidecars).
                 if ((viewHolder as AssetHolder).file.name == PROXY_APPS_FILE) return 0
+                // The service-map pack row is a placeholder, not a file.
+                if ((viewHolder as AssetHolder).file.name == serviceMapGroupName) return 0
                 return super.getSwipeDirs(recyclerView, viewHolder)
             }
 
@@ -109,6 +116,13 @@ class AssetsActivity : ThemedActivity() {
 
     // Bundled rule-sets, shown first and protected from swipe-delete.
     val assetNames = arrayOf("geoip-cn.srs", "geosite-cn.srs", "geosite-category-ads-all.srs")
+
+    // 服务地图规则包（2026-12-03）：21 个 geosite-<id>.srs 在磁盘上仍是
+    // 21 个独立文件（配置要逐个引用），只在列表里收成一行；点开才把
+    // 成员逐条插进来。行本身是个不存在的哨兵文件，只用来占位。
+    val serviceMapFileNames: Set<String> =
+        ServiceMap.CATEGORIES.map { "geosite-${it.id}.srs" }.toSet()
+    val serviceMapGroupName = "service-map-group"
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.import_asset_menu, menu)
@@ -216,6 +230,9 @@ class AssetsActivity : ThemedActivity() {
 
         val assets = ArrayList<File>()
 
+        // 服务地图规则包是否展开（只在内存里，默认收起）。
+        var serviceMapExpanded = false
+
         init {
             reloadAssets()
         }
@@ -225,6 +242,7 @@ class AssetsActivity : ThemedActivity() {
             val files = filesDir.listFiles()
                 ?.filter {
                     it.isFile && it.name.endsWith(".srs") && it.name !in assetNames &&
+                        it.name !in serviceMapFileNames &&
                         !it.name.contains(".bak-") && !it.name.endsWith(".bak") &&
                         !it.name.endsWith(".tmp")
                 }
@@ -233,11 +251,38 @@ class AssetsActivity : ThemedActivity() {
             // The downloaded preset list sits with the rule-sets: same
             // screen, same manual update, same version sidecars.
             assets.add(File(filesDir, PROXY_APPS_FILE))
+            // 服务地图规则包：一行代替 21 行；点开才把成员逐条插进来。
+            assets.add(File(filesDir, serviceMapGroupName))
             if (files != null) assets.addAll(files)
+            if (serviceMapExpanded) {
+                val groupIndex = assets.indexOfFirst { it.name == serviceMapGroupName }
+                if (groupIndex >= 0) {
+                    assets.addAll(groupIndex + 1, serviceMapMemberFiles(filesDir))
+                }
+            }
 
             layout.refreshLayout.post {
                 notifyDataSetChanged()
             }
+        }
+
+        fun toggleServiceMap() {
+            val groupIndex = assets.indexOfFirst { it.name == serviceMapGroupName }
+            if (groupIndex < 0) return
+            serviceMapExpanded = !serviceMapExpanded
+            if (serviceMapExpanded) {
+                val filesDir = getExternalFilesDir(null) ?: filesDir
+                val members = serviceMapMemberFiles(filesDir)
+                assets.addAll(groupIndex + 1, members)
+                notifyItemRangeInserted(groupIndex + 1, members.size)
+            } else {
+                val count = assets.subList(groupIndex + 1, assets.size)
+                    .takeWhile { it.name in serviceMapFileNames }.size
+                repeat(count) { assets.removeAt(groupIndex + 1) }
+                notifyItemRangeRemoved(groupIndex + 1, count)
+            }
+            // Chevron ▸/▾ on the group row itself.
+            notifyItemChanged(groupIndex)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AssetHolder {
@@ -313,6 +358,13 @@ class AssetsActivity : ThemedActivity() {
 
         fun bind(file: File) {
             this.file = file
+
+            if (file.name == serviceMapGroupName) {
+                bindServiceMapGroup()
+                return
+            }
+            // Recycled holder may carry the group row's root click listener.
+            binding.root.setOnClickListener(null)
 
             binding.assetName.text = file.name
             val versionFile = File(file.parentFile, "${file.nameWithoutExtension}.version.txt")
@@ -403,6 +455,53 @@ class AssetsActivity : ThemedActivity() {
                 showRollbackDialog(file, versionFile, backups)
             }
 
+        }
+
+        // 服务地图规则包行：一个版本号、一把更新键；点整行展开/收起。
+        // 版本只在全部已下载成员一致时才显示（它们本就是一次同步发出
+        // 来的，正常总是一致）；不一致时明说，不挑一个顶上去。展开后
+        // 各成员行照常带自己的版本、更新与回滚；过期提示也只在成员行上。
+        private fun bindServiceMapGroup() {
+            val filesDir = file.parentFile ?: return
+            val members = serviceMapMemberFiles(filesDir)
+            val expanded = adapter.serviceMapExpanded
+            binding.assetName.text = getString(
+                R.string.route_asset_service_map_group,
+                ServiceMap.CATEGORIES.size
+            ) + if (expanded) " ▾" else " ▸"
+            val versions = members.map { member ->
+                val versionFile = File(
+                    member.parentFile, "${member.nameWithoutExtension}.version.txt"
+                )
+                try {
+                    versionFile.takeIf { it.isFile }?.readText()?.trim()
+                } catch (_: Throwable) {
+                    null
+                }
+            }.distinct()
+            binding.assetStatus.text = when {
+                members.isEmpty() ->
+                    getString(R.string.route_asset_status, "<unknown>")
+                versions.size == 1 && versions[0] != null ->
+                    getString(R.string.route_asset_status, displayVersion(versions[0]!!))
+                versions.size == 1 ->
+                    getString(R.string.route_asset_status, "<unknown>")
+                else -> getString(
+                    R.string.route_asset_status,
+                    getString(R.string.route_asset_versions_differ)
+                )
+            }
+            // No rollback for the pack itself: members keep their own
+            // in the expanded list.
+            binding.rulesRollback.isInvisible = true
+            binding.rulesRollback.setOnClickListener(null)
+            binding.rulesUpdate.isInvisible = false
+            binding.rulesUpdate.setOnClickListener {
+                binding.subscriptionUpdateProgress.isInvisible = false
+                binding.rulesUpdate.isInvisible = true
+                updateServiceMapGroup(binding)
+            }
+            binding.root.setOnClickListener { adapter.toggleServiceMap() }
         }
 
     }
@@ -679,6 +778,54 @@ class AssetsActivity : ThemedActivity() {
                 waited += 500
             }
             RiftApp.startService()
+        }
+    }
+
+    // Present service-map members, in service-map order (not disk order).
+    private fun serviceMapMemberFiles(filesDir: File): List<File> =
+        ServiceMap.CATEGORIES.mapNotNull { cat ->
+            File(filesDir, "geosite-${cat.id}.srs").takeIf { it.isFile }
+        }
+
+    // 服务地图规则包：一次更完 21 个成员（不存在的由下载新建，与
+    // updateAllSrs 的 Missing files are created by the download 一致）。
+    // 结果与单文件更新一致：有更新就弹一次重连提示，全失败就报错。
+    private fun updateServiceMapGroup(holderBinding: LayoutAssetItemBinding) {
+        updating.incrementAndGet()
+        layout.refreshLayout.isEnabled = false
+        runOnDefaultDispatcher {
+            val filesDir = getExternalFilesDir(null) ?: filesDir
+            val failed = ArrayList<String>()
+            var updated = 0
+            for (cat in ServiceMap.CATEGORIES) {
+                val target = File(filesDir, "geosite-${cat.id}.srs")
+                val versionFile = File(filesDir, "geosite-${cat.id}.version.txt")
+                try {
+                    if (RuleSetAssets.updateSrsFile(target, versionFile) != null) updated++
+                } catch (e: Throwable) {
+                    failed.add(target.name)
+                    Logs.e(e)
+                }
+            }
+            onMainDispatcher {
+                adapter.reloadAssets()
+                layout.refreshLayout.isEnabled = true
+                updating.set(0)
+                holderBinding.rulesUpdate.isInvisible = false
+                holderBinding.subscriptionUpdateProgress.isInvisible = true
+                when {
+                    updated == 0 && failed.isNotEmpty() -> {
+                        alert(getString(R.string.route_update_failed, failed.joinToString(", "))).tryToShow()
+                    }
+                    updated > 0 -> {
+                        if (failed.isNotEmpty()) {
+                            snackbar(getString(R.string.route_update_partial, failed.joinToString(", "))).show()
+                        }
+                        showTakesEffectDialog()
+                    }
+                    else -> snackbar(R.string.route_asset_no_update).show()
+                }
+            }
         }
     }
 

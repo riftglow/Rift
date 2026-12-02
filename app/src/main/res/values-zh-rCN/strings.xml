@@ -250,6 +250,8 @@
     <string name="route_update_partial">部分规则集更新失败：%s</string>
     <string name="route_asset_no_update">已为最新</string>
     <string name="route_asset_status">本地版本: %s</string>
+    <string name="route_asset_service_map_group">服务地图规则包（%1$d 个）</string>
+    <string name="route_asset_versions_differ">版本不一致</string>
     <string name="route_assets">资源</string>
     <string name="route_rules_provider">路由资源更新源</string>
     <!-- 路由资源更新源只剩 Rift 自编译，且只做显示、不可选。 -->

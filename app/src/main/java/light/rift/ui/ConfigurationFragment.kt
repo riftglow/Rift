@@ -439,7 +439,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     // performShow 的那一下就靠这里压回去）。
     fun syncScrollState() {
         val fragment = getCurrentGroupFragment() ?: return
-        if (!fragment::configurationListView.isInitialized) return
+        if (!fragment.isConfigurationListReady()) return
         fragment.configurationListView.post {
             if (!isAdded || !::statusCard.isInitialized) return@post
             val collapsed = fragment.configurationListView.canScrollVertically(-1)
@@ -1969,6 +1969,11 @@ class ConfigurationFragment @JvmOverloads constructor(
         lateinit var layoutManager: LinearLayoutManager
         lateinit var configurationListView: RecyclerView
 
+        // -97：供父 fragment 查列表是否已建好。::xxx.isInitialized 只能在
+        // 声明类里用，父 fragment 直接写 fragment::configurationListView
+        // .isInitialized 编不过（#89：Backing field not accessible）。
+        fun isConfigurationListReady(): Boolean = ::configurationListView.isInitialized
+
         // 首页改版 -97：状态卡随列表滚动折叠。canScrollVertically(-1) =
         // 还能往上滚，即已离开顶部；调父 fragment 的 onListScrolled。
         // 复用字段 + 先 remove 再 add：onViewCreated 会重跑
@@ -2888,14 +2893,19 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 选中高亮（-97）：卡片背景 + 描边与左侧竖条同步。默认值只在
             // 第一次绑定时从刚 inflate 的卡片上取（此时尚未涂过选中态），
             // 未选中时原样恢复——不写死白色，夜间深色卡片不受影响。
-            private var defaultCardBackground: ColorStateList? = null
-            private var defaultStrokeColor: ColorStateList? = null
+            // 注意：Material 1.8.0 的 strokeColor / cardBackgroundColor
+            // 在 Kotlin 里解析为 Int 属性（setStrokeColor(int) /
+            // setCardBackgroundColor(int)，抽屉卡片 MainActivity:595
+            // 就是这么调的）；ColorStateList 那套写法编不过（#89），
+            // 所以默认值也按 Int 存（背景取 ColorStateList.defaultColor）。
+            private var defaultCardBackground: Int? = null
+            private var defaultStrokeColor: Int? = null
             private var defaultStrokeWidth = -1
 
             private fun applySelectedCard(selected: Boolean) {
                 val card = view as? MaterialCardView ?: return
                 if (defaultCardBackground == null) {
-                    defaultCardBackground = card.cardBackgroundColor
+                    defaultCardBackground = card.cardBackgroundColor?.defaultColor
                     defaultStrokeColor = card.strokeColor
                     defaultStrokeWidth = card.strokeWidth
                 }
@@ -2906,13 +2916,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                     card.setCardBackgroundColor(
                         requireContext().getColour(R.color.color_rift_selected_card_bg)
                     )
-                    card.strokeColor = ColorStateList.valueOf(
+                    card.setStrokeColor(
                         requireContext().getColour(R.color.color_rift_selected_card_border)
                     )
                     card.strokeWidth = dp2px(1)
                 } else if (bg != null && stroke != null && width >= 0) {
-                    card.cardBackgroundColor = bg
-                    card.strokeColor = stroke
+                    card.setCardBackgroundColor(bg)
+                    card.setStrokeColor(stroke)
                     card.strokeWidth = width
                 }
             }

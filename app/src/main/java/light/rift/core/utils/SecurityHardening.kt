@@ -24,13 +24,14 @@ object SecurityHardening {
     }
 
     // 随机端口试绑：先试占一下，被占了就换一个，最多试 10 次。
-    // 试绑地址要跟 mixed 入站实际监听地址一致（allowAccess 开着时是 0.0.0.0，
-    // 否则只绑 127.0.0.1 测不出非回环网卡上的占用）；10 次都失败返回 -1，
+    // 试绑地址要跟 mixed 入站实际监听地址一致（DataStore.mixedListenLan：
+    // allowAccess 与本地代理鉴权同时开着时是 0.0.0.0，否则只绑 127.0.0.1
+    // 测不出非回环网卡上的占用）；10 次都失败返回 -1，
     // 调用方保留旧端口，不再返回未经试绑的端口。
     // 试绑只能排除“当时已被占用”的端口，不能保证 sing-box bind 时仍空闲，
     // 试绑通过、起服务时被抢占的死局由 BaseService 启动失败时重置端口来破。
     private fun pickFreePort(): Int {
-        val host = if (DataStore.allowAccess) "0.0.0.0" else "127.0.0.1"
+        val host = if (DataStore.mixedListenLan) "0.0.0.0" else "127.0.0.1"
         repeat(10) {
             val port = 10000 + random.nextInt(50000)
             try {
@@ -47,7 +48,7 @@ object SecurityHardening {
      * 若 mixed 端口能绑上，说明冲突的是别的 listen（比如 Clash API 的固定
      * 9090），这时绝不能去重置 mixed 端口。 */
     fun isPortFree(port: Int): Boolean {
-        val host = if (DataStore.allowAccess) "0.0.0.0" else "127.0.0.1"
+        val host = if (DataStore.mixedListenLan) "0.0.0.0" else "127.0.0.1"
         return try {
             ServerSocket().use { it.bind(InetSocketAddress(host, port)) }
             true

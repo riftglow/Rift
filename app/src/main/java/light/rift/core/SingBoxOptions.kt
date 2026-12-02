@@ -4488,6 +4488,23 @@ class SingBoxOptions {
 
     }
 
+    // -100：sing-box 的 logical 规则（option/rule.go RawLogicalRule + RuleAction）。
+    // 同一条 default 规则内多条件是 AND；源或目的单边命中才拒绝的语义只能用
+    // type=logical + mode=or 表达。Gson 按字段名序列化，与核心 JSON 字段一一对应。
+    class Rule_LogicalOptions : Rule() {
+        init {
+            type = "logical"
+        }
+
+        var mode: String? = null
+
+        var rules: MutableList<Rule>? = null
+
+        var invert: Boolean? = null
+
+        var action: String? = null
+    }
+
     class DNSRule_DefaultOptions : DNSRule() {
 
         // Generate note: Listable

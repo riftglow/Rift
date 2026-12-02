@@ -175,7 +175,7 @@ fun buildConfig(
     val domainListDNSDirectForce = mutableListOf<String>()
     val bypassDNSBeans = hashSetOf<AbstractBean>()
     val isVPN = DataStore.serviceMode == Key.MODE_VPN
-    val bind = if (!forTest && DataStore.allowAccess) "0.0.0.0" else LOCALHOST
+    val bind = if (!forTest && DataStore.mixedListenLan) "0.0.0.0" else LOCALHOST
     val remoteDns = DataStore.remoteDns.split("\n")
         .mapNotNull { dns -> dns.trim().takeIf { it.isNotBlank() && !it.startsWith("#") } }
     val directDNS = DataStore.directDns.split("\n")
@@ -1149,10 +1149,18 @@ fun buildConfig(
                     ip_is_private = true
                 })
             }
-            // block mcast
-            route?.rules?.add(Rule_DefaultOptions().apply {
-                ip_cidr = mutableListOf("224.0.0.0/3", "ff00::/8")
-                source_ip_cidr = mutableListOf("224.0.0.0/3", "ff00::/8")
+            // block mcast（-100）：目的与来源组播段必须 logical/or——
+            // 同一条 default 规则内多条件是 AND，源或目的单边命中组播段会漏过。
+            route?.rules?.add(Rule_LogicalOptions().apply {
+                mode = "or"
+                rules = mutableListOf(
+                    Rule_DefaultOptions().apply {
+                        ip_cidr = mutableListOf("224.0.0.0/3", "ff00::/8")
+                    },
+                    Rule_DefaultOptions().apply {
+                        source_ip_cidr = mutableListOf("224.0.0.0/3", "ff00::/8")
+                    }
+                )
                 action = "reject"
             })
             // FakeDNS obj (sing-box 1.14: fakeip configured as a server in dns.servers)

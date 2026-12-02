@@ -1,6 +1,9 @@
 package light.rift.database
 
 import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import light.rift.R
 import light.rift.aidl.TrafficData
 import light.rift.fmt.AbstractBean
@@ -115,8 +118,10 @@ object ProfileManager {
         }
     }
 
-    suspend fun deleteProfile2(groupId: Long, profileId: Long) {
-        if (RiftDatabase.proxyDao.deleteById(profileId) == 0) return
+    suspend fun deleteProfile2(groupId: Long, profileId: Long): Int {
+        if (RiftDatabase.proxyDao.deleteById(profileId) == 0) return 0
+        // -100：返回引用该节点的规则数（规则本身不动），供批量删除的调用方汇总后一次明示。
+        val orphanedRules = RiftDatabase.rulesDao.countByOutbound(profileId)
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
         }
@@ -126,14 +131,32 @@ object ProfileManager {
             DataStore.clearGroupPrimaryProfile(groupId)
         }
         AutoBackup.schedule()
+        return orphanedRules
+    }
+
+    // -100：删节点后引用它的规则失去出口（规则本身不动，只做可见性）；
+    // >0 条时明示数量。调用方都在后台线程，Toast 必须发到主线程。
+    fun toastOrphanedRules(count: Int) {
+        if (count <= 0) return
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                app,
+                app.getString(R.string.profile_deleted_rules_orphaned, count),
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     suspend fun deleteProfile(groupId: Long, profileId: Long) {
         // 2026-11-14，0.2.24 -19，L-28：删节点与随后的 count/rearrange
         // 包进同一事务，进程在两步之间被杀不再留下半重排的 userOrder。
         // （重排移到监听通知之前，监听方读到的是最终顺序；其余顺序不变。）
+        // -100：同事务里数引用该节点的规则——规则本身不改（用户手设的配置不动，
+        // 构建期已有跳过 + Toast），只在删完后明示有多少条规则失去了出口。
         var deleted = false
+        var orphanedRules = 0
         RiftDatabase.instance.runInTransaction {
+            orphanedRules = RiftDatabase.rulesDao.countByOutbound(profileId)
             if (RiftDatabase.proxyDao.deleteById(profileId) != 0) {
                 deleted = true
                 if (RiftDatabase.proxyDao.countByGroup(groupId) > 1) {
@@ -142,6 +165,7 @@ object ProfileManager {
             }
         }
         if (!deleted) return
+        toastOrphanedRules(orphanedRules)
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
         }

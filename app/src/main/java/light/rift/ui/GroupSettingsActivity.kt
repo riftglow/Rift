@@ -97,6 +97,7 @@ class GroupSettingsActivity(
         landingProxy = if (DataStore.landingProxyTmp == 3) DataStore.landingProxy else -1
 
         if (type == GroupType.SUBSCRIPTION) {
+            val oldLink = subscription?.link
             subscription = (subscription ?: SubscriptionBean().applyDefaultValues()).apply {
                 link = DataStore.subscriptionLink
                 forceResolve = DataStore.subscriptionForceResolve
@@ -105,6 +106,11 @@ class GroupSettingsActivity(
                 customUserAgent = DataStore.subscriptionUserAgent
                 autoUpdate = DataStore.subscriptionAutoUpdate
                 autoUpdateDelay = DataStore.subscriptionAutoUpdateDelay
+            }
+            // -100：订阅链接换了，旧 URL 的校验头对新 URL 无效，清掉，免得下次更新带错头。
+            if (id != 0L && oldLink != null && oldLink != subscription?.link) {
+                DataStore.setSubEtag(id, "")
+                DataStore.setSubLastModified(id, "")
             }
         }
     }

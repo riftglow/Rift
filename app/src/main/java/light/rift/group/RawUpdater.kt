@@ -109,6 +109,7 @@ object RawUpdater : GroupUpdater() {
                 var body = ""
                 var userinfo = ""
                 var disposition = ""
+                var statusCode = 0L
                 for ((index, ua) in userAgents.withIndex()) {
                     try {
                         val response = client.newRequest().apply {
@@ -117,10 +118,19 @@ object RawUpdater : GroupUpdater() {
                             }
                             setURL(subscription.link)
                             setUserAgent(ua)
+                            // -100 订阅条件请求：带上上次存的校验头；304 时跳过解析。
+                            DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
+                            DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
                         }.execute()
+                        statusCode = response.statusCode
                         body = Util.getStringBox(response.contentString)
                         userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
                         disposition = Util.getStringBox(response.getHeader("content-disposition"))
+                        // 200 才存回校验头；无头则不存（清掉旧值）。
+                        if (statusCode == 200L) {
+                            DataStore.setSubEtag(proxyGroup.id, Util.getStringBox(response.getHeader("ETag")))
+                            DataStore.setSubLastModified(proxyGroup.id, Util.getStringBox(response.getHeader("Last-Modified")))
+                        }
                         break
                     } catch (e: Exception) {
                         val retryable = index < userAgents.lastIndex &&
@@ -128,6 +138,18 @@ object RawUpdater : GroupUpdater() {
                         if (!retryable) throw e
                         Logs.w("Subscription fetch rejected, retrying with fallback UA: ${e.readableMessage}")
                     }
+                }
+                // -100：304 = 订阅未变。保留旧节点，只更新检查时间；不碰节点、不改
+                // userinfo、不触发自动备份。手动更新走 onUpdateSuccess 的 changed=0
+                // 分支（无变化 snackbar），自动更新静默。
+                if (statusCode == 304L) {
+                    subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
+                    RiftDatabase.groupDao.updateGroup(proxyGroup)
+                    finishUpdate(proxyGroup)
+                    userInterface?.onUpdateSuccess(
+                        proxyGroup, 0, emptyList(), emptyMap(), emptyList(), emptyList(), byUser, emptyList(), emptyList()
+                    )
+                    return
                 }
                 proxies = parseRaw(body)
                     ?: error(app.getString(R.string.no_proxies_found))

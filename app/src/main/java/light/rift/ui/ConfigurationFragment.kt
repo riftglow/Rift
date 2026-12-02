@@ -1062,11 +1062,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                                         }
                                     }
                                     runOnDefaultDispatcher {
+                                        var orphanedRules = 0
                                         for (profile in toClear) {
-                                            ProfileManager.deleteProfile2(
+                                            orphanedRules += ProfileManager.deleteProfile2(
                                                 profile.groupId, profile.id
                                             )
                                         }
+                                        ProfileManager.toastOrphanedRules(orphanedRules)
                                     }
                                 }
                                 .setNegativeButton(R.string.no, null)
@@ -1109,11 +1111,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                                         }
                                     }
                                     runOnDefaultDispatcher {
+                                        var orphanedRules = 0
                                         for (profile in toClear) {
-                                            ProfileManager.deleteProfile2(
+                                            orphanedRules += ProfileManager.deleteProfile2(
                                                 profile.groupId, profile.id
                                             )
                                         }
+                                        ProfileManager.toastOrphanedRules(orphanedRules)
                                     }
                                 }
                                 .setNegativeButton(R.string.no, null)
@@ -1161,11 +1165,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                                         }
                                     }
                                     runOnDefaultDispatcher {
+                                        var orphanedRules = 0
                                         for (profile in toClear) {
-                                            ProfileManager.deleteProfile2(
+                                            orphanedRules += ProfileManager.deleteProfile2(
                                                 profile.groupId, profile.id
                                             )
                                         }
+                                        ProfileManager.toastOrphanedRules(orphanedRules)
                                     }
                                 }
                                 .setNegativeButton(R.string.no, null)

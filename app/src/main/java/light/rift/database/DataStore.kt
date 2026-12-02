@@ -111,6 +111,23 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     fun setSubLastMissing(groupId: Long, names: Set<String>) =
         configurationStore.putStringSet("subLastMissing_$groupId", names.toMutableSet())
 
+    // -100 订阅条件请求：上次响应的校验头，按组存；下次拉取带上，304 时跳过解析。
+    fun subEtag(groupId: Long): String? =
+        configurationStore.getString("subEtag_$groupId", "")?.takeIf { it.isNotBlank() }
+
+    fun setSubEtag(groupId: Long, etag: String) {
+        if (etag.isBlank()) configurationStore.remove("subEtag_$groupId")
+        else configurationStore.putString("subEtag_$groupId", etag)
+    }
+
+    fun subLastModified(groupId: Long): String? =
+        configurationStore.getString("subLastModified_$groupId", "")?.takeIf { it.isNotBlank() }
+
+    fun setSubLastModified(groupId: Long, value: String) {
+        if (value.isBlank()) configurationStore.remove("subLastModified_$groupId")
+        else configurationStore.putString("subLastModified_$groupId", value)
+    }
+
     // 删组/删节点时清掉对应的动态 key，不留孤 key 在 kv 表里。
     // 组 key：出站模式、主节点、订阅提醒的三处去重标记、上次缺失集合。
     fun removeGroupKeys(groupId: Long) {
@@ -120,6 +137,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         configurationStore.remove("subReminderTraffic_$groupId")
         configurationStore.remove("subReminderExpired_$groupId")
         configurationStore.remove("subLastMissing_$groupId")
+        configurationStore.remove("subEtag_$groupId")
+        configurationStore.remove("subLastModified_$groupId")
     }
 
     // 节点 key：记住的出口国家。
@@ -210,6 +229,13 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var bypassLanInCore by configurationStore.boolean(Key.BYPASS_LAN_IN_CORE)
 
     var allowAccess by configurationStore.boolean(Key.ALLOW_ACCESS)
+
+    // -100 局域网鉴权门禁：mixed 入站监听 0.0.0.0 只当 allowAccess 与本地代理鉴权同时开；
+    // 否则只绑回环（“要么鉴权监听、要么回环”）。ConfigBuilder 的 bind 与 SecurityHardening
+    // 的试绑地址都以它为准，不得各自重算。
+    val mixedListenLan: Boolean
+        get() = allowAccess && localProxyAuthEnabled
+
     var speedInterval by configurationStore.stringToInt(Key.SPEED_INTERVAL) { 1000 }
     // 2026-11-07：与 settings_general.xml 默认值 1000 对齐（此前代码默认 0）。
     // TrafficLooper.loop() 在 delayMs == 0 时直接 return，流量统计永不更新。

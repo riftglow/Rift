@@ -63,10 +63,10 @@ data class RuleEntity(
                 if (groupId != null) {
                     RiftDatabase.groupDao.getById(groupId)?.displayName()
                         ?.let { app.getString(R.string.route_group_name, it) }
-                        ?: app.getString(R.string.error_title)
+                        ?: app.getString(R.string.route_group_deleted)
                 } else {
                     ProfileManager.getProfile(outbound)?.displayName()
-                        ?: app.getString(R.string.error_title)
+                        ?: app.getString(R.string.route_profile_deleted)
                 }
             }
         }
@@ -92,6 +92,11 @@ data class RuleEntity(
 
         @Query("DELETE FROM rules WHERE id = :ruleId")
         fun deleteById(ruleId: Long): Int
+
+        // -100：删节点时统计引用该节点的规则（outbound = 节点 id；分组编码
+        // <= -10000，不会与节点 id 撞车）。规则本身不动，只用于事后明示。
+        @Query("SELECT COUNT(*) FROM rules WHERE outbound = :outbound")
+        fun countByOutbound(outbound: Long): Int
 
         @Delete
         fun deleteRule(rule: RuleEntity)

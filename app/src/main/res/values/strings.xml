@@ -133,6 +133,9 @@
     <string name="route_proxy">Proxy</string>
     <string name="route_bypass">Bypass</string>
     <string name="route_block">Block</string>
+    <string name="route_profile_deleted">节点已删除</string>
+    <string name="route_group_deleted">分组已删除</string>
+    <string name="profile_deleted_rules_orphaned">已删除节点，%1$d 条规则的出口已失效</string>
     <string name="empty_route">Empty Route</string>
     <string name="empty_route_notice">Set some rules before saving</string>
     <string name="route_bypass_domain">Domain rule for %s</string>

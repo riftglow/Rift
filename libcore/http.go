@@ -70,6 +70,9 @@ type HTTPResponse interface {
 	GetContent() ([]byte, error)
 	GetContentString() (*StringBox, error)
 	WriteTo(path string) error
+	// -100：订阅条件请求需要读状态码（304 直接跳过解析）；状态码不是响应头，
+	// GetHeader 拿不到，故单开一个读取口。
+	GetStatusCode() int
 }
 
 var (
@@ -490,6 +493,10 @@ func (h *httpResponse) errorString() string {
 
 func (h *httpResponse) GetHeader(key string) *StringBox {
 	return wrapString(h.Header.Get(key))
+}
+
+func (h *httpResponse) GetStatusCode() int {
+	return h.StatusCode
 }
 
 func (h *httpResponse) GetContent() ([]byte, error) {

@@ -16,6 +16,7 @@ import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
+import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.core.proxy.anytls.parseAnytls
 import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.utils.JavaUtil.gson
@@ -130,6 +131,18 @@ private val VALID_SECURITY = setOf("", "tls", "reality", "none")
 private val VALID_XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
 
 /**
+ * sing-box 上游 common/tls/utls_client.go:405 (uTLSClientHelloID) 接受
+ * 的指纹全集（大小写敏感；空串 = 不指定指纹）。其它值会在出站初始化
+ * 时让核心 FATAL（"unknown uTLS fingerprint"），整个服务起不来，
+ * 所以导入期非法值直接进 skipped，不入库。
+ */
+val VALID_UTLS_FINGERPRINTS = setOf(
+    "", "chrome", "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle",
+    "chrome_pq", "chrome_pq_psk", "firefox", "edge", "safari", "360", "qq",
+    "ios", "android", "random", "randomized"
+)
+
+/**
  * Post-parse check, run before initializeDefaultValues() so a missing
  * value is reported instead of silently defaulted (port 0 -> 1080,
  * blank server -> 127.0.0.1). Returns null when the bean is usable,
@@ -154,10 +167,15 @@ fun validateBean(bean: AbstractBean): String? {
         val security = bean.security.lowercase()
         if (security !in VALID_SECURITY) return "unsupported security: ${bean.security}"
         if (security == "reality" && bean.realityPubKey.isNullOrBlank()) return "reality public key required"
+        if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
         if (type == "xhttp") {
             val mode = bean.xhttpMode.trim().lowercase()
             if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) return "unsupported xhttp mode: ${bean.xhttpMode}"
         }
+    }
+    // AnyTLS 与 StandardV2RayBean 同字段、同核心入口（utls 指纹），同白名单。
+    if (bean is AnyTLSBean) {
+        if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
     }
     if (bean is ShadowTLSBean) {
         // sing-box 1.15 shadowtls 客户端：v1 只做一次普通 TLS 握手，密码不进
@@ -226,7 +244,17 @@ fun buildShadowTlsSibling(
     sibling.serverAddress = ssBean.serverAddress
     sibling.serverPort = ssBean.serverPort
     sibling.password = opts["password"].orEmpty()
-    sibling.version = opts["version"]?.toIntOrNull()?.takeIf { it in 1..3 } ?: 2
+    // I9：version 缺省才默认 2；写了非法值（非数字、1–3 之外）不静默
+    // 改写，记 skipped、兄弟建不出来（SS 节点一并跳过）。
+    val versionRaw = opts["version"]?.takeIf { it.isNotBlank() }
+    sibling.version = when {
+        versionRaw == null -> 2
+        versionRaw.toIntOrNull()?.takeIf { it in 1..3 } != null -> versionRaw.toInt()
+        else -> {
+            skipped.add("${ssBean.displayName()} (shadow-tls version invalid: $versionRaw)")
+            return null
+        }
+    }
     sibling.sni = host
     sibling.utlsFingerprint = opts["fingerprint"]?.takeIf { it.isNotBlank() } ?: "chrome"
     val reason = validateBean(sibling)

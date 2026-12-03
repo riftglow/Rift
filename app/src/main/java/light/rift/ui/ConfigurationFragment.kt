@@ -121,9 +121,9 @@ import light.rift.core.proxy.config.ConfigSettingActivity
 import light.rift.core.proxy.shadowtls.ShadowTLSSettingsActivity
 import light.rift.core.ui.ConnectionTestNotification
 import okhttp3.internal.closeQuietly
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -1321,9 +1321,10 @@ class ConfigurationFragment @JvmOverloads constructor(
     private fun autoSortByDelayAfterTest(results: Collection<ProxyEntity>) {
         runOnDefaultDispatcher {
             // 1. 先把测速结果落盘，reloadProfiles 读库才能看到新延迟
+            // 列级写回（I17）：整实体写回会盖掉并发的流量回写。
             results.forEach {
                 try {
-                    ProfileManager.updateProfile(it)
+                    RiftDatabase.proxyDao.updateTestResult(it.id, it.status, it.ping, it.error)
                 } catch (e: Exception) {
                     Logs.w(e)
                 }
@@ -1342,6 +1343,23 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 toolbar.menu.findItem(R.id.action_order_by_delay)?.isChecked = true
             }
+        }
+    }
+
+    // 列级写回单条测速结果（I17，与下载测速一致）：整实体写回会盖掉
+    // 测速期间 TrafficLooper 的流量回写；行刷新走 postUpdate，不动库。
+    private suspend fun writeTestResult(profile: ProxyEntity) {
+        try {
+            RiftDatabase.proxyDao.updateTestResult(
+                profile.id, profile.status, profile.ping, profile.error
+            )
+        } catch (e: Exception) {
+            Logs.w(e)
+        }
+        try {
+            ProfileManager.postUpdate(profile)
+        } catch (e: Exception) {
+            Logs.w(e)
         }
     }
 
@@ -1399,18 +1417,20 @@ class ConfigurationFragment @JvmOverloads constructor(
                         var address = profile.requireBean().serverAddress
                         if (!address.isIpAddress()) {
                             try {
-                                RiftApp.underlyingNetwork!!.getAllByName(address).apply {
+                                (RiftApp.underlyingNetwork?.getAllByName(address)
+                                    ?: InetAddress.getAllByName(address)).apply {
                                     if (isNotEmpty()) {
                                         address = this[0].hostAddress
                                     }
                                 }
-                            } catch (ignored: UnknownHostException) {
+                            } catch (ignored: Exception) {
                             }
                         }
                         if (!isActive) break
                         if (!address.isIpAddress()) {
                             profile.status = 2
                             profile.error = app.getString(R.string.connection_test_domain_not_found)
+                            writeTestResult(profile)
                             test.update(profile)
                             continue
                         }
@@ -1433,6 +1453,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     if (!isActive) break
                                     profile.status = 1
                                     profile.ping = (SystemClock.elapsedRealtime() - start).toInt()
+                                    writeTestResult(profile)
                                     test.update(profile)
                                 } finally {
                                     socket.closeQuietly()
@@ -1469,6 +1490,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     }
                                 }
                             }
+                            writeTestResult(profile)
                             test.update(profile)
                         }
                     }
@@ -1488,17 +1510,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             runOnDefaultDispatcher {
                 mainJob.cancel()
                 testJobs.forEach { it.cancel() }
-                test.results.forEach {
-                    try {
-                        ProfileManager.updateProfile(it)
-                    } catch (e: Exception) {
-                        Logs.w(e)
-                    }
-                }
-                // 测速闪烁（2026-11-10）：不要再 postReload 全量刷新。
-                // 每个 updateProfile 已经触发 onUpdated -> notifyItemChanged，
-                // 即每项只刷一次；再加一次 reloadProfiles() -> notifyDataSetChanged()
-                // 全表重绑，7 个节点就是 7 次单项 + 1 次全量在瞬间叠加，列表一闪。
+                // 结果已逐条落盘（列级写回），取消时不再整实体写回；
+                // 行刷新在测速过程中已由 postUpdate 逐条触发，不用全量刷新。
                 // Cross-process mutex (step ②): release our manual-test lock.
                 val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
                 if (curMutex.startsWith("manual:")) {
@@ -1540,22 +1553,23 @@ class ConfigurationFragment @JvmOverloads constructor(
         runOnDefaultDispatcher {
             try {
             profile.status = 0
-            ProfileManager.updateProfile(profile)
+            writeTestResult(profile)
             var address = profile.requireBean().serverAddress
             if (!address.isIpAddress()) {
                 try {
-                    RiftApp.underlyingNetwork!!.getAllByName(address).apply {
+                    (RiftApp.underlyingNetwork?.getAllByName(address)
+                        ?: InetAddress.getAllByName(address)).apply {
                         if (isNotEmpty()) {
                             address = this[0].hostAddress
                         }
                     }
-                } catch (ignored: UnknownHostException) {
+                } catch (ignored: Exception) {
                 }
             }
             if (!address.isIpAddress()) {
                 profile.status = 2
                 profile.error = getString(R.string.connection_test_domain_not_found)
-                ProfileManager.updateProfile(profile)
+                writeTestResult(profile)
                 return@runOnDefaultDispatcher
             }
             try {
@@ -1599,7 +1613,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 }
             }
-            ProfileManager.updateProfile(profile)
+            writeTestResult(profile)
             } finally {
                 // 只清自己的键；finally 里清，保证异常 / 提前 return 也不漏。
                 val curMutex =
@@ -1661,6 +1675,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             profile.error = e.readableMessage
                         }
 
+                        writeTestResult(profile)
                         test.update(profile)
                     }
                 })
@@ -1679,17 +1694,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             runOnDefaultDispatcher {
                 mainJob.cancel()
                 testJobs.forEach { it.cancel() }
-                test.results.forEach {
-                    try {
-                        ProfileManager.updateProfile(it)
-                    } catch (e: Exception) {
-                        Logs.w(e)
-                    }
-                }
-                // 测速闪烁（2026-11-10）：不要再 postReload 全量刷新。
-                // 每个 updateProfile 已经触发 onUpdated -> notifyItemChanged，
-                // 即每项只刷一次；再加一次 reloadProfiles() -> notifyDataSetChanged()
-                // 全表重绑，7 个节点就是 7 次单项 + 1 次全量在瞬间叠加，列表一闪。
+                // 结果已逐条落盘（列级写回），取消时不再整实体写回；
+                // 行刷新在测速过程中已由 postUpdate 逐条触发，不用全量刷新。
                 // Cross-process mutex (step ②): release our manual-test lock.
                 val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
                 if (curMutex.startsWith("manual:")) {
@@ -2649,9 +2655,34 @@ class ConfigurationFragment @JvmOverloads constructor(
             override fun commit(actions: List<Pair<Int, ProxyEntity>>) {
                 val profiles = actions.map { it.second }
                 runOnDefaultDispatcher {
+                    // 汇总后一次 Toast（G25）：deleteProfile 每删一个就弹一次
+                    // 悬空规则 Toast，N 个节点叠 N 条。deleteProfile2 只删库，
+                    // 不重排、不发 onRemoved 通知，这两步调用方在这里补齐。
+                    // I6：批量删节点也要汇总前置悬空数后一次 Toast。先数后删：
+                    // countFrontReferrers 按删除目标逐个计，被删节点之间互指
+                    // 的不算悬空（指它的节点本身也被删了），须减掉这部分。
+                    val deletedIds = profiles.map { it.id }.toSet()
+                    var orphanedFronts = 0
                     for (entity in profiles) {
-                        ProfileManager.deleteProfile(entity.groupId, entity.id)
+                        orphanedFronts += ProfileManager.countFrontReferrers(entity.id)
                     }
+                    orphanedFronts -= profiles.count { it.frontProxyId in deletedIds }
+                    var orphanedRules = 0
+                    val groupIds = mutableSetOf<Long>()
+                    for (entity in profiles) {
+                        orphanedRules += ProfileManager.deleteProfile2(entity.groupId, entity.id)
+                        groupIds.add(entity.groupId)
+                    }
+                    for (groupId in groupIds) {
+                        if (RiftDatabase.proxyDao.countByGroup(groupId) > 1) {
+                            GroupManager.rearrange(groupId)
+                        }
+                    }
+                    for (entity in profiles) {
+                        ProfileManager.iterator { this.onRemoved(entity.groupId, entity.id) }
+                    }
+                    ProfileManager.toastOrphanedRules(orphanedRules)
+                    ProfileManager.toastOrphanedFronts(orphanedFronts)
                 }
             }
 
@@ -3233,11 +3264,26 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                     // 先同步内存里的值：对话框预填读的就是它，只写库不改它，
                     // 再打开对话框还是旧值（-102 真机反馈）。
+                    val oldValue = proxyEntity.dnsServer
                     proxyEntity.dnsServer = value
                     runOnDefaultDispatcher {
-                        RiftDatabase.proxyDao.updateDnsServer(proxyEntity.id, value)
+                        try {
+                            if (RiftDatabase.proxyDao.updateDnsServer(proxyEntity.id, value) == 0) {
+                                throw IllegalStateException("updateDnsServer: no row for ${proxyEntity.id}")
+                            }
+                            onMainDispatcher { dialog.dismiss() }
+                        } catch (e: Exception) {
+                            Logs.w(e)
+                            proxyEntity.dnsServer = oldValue
+                            onMainDispatcher {
+                                Toast.makeText(
+                                    app,
+                                    app.getString(R.string.route_update_failed, e.readableMessage),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
-                    dialog.dismiss()
                 }
             }
 

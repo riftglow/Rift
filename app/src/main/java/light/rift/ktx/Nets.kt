@@ -51,6 +51,10 @@ fun isValidDnsServerAddress(value: String): Boolean {
         val uri = runCatching { java.net.URI(v) }.getOrNull() ?: return false
         val host = uri.host ?: return false
         if (uri.port != -1 && uri.port !in 1..65535) return false
+        // I10：udp/tcp 后端不认 path（"8.8.8.8:53/x" 的端口串 "53/x"
+        // 解析失败抛错，节点 DNS 静默回落全局），对话框先拦掉，任何
+        // 非空 path（含单独 "/"）都不放行。
+        if (scheme in setOf("udp", "tcp") && !uri.rawPath.isNullOrEmpty()) return false
         return isValidDnsHost(host)
     }
     // [v6] 或 [v6]:port
@@ -78,6 +82,9 @@ private fun isValidDnsHost(host: String): Boolean {
         host.startsWith("-") || host.endsWith("-")
     ) return false
     if (host.isIpAddress()) return true
+    // I10：纯数字标签（如 1.2.3.4.5）不是合法 IPv4、也不是主机名：
+    // 后端会把它当域名交给 dns-local 解析，失败后只记日志、静默回落全局。
+    if (host.split('.').all { label -> label.isNotEmpty() && label.all { it.isDigit() } }) return false
     if (!host.contains('.')) return false
     return host.split('.').all { label ->
         label.isNotEmpty() && label.all { it.isLetterOrDigit() || it == '-' } &&

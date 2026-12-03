@@ -4,6 +4,8 @@ import light.rift.RiftApp
 import light.rift.database.DataStore
 import light.rift.core.utils.Util
 import libcore.Libcore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import java.io.File
 import java.io.FileInputStream
@@ -176,6 +178,10 @@ object RuleSetAssets {
         } else {
             trySocks5(DataStore.mixedPort)
         }
+        // C1：VPN 没连时才回退 H3 直连（照 RawUpdater.kt:86-102 的三档
+        // 做法），否则 mixed 入站不存在、启动 prefetch 与恢复后补下永远
+        // 跑不通；VPN 连着时绝不直连，避免泄漏。
+        if (!DataStore.serviceState.connected) tryH3Direct()
     }
 
     // Branch HEAD commit (short SHA) for a repo's rule-set branch, via the
@@ -208,7 +214,27 @@ object RuleSetAssets {
     // Returns the new version string, or null when already on the latest
     // branch commit (in which case only the checked date is recorded).
     // Any failure throws before the current file is touched.
-    suspend fun updateSrsFile(file: File, versionFile: File): String? {
+    // knownBranchSha：prefetch 等批量调用方已取过一次 branch sha 时传下
+    // 来共用（G9），不再每文件各调一次 GitHub API；null 时自己取。
+    // 下载锁：prefetch 与 setFamilyTarget/资源页可能同时下载同一文件，
+    // 共用同一个 <name>.tmp；失败分支的 tmpFile.delete() 会删掉另一路
+    // 正在写的 tmp，造成假性失败。各路本就顺序下载，整段串行化代价很小。
+    // updateProxyAppsFile 的 tmp 是另一个文件名，不共用，不进这把锁。
+    private val downloadMutex = Mutex()
+
+    suspend fun updateSrsFile(
+        file: File,
+        versionFile: File,
+        knownBranchSha: String? = null,
+    ): String? = downloadMutex.withLock {
+        updateSrsFileLocked(file, versionFile, knownBranchSha)
+    }
+
+    private suspend fun updateSrsFileLocked(
+        file: File,
+        versionFile: File,
+        knownBranchSha: String? = null,
+    ): String? {
         val fileName = file.name
         val repo = RIFT_RULES_REPO
         val branch = RIFT_RULES_BRANCH
@@ -219,8 +245,10 @@ object RuleSetAssets {
         }
         val localSha = versionSha(localVersion)
 
-        val branchSha = branchHeadSha(repo, branch)
-        if (branchSha != "unknown" && localSha != null && branchSha == localSha) {
+        val branchSha = knownBranchSha ?: branchHeadSha(repo, branch)
+        // I2：只比版本号不看文件会把“文件被删、版本文件还在”判成已是最新，
+        // 缺失的 .srs 永远下不回来；早退必须同时确认文件存在。
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
             val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
             try {
                 writeTextAtomic(checkedFile, "${todayString()} $branchSha")

@@ -30,7 +30,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Builds the backup JSON (version 1). Extracted from BackupFragment
+ * Builds the backup JSON (version 2). Extracted from BackupFragment
  * so the auto-backup worker can build the same content without a UI:
  * manual export/share/upload and auto upload must produce identical
  * files. Sections are all-or-nothing per flag, same as before.
@@ -45,6 +45,13 @@ import org.json.JSONObject
  * anonymous file restores nodes with blank credentials).
  */
 object BackupContent {
+
+    /**
+     * 备份 JSON 顶层 version：RULE 载荷升 v2（服务地图 family）时顶层一起升
+     * （-108 G7），旧版读到高于此值的顶层 version 时在解析前先报错
+     * （BackupFragment.startImport / importFromJsonText）。
+     */
+    const val BACKUP_VERSION = 2
 
     /** Settings keys dropped from an anonymous export. */
     private val SENSITIVE_SETTING_KEYS = setOf(
@@ -81,7 +88,7 @@ object BackupContent {
         anonymous: Boolean = false
     ): String {
         val out = JSONObject().apply {
-            put("version", 1)
+            put("version", BACKUP_VERSION)
             if (anonymous) put("anonymous", true)
             if (profile) {
                 put("profiles", JSONArray().apply {
@@ -176,6 +183,7 @@ object BackupContent {
             is ShadowTLSBean -> bean.password = ""
             is AnyTLSBean -> {
                 bean.password = ""
+                bean.clientCertificate = ""
                 bean.clientKey = ""
             }
             is SnellBean -> {

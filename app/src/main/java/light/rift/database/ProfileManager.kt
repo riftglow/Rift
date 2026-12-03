@@ -16,6 +16,7 @@ import light.rift.ui.AutoBackup
 import java.io.IOException
 import java.sql.SQLException
 import java.util.*
+import kotlinx.coroutines.CancellationException
 
 
 object ProfileManager {
@@ -41,7 +42,15 @@ object ProfileManager {
         synchronized(listeners) {
             listeners.toList()
         }.forEach { listener ->
-            what(listener)
+            // G34：每条监听器各自隔离，一条抛错不中断后续监听器；
+            // 取消异常照常重抛，不吞结构化取消。
+            try {
+                what(listener)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
         }
     }
 
@@ -50,7 +59,13 @@ object ProfileManager {
             ruleListeners.toList()
         }
         for (listener in ruleListeners) {
-            what(listener)
+            try {
+                what(listener)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
         }
     }
 
@@ -118,7 +133,10 @@ object ProfileManager {
      * Unresolvable targets get a skipped line — never a silent drop.
      * The first link per bean wins; a link whose bean was not imported
      * in this batch (dedup-dropped, or stale from an earlier parse) is
-     * skipped silently — the node already exists, its front is untouched.
+     * also recorded in skipped — the node already exists, its front is
+     * untouched, but the lost link is no longer silent (G11). Links
+     * that would close a cycle (existing edges plus this batch's
+     * pending edges) go to skipped and are never written (I7).
      * Applies via the column-level DAO update, never a whole-entity write.
      */
     fun applyFrontLinks(
@@ -132,9 +150,27 @@ object ProfileManager {
         val byName = existing.associateBy { it.displayName() }
         val batchByName = HashMap<String, Long>()
         for ((bean, id) in beanToId) batchByName.putIfAbsent(bean.displayName(), id)
+        // I7：已入库的前置边 + 本批待写边一起判环。目标的链上走回本节点
+        // 即成环（跨组前置不在本组表里，链走到组外即止）。
+        val frontMap = existing.associate { it.id to it.frontProxyId }
+            .filterValues { it != 0L }.toMutableMap()
+        fun formsCycle(fromId: Long, toId: Long): Boolean {
+            val visited = HashSet<Long>()
+            var cur = toId
+            while (cur != 0L) {
+                if (cur == fromId) return true
+                if (!visited.add(cur)) return false
+                cur = frontMap[cur] ?: 0L
+            }
+            return false
+        }
         val applied = HashSet<Long>()
         for (link in links) {
-            val beanId = beanToId[link.bean] ?: continue
+            val beanId = beanToId[link.bean]
+            if (beanId == null) {
+                skipped.add("${link.bean.displayName()} (front proxy: node not imported)")
+                continue
+            }
             if (!applied.add(beanId)) {
                 skipped.add("${link.bean.displayName()} (front proxy: only one front proxy is kept)")
                 continue
@@ -158,7 +194,12 @@ object ProfileManager {
                 skipped.add("${link.bean.displayName()} (front proxy points to itself)")
                 continue
             }
+            if (formsCycle(beanId, targetId)) {
+                skipped.add("${link.bean.displayName()} (front proxy cycle)")
+                continue
+            }
             RiftDatabase.proxyDao.updateFrontProxy(beanId, targetId)
+            frontMap[beanId] = targetId
         }
         return skipped
     }
@@ -206,6 +247,25 @@ object ProfileManager {
         }
     }
 
+    // I6：数引用该节点作前置的节点（-100 规则悬空计数的同路子；前置可
+    // 跨组指，全表数）。批量删除的调用方用它汇总后一次 Toast（见
+    // deleteProfile2 的调用方）；单删路径见 deleteProfile。
+    fun countFrontReferrers(profileId: Long): Int =
+        RiftDatabase.proxyDao.getAll().count { it.frontProxyId == profileId }
+
+    // I6：删节点后引用它的前置指针悬空（构建期直接起不来），>0 个时
+    // 明示数量。
+    fun toastOrphanedFronts(count: Int) {
+        if (count <= 0) return
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(
+                app,
+                app.getString(R.string.profile_deleted_front_orphaned, count),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     suspend fun deleteProfile(groupId: Long, profileId: Long) {
         // 2026-11-14，0.2.24 -19，L-28：删节点与随后的 count/rearrange
         // 包进同一事务，进程在两步之间被杀不再留下半重排的 userOrder。
@@ -214,8 +274,12 @@ object ProfileManager {
         // 构建期已有跳过 + Toast），只在删完后明示有多少条规则失去了出口。
         var deleted = false
         var orphanedRules = 0
+        var orphanedFronts = 0
         RiftDatabase.instance.runInTransaction {
             orphanedRules = RiftDatabase.rulesDao.countByOutbound(profileId)
+            // I6：同事务里数引用该节点作前置的节点——指针本身不改
+            // （用户手设的配置不动），只在删完后明示有多少个节点失去了前置。
+            orphanedFronts = countFrontReferrers(profileId)
             if (RiftDatabase.proxyDao.deleteById(profileId) != 0) {
                 deleted = true
                 if (RiftDatabase.proxyDao.countByGroup(groupId) > 1) {
@@ -225,6 +289,7 @@ object ProfileManager {
         }
         if (!deleted) return
         toastOrphanedRules(orphanedRules)
+        toastOrphanedFronts(orphanedFronts)
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
         }

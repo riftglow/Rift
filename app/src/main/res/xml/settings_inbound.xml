@@ -20,6 +20,7 @@
         app:key="appendHttpProxy"
         app:title="@string/append_http_proxy" />
     <SwitchPreference
+        app:dependency="localProxyAuth"
         app:icon="@drawable/ic_baseline_nat_24"
         app:key="allowAccess"
         app:title="@string/allow_access" />

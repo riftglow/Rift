@@ -24,7 +24,9 @@ jobs:
           # libcore 源码变动本身已由 libcore_status 覆盖
           #（git ls-files libcore 全量内容哈希）。
           # key 加 libcore- 前缀是为让下面的 restore-keys 能按前缀匹配。
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties') }}
+          # 工作流 yaml 与根目录 run 脚本也进 key：改 Go 版本号等只动
+          # 工作流的改动同样要使缓存失效。
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -59,7 +61,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -107,13 +109,18 @@ jobs:
       # 2026-11-07：不再用 upload-artifact（artifact 存储计数器卡在满格，
       # 2026-11-06 清库 20 小时后仍报 quota，编好的包传不上去）。
       # 预览改发预发布：Release 页的包不占 Actions 500MB 额度，
-      # 同一 PRE 号重复触发时先删旧预发布再重建，保证只有一个滚动预览。
+      # 同一 PRE 号重复触发时先建新、再删旧，保证只有一个滚动预览，
+      # 且 create 失败时旧发布（或临时发布里的新包）还在，不会丢预览。
       - name: Publish preview pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' nb4a.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
           if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty or missing in nb4a.properties" >&2; exit 1; fi
+          # 同名 tag 不能并存：先把新包发到临时 tag 的预发布上，确认新包
+          # 已落盘再删旧发布；最后建正式 tag 的预发布，成功后再清掉临时发布。
+          STAGING_TAG="$TAG-tmp-$GITHUB_RUN_ID"
+          gh release create "$STAGING_TAG" --prerelease --title "Preview $TAG (staging)" "$APK_DIR"/*.apk || { echo "Failed to create staging release $STAGING_TAG" >&2; exit 1; }
           # delete 失败要区分：release 不存在可继续，真失败必须停下报错；
           # --cleanup-tag 保证旧 tag 不留在旧提交上，否则同一 tag 重触发时
           # 新包会挂在旧 tag 下。
@@ -122,8 +129,12 @@ jobs:
               echo "No existing release $TAG; continuing."
             else
               printf '%s\n' "$DELETE_OUT" >&2
-              echo "Failed to delete existing release $TAG; aborting." >&2
+              echo "Failed to delete existing release $TAG; aborting (new APKs are kept in staging release $STAGING_TAG)." >&2
               exit 1
             fi
           fi
-          gh release create "$TAG" --prerelease --title "Preview $TAG" "$APK_DIR"/*.apk || { echo "Failed to create release $TAG" >&2; exit 1; }
+          if ! gh release create "$TAG" --prerelease --title "Preview $TAG" "$APK_DIR"/*.apk; then
+            echo "Failed to create release $TAG; new APKs are kept in staging release $STAGING_TAG" >&2
+            exit 1
+          fi
+          gh release delete "$STAGING_TAG" -y --cleanup-tag || echo "Warning: failed to clean up staging release $STAGING_TAG" >&2

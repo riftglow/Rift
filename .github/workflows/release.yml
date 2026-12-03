@@ -32,7 +32,9 @@ jobs:
           # libcore 源码变动本身已由 libcore_status 覆盖
           #（git ls-files libcore 全量内容哈希）。
           # key 加 libcore- 前缀是为让下面的 restore-keys 能按前缀匹配。
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties') }}
+          # 工作流 yaml 与根目录 run 脚本也进 key：改 Go 版本号等只动
+          # 工作流的改动同样要使缓存失效。
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -54,6 +56,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # tag 与 VERSION_NAME 一致性校验放作业开头：输错 tag 不必白跑一次
+      # 完整 Gradle 构建才发现（原先在 Publish 步才校验）。
+      - name: Check tag matches VERSION_NAME
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then echo "release tag is empty" >&2; exit 1; fi
+          # tag 必须与 nb4a.properties 的 VERSION_NAME 一致（v 前缀 + 版号），
+          # 否则 Release 名与 APK 版号脱节，应用内更新（子串比较）会反复提示同一构建。
+          VERSION_NAME=$(grep '^VERSION_NAME=' nb4a.properties | cut -d= -f2)
+          if [ "$TAG" != "v$VERSION_NAME" ]; then
+            echo "tag $TAG does not match VERSION_NAME $VERSION_NAME (expected v$VERSION_NAME)" >&2
+            exit 1
+          fi
       - name: Golang Status
         run: find buildScript libcore/*.sh | sort | xargs cat | sha1sum > golang_status
       - name: Libcore Status
@@ -64,7 +79,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -117,15 +132,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # tag 已在作业开头的 Check tag matches VERSION_NAME 步校验过，
+          # 这里只取用，不再重复校验。
           TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ]; then echo "release tag is empty" >&2; exit 1; fi
-          # tag 必须与 nb4a.properties 的 VERSION_NAME 一致（v 前缀 + 版号），
-          # 否则 Release 名与 APK 版号脱节，应用内更新（子串比较）会反复提示同一构建。
-          VERSION_NAME=$(grep '^VERSION_NAME=' nb4a.properties | cut -d= -f2)
-          if [ "$TAG" != "v$VERSION_NAME" ]; then
-            echo "tag $TAG does not match VERSION_NAME $VERSION_NAME (expected v$VERSION_NAME)" >&2
-            exit 1
-          fi
           # delete 失败要区分：release 不存在可继续，真失败必须停下报错；
           # --cleanup-tag 保证旧 tag 不留在旧提交上，否则同一 tag 重触发时
           # 新包会挂在旧 tag 下。

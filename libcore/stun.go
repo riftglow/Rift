@@ -20,9 +20,11 @@ func StunTest(server string) *StunResult {
 	// Old NAT Type Test
 	client := stun.NewClient()
 	client.SetServerAddr(server)
-	nat, host, err, fakeFullCone := client.Discover()
-	if err != nil {
-		text += fmt.Sprintln("Discover Error:", err.Error())
+	nat, host, discoverErr, fakeFullCone := client.Discover()
+	var errText string
+	if discoverErr != nil {
+		errText += fmt.Sprintln("Discover Error:", discoverErr.Error())
+		text += fmt.Sprintln("Discover Error:", discoverErr.Error())
 	}
 
 	if fakeFullCone {
@@ -38,9 +40,10 @@ func StunTest(server string) *StunResult {
 
 	// New NAT Test
 
-	natBehavior, err := client.BehaviorTest()
-	if err != nil {
-		text += fmt.Sprintln("BehaviorTest Error:", err.Error())
+	natBehavior, behaviorErr := client.BehaviorTest()
+	if behaviorErr != nil {
+		errText += fmt.Sprintln("BehaviorTest Error:", behaviorErr.Error())
+		text += fmt.Sprintln("BehaviorTest Error:", behaviorErr.Error())
 	}
 
 	if natBehavior != nil {
@@ -49,7 +52,16 @@ func StunTest(server string) *StunResult {
 		text += fmt.Sprintln("Normal NAT Type:", natBehavior.NormalType())
 	}
 
-	ret.Success = true
-	ret.Text = strings.TrimRight(text, "\n")
+	// Both probes must succeed: a failed probe used to be reported as
+	// success (ret.Success was unconditionally true) and its error text
+	// shown as a result. On failure text carries only the error summary
+	// so the caller can surface it as the failure reason.
+	if discoverErr == nil && behaviorErr == nil {
+		ret.Success = true
+		ret.Text = strings.TrimRight(text, "\n")
+	} else {
+		ret.Success = false
+		ret.Text = strings.TrimRight(errText, "\n")
+	}
 	return ret
 }

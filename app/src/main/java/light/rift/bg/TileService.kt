@@ -52,11 +52,12 @@ class TileService : BaseTileService(), RiftConnection.Callback {
     /** 每个服务状态对应的磁贴样子：图标、磁贴状态、文字（不填就用应用名）。 */
     private fun tileLook(state: BaseService.State, profileName: String?): Triple<Icon, Int, String?> {
         return when (state) {
-            BaseService.State.Idle -> error("serviceState")
+            // Idle 服务侧从不发送；onServiceConnected 里 binder 已 close()
+            // 后会读到它，当 Stopped 处理而不是 error() 崩磁贴回调。
+            BaseService.State.Idle, BaseService.State.Stopped -> Triple(iconIdle, Tile.STATE_INACTIVE, null)
             BaseService.State.Connecting -> Triple(iconBusy, Tile.STATE_ACTIVE, null)
             BaseService.State.Connected -> Triple(iconConnected, Tile.STATE_ACTIVE, profileName)
             BaseService.State.Stopping -> Triple(iconBusy, Tile.STATE_UNAVAILABLE, null)
-            BaseService.State.Stopped -> Triple(iconIdle, Tile.STATE_INACTIVE, null)
         }
     }
 

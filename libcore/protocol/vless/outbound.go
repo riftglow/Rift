@@ -65,13 +65,13 @@ func (o V2RayTransportOptions) MarshalJSON() ([]byte, error) {
 type VLESSOutboundOptions struct {
 	option.DialerOptions
 	option.ServerOptions
-	UUID           string                     `json:"uuid"`
-	Flow           string                     `json:"flow,omitempty"`
-	Network        option.NetworkList         `json:"network,omitempty"`
-	TLS            *option.OutboundTLSOptions `json:"tls,omitempty"`
+	UUID           string                           `json:"uuid"`
+	Flow           string                           `json:"flow,omitempty"`
+	Network        option.NetworkList               `json:"network,omitempty"`
+	TLS            *option.OutboundTLSOptions       `json:"tls,omitempty"`
 	Multiplex      *option.OutboundMultiplexOptions `json:"multiplex,omitempty"`
-	Transport      *V2RayTransportOptions     `json:"transport,omitempty"`
-	PacketEncoding *string                    `json:"packet_encoding,omitempty"`
+	Transport      *V2RayTransportOptions           `json:"transport,omitempty"`
+	PacketEncoding *string                          `json:"packet_encoding,omitempty"`
 }
 
 func RegisterOutbound(registry *outbound.Registry) {
@@ -111,10 +111,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	if options.TLS != nil {
 		outbound.tlsConfig, err = tls.NewClientWithOptions(tls.ClientOptions{
-			Context:       ctx,
-			Logger:        logger,
-			ServerAddress: options.Server,
-			Options:       common.PtrValueOrDefault(options.TLS),
+			Context:        ctx,
+			Logger:         logger,
+			ServerAddress:  options.Server,
+			Options:        common.PtrValueOrDefault(options.TLS),
+			DomainResolver: options.DomainResolver,
 			KTLSCompatible: (options.Transport == nil || options.Transport.Type == "") &&
 				!common.PtrValueOrDefault(options.Multiplex).Enabled &&
 				options.Flow == "",
@@ -122,7 +123,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		if err != nil {
 			return nil, err
 		}
-		outbound.tlsDialer = tls.NewDialer(outboundDialer, outbound.tlsConfig)
+		if outbound.tlsConfig != nil {
+			outbound.tlsDialer = tls.NewDialer(outboundDialer, outbound.tlsConfig)
+		}
 	}
 	if options.Transport != nil {
 		if options.Transport.Type == xhttp.V2RayTransportTypeXHTTP {

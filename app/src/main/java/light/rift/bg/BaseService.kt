@@ -184,12 +184,12 @@ class BaseService {
         }
 
         override fun urlTest(): Int {
-            if (data?.proxy?.box == null) {
-                error("core not started")
-            }
+            // 判空后的值存局部变量：中间 Binder.close() 可把 data 置 null，
+            // 再用 !! 取值会 NPE。
+            val box = data?.proxy?.box ?: error("core not started")
             try {
                 return Libcore.urlTest(
-                    data!!.proxy!!.box, DataStore.connectionTestURL, 3000
+                    box, DataStore.connectionTestURL, 3000
                 )
             } catch (e: Exception) {
                 error(Protocols.genFriendlyMsg(e.readableMessage))
@@ -197,12 +197,11 @@ class BaseService {
         }
 
         override fun routeMatch(target: String, port: Int): String {
-            if (data?.proxy?.box == null) {
-                error("core not started")
-            }
+            // 与 urlTest 同理：判空后的值存局部变量再用，防 close() 竞态。
+            val box = data?.proxy?.box ?: error("core not started")
             try {
                 return Libcore.routeMatch(
-                    data!!.proxy!!.box, target, port
+                    box, target, port
                 )
             } catch (e: Exception) {
                 error(Protocols.genFriendlyMsg(e.readableMessage))

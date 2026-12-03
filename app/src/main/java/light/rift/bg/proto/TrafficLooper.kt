@@ -49,7 +49,9 @@ class TrafficLooper
     private val rxRateWindow = ArrayDeque<Long>(3)
 
     suspend fun stop() {
-        job?.cancel()
+        // 先 join 循环协程再做收尾：idMap / pendingTx / sparklineHistory
+        // 都不是线程安全的，cancel 不 join 会与 updateAll() 抢同一批状态。
+        job?.cancelAndJoin()
         // 0.2.21 -3：刚清过就先回落内存状态——待刷量丢掉，各节点累计清零，
         // 后面的回写就写 0，不把旧数写回库。
         onClearObserved()

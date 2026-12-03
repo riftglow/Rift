@@ -62,7 +62,11 @@ fun Dialog.applyRiftGlass() {
 private fun applyDialogGlassBackground(window: Window, enabled: Boolean) {
     val background = window.decorView.background ?: return
     background.mutate().alpha = if (enabled) DIALOG_GLASS_BACKGROUND_ALPHA else 255
-    window.setBackgroundBlurRadius(if (enabled) DIALOG_GLASS_BLUR_RADIUS else 0)
+    // alpha 已是 255（不透明）：背景模糊完全不可见，radius 传 0 免得
+    // 每帧白算一次 60 半径的背景模糊。
+    window.setBackgroundBlurRadius(
+        if (enabled && DIALOG_GLASS_BACKGROUND_ALPHA < 255) DIALOG_GLASS_BLUR_RADIUS else 0
+    )
 }
 
 /**
@@ -74,7 +78,7 @@ class RiftAlertDialogBuilder : MaterialAlertDialogBuilder {
     constructor(context: Context) : super(context)
     constructor(context: Context, themeResId: Int) : super(context, themeResId)
 
-    override fun show(): AlertDialog = super.show().also { it.applyRiftGlass() }
+    override fun show(): AlertDialog = super.show()
 
     override fun create(): AlertDialog = super.create().also { dialog ->
         dialog.setOnShowListener { dialog.applyRiftGlass() }

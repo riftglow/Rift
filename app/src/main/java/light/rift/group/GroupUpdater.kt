@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -102,7 +103,9 @@ abstract class GroupUpdater {
     protected fun rewriteAddress(
         bean: AbstractBean, addresses: List<InetAddress>, ipv6First: Boolean
     ) {
-        val address = addresses.sortedBy { (it is Inet4Address) xor ipv6First }[0].hostAddress
+        // I18：与 OwnBox 同函数一致的排序键（旧键 `(it is Inet4Address) xor
+        // ipv6First` 在两种模式下都取反了族系）。
+        val address = addresses.sortedBy { if (ipv6First) (it !is Inet6Address) else (it !is Inet4Address) }[0].hostAddress
 
         with(bean) {
             when (this) {
@@ -139,7 +142,11 @@ abstract class GroupUpdater {
 
         suspend fun executeUpdate(proxyGroup: ProxyGroup, byUser: Boolean): Boolean {
             return coroutineScope {
-                if (!updating.add(proxyGroup.id)) cancel()
+                // G35：重复更新直接返回，不再 cancel()——cancel 只标记取消，
+                // 后续没有挂起点时（本地文件订阅 + 不开 forceResolve）会
+                // 一路跑到写库，两个同组更新并发写；且旧 cancel 会让外层
+                // catch 误清首个更新的 updating 标志。
+                if (!updating.add(proxyGroup.id)) return@coroutineScope false
                 try {
                     GroupManager.postReload(proxyGroup.id)
 
@@ -193,7 +200,11 @@ abstract class GroupUpdater {
         suspend fun finishUpdate(proxyGroup: ProxyGroup) {
             updating.remove(proxyGroup.id)
             progress.remove(proxyGroup.id)
-            GroupManager.postUpdate(proxyGroup)
+            // G35：取消分支里 postUpdate 也要跑完（监听方刷新状态），
+            // 用 NonCancellable 包住，取消不中途打断它。
+            withContext(NonCancellable) {
+                GroupManager.postUpdate(proxyGroup)
+            }
         }
 
     }

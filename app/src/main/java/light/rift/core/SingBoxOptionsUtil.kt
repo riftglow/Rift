@@ -119,9 +119,9 @@ fun generateRuleSet(ruleSetString: List<String>, ruleSet: MutableList<RuleSet>) 
             // must not be emitted either. Skipping is deliberately
             // noisy (log + toast) rather than silent: a silently
             // dropped definition would look like "no rules" at runtime.
-            // Note: this only drops the *definition*; a rule that still
-            // references the tag fails loudly in the kernel instead of
-            // routing silently — that loud failure is the safe side.
+            // Note: this only drops the *definition*; ConfigBuilder
+            // 已在生成规则前按文件存在性跳过整条引用缺失 .srs 的规则
+            // （C1），所以这里不再是规则悬空的唯一防线。
             val code = tag.substringAfter("-", "")
             if (code.isBlank()) {
                 Logs.w("generateRuleSet: skipping empty rule-set tag from '$it'")

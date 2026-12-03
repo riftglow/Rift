@@ -468,10 +468,15 @@ func (b *BoxInstance) SetV2rayStats(outbounds string) {
 }
 
 func (b *BoxInstance) QueryStats(tag, direct string) int64 {
-	if b.v2api == nil {
+	// Pair with SetV2rayStats' write under b.access: copy the pointer
+	// out under the lock instead of reading b.v2api bare.
+	b.access.Lock()
+	v2api := b.v2api
+	b.access.Unlock()
+	if v2api == nil {
 		return 0
 	}
-	resp, err := b.v2api.GetStats(context.Background(), &v2rayapi.GetStatsRequest{
+	resp, err := v2api.GetStats(context.Background(), &v2rayapi.GetStatsRequest{
 		Name:   fmt.Sprintf("outbound>>>%s>>>traffic>>>%s", tag, direct),
 		Reset_: true,
 	})
@@ -573,8 +578,8 @@ func UrlTestFull(i *BoxInstance, link string, timeout int32) (latency int32, err
 
 // urlTest 对齐 Throne 及业界基准（两阶段 Keep-Alive 预热探测）：
 // 阶段一（预热）：通过 outbound 建立代理隧道并完成目标端 HTTP 握手，将保活长连接推入连接池；
-// 若中转/CDN 对 HEAD 请求不兼容（返回 EOF/405/403/400+ 等），自动以 GET 请求重试预热；
-// 阶段二（测量）：复用连接池中已就绪的长连接发送探测，测得纯 1-RTT 网络往返时延（~150-250ms），
+// 两个阶段均为 GET 请求（无 HEAD 探测）：第一次 GET 预热建连，第二次 GET 复用
+// 连接池中已就绪的长连接发送探测，测得纯 1-RTT 网络往返时延（~150-250ms），
 // 彻底消除冷启动握手与 TLS 重建带来的额外虚高延迟，且严格保持真实低延迟水平不退化。
 func urlTest(instance *BoxInstance, link string, timeout int32) (int32, error) {
 	outbound := instance.Outbound().Default()

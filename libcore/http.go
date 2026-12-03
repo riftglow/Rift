@@ -272,8 +272,8 @@ func (r *httpRequest) SetContentString(content string) {
 	r.SetContent([]byte(content))
 }
 
-func (r *httpRequest) Execute() (HTTPResponse, error) {
-	defer device.DeferPanicToError("http execute", func(err error) { log.Println(err) })
+func (r *httpRequest) Execute() (resp HTTPResponse, err error) {
+	defer device.DeferPanicToError("http execute", func(err_ error) { err = err_ })
 	// full direct
 	if r.tryH3Direct && !r.trySocks5 {
 		return r.doH3Direct()
@@ -461,6 +461,14 @@ func (r *httpRequest) doH3Direct() (HTTPResponse, error) {
 	case result := <-successCh:
 		return &httpResponse{Response: result}, nil
 	case <-ctx.Done():
+		// A worker may still deliver a success after we return: drain
+		// the channel once and close it, so its transport/body is
+		// released instead of being orphaned with the response.
+		select {
+		case rsp := <-successCh:
+			rsp.Body.Close()
+		default:
+		}
 		// Never return (nil, nil): on a bare timeout with no
 		// recorded failure, report the context error so Kotlin
 		// callers (RawUpdater, NetworkFragment) get a real error
@@ -523,13 +531,14 @@ func (h *httpResponse) getContentString() (string, error) {
 	return string(content), nil
 }
 
+// WriteTo writes the (cached) response body to path. It goes through
+// GetContent so the order relative to GetContent/GetContentString does
+// not matter: previously it copied the raw body directly, so calling it
+// after GetContent wrote 0 bytes and reported success.
 func (h *httpResponse) WriteTo(path string) error {
-	defer h.Body.Close()
-	file, err := os.Create(path)
+	content, err := h.GetContent()
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	_, err = io.Copy(file, h.Body)
-	return err
+	return os.WriteFile(path, content, 0o644)
 }

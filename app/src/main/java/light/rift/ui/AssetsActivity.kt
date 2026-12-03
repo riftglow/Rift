@@ -83,8 +83,10 @@ class AssetsActivity : ThemedActivity() {
             override fun getSwipeDirs(
                 recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder
             ): Int {
-                val index = viewHolder.bindingAdapterPosition
-                if (index < assetNames.size) return 0
+                // Bundled rule-sets are protected by identity, not by
+                // position: the list order must never decide what is
+                // undeletable (G24).
+                if ((viewHolder as AssetHolder).file.name in assetNames) return 0
                 // The preset list is protected like the bundled rule-sets:
                 // deleting it would only force a re-download, and its
                 // fallback is the bundled asset, so there is no reason
@@ -267,6 +269,11 @@ class AssetsActivity : ThemedActivity() {
         }
 
         fun toggleServiceMap() {
+            // Commit any staged swipe-delete first (C4): collapsing the
+            // list shrinks it, so a stale undo index would insert past
+            // the end. flush() dismisses the snackbar, which commits
+            // through the same path as its timeout.
+            undoManager.flush()
             val groupIndex = assets.indexOfFirst { it.name == serviceMapGroupName }
             if (groupIndex < 0) return
             serviceMapExpanded = !serviceMapExpanded
@@ -304,8 +311,11 @@ class AssetsActivity : ThemedActivity() {
 
         override fun undo(actions: List<Pair<Int, File>>) {
             for ((index, item) in actions) {
-                assets.add(index, item)
-                notifyItemInserted(index)
+                // The list may have shrunk since the delete was staged
+                // (C4): clamp the stale index instead of crashing.
+                val safeIndex = index.coerceIn(0, assets.size)
+                assets.add(safeIndex, item)
+                notifyItemInserted(safeIndex)
             }
         }
 
@@ -352,12 +362,47 @@ class AssetsActivity : ThemedActivity() {
 
     val updating = AtomicInteger()
 
+    // Single-flight guard for the three update routes (I11): only one
+    // of single-file / pack / update-all may run at a time. compareAndSet
+    // makes the check-and-claim atomic, so two taps in the same frame
+    // cannot both start. Every route ends with endUpdate(), which is
+    // the exact pairing of this claim — never set(0).
+    private fun tryBeginUpdate(): Boolean {
+        if (!updating.compareAndSet(0, 1)) return false
+        layout.refreshLayout.isEnabled = false
+        return true
+    }
+
+    private fun endUpdate() {
+        if (updating.decrementAndGet() == 0) {
+            layout.refreshLayout.isEnabled = true
+        }
+    }
+
     inner class AssetHolder(val binding: LayoutAssetItemBinding) :
         RecyclerView.ViewHolder(binding.root) {
         lateinit var file: File
 
         fun bind(file: File) {
             this.file = file
+
+            // I12: a recycled holder may carry a stale update spinner
+            // from its previous row — always reset it here, for both
+            // bind paths below (the group path returns early).
+            binding.subscriptionUpdateProgress.isInvisible = true
+            // G20: service-map member rows sit one level deeper than
+            // top-level rows. Reset every bind: a holder recycled from
+            // a member row must not keep the indent on a top-level row.
+            val rowIndentDp = if (file.name in serviceMapFileNames) 32 else 8
+            val rowIndentPx =
+                (rowIndentDp * binding.root.resources.displayMetrics.density).toInt()
+            (binding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                if (params.marginStart != rowIndentPx || params.leftMargin != rowIndentPx) {
+                    params.marginStart = rowIndentPx
+                    params.leftMargin = rowIndentPx
+                    binding.root.layoutParams = params
+                }
+            }
 
             if (file.name == serviceMapGroupName) {
                 bindServiceMapGroup()
@@ -413,8 +458,15 @@ class AssetsActivity : ThemedActivity() {
             val isProxyApps = file.name == PROXY_APPS_FILE
             binding.rulesUpdate.isInvisible = !(isSrs || isProxyApps)
             binding.rulesUpdate.setOnClickListener {
-                updating.incrementAndGet()
-                layout.refreshLayout.isEnabled = false
+                // G23：单个导入的 Custom 文件不静默覆盖（与 pack 更新一致）：
+                // 点更新只提示，不下载；想换仓库版先左滑删掉该文件再更新。
+                if (localVersion == "Custom") {
+                    snackbar(getString(R.string.route_asset_skipped_custom, 1)).show()
+                    return@setOnClickListener
+                }
+                // I11: an update already running means this tap is a
+                // no-op, not a second concurrent update.
+                if (!tryBeginUpdate()) return@setOnClickListener
                 binding.subscriptionUpdateProgress.isInvisible = false
                 binding.rulesUpdate.isInvisible = true
                 runOnDefaultDispatcher {
@@ -442,9 +494,7 @@ class AssetsActivity : ThemedActivity() {
                         adapter.reloadAssets()
                         binding.rulesUpdate.isInvisible = false
                         binding.subscriptionUpdateProgress.isInvisible = true
-                        if (updating.decrementAndGet() == 0) {
-                            layout.refreshLayout.isEnabled = true
-                        }
+                        endUpdate()
                     }
                 }
             }
@@ -462,46 +512,76 @@ class AssetsActivity : ThemedActivity() {
         // 来的，正常总是一致）；不一致时明说，不挑一个顶上去。展开后
         // 各成员行照常带自己的版本、更新与回滚；过期提示也只在成员行上。
         private fun bindServiceMapGroup() {
+            // I12: reset here too — this path returns early from bind(),
+            // and a recycled member-row holder may carry a spinner.
+            binding.subscriptionUpdateProgress.isInvisible = true
             val filesDir = file.parentFile ?: return
             val members = serviceMapMemberFiles(filesDir)
             val expanded = adapter.serviceMapExpanded
+            val total = ServiceMap.CATEGORIES.size
             binding.assetName.text = getString(
                 R.string.route_asset_service_map_group,
-                ServiceMap.CATEGORIES.size
+                total
             ) + if (expanded) " ▾" else " ▸"
-            val versions = members.map { member ->
+            // I13/G8: the pack version is only meaningful when every
+            // member is on disk; a partial pack shows how many are
+            // downloaded instead of passing one member's version off
+            // as the pack's. Null versions (missing version file) are
+            // ignored in the comparison — only >= 2 distinct non-empty
+            // versions count as "versions differ".
+            val versions = members.mapNotNull { member ->
                 val versionFile = File(
                     member.parentFile, "${member.nameWithoutExtension}.version.txt"
                 )
                 try {
                     versionFile.takeIf { it.isFile }?.readText()?.trim()
+                        ?.takeIf { it.isNotEmpty() }
                 } catch (_: Throwable) {
                     null
                 }
             }.distinct()
-            binding.assetStatus.text = when {
-                members.isEmpty() ->
-                    getString(R.string.route_asset_status, "<unknown>")
-                versions.size == 1 && versions[0] != null ->
-                    getString(R.string.route_asset_status, displayVersion(versions[0]!!))
+            var status = when {
+                members.size < total -> getString(
+                    R.string.route_asset_status,
+                    getString(
+                        R.string.route_asset_service_map_partial,
+                        members.size, total, total - members.size
+                    )
+                )
                 versions.size == 1 ->
+                    getString(R.string.route_asset_status, displayVersion(versions[0]))
+                versions.isEmpty() ->
                     getString(R.string.route_asset_status, "<unknown>")
                 else -> getString(
                     R.string.route_asset_status,
                     getString(R.string.route_asset_versions_differ)
                 )
             }
+            // G21: aggregate staleness onto the pack row, so the hint
+            // is visible while the pack is collapsed.
+            if (members.any { isMemberStale(it) }) {
+                status += " · " + getString(R.string.route_stale_hint)
+            }
+            binding.assetStatus.text = status
             // No rollback for the pack itself: members keep their own
             // in the expanded list.
             binding.rulesRollback.isInvisible = true
             binding.rulesRollback.setOnClickListener(null)
             binding.rulesUpdate.isInvisible = false
             binding.rulesUpdate.setOnClickListener {
-                binding.subscriptionUpdateProgress.isInvisible = false
-                binding.rulesUpdate.isInvisible = true
-                updateServiceMapGroup(binding)
+                startServiceMapUpdate(binding)
             }
-            binding.root.setOnClickListener { adapter.toggleServiceMap() }
+            binding.root.setOnClickListener {
+                // G20: an empty pack has nothing to expand — tapping
+                // it downloads the members instead of flipping a
+                // chevron over an empty list. An expanded-but-empty
+                // row still collapses on tap.
+                if (members.isEmpty() && !expanded) {
+                    startServiceMapUpdate(binding)
+                } else {
+                    adapter.toggleServiceMap()
+                }
+            }
         }
 
     }
@@ -542,6 +622,36 @@ class AssetsActivity : ThemedActivity() {
             if (checkedAgeDays <= 7) return false
         }
         return true
+    }
+
+    // G21: the same staleness read a member row does in bind(), for
+    // aggregating onto the pack row. A member without a version file
+    // reports "Unknown-<date>", which isStale() never flags.
+    private fun isMemberStale(member: File): Boolean {
+        val versionFile = File(member.parentFile, "${member.nameWithoutExtension}.version.txt")
+        val localVersion = if (versionFile.isFile) {
+            try {
+                versionFile.readText().trim()
+            } catch (_: Throwable) {
+                "<unknown>"
+            }
+        } else {
+            "Unknown-" + DateFormat.getDateFormat(app).format(Date(member.lastModified()))
+        }
+        val checkedFile = File(member.parentFile, "${member.nameWithoutExtension}.checked.txt")
+        var checkedDate: String? = null
+        var checkedSha: String? = null
+        if (checkedFile.isFile) {
+            try {
+                val parts = checkedFile.readText().trim().split(" ")
+                if (parts.size >= 2) {
+                    checkedDate = parts[0]
+                    checkedSha = parts[1]
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return isStale(localVersion, checkedDate, checkedSha)
     }
 
     private fun listBackups(file: File): List<File> {
@@ -651,7 +761,9 @@ class AssetsActivity : ThemedActivity() {
         val localSha = RuleSetAssets.versionSha(localVersion)
 
         val branchSha = RuleSetAssets.branchHeadSha(RuleSetAssets.RIFT_RULES_REPO, RuleSetAssets.RIFT_RULES_BRANCH)
-        if (branchSha != "unknown" && localSha != null && branchSha == localSha) {
+        // I2（与 updateSrsFile 同理）：只比版本号不看文件会把“文件被删、
+        // 版本文件还在”判成已是最新，缺失的 proxy-apps.txt 永远下不回来。
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
             val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
             try {
                 RuleSetAssets.writeTextAtomic(checkedFile, "${RuleSetAssets.todayString()} $branchSha")
@@ -787,19 +899,40 @@ class AssetsActivity : ThemedActivity() {
             File(filesDir, "geosite-${cat.id}.srs").takeIf { it.isFile }
         }
 
+    // Pack update entry point from both the pack update button and a
+    // tap on an empty pack row (G20): claims the single-flight guard
+    // first (I11), so a tap during another update is a no-op and the
+    // spinner is never shown for an update that never starts.
+    private fun startServiceMapUpdate(holderBinding: LayoutAssetItemBinding) {
+        if (!tryBeginUpdate()) return
+        holderBinding.subscriptionUpdateProgress.isInvisible = false
+        holderBinding.rulesUpdate.isInvisible = true
+        updateServiceMapGroup(holderBinding)
+    }
+
     // 服务地图规则包：一次更完 21 个成员（不存在的由下载新建，与
     // updateAllSrs 的 Missing files are created by the download 一致）。
     // 结果与单文件更新一致：有更新就弹一次重连提示，全失败就报错。
+    // G23: members imported one by one carry version "Custom" and are
+    // skipped, never silently overwritten; the count is reported below.
     private fun updateServiceMapGroup(holderBinding: LayoutAssetItemBinding) {
-        updating.incrementAndGet()
-        layout.refreshLayout.isEnabled = false
         runOnDefaultDispatcher {
             val filesDir = getExternalFilesDir(null) ?: filesDir
             val failed = ArrayList<String>()
             var updated = 0
+            var skippedCustom = 0
             for (cat in ServiceMap.CATEGORIES) {
                 val target = File(filesDir, "geosite-${cat.id}.srs")
                 val versionFile = File(filesDir, "geosite-${cat.id}.version.txt")
+                val currentVersion = try {
+                    if (versionFile.isFile) versionFile.readText().trim() else ""
+                } catch (_: Throwable) {
+                    ""
+                }
+                if (currentVersion == "Custom") {
+                    skippedCustom++
+                    continue
+                }
                 try {
                     if (RuleSetAssets.updateSrsFile(target, versionFile) != null) updated++
                 } catch (e: Throwable) {
@@ -809,20 +942,29 @@ class AssetsActivity : ThemedActivity() {
             }
             onMainDispatcher {
                 adapter.reloadAssets()
-                layout.refreshLayout.isEnabled = true
-                updating.set(0)
+                endUpdate()
                 holderBinding.rulesUpdate.isInvisible = false
                 holderBinding.subscriptionUpdateProgress.isInvisible = true
+                val skippedNote = if (skippedCustom > 0) {
+                    getString(R.string.route_asset_skipped_custom, skippedCustom)
+                } else {
+                    null
+                }
                 when {
                     updated == 0 && failed.isNotEmpty() -> {
                         alert(getString(R.string.route_update_failed, failed.joinToString(", "))).tryToShow()
+                        if (skippedNote != null) snackbar(skippedNote).show()
                     }
                     updated > 0 -> {
+                        val notes = ArrayList<String>()
                         if (failed.isNotEmpty()) {
-                            snackbar(getString(R.string.route_update_partial, failed.joinToString(", "))).show()
+                            notes.add(getString(R.string.route_update_partial, failed.joinToString(", ")))
                         }
+                        if (skippedNote != null) notes.add(skippedNote)
+                        if (notes.isNotEmpty()) snackbar(notes.joinToString(" · ")).show()
                         showTakesEffectDialog()
                     }
+                    skippedNote != null -> snackbar(skippedNote).show()
                     else -> snackbar(R.string.route_asset_no_update).show()
                 }
             }
@@ -835,8 +977,8 @@ class AssetsActivity : ThemedActivity() {
     // never bundled can be fixed from here. Takes effect on next
     // connection; one dialog at the end covers the whole batch.
     private fun updateAllSrs() {
-        updating.incrementAndGet()
-        layout.refreshLayout.isEnabled = false
+        // I11: never start a second update route while one is running.
+        if (!tryBeginUpdate()) return
         runOnDefaultDispatcher {
             val filesDir = getExternalFilesDir(null) ?: filesDir
             val targets = LinkedHashSet<File>()
@@ -873,11 +1015,25 @@ class AssetsActivity : ThemedActivity() {
             val failed = ArrayList<String>()
             var updated = 0
             var proxyAppsUpdated = 0
+            var skippedCustom = 0
             for (target in targets) {
                 val versionFile = File(
                     target.parentFile,
                     "${target.nameWithoutExtension}.version.txt"
                 )
+                // G23：单个导入的 Custom 成员不静默覆盖（与 pack 更新一致），
+                // 只记数、最后在结果里说明；proxy-apps 没有 Custom 形态。
+                if (target.name != PROXY_APPS_FILE) {
+                    val currentVersion = try {
+                        if (versionFile.isFile) versionFile.readText().trim() else ""
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    if (currentVersion == "Custom") {
+                        skippedCustom++
+                        continue
+                    }
+                }
                 try {
                     val newVersion = if (target.name == PROXY_APPS_FILE) {
                         updateProxyAppsFile(target, versionFile)
@@ -896,16 +1052,24 @@ class AssetsActivity : ThemedActivity() {
 
             onMainDispatcher {
                 adapter.reloadAssets()
-                layout.refreshLayout.isEnabled = true
-                updating.set(0)
+                endUpdate()
+                val skippedNote = if (skippedCustom > 0) {
+                    getString(R.string.route_asset_skipped_custom, skippedCustom)
+                } else {
+                    null
+                }
                 when {
                     updated == 0 && failed.isNotEmpty() -> {
                         alert(getString(R.string.route_update_failed, failed.joinToString(", "))).tryToShow()
+                        if (skippedNote != null) snackbar(skippedNote).show()
                     }
                     updated > 0 -> {
+                        val notes = ArrayList<String>()
                         if (failed.isNotEmpty()) {
-                            snackbar(getString(R.string.route_update_partial, failed.joinToString(", "))).show()
+                            notes.add(getString(R.string.route_update_partial, failed.joinToString(", ")))
                         }
+                        if (skippedNote != null) notes.add(skippedNote)
+                        if (notes.isNotEmpty()) snackbar(notes.joinToString(" · ")).show()
                         // The reconnect dialog is about rule-sets taking
                         // effect on connections; a proxy-apps-only update
                         // has nothing to reconnect for (presets are read
@@ -914,6 +1078,7 @@ class AssetsActivity : ThemedActivity() {
                             showTakesEffectDialog()
                         }
                     }
+                    skippedNote != null -> snackbar(skippedNote).show()
                     else -> {
                         snackbar(R.string.route_asset_no_update).show()
                     }

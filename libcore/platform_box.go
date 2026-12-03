@@ -183,12 +183,22 @@ func (w *boxPlatformInterfaceWrapper) NetworkInterfaces() ([]adapter.NetworkInte
 		if netInterface == nil || netInterface.Name == "" || netInterface.Name == w.myTunName {
 			continue
 		}
+		addrStrs := iteratorToArray[string](netInterface.Addresses)
+		addresses := make([]netip.Prefix, 0, len(addrStrs))
+		for _, addrStr := range addrStrs {
+			prefix, err := netip.ParsePrefix(addrStr)
+			if err != nil {
+				log.Printf("NetworkInterfaces: skip invalid address %q on %s: %v", addrStr, netInterface.Name, err)
+				continue
+			}
+			addresses = append(addresses, prefix)
+		}
 		interfaces = append(interfaces, adapter.NetworkInterface{
 			Interface: control.Interface{
 				Index:     int(netInterface.Index),
 				MTU:       int(netInterface.MTU),
 				Name:      netInterface.Name,
-				Addresses: common.Map(iteratorToArray[string](netInterface.Addresses), netip.MustParsePrefix),
+				Addresses: addresses,
 				Flags:     linkFlags(uint32(netInterface.Flags)),
 			},
 			Type:        C.InterfaceType(netInterface.Type),
@@ -225,10 +235,19 @@ func (w *boxPlatformInterfaceWrapper) RequestPermissionForWIFIState() error {
 }
 
 func (w *boxPlatformInterfaceWrapper) ReadWIFIState(ctx context.Context) adapter.WIFIState {
-	state := strings.Split(intfBox.WIFIState(), ",")
+	// Kotlin sends "ssid,bssid". The SSID itself may contain commas, but
+	// the BSSID is a MAC address and never does, so split on the LAST
+	// comma: splitting on the first would truncate a comma-bearing SSID
+	// and pollute the BSSID. A malformed value without one yields an
+	// empty state instead of panicking on state[1].
+	raw := intfBox.WIFIState()
+	idx := strings.LastIndex(raw, ",")
+	if idx < 0 {
+		return adapter.WIFIState{}
+	}
 	return adapter.WIFIState{
-		SSID:  state[0],
-		BSSID: state[1],
+		SSID:  raw[:idx],
+		BSSID: raw[idx+1:],
 	}
 }
 

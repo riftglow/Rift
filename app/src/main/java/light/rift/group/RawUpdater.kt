@@ -64,6 +64,11 @@ object RawUpdater : GroupUpdater() {
 
         val link = subscription.link
         var proxies: List<AbstractBean>
+        // I15：200 的校验头先只记在这里，parseRaw 成功且入库事务提交
+        // 之后再存 DataStore（见事务后的落盘）；解析/入库失败时不存。
+        var newEtag = ""
+        var newLastModified = ""
+        var gotValidators = false
         if (link.startsWith("content://")) {
             val contentText = app.contentResolver.openInputStream(link.toUri())
                 ?.use { it.bufferedReader().readText() }
@@ -134,10 +139,11 @@ object RawUpdater : GroupUpdater() {
                         body = Util.getStringBox(response.contentString)
                         userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
                         disposition = Util.getStringBox(response.getHeader("content-disposition"))
-                        // 200 才存回校验头；无头则不存（清掉旧值）。
+                        // 200 才记下校验头（不立即存；无头记空串，落盘时清掉旧值）。
                         if (statusCode == 200L) {
-                            DataStore.setSubEtag(proxyGroup.id, Util.getStringBox(response.getHeader("ETag")))
-                            DataStore.setSubLastModified(proxyGroup.id, Util.getStringBox(response.getHeader("Last-Modified")))
+                            newEtag = Util.getStringBox(response.getHeader("ETag"))
+                            newLastModified = Util.getStringBox(response.getHeader("Last-Modified"))
+                            gotValidators = true
                         }
                         break
                     } catch (e: Exception) {
@@ -151,6 +157,11 @@ object RawUpdater : GroupUpdater() {
                 // userinfo、不触发自动备份。手动更新走 onUpdateSuccess 的 changed=0
                 // 分支（无变化 snackbar），自动更新静默。
                 if (statusCode == 304L) {
+                    // I16：304 响应头里新鲜的 Subscription-Userinfo 也落盘
+                    // （流量/过期提醒不被冻住）；无头时不写，避免把旧值清空。
+                    if (userinfo.isNotBlank()) {
+                        subscription.subscriptionUserinfo = userinfo
+                    }
                     subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
                     RiftDatabase.groupDao.updateGroup(proxyGroup)
                     finishUpdate(proxyGroup)
@@ -325,6 +336,13 @@ object RawUpdater : GroupUpdater() {
             if (toAdd.isNotEmpty()) RiftDatabase.proxyDao.insert(toAdd)
             if (toUpdate.isNotEmpty()) RiftDatabase.proxyDao.updateProxy(toUpdate)
             RiftDatabase.groupDao.updateGroup(proxyGroup)
+        }
+        // I15：parseRaw 成功且入库事务已提交，才把 200 的校验头存下；
+        // 解析失败/空订阅/事务失败都在前面抛错，走不到这里，下次更新
+        // 仍全量拉取，不会 304 假成功。
+        if (gotValidators) {
+            DataStore.setSubEtag(proxyGroup.id, newEtag)
+            DataStore.setSubLastModified(proxyGroup.id, newLastModified)
         }
         Logs.d("Inserted profiles: ${toAdd.size}")
         Logs.d("Updated profiles: ${toUpdate.size}")
@@ -902,13 +920,23 @@ object RawUpdater : GroupUpdater() {
 
                         "shadowtls" -> {
                             // ShadowTLS Tier 2：面板以 Clash YAML 下发 ShadowTLS
-                            // 节点（生态没有 shadowtls:// 分享链接）。version 只取
-                            // 1–3，其它值后面 validateBean 拦下，不静默改。
+                            // 节点（生态没有 shadowtls:// 分享链接）。version 缺省
+                            // 才默认 3；写了非法值记 skipped 跳过该节点，不静默
+                            // 改写成 3（否则 validateBean 永远拦不到改写后的值）。
+                            val versionRaw = proxy["version"]?.toString()?.takeIf { it.isNotBlank() }
+                            val version = versionRaw?.toIntOrNull()?.takeIf { it in 1..3 }
+                            if (versionRaw != null && version == null) {
+                                skipped.add(
+                                    "${proxy["name"]?.toString() ?: "?"} " +
+                                        "(shadowtls version invalid: $versionRaw)"
+                                )
+                                continue
+                            }
                             val bean = ShadowTLSBean()
                             bean.serverAddress = proxy["server"]?.toString() ?: continue
                             bean.serverPort = proxy["port"]?.toString()?.toIntOrNull() ?: continue
                             bean.password = proxy["password"]?.toString() ?: ""
-                            bean.version = proxy["version"]?.toString()?.toIntOrNull()?.takeIf { it in 1..3 } ?: 3
+                            bean.version = version ?: 3
                             bean.sni = proxy["sni"]?.toString() ?: proxy["servername"]?.toString() ?: ""
                             bean.alpn = (proxy["alpn"] as? List<Any>)?.joinToString("\n") ?: ""
                             bean.allowInsecure = proxy["skip-cert-verify"] as? Boolean == true
@@ -967,9 +995,10 @@ object RawUpdater : GroupUpdater() {
                             it.sni = it.host
                         }
                         // 2. globalClientFingerprint
+                        // 校验已在前面跑过，这里才填入全局指纹：只采纳白名单
+                        // 内的值，非法值回落 chrome，不让非法指纹绕过校验入库。
                         if (!it.realityPubKey.isNullOrBlank() && it.utlsFingerprint.isNullOrBlank()) {
-                            it.utlsFingerprint = globalClientFingerprint
-                            if (it.utlsFingerprint.isNullOrBlank()) it.utlsFingerprint = "chrome"
+                            it.utlsFingerprint = globalClientFingerprint.takeIf { fp -> fp in VALID_UTLS_FINGERPRINTS } ?: "chrome"
                         }
                     }
                 }
@@ -1129,24 +1158,37 @@ object RawUpdater : GroupUpdater() {
                         val detourTag = entry.getStr("detour")
                         when (ty) {
                             "shadowtls" -> {
-                                val bean = ShadowTLSBean()
-                                bean.serverAddress = entry.getStr("server") ?: ""
-                                bean.serverPort = entry.getIntNya("server_port") ?: 0
-                                bean.password = entry.getStr("password") ?: ""
-                                bean.version = entry.getIntNya("version")?.takeIf { it in 1..3 } ?: 3
-                                entry.optJSONObject("tls")?.let { tls ->
-                                    bean.sni = tls.getStr("server_name") ?: ""
-                                    bean.alpn = tls.optJSONArray("alpn")?.let { alpn ->
-                                        (0 until alpn.length()).joinToString("\n") { alpn.optString(it) }
-                                    } ?: ""
-                                    bean.allowInsecure = tls.optBoolean("insecure", false)
-                                    tls.optJSONObject("utls")?.let {
-                                        bean.utlsFingerprint = it.getStr("fingerprint") ?: ""
-                                    }
+                                // I9：version 缺省才默认 3；写了非法值记 skipped
+                                // 跳过该节点（连同它的 detour 链接），不静默改写。
+                                val versionRaw = entry.opt("version")
+                                val version = when (versionRaw) {
+                                    null, JSONObject.NULL -> null
+                                    is Number -> versionRaw.toInt().takeIf { it in 1..3 }
+                                    is String -> versionRaw.toIntOrNull()?.takeIf { it in 1..3 }
+                                    else -> null
                                 }
-                                bean.name = tag
-                                beans.add(bean)
-                                if (detourTag != null) links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
+                                if (versionRaw != null && versionRaw != JSONObject.NULL && version == null) {
+                                    skipped.add("${tag.ifBlank { "?" }} (shadowtls version invalid: $versionRaw)")
+                                } else {
+                                    val bean = ShadowTLSBean()
+                                    bean.serverAddress = entry.getStr("server") ?: ""
+                                    bean.serverPort = entry.getIntNya("server_port") ?: 0
+                                    bean.password = entry.getStr("password") ?: ""
+                                    bean.version = version ?: 3
+                                    entry.optJSONObject("tls")?.let { tls ->
+                                        bean.sni = tls.getStr("server_name") ?: ""
+                                        bean.alpn = tls.optJSONArray("alpn")?.let { alpn ->
+                                            (0 until alpn.length()).joinToString("\n") { alpn.optString(it) }
+                                        } ?: ""
+                                        bean.allowInsecure = tls.optBoolean("insecure", false)
+                                        tls.optJSONObject("utls")?.let {
+                                            bean.utlsFingerprint = it.getStr("fingerprint") ?: ""
+                                        }
+                                    }
+                                    bean.name = tag
+                                    beans.add(bean)
+                                    if (detourTag != null) links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
+                                }
                             }
 
                             "shadowsocks" -> {

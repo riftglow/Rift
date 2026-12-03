@@ -2,8 +2,10 @@ package light.rift.database
 
 import light.rift.GroupType
 import light.rift.bg.SubscriptionUpdater
+import light.rift.ktx.Logs
 import light.rift.ktx.applyDefaultValues
 import light.rift.ui.AutoBackup
+import kotlinx.coroutines.CancellationException
 
 object GroupManager {
 
@@ -44,7 +46,16 @@ object GroupManager {
         synchronized(listeners) {
             listeners.toList()
         }.forEach { listener ->
-            what(listener)
+            // 每条监听器各自隔离：任一抛错不能中断后续监听器，也不能
+            // 把异常抛回 create/update/delete 调用方；取消异常照常重抛，
+            // 不吞结构化取消（与 ProfileManager.iterator 一致）。
+            try {
+                what(listener)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
         }
     }
 

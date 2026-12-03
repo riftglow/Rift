@@ -2,6 +2,7 @@ package light.rift.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
@@ -204,6 +205,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             RiftDatabase.rulesDao.reset()
                             DataStore.rulesFirstCreate = false
                             ruleAdapter.reload()
+                            // reset() 是裸 DAO 调用，不经过 RuleListener，
+                            // 服务地图也要在这里直接刷（I4）。
+                            ruleAdapter.refreshServiceMap()
                         }
                     }
                     .setNegativeButton(R.string.no, null)
@@ -219,6 +223,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
     inner class RuleAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), ProfileManager.RuleListener, UndoSnackbarManager.Interface<RuleEntity> {
 
         val ruleList = ArrayList<RuleEntity>()
+
+        // 当前绑定的服务地图 holder（0 号位只有一个）：外部改动 family 规则
+        // 后靠它直接刷地图，不用等重绑（I4）。
+        private var serviceMapHolder: ServiceMapHolder? = null
+
+        // 让 holder 重读各分类目标（投递到主线程；读库在 holder.refresh 里做）。
+        fun refreshServiceMap() {
+            ruleListView.post {
+                if (isAdded) serviceMapHolder?.refresh()
+            }
+        }
         suspend fun reload() {
             val rules = ProfileManager.getRules()
             ruleListView.post {
@@ -241,7 +256,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             return when (viewType) {
                 0 -> ServiceMapHolder(
                     LayoutServiceMapBinding.inflate(layoutInflater, parent, false)
-                )
+                ).also { serviceMapHolder = it }
                 1 -> DocumentHolder(
                     LayoutEmptyRouteBinding.inflate(layoutInflater, parent, false)
                 )
@@ -336,6 +351,11 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         override suspend fun onUpdated(rule: RuleEntity) {
+            // family 规则不在自定义列表里（只在服务地图里改）：改了目标只刷地图。
+            if (rule.family.isNotBlank()) {
+                refreshServiceMap()
+                return
+            }
             val index = ruleList.indexOfFirst { it.id == rule.id }
             if (index == -1) return
             ruleListView.post {
@@ -351,6 +371,8 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 onMainDispatcher {
                     needReload()
                 }
+                // 不在自定义列表里，很可能是 family 规则被删：刷服务地图。
+                refreshServiceMap()
             } else ruleListView.post {
                 ruleList.removeAt(index)
                 ruleAdapter.notifyItemRemoved(index + 2)
@@ -364,6 +386,8 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 ruleAdapter.notifyDataSetChanged()
                 needReload()
             }
+            // 清空含 family 规则：服务地图的下拉框也要回到未设置。
+            refreshServiceMap()
         }
 
         // 服务地图段（2026-12-02）：21 个全家桶各一行，下拉框选目标。
@@ -384,11 +408,21 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             private var rowsBuilt = false
             // 程序化 setSelection / 换 adapter 时不触发选择逻辑。
             private var suppressSelection = false
-            // 程序化拨动的位置：setSelection 的回调在下一次 layout 才到，
+            // 程序化拨动的位置 + 拨动时间：setSelection 的回调在下一次 layout 才到，
             // 那时 suppressSelection 早已复位，所以只靠它拦不住——这里按
             // 分类记一笔，回调里对上号就吃掉（只吃一次）。没有这笔账，
             // 取消节点选择器后的 revert 会立刻再把选择器弹回来，关不掉。
-            private val pendingSelection = HashMap<String, Int>()
+            // 拨动若始终没等来回调（setSelection 到同一位置不发回调、holder 在
+            // layout 前被回收），残留条目会吞掉用户下一次点同一档的操作；
+            // refresh() 时清掉过期（>1s）的条目，新鲜的留着吃回调（G1）。
+            private val pendingSelection = HashMap<String, Pair<Int, Long>>()
+            // 同一分类正在跑的 applyTarget（I1）：UI 侧不重复发，数据侧的串行
+            // 由 ServiceMap 内的锁管。
+            private val applyInFlight = HashSet<String>()
+            // 分组/节点名缓存（G2）：refresh() 的后台段一次读好，spinnerItems
+            // 只查这张表，不在主线程碰数据库；key 在 = 分组/节点目标，value
+            // 为 null = 该分组/节点已被删。
+            private val targetNames = HashMap<String, String?>()
 
             fun bind() {
                 if (!rowsBuilt) {
@@ -420,15 +454,38 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 chevron.rotation = if (expanded) 90f else 0f
             }
 
-            private fun refresh() {
+            // 外部调用（RuleAdapter 的 family 规则回调）：只读库、不写库，
+            // 不会触发监听回环。
+            fun refresh() {
                 applyExpanded()
                 runOnDefaultDispatcher {
                     val current = ServiceMap.currentTargets()
+                    // G2：分组/节点名在后台段一次读好，再上主线程。
+                    val names = HashMap<String, String?>()
+                    try {
+                        for ((id, outbound) in current) {
+                            val target = ServiceMap.targetOf(outbound)
+                            if (target is ServiceMap.Target.Group ||
+                                target is ServiceMap.Target.Profile
+                            ) {
+                                names[id] = resolveTargetName(target)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Logs.e(e)
+                    }
                     onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
                         targets.clear()
                         for (cat in ServiceMap.CATEGORIES) {
                             targets[cat.id] = current[cat.id]
                         }
+                        targetNames.clear()
+                        targetNames.putAll(names)
+                        // G1：清掉过期的程序化拨动记录（>1s 没等来回调的）；
+                        // 新鲜的留着，让在途回调能对上号吃掉。
+                        val now = SystemClock.uptimeMillis()
+                        pendingSelection.entries.removeAll { now - it.value.second > 1000 }
                         refreshSummary()
                         for (cat in ServiceMap.CATEGORIES) {
                             rowSpinners[cat.id]?.let {
@@ -437,6 +494,15 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         }
                     }
                 }
+            }
+
+            // 后台线程调用：把单个分组/节点目标的名字读出来（其余档位不需要名字）。
+            private fun resolveTargetName(target: ServiceMap.Target): String? = when (target) {
+                is ServiceMap.Target.Group ->
+                    RiftDatabase.groupDao.getById(target.groupId)?.displayName()
+                is ServiceMap.Target.Profile ->
+                    ProfileManager.getProfile(target.profileId)?.displayName()
+                else -> null
             }
 
             private fun refreshSummary() {
@@ -459,21 +525,31 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
             private fun spinnerItems(cat: ServiceMap.Category, current: Long?): List<String> {
                 val target = current?.let { ServiceMap.targetOf(it) }
+                // G2：名字取 refresh() 后台读好的缓存，不在主线程查库；
+                // key 不在 = 名字还没读到（不谎报已删除），value 为 null = 已删。
                 val groupLabel = when (target) {
                     is ServiceMap.Target.Group -> {
-                        val name = RiftDatabase.groupDao.getById(target.groupId)?.displayName()
-                        if (name != null) {
-                            getString(R.string.service_map_target_group_name, name)
+                        if (cat.id in targetNames) {
+                            val name = targetNames[cat.id]
+                            if (name != null) {
+                                getString(R.string.service_map_target_group_name, name)
+                            } else {
+                                getString(R.string.route_group_deleted)
+                            }
                         } else {
-                            getString(R.string.route_group_deleted)
+                            getString(R.string.service_map_target_group)
                         }
                     }
                     else -> getString(R.string.service_map_target_group)
                 }
                 val profileLabel = when (target) {
                     is ServiceMap.Target.Profile -> {
-                        ProfileManager.getProfile(target.profileId)?.displayName()
-                            ?: getString(R.string.route_profile_deleted)
+                        if (cat.id in targetNames) {
+                            targetNames[cat.id]
+                                ?: getString(R.string.route_profile_deleted)
+                        } else {
+                            getString(R.string.service_map_target_profile)
+                        }
                     }
                     else -> getString(R.string.service_map_target_profile)
                 }
@@ -488,7 +564,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun refreshSpinner(cat: ServiceMap.Category, spinner: Spinner, current: Long?) {
-                pendingSelection[cat.id] = spinnerPosition(current)
+                pendingSelection[cat.id] = spinnerPosition(current) to SystemClock.uptimeMillis()
                 suppressSelection = true
                 try {
                     spinner.adapter = ArrayAdapter(
@@ -515,7 +591,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         if (suppressSelection) return
                         // 吃掉程序化拨动带来的那一次回调（见 pendingSelection）；
                         // 位置对不上说明是用户真点了别的档，正常走。
-                        if (pendingSelection.remove(cat.id) == position) return
+                        if (pendingSelection.remove(cat.id)?.first == position) return
                         val current = targets[cat.id]
                         // 分组…/节点…两档每次都要弹选择器：当前已是某分组时，
                         // 再点“分组：xxx”也得能换到另一个分组，同位跳过会把路堵死。
@@ -535,17 +611,50 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun applyTarget(cat: ServiceMap.Category, target: Long?) {
+                // I1：同一分类已有操作在跑时忽略这次点击（只管 UI 侧不重复发，
+                // 数据侧的串行由 ServiceMap 内的锁管）；标志在主线程增减。
+                if (!applyInFlight.add(cat.id)) return
                 runOnDefaultDispatcher {
-                    val ok = ServiceMap.setFamilyTarget(cat.id, target)
+                    // G4：setFamilyTarget 中途抛异常也要走 revertSpinner，
+                    // 不能让异常穿出 GlobalScope。
+                    val ok = try {
+                        ServiceMap.setFamilyTarget(cat.id, target)
+                    } catch (e: Throwable) {
+                        Logs.e(e)
+                        false
+                    }
+                    // G2：成功时把新目标的显示名在后台一并读好。
+                    val name = if (ok) {
+                        try {
+                            target?.let { resolveTargetName(ServiceMap.targetOf(it)) }
+                        } catch (e: Exception) {
+                            Logs.e(e)
+                            null
+                        }
+                    } else null
                     onMainDispatcher {
+                        applyInFlight.remove(cat.id)
+                        if (!isAdded) return@onMainDispatcher
                         if (ok) {
                             targets[cat.id] = target
+                            // 新目标是分组/节点时记下刚读到的名字（读不到就
+                            // 不记，spinnerItems 会显示通用档位，不谎报已删除）。
+                            when (target?.let { ServiceMap.targetOf(it) }) {
+                                is ServiceMap.Target.Group,
+                                is ServiceMap.Target.Profile -> {
+                                    if (name != null) targetNames[cat.id] = name
+                                    else targetNames.remove(cat.id)
+                                }
+                                else -> targetNames.remove(cat.id)
+                            }
                             rowSpinners[cat.id]?.let { refreshSpinner(cat, it, target) }
                             refreshSummary()
                             needReload()
                         } else {
+                            // G3：失败提示用 application context，不拿已毁
+                            // 页面的 activity 引用。
                             Toast.makeText(
-                                activity,
+                                app,
                                 R.string.service_map_download_failed,
                                 Toast.LENGTH_SHORT
                             ).show()

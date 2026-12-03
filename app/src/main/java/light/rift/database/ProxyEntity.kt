@@ -55,8 +55,7 @@ data class ProxyEntity(
     // 按节点设 DNS：解析该节点服务器域名用的 DNS 服务器，空 = 跟随全局。
     // 出站经 domain_resolver 走 dns-node-<id> 服务器条目（ConfigBuilder 下发）；
     // 只有这一列参与，bean 字段不动（putBean 不碰它，订阅更新保留）。
-    // 注意：备份不带这一列（Parcel 序列化 serializeToBuffer 只含 bean 与
-    // 既有标量，frontProxyId 同理；备份改造另议，不在这里顺手做）。
+    // 备份：v2 起进序列化（与 frontProxyId 同批），v1 备份恢复后此列归零。
     var dnsServer: String = "",
     var uuid: String = "",
     var error: String? = null,
@@ -122,7 +121,7 @@ data class ProxyEntity(
     }
 
     override fun serializeToBuffer(output: ByteBufferOutput) {
-        output.writeInt(1)
+        output.writeInt(2)
 
         output.writeLong(id)
         output.writeLong(groupId)
@@ -143,6 +142,11 @@ data class ProxyEntity(
 
         // v1（同行批第 4 项）：字段追加末尾，旧版数据无此字段。
         output.writeLong(downloadSpeed)
+
+        // v2（-108 C2）：末尾追加前置指针与按节点 DNS。旧版读 v2 会错位，
+        // 属单向不兼容（2026-11-23 备份方针：新备份导不进旧版可接受）。
+        output.writeLong(frontProxyId)
+        output.writeString(dnsServer)
     }
 
     override fun deserializeFromBuffer(input: ByteBufferInput) {
@@ -164,6 +168,10 @@ data class ProxyEntity(
 
         // v1（同行批第 4 项）：version 0 的旧数据无此字段，读 0。
         downloadSpeed = if (version >= 1) input.readLong() else 0L
+
+        // v2（-108 C2）：与 serialize 末尾顺序一致；v1 及更旧数据无此二字段，补默认。
+        frontProxyId = if (version >= 2) input.readLong() else 0L
+        dnsServer = if (version >= 2) input.readString() else ""
     }
 
 

@@ -136,6 +136,7 @@
     <string name="route_profile_deleted">节点已删除</string>
     <string name="route_group_deleted">分组已删除</string>
     <string name="profile_deleted_rules_orphaned">已删除节点，%1$d 条规则的出口已失效</string>
+    <string name="profile_deleted_front_orphaned">Deleted node; the front proxy of %1$d node(s) is no longer valid</string>
     <string name="empty_route">Empty Route</string>
     <string name="empty_route_notice">Set some rules before saving</string>
     <string name="route_bypass_domain">Domain rule for %s</string>
@@ -151,6 +152,8 @@
     <string name="route_asset_no_update">No update</string>
     <string name="route_asset_service_map_group">Service map pack (%1$d)</string>
     <string name="route_asset_versions_differ">Versions differ</string>
+    <string name="route_asset_service_map_partial">Downloaded %1$d/%2$d · missing %3$d</string>
+    <string name="route_asset_skipped_custom">Skipped %1$d custom file(s)</string>
     <string name="route_not_asset">Not an asset file: expected .srs, but %s</string>
     <string name="route_update_all">Update Rule Sets</string>
     <string name="route_rollback">Rollback</string>

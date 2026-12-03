@@ -611,7 +611,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
         val version = content.optInt("version", 0)
-        if (version < 1 || version > 1) {
+        if (version < 1 || version > BackupContent.BACKUP_VERSION) {
             invalid()
             return
         }
@@ -632,7 +632,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
         val version = content.optInt("version", 0)
-        if (version < 1 || version > 1) {
+        if (version < 1 || version > BackupContent.BACKUP_VERSION) {
             invalid()
             return
         }
@@ -880,6 +880,18 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 引用不存在的分组/节点时，规则会静默失效或配出坏配置；改回 0（走主代理），
         // 规则本身保留。合并模式下本机已有的分组/节点也算有效。
         if (rules != null) {
+            // G6（-108）：family 为空白但非空（如 " "）的规则既不在自定义列表、
+            // 也不在服务地图，却照常进配置——恢复时统一归一化为 ""，消灭幽灵规则。
+            var blankFamilyCount = 0
+            for (rule in rules) {
+                if (rule.family.isBlank()) {
+                    if (rule.family.isNotEmpty()) blankFamilyCount++
+                    rule.family = ""
+                }
+            }
+            if (blankFamilyCount > 0) {
+                Logs.w("Backup import: $blankFamilyCount rule(s) with blank family normalized to empty")
+            }
             val validGroupIds = (groups?.map { it.id } ?: emptyList()) +
                 if (merge) RiftDatabase.groupDao.allGroups().map { it.id } else emptyList()
             val validProfileIds = (profiles?.map { it.id } ?: emptyList()) +

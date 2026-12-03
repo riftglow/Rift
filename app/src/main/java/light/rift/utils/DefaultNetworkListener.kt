@@ -58,7 +58,15 @@ object DefaultNetworkListener {
         }
 
         fun onGet(message: NetworkMessage.Get) {
-            check(listeners.isNotEmpty()) { "Getting network without any listeners is not supported" }
+            // 无监听器时不 check 抛错：check 会沿 channel 上抛杀死整个
+            // actor，此后所有 send 抛 ClosedSendChannelException 且无重建
+            // 路径。改走业务异常完成该次请求，只影响本次 get() 调用方。
+            if (listeners.isEmpty()) {
+                message.response.completeExceptionally(
+                    UnknownHostException("Getting network without any listeners is not supported")
+                )
+                return
+            }
             val currentNetwork = network
             if (currentNetwork == null) pendingRequests += message
             else message.response.complete(currentNetwork)
@@ -179,5 +187,13 @@ object DefaultNetworkListener {
         }
     }
 
-    private fun unregister() = RiftApp.connectivity.unregisterNetworkCallback(Callback)
+    private fun unregister() {
+        // register() 曾抛错走 fallback 时回调根本没注册上，unregister 会抛
+        // IllegalArgumentException 进 actor 杀死它；包住只记日志。
+        try {
+            RiftApp.connectivity.unregisterNetworkCallback(Callback)
+        } catch (e: Exception) {
+            Logs.w(e)
+        }
+    }
 }

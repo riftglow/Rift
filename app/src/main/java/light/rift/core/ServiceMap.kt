@@ -7,6 +7,10 @@ import light.rift.database.RuleEntity
 import light.rift.fmt.internal.ChainBean
 import light.rift.ktx.Logs
 import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.ui.AutoBackup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -98,10 +102,43 @@ object ServiceMap {
         return map
     }
 
+    // I1：同一分类快速连点会造出重复规则——整段操作由 targetMutex 串行
+    // 化（含 ensureRuleSet 的下载，同一文件的两次下载不再撞同一个 .tmp），
+    // familyRules 在锁内重读；多步写包进一次 runInTransaction。
+    private val targetMutex = Mutex()
+
     // 只增或改该分类的规则，永不重复；target 为 null 删掉该分类的全部规则。
     // 设目标前先保证 geosite-<id>.srs 在本地，下载失败就不建规则，返回 false。
+    // G4：整体包 try/catch，失败返回 false；本轮新建的规则删掉、改过的
+    // 规则恢复原值，不让半份规则落库（取消仍原样抛出，不吞 CancellationException）。
     suspend fun setFamilyTarget(categoryId: String, target: Long?): Boolean {
         val cat = category(categoryId) ?: return false
+        return targetMutex.withLock {
+            val created = ArrayList<RuleEntity>()
+            val updated = ArrayList<RuleEntity>()
+            try {
+                applyTargetLocked(cat, categoryId, target, created, updated)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Logs.e(e)
+                runCatching { if (created.isNotEmpty()) ProfileManager.deleteRules(created) }
+                for (old in updated) runCatching { ProfileManager.updateRule(old) }
+                false
+            }
+        }
+    }
+
+    // 锁内实做：先在锁内重读 familyRules 再算要建/改/删的规则，多步写
+    // 一次事务提交；提交成功后再发监听通知（新建沿用旧行为不发 onAdd）
+    // 与 AutoBackup.schedule。调用方须已持 targetMutex。
+    private suspend fun applyTargetLocked(
+        cat: Category,
+        categoryId: String,
+        target: Long?,
+        created: MutableList<RuleEntity>,
+        updated: MutableList<RuleEntity>,
+    ): Boolean {
         if (target != null && !ensureRuleSet(categoryId)) return false
         val dao = RiftDatabase.rulesDao
         val existing = try {
@@ -112,79 +149,79 @@ object ServiceMap {
         }
         if (target == null) {
             if (existing.isNotEmpty()) {
-                ProfileManager.deleteRules(existing)
+                RiftDatabase.instance.runInTransaction { dao.deleteRules(existing) }
+                ProfileManager.ruleIterator { existing.forEach { onRemoved(it.id) } }
+                AutoBackup.schedule()
             }
             return true
         }
         val domainRules = existing.filter { it.domains.isNotBlank() }
         val ipRules = existing.filter { it.ip.isNotBlank() }
-        val domainRule = domainRules.firstOrNull()
-        if (domainRule == null) {
-            ProfileManager.createRule(
+        val toUpdate = ArrayList<RuleEntity>()
+        val toDelete = ArrayList<RuleEntity>()
+        val existingDomainRule = domainRules.firstOrNull()
+        if (existingDomainRule == null) {
+            created.add(
                 RuleEntity(
                     name = cat.label,
                     domains = "geosite:$categoryId",
                     outbound = target,
                     enabled = true,
                     family = categoryId,
-                ),
-                post = false,
+                )
             )
         } else {
-            var changed = false
-            if (domainRule.outbound != target) {
-                domainRule.outbound = target
-                changed = true
-            }
             // 地图没有禁用入口：被（备份恢复等）禁掉的规则，地图上改目标后必须生效。
-            if (!domainRule.enabled) {
-                domainRule.enabled = true
-                changed = true
+            if (existingDomainRule.outbound != target || !existingDomainRule.enabled) {
+                updated.add(existingDomainRule.copy())
+                existingDomainRule.outbound = target
+                existingDomainRule.enabled = true
+                toUpdate.add(existingDomainRule)
             }
-            if (changed) ProfileManager.updateRule(domainRule)
         }
         // 同一分类的历史重复规则只留第一条，其余删掉（setFamilyTarget 永不重复）。
-        if (domainRules.size > 1) {
-            ProfileManager.deleteRules(domainRules.drop(1))
-        }
+        if (domainRules.size > 1) toDelete.addAll(domainRules.drop(1))
         if (categoryId == "telegram") {
             val ipText = TELEGRAM_IP_CIDRS.joinToString("\n")
-            val ipRule = ipRules.firstOrNull()
-            if (ipRule == null) {
-                ProfileManager.createRule(
+            val existingIpRule = ipRules.firstOrNull()
+            if (existingIpRule == null) {
+                created.add(
                     RuleEntity(
                         name = "${cat.label} IP",
                         ip = ipText,
                         outbound = target,
                         enabled = true,
                         family = categoryId,
-                    ),
-                    post = false,
+                    )
                 )
-            } else {
-                var changed = false
-                if (ipRule.outbound != target) {
-                    ipRule.outbound = target
-                    changed = true
-                }
-                if (!ipRule.enabled) {
-                    ipRule.enabled = true
-                    changed = true
-                }
-                if (ipRule.ip != ipText) {
-                    ipRule.ip = ipText
-                    changed = true
-                }
-                if (changed) ProfileManager.updateRule(ipRule)
+            } else if (existingIpRule.outbound != target || !existingIpRule.enabled ||
+                existingIpRule.ip != ipText
+            ) {
+                updated.add(existingIpRule.copy())
+                existingIpRule.outbound = target
+                existingIpRule.enabled = true
+                existingIpRule.ip = ipText
+                toUpdate.add(existingIpRule)
             }
-            if (ipRules.size > 1) {
-                ProfileManager.deleteRules(ipRules.drop(1))
-            }
+            if (ipRules.size > 1) toDelete.addAll(ipRules.drop(1))
         } else {
             // 非 telegram 分类不应有 IP 伴生规则，有就删掉（旧数据自愈）。
-            if (ipRules.isNotEmpty()) {
-                ProfileManager.deleteRules(ipRules)
+            toDelete.addAll(ipRules)
+        }
+        RiftDatabase.instance.runInTransaction {
+            for (rule in created) {
+                rule.userOrder = dao.nextOrder() ?: 1
+                rule.id = dao.createRule(rule)
             }
+            for (rule in toUpdate) dao.updateRule(rule)
+            if (toDelete.isNotEmpty()) dao.deleteRules(toDelete)
+        }
+        for (rule in toUpdate) ProfileManager.ruleIterator { onUpdated(rule) }
+        if (toDelete.isNotEmpty()) {
+            ProfileManager.ruleIterator { toDelete.forEach { onRemoved(it.id) } }
+        }
+        if (created.isNotEmpty() || toUpdate.isNotEmpty() || toDelete.isNotEmpty()) {
+            AutoBackup.schedule()
         }
         return true
     }
@@ -193,13 +230,15 @@ object ServiceMap {
         RuleSetAssets.srsFile("geosite-$categoryId.srs")
 
     // 设目标的前置：本地已有文件直接用；没有就从 rift-rules 下一个，
-    // 失败返回 false（调用方 Toast，不建规则）。
-    suspend fun ensureRuleSet(categoryId: String): Boolean {
+    // 失败返回 false（调用方 Toast，不建规则）。knownBranchSha 由批量
+    // 调用方（prefetch）一次取好传下来共用；下载后复核 file.isFile，
+    // 不只信 updateSrsFile 的返回值（I2）。
+    suspend fun ensureRuleSet(categoryId: String, knownBranchSha: String? = null): Boolean {
         val file = srsFile(categoryId)
         if (file.isFile) return true
         val versionFile = File(file.parentFile, "${file.nameWithoutExtension}.version.txt")
         return try {
-            RuleSetAssets.updateSrsFile(file, versionFile)
+            RuleSetAssets.updateSrsFile(file, versionFile, knownBranchSha)
             file.isFile
         } catch (e: Throwable) {
             Logs.w("ServiceMap: failed to download geosite-$categoryId.srs: ${e.message}")
@@ -216,9 +255,14 @@ object ServiceMap {
         if (!prefetching.compareAndSet(false, true)) return
         runOnDefaultDispatcher {
             try {
+                // G9：一次 prefetch 只取一次 branch sha，21 个分类共用，
+                // 不再每文件各调一次 GitHub API。
+                val branchSha = RuleSetAssets.branchHeadSha(
+                    RuleSetAssets.RIFT_RULES_REPO, RuleSetAssets.RIFT_RULES_BRANCH
+                )
                 for (cat in CATEGORIES) {
                     if (!srsFile(cat.id).isFile) {
-                        runCatching { ensureRuleSet(cat.id) }
+                        runCatching { ensureRuleSet(cat.id, branchSha) }
                             .onFailure { Logs.w("ServiceMap prefetch: ${cat.id} failed: ${it.message}") }
                     }
                 }

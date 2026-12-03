@@ -34,7 +34,7 @@ class SubscriptionBean : Serializable() {
     var subscriptionUserinfo: String = ""
 
     override fun serializeToBuffer(output: ByteBufferOutput) {
-        output.writeInt(1)
+        output.writeInt(2)
 
         output.writeInt(type!!)
 
@@ -49,6 +49,17 @@ class SubscriptionBean : Serializable() {
         output.writeInt(lastUpdated!!)
 
         output.writeString(subscriptionUserinfo)
+
+        // v2（-108 G29）：末尾追加此前漏写的六个字段。v1 数据无此段，读侧按版本分流。
+        output.writeString(token)
+        output.writeLong(bytesUsed)
+        output.writeLong(bytesRemaining)
+        output.writeString(username)
+        output.writeInt(expiryDate)
+        output.writeInt(protocols.size)
+        for (protocol in protocols) {
+            output.writeString(protocol)
+        }
     }
 
     fun serializeForShare(output: ByteBufferOutput) {
@@ -77,6 +88,28 @@ class SubscriptionBean : Serializable() {
         autoUpdateDelay = input.readInt()
         lastUpdated = input.readInt()
         subscriptionUserinfo = input.readString()
+
+        // v2（-108 G29）：与 serialize 末尾顺序一致；v1 数据无此段，补默认。
+        if (version >= 2) {
+            token = input.readString()
+            bytesUsed = input.readLong()
+            bytesRemaining = input.readLong()
+            username = input.readString()
+            expiryDate = input.readInt()
+            val protocolCount = input.readInt()
+            val protocolList = ArrayList<String>()
+            for (i in 0 until protocolCount) {
+                protocolList.add(input.readString())
+            }
+            protocols = protocolList
+        } else {
+            token = ""
+            bytesUsed = 0L
+            bytesRemaining = 0L
+            username = ""
+            expiryDate = 0
+            protocols = ArrayList()
+        }
     }
 
     fun deserializeFromShare(input: ByteBufferInput) {

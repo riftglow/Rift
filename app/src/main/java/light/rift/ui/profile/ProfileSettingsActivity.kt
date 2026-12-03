@@ -524,8 +524,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
             fun setFront(frontId: Long) {
                 runOnDefaultDispatcher {
+                    // I8：列级写，只改 frontProxyId 一列，不再整实体
+                    // updateProfile——整实体写回会把编辑页打开时加载的旧
+                    // ping/status/error/dnsServer 盖回库里（与 DNS 对话框
+                    // 的 updateDnsServer 同路子）。内存同步保留。
                     entity.frontProxyId = frontId
-                    ProfileManager.updateProfile(entity)
+                    RiftDatabase.proxyDao.updateFrontProxy(entity.id, frontId)
                     runOnMainDispatcher {
                         activity.finish()
                     }

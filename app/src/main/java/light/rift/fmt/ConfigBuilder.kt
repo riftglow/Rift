@@ -1,6 +1,6 @@
 package light.rift.fmt
 
-import android.widget.Toast
+import java.io.File
 import light.rift.*
 import light.rift.bg.VpnService
 import light.rift.database.DataStore
@@ -155,30 +155,42 @@ fun buildConfig(
     // 链出口, 分组落地]，与鸿蒙 buildProfileGraph 一致）。前置不存在 /
     // 自指 / 互指时直接抛错，不下发缺了前置的坏配置；前置自身是链式时，
     // 链内成环仍按 resolveChainInternal 的老规矩跳过记日志。
-    fun ProxyEntity.expandNodeFront(list: MutableList<ProxyEntity>) {
-        val visited = HashSet<Long>()
-        visited.add(id)
+    fun ProxyEntity.expandNodeFront(
+        list: MutableList<ProxyEntity>,
+        visited: MutableSet<Long>,
+        insertAt: Int = list.size,
+        expanded: MutableSet<Long>? = null
+    ) {
+        // 环检测只看当前前置链（路径栈，与 resolveChainInternal 同语义）：
+        // 菱形复用合法——两名链成员共用同一前置、前置与分组 landing/front
+        // 重叠、前置链成员与本链成员重叠时，重复节点照常再插一份（位置不同
+        // tag 不同，链尾由 globalOutbounds 去重，属良性冗余）；只有在当前
+        // 前置链内走回已在路径上的节点才是真环。visited 只记已放置的 id，
+        // 不再用于判环/判重（-108 初版用全局 visited 判环，合法复用也会抛
+        // 错、整服务起不来）。insertAt 指明前置成员插到哪里（默认链尾，
+        // 链成员调用时传“该成员之后”，detour 链上该成员的下一跳正是其前置）。
+        val path = HashSet<Long>()
+        path.add(id)
         var current = this
+        var at = insertAt
         while (true) {
+            expanded?.add(current.id)
             val frontId = current.frontProxyId
             if (frontId == 0L) return
             if (frontId == current.id) {
                 throw IllegalStateException("节点 ${current.displayName()} 的前置代理指向自身")
             }
-            if (!visited.add(frontId)) {
+            if (frontId in path) {
                 throw IllegalStateException("节点 ${displayName()} 的前置代理形成环路")
             }
             val front = RiftDatabase.proxyDao.getById(frontId)
                 ?: throw IllegalStateException("节点 ${current.displayName()} 的前置代理不存在")
             val members = front.resolveChainInternal()
-            // 前置本身刚记进 visited（叶子前置时 members 就是 [front]），
-            // 只查除它之外的成员是否与头节点 / 更前一跳重复。
-            val dup = members.firstOrNull { it.id != frontId && it.id in visited }
-            if (dup != null) {
-                throw IllegalStateException("节点 ${current.displayName()} 的前置代理与已有节点 ${dup.displayName()} 重复")
-            }
-            list.addAll(members)
+            list.addAll(at, members)
+            at += members.size
+            visited.add(frontId)
             visited.addAll(members.map { it.id })
+            path.add(frontId)
             current = front
         }
     }
@@ -199,7 +211,32 @@ fun buildConfig(
         val frontProxy = thisGroup?.frontProxy?.let { RiftDatabase.proxyDao.getById(it) }
         val landingProxy = thisGroup?.landingProxy?.let { RiftDatabase.proxyDao.getById(it) }
         val list = resolveChainInternal()
-        expandNodeFront(list)
+        // G16：visited 初始即含头节点、本链全部成员与分组 landing/front
+        // 的 id，只作已放置记录；前置链与其中任一 id 重叠是合法的菱形
+        // 复用（再插一份，见 expandNodeFront），不再判环/判重。
+        val visited = HashSet<Long>().apply {
+            add(id)
+            addAll(list.map { it.id })
+            frontProxy?.let { add(it.id) }
+            landingProxy?.let { add(it.id) }
+        }
+        // I5：链式成员各自的前置也要展开，不再静默忽略。逐个成员在其
+        // 后面紧接着插入前置成员，与头节点共用同一套 visited 环/重复
+        // 检测；新插入的前置成员随后也会被轮到，展开它们自己的前置。
+        val expanded = HashSet<Long>()
+        var index = 0
+        while (index < list.size) {
+            val member = list[index]
+            if (member.id !in expanded) {
+                member.expandNodeFront(list, visited, insertAt = index + 1, expanded = expanded)
+            }
+            index++
+        }
+        // 头节点本身是链式时它不在 list 里，它的前置仍按老规矩追加到链尾；
+        // 单节点时头节点已在上面轮到，不再重复展开。
+        if (id !in expanded) {
+            expandNodeFront(list, visited, expanded = expanded)
+        }
         if (frontProxy != null) {
             list.add(frontProxy)
         }
@@ -451,7 +488,12 @@ fun buildConfig(
                     }
                 }
             }
-            val raw = if (trimmed.startsWith("udp://", ignoreCase = true)) trimmed.removePrefix("udp://") else trimmed
+            // I10：后端容忍 udp/tcp scheme 上的 path（取 path 前部分）。
+            // 对话框的校验器已拒 path，但旧存值与无校验的全局 DNS 字段仍
+            // 可能带 path 进来（如 udp://8.8.8.8:53/x，端口段 "53/x"
+            // 原先解析失败即抛错），这里先把 path 截掉再解析 host/port。
+            val raw = (if (trimmed.startsWith("udp://", ignoreCase = true)) trimmed.removePrefix("udp://") else trimmed)
+                .substringBefore("/")
             val host: String
             val port: Int
             if (raw.startsWith("[") && raw.contains("]")) {
@@ -465,6 +507,11 @@ fun buildConfig(
                 host = raw.substringBefore(":")
                 port = raw.substringAfter(":").toIntOrNull()?.takeIf { it in 1..65535 }
                     ?: throw Exception("Invalid DNS server port in address: $address (tag=$tag)")
+            } else if (raw.isIpAddress()) {
+                // C5：裸 IPv6（如 2606:4700:4700::1111）含多个冒号，
+                // host 即全串、端口默认 53。
+                host = raw
+                port = 53
             } else if (raw.contains(":")) {
                 throw Exception("Invalid DNS server address: $address (tag=$tag)")
             } else {
@@ -926,16 +973,36 @@ fun buildConfig(
 
         // apply user rules (service-map family rules last, see orderedRules)
         for (rule in orderedRules) {
+            // C1：规则引用的 rule_set 对应 .srs 文件不存在时，整条规则跳过
+            // 并记日志，DNS 镜像规则随之不建；否则核心启动即报
+            // rule-set not found、整服务起不来。只以磁盘文件存在性为准；
+            // 引用不存在 tag 的规则响亮失败这一刻意设计本身不动。
+            val missingRuleSets = buildList {
+                if (rule.domains.isNotBlank()) addAll(rule.domains.listByLineOrComma())
+                if (rule.ip.isNotBlank()) addAll(rule.ip.listByLineOrComma())
+            }.filter {
+                it.startsWith("geosite:") ||
+                    (it.startsWith("geoip:") && it != "geoip:private")
+            }.map { ruleSetTag(it) }.distinct()
+                .filter { it.substringAfter("-", "").isBlank() || !File(ruleSetPath(it)).isFile }
+            if (missingRuleSets.isNotEmpty()) {
+                Logs.w(
+                    "Skipping rule '${rule.displayName()}': missing rule-set(s) " +
+                        missingRuleSets.joinToString() +
+                        "; update them from the routing-assets page"
+                )
+                continue
+            }
             if (rule.packages.isNotEmpty()) {
                 PackageCache.awaitLoadSync()
             }
             val uidList = rule.packages.map {
                 if (!isVPN) {
-                    Toast.makeText(
-                        RiftApp.application,
-                        RiftApp.application.getString(R.string.route_need_vpn, rule.displayName()),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Logs.w(
+                        RiftApp.application.getString(
+                            R.string.route_need_vpn, rule.displayName()
+                        )
+                    )
                 }
                 PackageCache[it]?.takeIf { uid -> uid >= 1000 }
             }.toHashSet().filterNotNull()
@@ -1063,11 +1130,10 @@ fun buildConfig(
 
             if (!ruleObj.checkEmpty()) {
                 if (ruleObj.outbound.isNullOrBlank()) {
-                    Toast.makeText(
-                        RiftApp.application,
-                        "Warning: " + rule.displayName() + ": A non-existent outbound was specified.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Logs.w(
+                        "Warning: " + rule.displayName() +
+                            ": A non-existent outbound was specified."
+                    )
                 } else {
                     // block 改用新的写法
                     if (ruleObj.outbound == TAG_BLOCK) {
@@ -1139,30 +1205,38 @@ fun buildConfig(
             detour = TAG_DIRECT
         })
 
-        directDNS.firstOrNull().let {
-            dns?.servers?.add(
-                buildDnsServer(
-                    address = it ?: throw Exception("No direct DNS, check your settings!"),
-                    tag = "dns-direct",
-                    detour = TAG_DIRECT,
-                    domainResolver = "dns-local",
-                    domainStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-direct"))
-                )
-            )
+        // C5：直连 DNS 被清空时不再抛错起挂服务，落回内置默认
+        // （与 DataStore.directDns 默认值一致），并记日志。
+        val directAddress = directDNS.firstOrNull() ?: run {
+            Logs.w("No direct DNS configured, falling back to default")
+            "https://223.5.5.5/dns-query"
         }
+        dns?.servers?.add(
+            buildDnsServer(
+                address = directAddress,
+                tag = "dns-direct",
+                detour = TAG_DIRECT,
+                domainResolver = "dns-local",
+                domainStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-direct"))
+            )
+        )
 
-        remoteDns.firstOrNull().let {
-            // Always use direct DNS for urlTest
-            if (!forTest) dns?.servers?.add(
-                buildDnsServer(
-                    address = it ?: throw Exception("No remote DNS, check your settings!"),
-                    tag = "dns-remote",
-                    detour = TAG_PROXY,
-                    domainResolver = "dns-direct",
-                    domainStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-remote"), isProxied = true)
-                )
-            )
+        // C5：远程 DNS 被清空时同直连 DNS，落回内置默认（与
+        // DataStore.remoteDns 默认值一致），不抛错起挂服务。
+        val remoteAddress = remoteDns.firstOrNull() ?: run {
+            Logs.w("No remote DNS configured, falling back to default")
+            "https://dns.google/dns-query"
         }
+        // Always use direct DNS for urlTest
+        if (!forTest) dns?.servers?.add(
+            buildDnsServer(
+                address = remoteAddress,
+                tag = "dns-remote",
+                detour = TAG_PROXY,
+                domainResolver = "dns-direct",
+                domainStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-remote"), isProxied = true)
+            )
+        )
 
         // 按节点设 DNS 的服务器条目（见上面 nodeDnsServers）：未被任何
         // 出站引用的条目是惰性的，只占一个 tag，不影响 DNS 规则与 final。

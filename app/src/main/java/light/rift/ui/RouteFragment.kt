@@ -300,7 +300,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         fun move(from: Int, to: Int) {
             val first = ruleList[from - 2]
             var previousOrder = first.userOrder
-            val (step, range) = if (from < to) Pair(1, from - 2 until to - 2) else Pair(-1, to downTo from - 2)
+            val (step, range) = if (from < to) Pair(1, from - 2 until to - 2) else Pair(-1, from - 2 downTo to - 1)
             for (i in range) {
                 val next = ruleList[i + step]
                 val order = next.userOrder

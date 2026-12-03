@@ -2615,7 +2615,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 val first = getItemAt(from)
                 var previousOrder = first.userOrder
                 val (step, range) = if (from < to) Pair(1, from until to) else Pair(
-                    -1, to + 1 downTo from
+                    -1, from downTo to + 1
                 )
                 for (i in range) {
                     val next = getItemAt(i + step)

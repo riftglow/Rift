@@ -19,7 +19,9 @@ import android.text.style.ForegroundColorSpan
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
@@ -106,6 +108,7 @@ import light.rift.ui.profile.VMessSettingsActivity
 import light.rift.widget.QRCodeDialog
 import light.rift.widget.SparklineView
 import light.rift.widget.UndoSnackbarManager
+import kotlin.math.abs
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2056,6 +2059,61 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
+        // -111：竖滑优先 + 顶端下拉展开状态卡（见 list-stutter 诊断 §5 A/B）。
+        // 分组页是原生 ViewPager2 + 原生竖直 RecyclerView，零自定义拦截：
+        // 横滑接管阈值只有系统 touch slop（约 8dp），300px 下拉偏 5° 就漂移
+        // 26px，手指稍斜就被抢走切组；顶部 offset 0 时竖滑连抢手势的资格
+        // 都没有。做法：ACTION_MOVE 里一旦 |dy| > touchSlop 且 |dy| > |dx|，
+        // 就 requestDisallowInterceptTouchEvent(true)，本次手势内 ViewPager2
+        // 不再拦截；offset 0 且下拉时直接展开状态卡——顶端下拉不产生任何
+        // 滚动事件，卡片只能靠这条路回来。横滑起手 |dx| 先占优时不抢，
+        // 正常横滑切组不受影响。返回 false，绝不劫持点击/长按/拖拽。
+        private val verticalScrollTouchListener = object : RecyclerView.OnItemTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var touchSlop = 0
+            private var gestureLocked = false
+            private var pullDownExpanded = false
+
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        downY = e.y
+                        touchSlop = ViewConfiguration.get(rv.context).scaledTouchSlop
+                        gestureLocked = false
+                        pullDownExpanded = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (gestureLocked) return false
+                        val dx = e.x - downX
+                        val dy = e.y - downY
+                        if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                            // 竖直占优：锁住本次手势，ViewPager2 不再拦截。
+                            gestureLocked = true
+                            rv.parent.requestDisallowInterceptTouchEvent(true)
+                            // B：顶端下拉 → 展开状态卡。offset 0 时下拉不产生
+                            // 滚动事件（collapseScrollListener 收不到 onScrolled），
+                            // 这是卡片唯一的下拉恢复入口；onListScrolled 本身是
+                            // latch，未折叠时调用即 no-op。
+                            if (dy > 0 && !rv.canScrollVertically(-1) && !pullDownExpanded) {
+                                pullDownExpanded = true
+                                (parentFragment as? ConfigurationFragment)?.onListScrolled(false)
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        gestureLocked = false
+                        rv.parent.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {}
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        }
+
         // 批三第 4 项：订阅卡（分组有订阅且非选择模式时显示）。
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionName: TextView
@@ -2280,6 +2338,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 列表已是最终形态。remove 再 add 防 onViewCreated 重跑时重复挂。
             configurationListView.removeOnScrollListener(collapseScrollListener)
             configurationListView.addOnScrollListener(collapseScrollListener)
+
+            // -111：竖滑优先 + 顶端下拉展开状态卡（见 verticalScrollTouchListener）。
+            // 同样 remove 再 add，onViewCreated 重跑时不重复挂。
+            configurationListView.removeOnItemTouchListener(verticalScrollTouchListener)
+            configurationListView.addOnItemTouchListener(verticalScrollTouchListener)
 
         }
 

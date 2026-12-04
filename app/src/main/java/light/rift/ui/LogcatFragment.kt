@@ -188,17 +188,53 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         when (item.itemId) {
             R.id.action_clear_logcat -> {
                 runOnDefaultDispatcher {
+                    // rift.log 是自家文件：Go 侧 Truncate() 截自己文件，肯定有效。
+                    // logcat -c 清的是系统日志缓冲：以前只 exec 不看退出码，
+                    // 失败也静默当成清掉了。-110：接上退出码，失败时明说。
+                    // 注意：普通应用没有 READ_LOGS 系统权限（signature 级），
+                    // logcat -c 在真机上很可能被拒绝（退出码非 0）——本页显示
+                    // 的是 rift.log，rift.log 已清、页面照常清空，这里只提示
+                    // 系统日志那路没清掉；-c 到底能不能清，需真机确认。
                     try {
                         Libcore.riftLogClear()
-                        Runtime.getRuntime().exec("/system/bin/logcat -c")
                     } catch (e: Exception) {
                         onMainDispatcher {
                             snackbar(e.readableMessage).show()
                         }
                         return@runOnDefaultDispatcher
                     }
+                    var logcatClearError: String? = null
+                    try {
+                        val proc = ProcessBuilder("/system/bin/logcat", "-c")
+                            .redirectErrorStream(true)
+                            .start()
+                        // -c 成功时无输出、失败时一两行错误；排空管道到 EOF 再等退出，
+                        // 避免 waitFor 堵在满管道上。
+                        val drain = ByteArray(1024)
+                        while (true) {
+                            val n = try {
+                                proc.inputStream.read(drain)
+                            } catch (_: Exception) {
+                                -1
+                            }
+                            if (n <= 0) break
+                        }
+                        val exitCode = try {
+                            proc.waitFor()
+                        } catch (_: Exception) {
+                            -1
+                        }
+                        if (exitCode != 0) {
+                            logcatClearError = getString(R.string.logcat_clear_failed, exitCode)
+                        }
+                    } catch (e: Exception) {
+                        logcatClearError = e.readableMessage
+                    }
                     onMainDispatcher {
                         binding.textview.text = ""
+                        if (logcatClearError != null && isAdded) {
+                            snackbar(logcatClearError).show()
+                        }
                     }
                 }
 

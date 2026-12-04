@@ -378,6 +378,7 @@
     <string name="ssh_private_key">私钥</string>
     <string name="ssh_public_key">公钥</string>
     <string name="clear_logcat">清空日志</string>
+    <string name="logcat_clear_failed">系统日志清除失败（logcat -c 退出码 %1$d）</string>
     <string name="menu_log">日志</string>
     <string name="menu_tools">工具</string>
     <string name="wireguard_local_address">本地地址</string>

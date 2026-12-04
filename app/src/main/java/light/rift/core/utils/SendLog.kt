@@ -15,11 +15,19 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 object SendLog {
     // 脱敏提示：导出的日志已自动隐藏敏感信息，应用内查看的原始日志不动。
     private const val REDACT_NOTICE = "注：本日志已自动隐藏 IP、节点地址、UUID、订阅链接等敏感信息。\n"
+
+    // -110：logcat 有界读的上限。logd 侧 `-d -t 5000` 先取末尾 5000 行，
+    // 这里再按字节封顶 1MB，双保险；5000 行典型约 0.5–1MB，正常导出不受影响。
+    private const val MAX_LOGCAT_BYTES = 1024 * 1024L
+    private const val LOGCAT_TAIL_LINES = 5000
+    private const val READ_BUF_SIZE = 8 * 1024
+    private const val STAGE_BUF_SIZE = 64 * 1024
 
     private val uuidRegex =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -115,6 +123,99 @@ object SendLog {
         }
     }
 
+    // logcat 有界读的结果：读了多少字节、是不是被封顶截断、读失败的原因。
+    // 读失败只记原因不停写（已读到的行照常写出，调用方再补一行错误）；
+    // out 写失败不进这里，直接抛给调用方按 copy 失败处理。
+    internal data class BoundedLogcatResult(
+        val bytesRead: Long,
+        val truncated: Boolean,
+        val readError: String?
+    )
+
+    // 有界尾读 + 按行脱敏 + 流式写出 logcat 段。
+    // -110：logd 缓冲白天能攒到几百 MB（本次导出 Toast：待分配 927416968
+    // 字节，堆上限 512MB），无上限 readBytes() + 整串 toString + 整串正则
+    // 直接 OOM。改法：`logcat -d -t 5000` 在 logd 侧先取末尾 5000 行，
+    // 这里再按字节封顶 [maxBytes]，超了停读并在段内留一行截断记录；
+    // 脱敏按行做（各模式本来就是行内匹配，-78 注释已写明，按行切不丢掩盖），
+    // 攒满 64KB 才往 out 写一次（-77：别一次写大块到 SAF 流）；
+    // logcat 段堆里最多一行（≤1MB 封顶）+ 一个 64KB stage；rift.log 段仍一次
+    // 性持有 1MB（约 4–6MB 瞬时，见 getRiftLog + joinToString），远低于堆上限。
+    // 不碰 Logs（JVM 单测可跑，见 SendLogBoundedLogcatTest）。
+    internal fun writeBoundedLogcat(
+        input: InputStream,
+        out: OutputStream,
+        maxBytes: Long = MAX_LOGCAT_BYTES
+    ): BoundedLogcatResult {
+        var bytesRead = 0L
+        var hitCap = false
+        var readError: String? = null
+        val stage = ByteArrayOutputStream()
+        val line = ByteArrayOutputStream()
+        val buf = ByteArray(READ_BUF_SIZE)
+
+        fun flushStage() {
+            if (stage.size() > 0) {
+                writeChunked(out, stage.toByteArray())
+                stage.reset()
+            }
+        }
+
+        fun emitLine(lineBytes: ByteArray) {
+            stage.write(redactLog(lineBytes.toString(Charsets.UTF_8)).toByteArray())
+            stage.write('\n'.code)
+            if (stage.size() >= STAGE_BUF_SIZE) flushStage()
+        }
+
+        while (!hitCap) {
+            val remaining = maxBytes - bytesRead
+            if (remaining <= 0) {
+                hitCap = true
+                break
+            }
+            // 只读不抛：读失败记 readError 后停读，已读到的行照常写出。
+            val n = try {
+                input.read(buf, 0, minOf(READ_BUF_SIZE.toLong(), remaining).toInt())
+            } catch (e: IOException) {
+                readError = "${e.javaClass.simpleName}: ${e.message}"
+                break
+            }
+            if (n <= 0) break
+            bytesRead += n
+            var start = 0
+            for (i in 0 until n) {
+                if (buf[i] == '\n'.code.toByte()) {
+                    line.write(buf, start, i - start)
+                    emitLine(line.toByteArray())
+                    line.reset()
+                    start = i + 1
+                }
+            }
+            if (start < n) line.write(buf, start, n - start)
+        }
+        // 残行（末尾无换行的最后一行）也写出。
+        if (line.size() > 0) {
+            emitLine(line.toByteArray())
+            line.reset()
+        }
+        // 正好读满不算截断：探一字节，有数据才算真截断。
+        // 仅适用于 -d 有限转储（输入迟早到 EOF）；别复用到流式源上。
+        val truncated = if (hitCap) {
+            try {
+                input.read() >= 0
+            } catch (_: IOException) {
+                false
+            }
+        } else {
+            false
+        }
+        if (truncated) {
+            stage.write("[logcat truncated at $maxBytes bytes]\n".toByteArray())
+        }
+        flushStage()
+        return BoundedLogcatResult(bytesRead, truncated, readError)
+    }
+
     // Write the same full log that sendLog shares: report header + logcat + rift.log.
     // Used by both the share path and the local-export path so they never diverge.
     // 出口脱敏（0.2.29 -13）：分享与本地导出都走这里；报告头里含设置转储
@@ -123,31 +224,43 @@ object SendLog {
     // 返回 rift.log 段的结果（"rift.log: N bytes" 或 "rift.log: …失败原因"），
     // 调用方据此告诉用户核心日志到底有没有导出来。
     fun writeFullLog(out: OutputStream): String {
-        // -78：导出先在内存里拼完整，再一次性拷到输出流。
-        // 之前五次截断（-53/-65、-74 19:39、-76 00:57、-77 07:29/07:32）
-        // 有个共同点：文件停在 logcat 之后、rift.log 段之前，一个字节都
-        // 没进去，尾行也没有。-74 的尾行、-75 的 never-throws、-77 的
-        // 分块写都只兜得住“抛异常”的失败；一旦 rift.log 那步卡住（正则
-        // 在某段上失控、输出流在写大段时断掉），函数根本走不到写尾行的
-        // 地方，文件就静默地缺段、界面也不报错。
-        // 改法：① 整份导出先拼进内存 buffer，尾行一定写进 buffer 再拷，
-        // 拼的过程中任何失败都变成状态行写进文件；② rift.log 按行脱敏，
-        // 正则失控最多只卡在一行上；③ 最后把 buffer 分块拷到 out，拷
-        // 失败单独报状态——输出流的问题再也不会伪装成缺段。
+        // -110：流式写出，不再拼整份 ByteArrayOutputStream。-78 的内存拼装
+        // 在 logcat 几百 MB 时直接 OOM（堆上限 512MB，本次导出 Toast 已证实
+        // 待分配 927416968 字节）：logcat -d 无上限 readBytes() + 整串
+        // toString + 整串正则，约 460MB 文本在堆里翻倍。改法：① logcat
+        // 用 `-d -t 5000`（logd 侧只取末尾 5000 行）再加流式 1MB 字节封顶，
+        // 双保险；② 头、logcat、rift.log 各段直接往 out 写（64KB 分块、
+        // 定期 flush，-77 教训），logcat 段堆里最多一行（≤1MB 封顶）+ 一个
+        // 64KB stage；rift.log 段仍一次性持有 1MB（约 4–6MB 瞬时，见
+        // getRiftLog + joinToString），远低于堆上限；③ -78 的
+        // 保证不变：每种结果都在文件尾留一行状态，失败返回给调用方明说，
+        // 分享路径失败时不分享（成功正则 `rift\.log: \d+ bytes` 不动）。
         var riftStatus = "rift.log: missing (unknown)"
-        val buf = ByteArrayOutputStream()
+        // 写 out 中途断了（SAF 断流等）才置位；内容段自身的失败（logcat
+        // 读不到、rift.log 读空/脱敏失败）仍走各自的状态行，不进这里。
+        var copyFailure: String? = null
         try {
-            buf.write(REDACT_NOTICE.toByteArray())
-            buf.write(redactLog(CrashHandler.buildReportHeader()).toByteArray())
-            buf.write("Logcat: \n\n".toByteArray())
-            try {
-                val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d"))
+            writeChunked(out, REDACT_NOTICE.toByteArray())
+            writeChunked(out, redactLog(CrashHandler.buildReportHeader()).toByteArray())
+            writeChunked(out, "Logcat: \n\n".toByteArray())
+            writeChunked(out, "注：以下仅为 logcat 末尾 5000 行，更早的行由系统丢弃。\n".toByteArray())
+            // logcat 段：exec 失败单独记一行；读失败由 writeBoundedLogcat
+            // 以 readError 返回、同样记一行；out 写失败直接抛到外层。
+            val proc = try {
+                Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", LOGCAT_TAIL_LINES.toString()))
+            } catch (e: IOException) {
+                Logs.w(e)
+                writeChunked(out, redactLog("Export logcat error: " + CrashHandler.formatThrowable(e)).toByteArray())
+                null
+            }
+            if (proc != null) {
                 try {
-                    proc.inputStream.use {
-                        val logcatBytes =
-                            redactLog(it.readBytes().toString(Charsets.UTF_8)).toByteArray()
-                        Logs.d("SendLog: writing logcat ${logcatBytes.size} bytes")
-                        buf.write(logcatBytes)
+                    proc.inputStream.use { stream ->
+                        val result = writeBoundedLogcat(stream, out)
+                        Logs.d("SendLog: writing logcat ${result.bytesRead} bytes (truncated=${result.truncated})")
+                        if (result.readError != null) {
+                            writeChunked(out, redactLog("Export logcat error: ${result.readError}").toByteArray())
+                        }
                     }
                 } finally {
                     try {
@@ -156,12 +269,9 @@ object SendLog {
                     }
                     proc.destroy()
                 }
-                buf.write("\n".toByteArray())
-            } catch (e: IOException) {
-                Logs.w(e)
-                buf.write(redactLog("Export logcat error: " + CrashHandler.formatThrowable(e)).toByteArray())
+                writeChunked(out, "\n".toByteArray())
             }
-            buf.write("\n".toByteArray())
+            writeChunked(out, "\n".toByteArray())
             // rift.log 段：每种结果都在文件尾留一行状态（-74），写失败要返回给
             // 调用方在界面上明说，不能只在文件里赌一把。
             try {
@@ -190,35 +300,40 @@ object SendLog {
                     if (riftText != null) {
                         val riftOutBytes = riftText.toByteArray()
                         Logs.d("SendLog: writing rift.log ${riftBytes.size} raw bytes as ${riftOutBytes.size} redacted bytes")
-                        buf.write(riftOutBytes)
+                        writeChunked(out, riftOutBytes)
                         riftStatus = "rift.log: ${riftBytes.size} bytes"
                     }
                 }
             } catch (t: Throwable) {
+                // 唯一能到这里的 IOException 是上面 writeChunked 写 out 失败：
+                // 那是 copy 失败，不是 rift.log 的错，重新抛给外层按 copy 处理。
+                if (t is IOException) throw t
                 Logs.w(t)
                 riftStatus = "rift.log: write failed (${t.javaClass.simpleName}: ${t.message})"
             }
         } catch (t: Throwable) {
-            // 拼 buffer 时抛了：状态照常进文件、界面上明说，不再无声无息。
+            // 到这里的 IOException 只能是 out 写失败（其他 IO 源各有自己的
+            // catch / 返回值）；内容拼装失败（报告头抛错等）不是写失败，
+            // 按旧语义记 export failed。
             Logs.w(t)
-            riftStatus = "export failed: ${t.javaClass.simpleName}: ${t.message}"
+            if (t is IOException) {
+                copyFailure = "export copy failed (${t.javaClass.simpleName}: ${t.message})"
+            } else {
+                riftStatus = "export failed: ${t.javaClass.simpleName}: ${t.message}"
+            }
         }
-        // 尾行：一定写进 buffer（哪怕上面哪步失败了），缺段一眼就能看见。
-        try {
-            buf.write(redactLog("[${riftStatus}]\n").toByteArray())
-            buf.flush()
-        } catch (_: Throwable) {
-        }
-        // 最后一步才碰输出流：把拼好的内容分块拷过去；输出流在这里断，
-        // 状态照常返回给调用方报出来，不再伪装成缺段。
+        // 尾行：一定尽力写进文件（哪怕上面哪步失败了），缺段一眼就能看见。
+        // out 已断时这里也会失败——那就按旧语义报 copy 失败，状态照常
+        // 返回给调用方，不再伪装成缺段。
+        val finalStatus = if (copyFailure != null) "$copyFailure; $riftStatus" else riftStatus
         return try {
-            Logs.d("SendLog: copying ${buf.size()} bytes to output")
-            writeChunked(out, buf.toByteArray())
+            writeChunked(out, redactLog("[${finalStatus}]\n").toByteArray())
             out.flush()
-            riftStatus
+            finalStatus
         } catch (t: Throwable) {
             Logs.w(t)
-            "export copy failed (${t.javaClass.simpleName}: ${t.message}); $riftStatus"
+            // out 中途已断时，报第一次断流的异常（copyFailure），而不是尾行这次的。
+            if (copyFailure != null) finalStatus else "export copy failed (${t.javaClass.simpleName}: ${t.message}); $riftStatus"
         }
     }
 

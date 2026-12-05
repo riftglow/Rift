@@ -10,12 +10,20 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import light.rift.Key
 import light.rift.R
 import light.rift.core.utils.Socks5Tunnel
 import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.databinding.LayoutNetworkBinding
+import light.rift.fmt.TAG_BYPASS
+import light.rift.fmt.TAG_DIRECT
+import light.rift.fmt.TAG_PROXY
 import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
@@ -24,8 +32,20 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import org.json.JSONObject
 
 class NetworkFragment : NamedFragment(R.layout.layout_network) {
+
+    companion object {
+        // A12：NAT 检测服务器与 StunActivity 默认值、sing-box 默认一致。
+        private const val STUN_NAT_SERVER = "stun.voipgate.com:3478"
+        private const val STUN_NAT_HOST = "stun.voipgate.com"
+        private const val STUN_NAT_PORT = 3478
+        // 每路超时：NAT 检测要跑多次 STUN 交换（RFC 5780），比 probeAll
+        // 单路 4 秒宽松；routeMatch 内部解析最多 8 秒，12 秒兜底。
+        private const val STUN_NAT_TIMEOUT_MS = 15_000L
+        private const val STUN_ROUTE_TIMEOUT_MS = 12_000L
+    }
 
     override fun name0() = app.getString(R.string.tools_network)
 
@@ -44,6 +64,11 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
         binding.webrtcLeakTest.setOnClickListener {
             doWebrtcLeakCheck(binding)
+        }
+        // A12（-116）：网络质量诊断入口，启动 A7 的 NetworkQualityActivity。
+        // 只写启动 Intent，Activity 本身由 A7 交付。
+        binding.networkQualityEntry.setOnClickListener {
+            startActivity(Intent(requireContext(), NetworkQualityActivity::class.java))
         }
         binding.urlCheckTest.setOnClickListener {
             doUrlCheck(binding)
@@ -285,9 +310,12 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             scrollCardBottomIntoView(binding.webrtcLeakTest)
             return
         }
+        // A12：MainActivity 引用在主线程取好再进后台协程，
+        // 后台里调 requireActivity 可能在 detach 时抛错。
+        val activity = requireActivity() as MainActivity
         runOnLifecycleDispatcher {
             val result = try {
-                checkWebrtcLeak()
+                checkWebrtcLeak(activity)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -307,8 +335,19 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     // 无出口 IP 时只判“无法判断”，不把公网地址硬说成泄露。
     // 两路都没拿到 relay（mixed 入站没起来）= 探针本身没跑通，判无响应，
     // 不拿空结果硬编结论。
-    private suspend fun checkWebrtcLeak(): String {
+    // A12（-116）：NAT 类型 + 经由节点与 probeAll 并行跑，三路互不依赖、
+    // 各有自己的超时，总耗时有界。NAT 测试走核心（Go StunNATTest 经默认
+    // 出站做 RFC 5780 检测），不是 StunActivity 那套本机直连探针；
+    // 经由节点是 routeMatch 对 STUN 服务器域名的离线规则复算，不是抓包
+    // 实证，文案不写成实证。
+    private suspend fun checkWebrtcLeak(activity: MainActivity): String = coroutineScope {
+        val natDeferred = async(Dispatchers.IO) { fetchNatType(activity) }
+        val routeDeferred = async(Dispatchers.IO) { fetchStunOutboundTag(activity) }
         val results = StunProbe.probeAll()
+        // fetchNatType / fetchStunOutboundTag 内部已吞掉全部失败只返回 null，
+        // await 只会在父协程取消时抛 CancellationException，直接透传。
+        val nat = natDeferred.await()
+        val outboundTag = routeDeferred.await()
         val egressIp = try {
             EgressIp.queryJson().optString("query").ifBlank { null }
         } catch (_: Exception) {
@@ -316,7 +355,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
         val isProxyOnly = DataStore.serviceMode != Key.MODE_VPN
         val blockOn = DataStore.blockStun
-        return buildString {
+        buildString {
             appendLine(
                 getString(
                     if (blockOn) R.string.webrtc_leak_block_on
@@ -329,6 +368,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             if (egressIp != null) {
                 appendLine(getString(R.string.dns_leak_egress, egressIp))
             }
+            // A12 两行：与 probeAll 无关，relay 没拿到时也照常显示。
+            appendLine(natTypeLine(nat))
+            appendLine(getString(R.string.webrtc_leak_nat_note))
+            appendLine(outboundLine(outboundTag))
             if (results.none { it.relayOk }) {
                 append(getString(R.string.webrtc_leak_no_response))
                 return@buildString
@@ -366,6 +409,111 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             }
             append(conclusion)
         }
+    }
+
+    /** Go StunNATTest 的 JSON 解析结果；null = 无响应/超时/解析失败。
+     * 字段名按 libcore/network_quality.go 的 stunNATResult struct tag
+     * （snake_case）；nat_mapping/nat_filtering 是紧凑 token
+     * （EndpointIndependent / AddressDependent /
+     * AddressAndPortDependent / Unknown），展示时再翻成带空格的词。 */
+    private data class NatTestResult(
+        val natType: String,
+        val natMapping: String,
+        val natFiltering: String,
+        val natTypeSupported: Boolean,
+    )
+
+    // A12：调 MainActivity.stunNATTest（A7 加 Binder 转发 + MainActivity
+    // 转发，Go 侧 StunNATTest 已在 libcore/network_quality.go）。
+    // 同步 Binder 调用放 Dispatchers.IO；Go 侧 Context 没设总超时，
+    // 这里 withTimeoutOrNull 兜底 15 秒，不让检测无限等。
+    // 注意超时只取消等待，不中断已发出的 Binder 调用（线程会等调用返回），
+    // 界面侧不再等它。
+    private suspend fun fetchNatType(activity: MainActivity): NatTestResult? {
+        val jsonStr = withTimeoutOrNull(STUN_NAT_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching { activity.stunNATTest(STUN_NAT_SERVER) }.getOrNull()
+            }
+        } ?: return null
+        return runCatching {
+            val json = JSONObject(jsonStr)
+            NatTestResult(
+                natType = json.optString("nat_type"),
+                natMapping = json.optString("nat_mapping"),
+                natFiltering = json.optString("nat_filtering"),
+                natTypeSupported = json.optBoolean("nat_type_supported"),
+            )
+        }.getOrNull()
+    }
+
+    // A12：routeMatch 问 stun.voipgate.com:3478 实际走哪个出口。
+    // 注意两点局限（文案不夸大）：① routeMatch 是离线规则复算，不是抓包
+    // 实证；② 它目前写死 TCP（libcore/box.go 的 RouteMatch 里
+    // Network: N.NetworkTCP），而 STUN 是 UDP——带 network 条件
+    // （如仅 UDP 走某出口）的规则下，结论可能与真实 UDP 流量不一致。
+    private suspend fun fetchStunOutboundTag(activity: MainActivity): String? {
+        val jsonStr = withTimeoutOrNull(STUN_ROUTE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching { activity.routeMatch(STUN_NAT_HOST, STUN_NAT_PORT) }.getOrNull()
+            }
+        } ?: return null
+        return runCatching {
+            JSONObject(jsonStr).optString("outbound").ifBlank { null }
+        }.getOrNull()
+    }
+
+    /** NAT 类型行。Go 的 nat_type 是经典名（Full Cone NAT 等），表外组合
+     * 为空；nat_mapping/nat_filtering 是紧凑 token。 */
+    private fun natTypeLine(nat: NatTestResult?): String {
+        if (nat == null) return getString(R.string.webrtc_leak_nat_none)
+        if (!nat.natTypeSupported) return getString(R.string.webrtc_leak_nat_unsupported)
+        val mapping = natTokenText(nat.natMapping)
+        val filtering = natTokenText(nat.natFiltering)
+        return if (nat.natType.isNotBlank()) {
+            getString(R.string.webrtc_leak_nat_type, nat.natType, mapping, filtering)
+        } else {
+            getString(R.string.webrtc_leak_nat_undefined, mapping, filtering)
+        }
+    }
+
+    /** Go 的紧凑 token 翻成展示词；未知 token 一律按未知显示，不硬编。 */
+    private fun natTokenText(token: String): String = getString(
+        when (token) {
+            "EndpointIndependent" -> R.string.nat_token_endpoint_independent
+            "AddressDependent" -> R.string.nat_token_address_dependent
+            "AddressAndPortDependent" -> R.string.nat_token_address_port_dependent
+            else -> R.string.nat_token_unknown
+        }
+    )
+
+    private fun outboundLine(tag: String?): String {
+        if (tag.isNullOrBlank()) return getString(R.string.webrtc_leak_via_unknown)
+        return getString(R.string.webrtc_leak_via_node, outboundTagDisplayName(tag))
+    }
+
+    /** routeMatch 给的出口 tag 反查节点名。tag 是运行时状态（selector 已按
+     * 当前选中解过一层），绝不能拿 DataStore.selectedProxy 直接当答案——
+     * Clash API 切节点、链式节点、分流规则都会让配置值与实测不一致。
+     * 反查是 ConfigBuilder.profileTagMap 的 UI 侧等价推导（profileTagMap
+     * 本身在 :bg 进程，UI 进程拿不到；tag 的生成规则见 ConfigBuilder
+     * .buildChain）： "proxy" 是主出站（buildConfig 时登记的就是当前主
+     * 节点）；"c-<id>-…" 的 id 就是链实体的 id；"g-<id>" 的 id 直接嵌
+     * 在 tag 里；选择器模式下成员 tag 就是节点显示名（selectorName），
+     * 查不到时直接显示 tag 本身；"direct"/"bypass" 都是直连出站。 */
+    private fun outboundTagDisplayName(tag: String): String {
+        if (tag == TAG_DIRECT || tag == TAG_BYPASS) {
+            return getString(R.string.webrtc_leak_via_direct)
+        }
+        val id: Long? = when {
+            tag == TAG_PROXY -> DataStore.selectedProxy
+            tag.startsWith("c-") -> tag.removePrefix("c-").substringBefore('-').toLongOrNull()
+            tag.startsWith("g-") -> tag.removePrefix("g-").substringBefore('-').toLongOrNull()
+            else -> null
+        }
+        val name = id?.let {
+            runCatching { RiftDatabase.proxyDao.getById(it)?.displayName() }.getOrNull()
+        }
+        return name?.ifBlank { null } ?: tag
     }
 
     private fun serverName(key: String): String = getString(

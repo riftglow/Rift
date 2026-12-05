@@ -443,6 +443,12 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 读订阅时现读，改了不用重载，故不接 reloadListener。
     var subscriptionHwidEnabled by configurationStore.boolean(Key.SUBSCRIPTION_HWID_ENABLED)
 
+    // -116 A4：订阅更新后流水线三开关，默认全关（逐项 opt-in）。
+    // 更新成功后读一次即用，改了不用重载，故不接 reloadListener。
+    var subscriptionPipelineAutoTest by configurationStore.boolean(Key.SUBSCRIPTION_PIPELINE_AUTO_TEST) { false }
+    var subscriptionPipelinePruneInvalid by configurationStore.boolean(Key.SUBSCRIPTION_PIPELINE_PRUNE_INVALID) { false }
+    var subscriptionPipelineSortByDelay by configurationStore.boolean(Key.SUBSCRIPTION_PIPELINE_SORT_BY_DELAY) { false }
+
     // 随安装生成的 UUID（标准 UUID 形，36 字符，符合 Remnawave v3.0.0 的
     // /^[a-zA-Z0-9=-]{10,64}$/ 校验）。第一次开开关拉订阅时才生成并落盘；
     // 备份不带此 ID（见 BackupContent），每台设备各用各的 UUID。

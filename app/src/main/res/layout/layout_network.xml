@@ -246,6 +246,23 @@
                 android:gravity="end"
                 android:orientation="horizontal">
 
+                <!-- A12（-116）：网络质量诊断入口，启动 A7 的 NetworkQualityActivity。 -->
+                <TextView
+                    android:id="@+id/networkQualityEntry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_amber_outline_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:text="@string/network_quality_diagnosis"
+                    android:textColor="@color/color_rift_accent"
+                    android:textSize="14sp" />
+
                 <TextView
                     android:id="@+id/stunTest"
                     android:layout_width="wrap_content"

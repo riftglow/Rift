@@ -264,6 +264,28 @@ class MainActivity : ThemedActivity(),
         return connection.service!!.routeMatch(target, port)
     }
 
+    fun networkQualityTest(
+        outboundTag: String,
+        configURL: String,
+        serial: Boolean,
+        maxRuntimeSeconds: Int,
+        useHTTP3: Boolean,
+    ): String {
+        if (!DataStore.serviceState.connected || connection.service == null) {
+            error("not started")
+        }
+        return connection.service!!.networkQualityTest(
+            outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
+        )
+    }
+
+    fun stunNATTest(server: String): String {
+        if (!DataStore.serviceState.connected || connection.service == null) {
+            error("not started")
+        }
+        return connection.service!!.stunNATTest(server)
+    }
+
     suspend fun importSubscription(uri: Uri) {
         val group: ProxyGroup
 

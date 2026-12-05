@@ -33,6 +33,7 @@ class RiftConnection(
         const val CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND = 2
         const val CONNECTION_ID_MAIN_ACTIVITY_BACKGROUND = 3
         const val CONNECTION_ID_RESTART_BG = 4
+        const val CONNECTION_ID_NETWORK_QUALITY = 5
 
         var restartingApp = false
     }

@@ -11,6 +11,7 @@ import androidx.work.multiprocess.RemoteWorkManager
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -139,6 +140,83 @@ object AutoSpeedTest {
         }
     }
 
+    /**
+     * A4 (-116): test every node of [groupId] once and return id -> fresh
+     * status (1 = ok, 2/3 = failed; URL mode only ever writes 1/3).
+     * [mode] is "url" or "tcp" — the subscription pipeline always passes
+     * "url": TCP dials the server directly and cannot prove a node dead,
+     * so a TCP round must never feed the prune step. [broadcast] false
+     * suppresses the per-node AIDL progress pushes (the pipeline runs
+     * right after a subscription update, not a test round). Bad records
+     * are skipped one by one; CancellationException propagates.
+     * Runs against any group, not just the current one — the worker
+     * passes the current group, the pipeline passes the updated group.
+     */
+    suspend fun runRoundForGroup(
+        groupId: Long,
+        mode: String = "url",
+        broadcast: Boolean = true,
+    ): Map<Long, Int> {
+        val profilesList = RiftDatabase.proxyDao.getByGroup(groupId).let { list ->
+            if (mode == "tcp") {
+                list.filter {
+                    // -79 B-I4：坏记录逐条跳过。原先 requireBean()
+                    // 在 try 外面，一条坏记录抛异常就杀死整轮、
+                    // 连 ROUND_DONE 都不发，UI 永远卡在“测试中”。
+                    runCatching { it.requireBean().canTCPing() }
+                        .onFailure { Logs.w(it) }
+                        .getOrDefault(false)
+                }
+            } else {
+                list
+            }
+        }
+        if (profilesList.isEmpty()) return emptyMap()
+        val results = ConcurrentHashMap<Long, Int>()
+        if (broadcast) profilesList.forEach { broadcastProgress(it.id, STATE_QUEUED) }
+        val queue = ConcurrentLinkedQueue(profilesList)
+        coroutineScope {
+            repeat(DataStore.connectionTestConcurrent) {
+                launch(Dispatchers.IO) {
+                    val urlTest = UrlTest()
+                    while (isActive) {
+                        val profile = queue.poll() ?: break
+                        if (broadcast) broadcastProgress(profile.id, STATE_TESTING)
+                        if (mode == "tcp") {
+                            try {
+                                val ping = tcpPing(profile)
+                                writeResult(profile.id, 1, ping, null)
+                                results[profile.id] = 1
+                            } catch (e: CancellationException) {
+                                // -79 B-I2：取消不是失败。原先这里被
+                                // catch (e: Exception) 吞掉、写成一
+                                // 条失败结果，把好的延迟清成 0。
+                                throw e
+                            } catch (e: Exception) {
+                                val (status, err) = mapTcpError(e)
+                                writeResult(profile.id, status, 0, err)
+                                results[profile.id] = status
+                            }
+                        } else {
+                            try {
+                                val ping = urlTest.doTest(profile)
+                                writeResult(profile.id, 1, ping, null)
+                                results[profile.id] = 1
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                writeResult(profile.id, 3, 0, e.readableMessage)
+                                results[profile.id] = 3
+                            }
+                        }
+                        if (broadcast) broadcastProgress(profile.id, STATE_DONE)
+                    }
+                }
+            }
+        }
+        return results
+    }
+
     class AutoSpeedTestWorker(
         appContext: Context, params: WorkerParameters
     ) : CoroutineWorker(appContext, params) {
@@ -182,60 +260,12 @@ object AutoSpeedTest {
             val group = DataStore.currentGroup()
             val mode = DataStore.autoSpeedTestMode
             try {
-                val profilesList = RiftDatabase.proxyDao.getByGroup(group.id).let { list ->
-                    if (mode == "tcp") {
-                        list.filter {
-                            // -79 B-I4：坏记录逐条跳过。原先 requireBean()
-                            // 在 try 外面，一条坏记录抛异常就杀死整轮、
-                            // 连 ROUND_DONE 都不发，UI 永远卡在“测试中”。
-                            runCatching { it.requireBean().canTCPing() }
-                                .onFailure { Logs.w(it) }
-                                .getOrDefault(false)
-                        }
-                    } else {
-                        list
-                    }
-                }
-                if (profilesList.isEmpty()) return
-                profilesList.forEach { broadcastProgress(it.id, STATE_QUEUED) }
-                val queue = ConcurrentLinkedQueue(profilesList)
-                coroutineScope {
-                    repeat(DataStore.connectionTestConcurrent) {
-                        launch(Dispatchers.IO) {
-                            val urlTest = UrlTest()
-                            while (isActive) {
-                                val profile = queue.poll() ?: break
-                                broadcastProgress(profile.id, STATE_TESTING)
-                                if (mode == "tcp") {
-                                    try {
-                                        writeResult(profile.id, 1, tcpPing(profile), null)
-                                    } catch (e: CancellationException) {
-                                        // -79 B-I2：取消不是失败。原先这里被
-                                        // catch (e: Exception) 吞掉、写成一
-                                        // 条失败结果，把好的延迟清成 0。
-                                        // 重新抛出：coroutineScope 会跳过排
-                                        // 序与 lastTime，finally 发 ROUND_DONE，
-                                        // doWork 的 finally 清互斥，WorkManager
-                                        // 看到的是取消、不是假成功。
-                                        throw e
-                                    } catch (e: Exception) {
-                                        val (status, err) = mapTcpError(e)
-                                        writeResult(profile.id, status, 0, err)
-                                    }
-                                } else {
-                                    try {
-                                        writeResult(profile.id, 1, urlTest.doTest(profile), null)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        writeResult(profile.id, 3, 0, e.readableMessage)
-                                    }
-                                }
-                                broadcastProgress(profile.id, STATE_DONE)
-                            }
-                        }
-                    }
-                }
+                // A4 (-116): the round itself lives in runRoundForGroup now
+                // (shared with the subscription pipeline); the worker only
+                // adds the lastTime stamp and the ROUND_DONE broadcast.
+                // Empty group (or all records untestable in TCP mode) still
+                // skips lastTime, as the old early return did.
+                if (runRoundForGroup(group.id, mode).isEmpty()) return
                 // -79 B-G8：自动轮次只更新延迟，不动 group.order。以前这里
                 // 把分组强制改成按延迟排，改了用户自选的排序。按延迟排的
                 // 分组照样在轮次结束时重排（B-I1 的 ROUND_DONE reload 从

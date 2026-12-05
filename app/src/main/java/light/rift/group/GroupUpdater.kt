@@ -1,6 +1,7 @@
 package light.rift.group
 
 import light.rift.*
+import light.rift.bg.SubscriptionPipeline
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProxyGroup
@@ -169,6 +170,16 @@ abstract class GroupUpdater {
 
                     try {
                         RawUpdater.doUpdate(proxyGroup, subscription, userInterface, byUser)
+                        // A4 (-116)：订阅更新后流水线——测速 / 删无效 / 按延迟排。
+                        // 三开关任一开着才跑；流水线内部兜底一切异常（取消除外），
+                        // 绝不把这里的 true 翻成 false。304 未变时 doUpdate
+                        // 照样正常返回，第一版接受 304 也跑一轮流水线。
+                        if (DataStore.subscriptionPipelineAutoTest ||
+                            DataStore.subscriptionPipelinePruneInvalid ||
+                            DataStore.subscriptionPipelineSortByDelay
+                        ) {
+                            SubscriptionPipeline.runAfterUpdate(proxyGroup)
+                        }
                         true
                     } catch (e: CancellationException) {
                         // N5：取消的更新不是失败——重抛，外层只清标志、

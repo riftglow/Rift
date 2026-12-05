@@ -12,4 +12,8 @@ interface IRiftAppService {
   int urlTest();
 
   String routeMatch(String target, int port);
+
+  String networkQualityTest(String outboundTag, String configURL, boolean serial, int maxRuntimeSeconds, boolean useHTTP3);
+
+  String stunNATTest(String server);
 }

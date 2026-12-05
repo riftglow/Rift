@@ -793,4 +793,57 @@
     <string name="settings_group_connection_api">Connection Test &amp; API</string>
     <string name="settings_group_reconnect">Reconnect</string>
     <string name="settings_group_security_display">Security &amp; Display</string>
+
+    <!-- -116 A7: network quality diagnosis. -->
+    <string name="network_quality_test">Network quality test</string>
+    <string name="network_quality_profile">Test node</string>
+    <string name="network_quality_idle_latency">Idle latency</string>
+    <string name="network_quality_download_capacity">Download</string>
+    <string name="network_quality_upload_capacity">Upload</string>
+    <string name="network_quality_download_rpm">Download RPM</string>
+    <string name="network_quality_upload_rpm">Upload RPM</string>
+    <string name="network_quality_accuracy">Accuracy (DL capacity / UL capacity / DL RPM / UL RPM)</string>
+    <string name="network_quality_accuracy_low">Low</string>
+    <string name="network_quality_accuracy_medium">Medium</string>
+    <string name="network_quality_accuracy_high">High</string>
+    <string name="network_quality_ms">%d ms</string>
+    <string name="network_quality_status">%1$s · %2$d s</string>
+    <string name="network_quality_phase_idle">Idle</string>
+    <string name="network_quality_phase_download">Download</string>
+    <string name="network_quality_phase_upload">Upload</string>
+    <string name="network_quality_phase_done">Done</string>
+
+    <!-- -116 A12: STUN NAT type + via node. -->
+    <string name="network_quality_diagnosis">Network quality diagnosis</string>
+    <string name="webrtc_leak_nat_type">NAT type: %1$s (mapping: %2$s / filtering: %3$s)</string>
+    <string name="webrtc_leak_nat_unsupported">NAT type: server does not support detection (no alternate address returned)</string>
+    <string name="webrtc_leak_nat_none">NAT type: not measured (no STUN response)</string>
+    <string name="webrtc_leak_nat_undefined">NAT type: undefined combination (mapping: %1$s / filtering: %2$s)</string>
+    <string name="webrtc_leak_nat_note">NAT type is measured at the egress node, not on this device</string>
+    <string name="webrtc_leak_via_node">Via node: %1$s</string>
+    <string name="webrtc_leak_via_direct">Direct</string>
+    <string name="webrtc_leak_via_unknown">Via node: unknown (cannot be determined)</string>
+    <string name="nat_token_endpoint_independent">Endpoint Independent</string>
+    <string name="nat_token_address_dependent">Address Dependent</string>
+    <string name="nat_token_address_port_dependent">Address and Port Dependent</string>
+    <string name="nat_token_unknown">Unknown</string>
+
+    <!-- -116 C1: per-app smart selection (recommendation). -->
+    <string name="app_recommend_better">Current: %1$s %2$dms · Recommended: %3$s %4$dms</string>
+    <string name="app_recommend_already_best">Already the lowest latency: %2$dms</string>
+    <string name="app_recommend_current_unavailable">Current node unavailable · Recommended: %3$s %4$dms</string>
+    <string name="app_recommend_no_speed_data">No speed test yet — test once for a recommendation</string>
+    <string name="app_recommend_all_unavailable">All nodes unavailable — test first</string>
+    <string name="app_recommend_direct_bypass">Direct · Recommended node %3$s (applies when routed via proxy)</string>
+    <string name="app_recommend_direct_proxy">Direct · Recommended node %3$s (applies after ticking it into the proxy list)</string>
+    <string name="app_recommend_no_nodes">No nodes in the current group</string>
+    <string name="app_recommend_direct_rule">Direct · Recommended node %3$s (a rule forces direct)</string>
+    <string name="app_recommend_direct_global">Direct · Recommended node %3$s (inactive in global direct mode)</string>
+    <string name="app_recommend_blocked">Blocked · Recommended node %3$s %4$dms (applies after removing the block rule)</string>
+    <string name="app_recommend_unknown_current">Recommended: %3$s %4$dms</string>
+
+    <!-- -116 A4: subscription post-update pipeline. -->
+    <string name="subscription_pipeline_auto_test">Auto test after update</string>
+    <string name="subscription_pipeline_prune_invalid">Auto delete dead nodes after update</string>
+    <string name="subscription_pipeline_sort_by_delay">Auto sort by delay after update</string>
 </resources>

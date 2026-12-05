@@ -284,6 +284,32 @@ object ProfileManager {
     fun countFrontReferrers(profileId: Long): Int =
         RiftDatabase.proxyDao.getAll().count { it.frontProxyId == profileId }
 
+    // -116 A4：订阅更新后流水线静默删无效的前置检查。返回候选 id ->
+    // 不能删的原因；调用方只删剩下的、记日志，不弹任何 UI（:bg 进程
+    // 无界面，RuleTransferDialog 不能弹）。四种都跳过不删：当前选中、
+    // 有规则引用（A9 同款查询）、被别的节点当作前置、本组链式前后置
+    // （ConfigBuilder 读到空 id 只会静默丢链，不报错——删了会悄悄拆掉
+    // 用户配好的链，所以也排除）。
+    // 须在后台线程调用（countFrontReferrers 全表数，候选多时逐条查
+    // 是 O(候选 × 全表)，大订阅一次死很多节点时会慢）。
+    fun pruneBlockers(group: ProxyGroup, candidateIds: Collection<Long>): Map<Long, String> {
+        if (candidateIds.isEmpty()) return emptyMap()
+        val candidates = candidateIds.toSet()
+        val blockers = mutableMapOf<Long, String>()
+        val selected = DataStore.selectedProxy
+        if (selected in candidates) blockers[selected] = "selected proxy"
+        rulesReferencingProfiles(candidates).map { it.outbound }.toSet()
+            .intersect(candidates)
+            .forEach { blockers[it] = "referenced by rules" }
+        for (id in candidates) {
+            if (id in blockers) continue
+            if (countFrontReferrers(id) > 0) blockers[id] = "referenced as front proxy"
+        }
+        if (group.frontProxy in candidates) blockers[group.frontProxy] = "group front proxy"
+        if (group.landingProxy in candidates) blockers[group.landingProxy] = "group landing proxy"
+        return blockers
+    }
+
     // I6：删节点后引用它的前置指针悬空（构建期直接起不来），>0 个时
     // 明示数量。
     fun toastOrphanedFronts(count: Int) {

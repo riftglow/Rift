@@ -94,6 +94,18 @@
             app:defaultValue="false"
             app:key="subscriptionHwidEnabled"
             app:title="@string/subscription_hwid" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:key="subscriptionPipelineAutoTest"
+            app:title="@string/subscription_pipeline_auto_test" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:key="subscriptionPipelinePruneInvalid"
+            app:title="@string/subscription_pipeline_prune_invalid" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:key="subscriptionPipelineSortByDelay"
+            app:title="@string/subscription_pipeline_sort_by_delay" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_advanced">
         <light.rift.core.ui.LongClickListPreference

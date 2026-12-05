@@ -208,6 +208,32 @@ class BaseService {
             }
         }
 
+        override fun networkQualityTest(
+            outboundTag: String,
+            configURL: String,
+            serial: Boolean,
+            maxRuntimeSeconds: Int,
+            useHTTP3: Boolean,
+        ): String {
+            val box = data?.proxy?.box ?: error("core not started")
+            try {
+                return Libcore.networkQualityTest(
+                    box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
+                )
+            } catch (e: Exception) {
+                error(Protocols.genFriendlyMsg(e.readableMessage))
+            }
+        }
+
+        override fun stunNATTest(server: String): String {
+            val box = data?.proxy?.box ?: error("core not started")
+            try {
+                return Libcore.stunNATTest(box, "", server)
+            } catch (e: Exception) {
+                error(Protocols.genFriendlyMsg(e.readableMessage))
+            }
+        }
+
         fun stateChanged(s: State, msg: String?) = launch {
             val profileName = profileName
             broadcast { it.stateChanged(s.ordinal, profileName, msg) }

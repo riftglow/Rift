@@ -266,6 +266,13 @@ object Key {
     const val SUBSCRIPTION_HWID_ENABLED = "subscriptionHwidEnabled"
     const val SUBSCRIPTION_HWID_UUID = "subscriptionHwidUuid"
 
+    // -116 A4：订阅更新后流水线三开关（默认全关，逐项 opt-in）。
+    // 只在更新成功后读一次即用，改了不用重载，故不接 reloadListener
+    // （与 HWID / 订阅三档同款）。
+    const val SUBSCRIPTION_PIPELINE_AUTO_TEST = "subscriptionPipelineAutoTest"
+    const val SUBSCRIPTION_PIPELINE_PRUNE_INVALID = "subscriptionPipelinePruneInvalid"
+    const val SUBSCRIPTION_PIPELINE_SORT_BY_DELAY = "subscriptionPipelineSortByDelay"
+
     //
 
     const val APP_TLS_VERSION = "appTLSVersion"

@@ -136,6 +136,7 @@ type BoxInstance struct {
 
 	*box.Box
 	cancel context.CancelFunc
+	ctx    context.Context
 	state  boxLifecycleState
 
 	startBox func() error
@@ -272,6 +273,7 @@ func newSingBoxInstance(config string, localTransport LocalDNSTransport, platfor
 	b = &BoxInstance{
 		Box:           instance,
 		cancel:        cancel,
+		ctx:           ctx,
 		startBox:      instance.Start,
 		closeBox:      instance.Close,
 		pauseManager:  service.FromContext[pause.Manager](ctx),

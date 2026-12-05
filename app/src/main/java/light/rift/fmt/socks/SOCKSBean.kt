@@ -37,6 +37,9 @@ class SOCKSBean : AbstractBean() {
     var username: String = ""
     var password: String = ""
 
+    // -115 A10：SOCKS 本身无加密（只有用户名/口令认证，不加密流量）。
+    override fun insecureReason(): String? = AbstractBean.REASON_UNENCRYPTED
+
     override fun network(): String {
         if (protocol!! < PROTOCOL_SOCKS5) return "tcp"
         return super.network()

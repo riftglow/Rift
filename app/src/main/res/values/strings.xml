@@ -137,6 +137,9 @@
     <string name="route_group_deleted">分组已删除</string>
     <string name="profile_deleted_rules_orphaned">已删除节点，%1$d 条规则的出口已失效</string>
     <string name="profile_deleted_front_orphaned">Deleted node; the front proxy of %1$d node(s) is no longer valid</string>
+    <string name="rule_transfer_title">%1$d rules point to the node to be deleted</string>
+    <string name="rule_transfer_pick_target">Move to…</string>
+    <string name="rule_transfer_target_title">Move to</string>
     <string name="empty_route">Empty Route</string>
     <string name="empty_route_notice">Set some rules before saving</string>
     <string name="route_bypass_domain">Domain rule for %s</string>
@@ -409,6 +412,9 @@
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>
     <string name="group_primary">Primary</string>
+    <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
+    <string name="profile_insecure_unencrypted">Unencrypted</string>
+    <string name="profile_insecure_plaintext">Plaintext</string>
     <string name="set_primary">Set as group primary</string>
     <string name="primary_set">Set as group primary</string>
     <string name="subscription_reminder_title">Subscription reminder</string>

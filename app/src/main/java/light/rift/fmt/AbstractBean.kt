@@ -36,6 +36,21 @@ abstract class AbstractBean : Serializable() {
         return serverAddress!!.wrapIPV6Host() + ":" + serverPort
     }
 
+    companion object {
+        /** insecureReason() 的返回值：节点流量无加密。 */
+        const val REASON_UNENCRYPTED = "unencrypted"
+
+        /** insecureReason() 的返回值：节点流量是明文。 */
+        const val REASON_PLAINTEXT = "plaintext"
+    }
+
+    /**
+     * 节点流量是否无加密/明文：是则返回原因标识（[REASON_UNENCRYPTED] /
+     * [REASON_PLAINTEXT]），否则返回 null。纯函数，不碰 Android context；
+     * 原因到文案的映射在 ViewHolder 侧。默认 null——拿不准的不标。
+     */
+    open fun insecureReason(): String? = null
+
     open fun network(): String {
         return "tcp,udp"
     }

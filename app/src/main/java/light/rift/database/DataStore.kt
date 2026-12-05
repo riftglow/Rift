@@ -447,13 +447,15 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // /^[a-zA-Z0-9=-]{10,64}$/ 校验）。第一次开开关拉订阅时才生成并落盘；
     // 备份不带此 ID（见 BackupContent），每台设备各用各的 UUID。
     private var subscriptionHwidUuidStored by configurationStore.string(Key.SUBSCRIPTION_HWID_UUID)
+    // -115 小修1：惰性生成须同步——两个分组同时更新会各生成一个、后写胜出。
+    private val hwidUuidLock = Any()
     val subscriptionHwidUuid: String
-        get() {
+        get() = synchronized(hwidUuidLock) {
             val existing = subscriptionHwidUuidStored
-            if (existing.isNotBlank()) return existing
+            if (existing.isNotBlank()) return@synchronized existing
             val generated = UUID.randomUUID().toString()
             subscriptionHwidUuidStored = generated
-            return generated
+            generated
         }
 
     // 2026-11-14，0.2.24 -19，M-12：从 profileCacheStore（TempDatabase，

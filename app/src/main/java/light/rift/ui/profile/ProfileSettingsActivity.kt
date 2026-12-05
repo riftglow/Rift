@@ -40,6 +40,7 @@ import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.ktx.*
+import light.rift.ui.RuleTransferDialog
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
 import kotlinx.parcelize.Parcelize
@@ -71,10 +72,32 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         override fun AlertDialog.Builder.prepare(listener: DialogInterface.OnClickListener) {
             setTitle(R.string.delete_confirm_prompt)
             setPositiveButton(R.string.yes) { _, _ ->
+                // -115 A9：编辑页删除没有 undo。确认前先查规则：有规则先弹
+                // 转移窗，确认目标后先改规则、再删节点（deleteProfile 的悬空
+                // 计数就不含已转移的规则）；没规则走老路。确定按钮一点本框
+                // 就关，后续回调里 fragment 已 detach，先把 activity 存下来。
+                val activity = requireActivity()
                 runOnDefaultDispatcher {
-                    ProfileManager.deleteProfile(arg.groupId, arg.profileId)
+                    val rules = ProfileManager.rulesReferencingProfiles(listOf(arg.profileId))
+                    onMainDispatcher {
+                        if (rules.isEmpty()) {
+                            runOnDefaultDispatcher {
+                                ProfileManager.deleteProfile(arg.groupId, arg.profileId)
+                            }
+                            activity.finish()
+                        } else {
+                            RuleTransferDialog.show(
+                                activity, rules, setOf(arg.profileId)
+                            ) { target ->
+                                runOnDefaultDispatcher {
+                                    ProfileManager.retargetRules(arg.profileId, target)
+                                    ProfileManager.deleteProfile(arg.groupId, arg.profileId)
+                                }
+                                activity.finish()
+                            }
+                        }
+                    }
                 }
-                requireActivity().finish()
             }
             setNegativeButton(R.string.no, null)
         }

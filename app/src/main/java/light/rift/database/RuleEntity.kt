@@ -108,6 +108,10 @@ data class RuleEntity(
         @Query("SELECT COUNT(*) FROM rules WHERE outbound = :outbound")
         fun countByOutbound(outbound: Long): Int
 
+        // -115 A9：删节点转移规则：查引用该节点（outbound = 节点 id）的全部规则。
+        @Query("SELECT * FROM rules WHERE outbound = :outbound ORDER BY userOrder")
+        fun getByOutbound(outbound: Long): List<RuleEntity>
+
         @Delete
         fun deleteRule(rule: RuleEntity)
 

@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Filter
 import android.widget.Filterable
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.annotation.UiThread
 import androidx.core.util.contains
@@ -24,6 +25,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
+import light.rift.ktx.dp2px
 import light.rift.ktx.RiftAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
@@ -214,6 +217,7 @@ class AppManagerActivity : ThemedActivity() {
                 binding.autoSelectProxyApps.isEnabled = true
             }
             adapter.filter.filter(binding.search.text?.toString() ?: "")
+            setupPresetChips()
             if (apps.isEmpty()) {
                 binding.list.visibility = View.GONE
                 binding.appPlaceholder.root.crossFadeFrom(loading)
@@ -384,6 +388,59 @@ class AppManagerActivity : ThemedActivity() {
             }
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    // -115 A6：分类快捷勾选 chip 行。数据源与自动选择弹窗同一份
+    // loadPresetFile()，排头“全部常用”= 全表并集，其余每分类一个 chip，
+    // 分类名直接取文件里的分类名。只建本机 ≥1 个已装应用的分类；
+    // 预设文件为空（master 为空，与 selectProxyApp 的 return 条件一致）
+    // 或应用列表还没加载出来（apps 为空）时整行隐藏。点 chip 直接走
+    // 现成的 applyAutoSelection()（代理只加不减、绕过补集，不重写语义），
+    // 提示也沿用它已有的（0 → 无需调整，>0 → 已调整 N 个应用）。
+    // 单向勾选：再点不取消，取消走单行点选或菜单清空。
+    // 在 loadApps() 完成之后建：这时 PackageCache 刚重载过，过滤用的是
+    // 最新已装表；reload 抛错导致 apps 为空时也不会误建。
+    private fun setupPresetChips() {
+        binding.presetChips.removeAllViews()
+        if (apps.isEmpty()) {
+            binding.presetChipScroll.visibility = View.GONE
+            return
+        }
+        val presets = loadPresetFile()
+        if (presets.master.isEmpty()) {
+            binding.presetChipScroll.visibility = View.GONE
+            return
+        }
+        val installed = installedAppMap
+        val entries = listOf(getString(R.string.proxy_preset_all) to presets.master) +
+            presets.categories.map { (name, packages) -> name to packages.toSet() }
+        var shown = 0
+        for ((label, packages) in entries) {
+            if (packages.none { it in installed }) continue
+            val chip = Chip(this).apply {
+                text = label
+                isCheckable = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp2px(8) }
+                setOnClickListener {
+                    applyAutoSelection(packages)
+                    // 与行点击同路：只刷勾选态 payload；applyAutoSelection 里
+                    // 的 applyFilter 随后还会整表重排重刷。搜索过滤到 0 结果
+                    // 时 itemCount 为 0，不发空范围通知。
+                    if (appsAdapter.itemCount > 0) {
+                        appsAdapter.notifyItemRangeChanged(
+                            0, appsAdapter.itemCount, PAYLOAD_SELECTION
+                        )
+                    }
+                }
+            }
+            binding.presetChips.addView(chip)
+            shown++
+        }
+        binding.presetChipScroll.visibility =
+            if (shown > 0) View.VISIBLE else View.GONE
     }
 
     private fun selectProxyApp() {

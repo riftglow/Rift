@@ -1115,25 +1115,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             RiftAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
                                 .setMessage(R.string.delete_confirm_prompt)
                                 .setPositiveButton(R.string.yes) { _, _ ->
-                                    for (profile in toClear) {
-                                        adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
-                                            val index = configurationIdList.indexOf(profile.id)
-                                            if (index >= 0) {
-                                                configurationIdList.removeAt(index)
-                                                configurationList.remove(profile.id)
-                                                notifyItemRemoved(index)
-                                            }
-                                        }
-                                    }
-                                    runOnDefaultDispatcher {
-                                        var orphanedRules = 0
-                                        for (profile in toClear) {
-                                            orphanedRules += ProfileManager.deleteProfile2(
-                                                profile.groupId, profile.id
-                                            )
-                                        }
-                                        ProfileManager.toastOrphanedRules(orphanedRules)
-                                    }
+                                    deleteProfilesBulk(toClear)
                                 }
                                 .setNegativeButton(R.string.no, null)
                                 .show()
@@ -1164,25 +1146,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                             }.joinToString("\n")
                                 )
                                 .setPositiveButton(R.string.yes) { _, _ ->
-                                    for (profile in toClear) {
-                                        adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
-                                            val index = configurationIdList.indexOf(profile.id)
-                                            if (index >= 0) {
-                                                configurationIdList.removeAt(index)
-                                                configurationList.remove(profile.id)
-                                                notifyItemRemoved(index)
-                                            }
-                                        }
-                                    }
-                                    runOnDefaultDispatcher {
-                                        var orphanedRules = 0
-                                        for (profile in toClear) {
-                                            orphanedRules += ProfileManager.deleteProfile2(
-                                                profile.groupId, profile.id
-                                            )
-                                        }
-                                        ProfileManager.toastOrphanedRules(orphanedRules)
-                                    }
+                                    deleteProfilesBulk(toClear)
                                 }
                                 .setNegativeButton(R.string.no, null)
                                 .show()
@@ -1218,25 +1182,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                             }.joinToString("\n")
                                 )
                                 .setPositiveButton(R.string.yes) { _, _ ->
-                                    for (profile in toClear) {
-                                        adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
-                                            val index = configurationIdList.indexOf(profile.id)
-                                            if (index >= 0) {
-                                                configurationIdList.removeAt(index)
-                                                configurationList.remove(profile.id)
-                                                notifyItemRemoved(index)
-                                            }
-                                        }
-                                    }
-                                    runOnDefaultDispatcher {
-                                        var orphanedRules = 0
-                                        for (profile in toClear) {
-                                            orphanedRules += ProfileManager.deleteProfile2(
-                                                profile.groupId, profile.id
-                                            )
-                                        }
-                                        ProfileManager.toastOrphanedRules(orphanedRules)
-                                    }
+                                    deleteProfilesBulk(toClear)
                                 }
                                 .setNegativeButton(R.string.no, null)
                                 .show()
@@ -1262,6 +1208,57 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
         return true
+    }
+
+    /** -115 A9：三个批量删除动作（删不可用/删慢节点/删重复）共用：查引用
+     * 待删节点的规则，有规则先弹一次转移窗（一个目标管全部列出的规则），
+     * 确认后再 UI 删除、后台删节点改规则；没规则走老路不变。批量删除
+     * 没有 undo，直接在同一个后台任务里先改规则、再删节点。 */
+    private fun deleteProfilesBulk(profiles: List<ProxyEntity>) {
+        runOnDefaultDispatcher {
+            val rules = ProfileManager.rulesReferencingProfiles(profiles.map { it.id })
+            onMainDispatcher {
+                if (rules.isEmpty()) {
+                    deleteProfilesBulkNow(profiles, emptyMap())
+                } else {
+                    RuleTransferDialog.show(
+                        requireContext(), rules, profiles.map { it.id }.toSet()
+                    ) { target ->
+                        deleteProfilesBulkNow(
+                            profiles, profiles.associate { it.id to target }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun deleteProfilesBulkNow(
+        profiles: List<ProxyEntity>,
+        transfers: Map<Long, Long>,
+    ) {
+        for (profile in profiles) {
+            adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
+                val index = configurationIdList.indexOf(profile.id)
+                if (index >= 0) {
+                    configurationIdList.removeAt(index)
+                    configurationList.remove(profile.id)
+                    notifyItemRemoved(index)
+                }
+            }
+        }
+        runOnDefaultDispatcher {
+            var orphanedRules = 0
+            val deletingIds = profiles.map { it.id }.toSet()
+            for (profile in profiles) {
+                // -115 A9：先改规则、再删节点：已转移的规则不计入悬空数。
+                transfers[profile.id]?.let { target ->
+                    ProfileManager.retargetRules(profile.id, target, deletingIds)
+                }
+                orphanedRules += ProfileManager.deleteProfile2(profile.groupId, profile.id)
+            }
+            ProfileManager.toastOrphanedRules(orphanedRules)
+        }
     }
 
     inner class TestDialog {
@@ -2659,6 +2656,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             val selectedIds = LinkedHashSet<Long>()
             var selectionMode = false
 
+            // -115 A9：待转移规则：节点 id → 目标出口。UI 删除（undo 窗口内）
+            // 时记，commit() 里随删节点一起改规则，undo() 时丢掉。
+            val pendingRuleTransfers = HashMap<Long, Long>()
+
             // 同行批第 1 项第一批：筛选状态，与文本查询叠加，都走 applyFilter()。
             var queryText = ""
             var statusFilter: Int? = null // null=全部，0=未测，1=可用，2=不可用（status 2/3）
@@ -2679,6 +2680,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             // -114 A8：分组 id → 显示名（跨分组结果行标注用）。reloadProfiles
             // 里随数据源一起刷，不在 bind() 里查库。
             var groupNames: Map<Long, String> = emptyMap()
+
+            // -115 小修2：分组 id → 页签顺序。applyFilter 的过滤结果按
+            // 它排（组内再按 userOrder），与 reloadProfiles 的数据源
+            // 排序同源；不在 bind()/applyFilter 里查库。
+            var groupOrder: Map<Long, Int> = emptyMap()
 
             fun isFiltering(): Boolean =
                 queryText.isNotEmpty() || statusFilter != null || protocolFilter != null ||
@@ -2778,6 +2784,13 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 始终是全量分组，过滤只动可视 id 表（与旧 filter() 同理）。
             fun applyFilter() {
                 val lower = queryText.lowercase()
+                // -115 小修2：过滤前先记下当前可视顺序（加载时已按组排序/
+                // 分组顺序排好），过滤结果按它排——configurationList 是
+                // HashMap，直接取 keys 是迭代序、不是 userOrder。快照为空
+                // （上次筛出 0 个）或新节点不在快照里时，退到（分组页签
+                // 顺序，组内 userOrder），新节点落最后。
+                val orderIndex = configurationIdList.withIndex()
+                    .associate { it.value to it.index }
                 configurationIdList.clear()
                 configurationIdList.addAll(configurationList.filter { (_, profile) ->
                     (lower.isEmpty() ||
@@ -2789,7 +2802,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                         (protocolFilter == null ||
                             safeDisplayType(profile) == protocolFilter) &&
                         (countryFilter == null || countryCodeOf(profile) == countryFilter)
-                }.keys)
+                }.keys.sortedWith(
+                    compareBy(
+                        { orderIndex[it] ?: Int.MAX_VALUE },
+                        { groupOrder[configurationList[it]?.groupId] ?: Int.MAX_VALUE },
+                        { configurationList[it]?.userOrder ?: Long.MAX_VALUE }
+                    )
+                ))
                 notifyDataSetChanged()
                 updateFilterUi()
                 // -99：可见行数变了，列表可能从能滑变滑不动（或反过来），
@@ -2840,6 +2859,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                         notifyItemInserted(index)
                     }
                 }
+                // -115 A9：撤销恢复节点，丢掉它的待转移（规则不动）。
+                for ((_, item) in actions) {
+                    pendingRuleTransfers.remove(item.id)
+                }
             }
 
             override fun commit(actions: List<Pair<Int, ProxyEntity>>) {
@@ -2860,6 +2883,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     var orphanedRules = 0
                     val groupIds = mutableSetOf<Long>()
                     for (entity in profiles) {
+                        // -115 A9：先改规则、再删节点：已转移的规则不计入
+                        // 悬空数（deleteProfile2 的返回值就不含它们）。
+                        pendingRuleTransfers.remove(entity.id)?.let { target ->
+                            ProfileManager.retargetRules(entity.id, target, deletedIds)
+                        }
                         orphanedRules += ProfileManager.deleteProfile2(entity.groupId, entity.id)
                         groupIds.add(entity.groupId)
                     }
@@ -2997,6 +3025,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val groups = RiftDatabase.groupDao.allGroups()
                     groupNames = groups.associate { it.id to it.displayName() }
                     val groupIndex = groups.mapIndexed { index, group -> group.id to index }.toMap()
+                    groupOrder = groupIndex
                     RiftDatabase.proxyDao.getAll().sortedWith(
                         compareBy(
                             { groupIndex[it.groupId] ?: Int.MAX_VALUE },
@@ -3005,6 +3034,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     )
                 } else {
                     groupNames = emptyMap()
+                    groupOrder = emptyMap()
                     RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
                 }
                 when (proxyGroup.order) {
@@ -3071,6 +3101,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             // profile_group，默认 gone，只在跨分组结果里显示）。
             val profileGroup: TextView = view.findViewById(R.id.profile_group)
             val profilePrimary: TextView = view.findViewById(R.id.profile_primary)
+            // -115 A10：无加密/明文红色标记（layout_profile.xml 的
+            // profile_insecure，默认 gone，只在无加密或明文节点显示）。
+            val profileInsecure: TextView = view.findViewById(R.id.profile_insecure)
             val profileStatus: TextView = view.findViewById(R.id.profile_status)
             val profileCheckbox: CheckBox = view.findViewById(R.id.profile_checkbox)
 
@@ -3297,6 +3330,20 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // 主备组（2026-11-17，PRE -22）：本组主节点显示“主”标记。
                 profilePrimary.isVisible =
                     DataStore.groupPrimaryProfile(proxyGroup.id) == proxyEntity.id
+                // -115 A10：无加密/明文节点打红色标记，文案就是原因本身；
+                // holder 复用要每行重算，不 insecure 的行徽标一定隐藏。
+                // 选择模式与跨分组模式下都显示（它是节点属性，不是选中态）。
+                when (proxyEntity.requireBean().insecureReason()) {
+                    AbstractBean.REASON_UNENCRYPTED -> {
+                        profileInsecure.isVisible = true
+                        profileInsecure.setText(R.string.profile_insecure_unencrypted)
+                    }
+                    AbstractBean.REASON_PLAINTEXT -> {
+                        profileInsecure.isVisible = true
+                        profileInsecure.setText(R.string.profile_insecure_plaintext)
+                    }
+                    else -> profileInsecure.isGone = true
+                }
                 bindFlag(proxyEntity)
 
                 // Multi-select checkbox (step ②): always re-set on bind — holder
@@ -3532,8 +3579,29 @@ class ConfigurationFragment @JvmOverloads constructor(
                 )
             }
 
-            /** ⋮ 菜单“删除”：原来卡上删除按钮的逻辑。 */
+            /** ⋮ 菜单“删除”：原来卡上删除按钮的逻辑。-115 A9：有规则引用
+             * 该节点时先弹转移窗，确认目标后再 UI 删除；待转移记在
+             * adapter.pendingRuleTransfers，真删在 undo 窗口后的 commit()
+             * 里，撤销时丢掉。没规则走老路不变。 */
             private fun deleteProfile(proxyEntity: ProxyEntity) {
+                runOnDefaultDispatcher {
+                    val rules = ProfileManager.rulesReferencingProfiles(listOf(proxyEntity.id))
+                    onMainDispatcher {
+                        if (rules.isEmpty()) {
+                            removeProfileNow(proxyEntity)
+                        } else {
+                            RuleTransferDialog.show(
+                                view.context, rules, setOf(proxyEntity.id)
+                            ) { target ->
+                                adapter?.pendingRuleTransfers?.set(proxyEntity.id, target)
+                                removeProfileNow(proxyEntity)
+                            }
+                        }
+                    }
+                }
+            }
+
+            private fun removeProfileNow(proxyEntity: ProxyEntity) {
                 adapter?.let {
                     val index = it.configurationIdList.indexOf(proxyEntity.id)
                     it.remove(index)

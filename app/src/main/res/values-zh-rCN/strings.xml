@@ -256,6 +256,9 @@
     <string name="route_asset_skipped_custom">已跳过 %1$d 个自定义文件</string>
     <string name="route_skipped_rules_missing_srs">已跳过 %1$d 条规则（缺少规则集），请到资源页更新</string>
     <string name="profile_deleted_front_orphaned">已删除节点，%1$d 个节点的前置已失效</string>
+    <string name="rule_transfer_title">%1$d 条规则指向待删除的节点</string>
+    <string name="rule_transfer_pick_target">转移到…</string>
+    <string name="rule_transfer_target_title">转移到</string>
     <string name="route_assets">资源</string>
     <string name="route_rules_provider">路由资源更新源</string>
     <!-- 路由资源更新源只剩 Rift 自编译，且只做显示、不可选。 -->
@@ -370,6 +373,9 @@
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
     <string name="group_primary">主</string>
+    <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
+    <string name="profile_insecure_unencrypted">无加密</string>
+    <string name="profile_insecure_plaintext">明文</string>
     <string name="set_primary">设为本组主节点</string>
     <string name="primary_set">已设为主节点</string>
     <string name="subscription_reminder_title">订阅提醒</string>

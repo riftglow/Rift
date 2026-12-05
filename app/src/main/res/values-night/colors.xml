@@ -26,6 +26,8 @@
     <color name="color_rift_card_stroke">#1FFFFFFF</color>
     <color name="color_rift_success">#66BB6A</color>
     <color name="color_rift_danger">#EF5350</color>
+    <!-- 无加密/明文标记底（-115 A10）：深红底，红字 #EF5350 对比度 4.26。 -->
+    <color name="color_rift_danger_pill_bg">#3D1F1F</color>
     <color name="color_rift_protocol_pill_bg">#2A2A2A</color>
     <!-- 底栏：夜间用标准深色面（#121212，与顶栏/页面底同色），不用深海军蓝。
          用户 2026-11-11 定：暗黑模式底栏深蓝色接受不了，做成标准的。 -->

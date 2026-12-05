@@ -171,6 +171,24 @@
                     android:visibility="gone"
                     tools:visibility="visible" />
 
+                <!-- 无加密/明文标记（-115 A10）：只在无加密或明文节点显示，文案就是原因；
+                     平时 gone，不占位；红字 + 淡红底，与协议 pill 同尺寸。 -->
+                <TextView
+                    android:id="@+id/profile_insecure"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/profile_insecure_pill"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="@color/color_rift_danger"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="无加密" />
+
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"

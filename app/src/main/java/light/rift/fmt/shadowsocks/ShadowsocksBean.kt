@@ -14,6 +14,15 @@ class ShadowsocksBean : AbstractBean() {
 
     var sUoT: Boolean = false
 
+    // -115 A10：method 为 none/plain/空时不加密（sing-box 的明文 cipher；
+    // Clash 导入把 dummy 映成 none，见 RawUpdater.clashCipher）。
+    override fun insecureReason(): String? =
+        if (method.trim().lowercase() in setOf("none", "plain", "")) {
+            AbstractBean.REASON_UNENCRYPTED
+        } else {
+            null
+        }
+
     override fun initializeDefaultValues() {
         super.initializeDefaultValues()
 

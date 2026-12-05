@@ -289,6 +289,13 @@ object RawUpdater : GroupUpdater() {
                 when {
                     existsBean != bean -> {
                         changed++
+                        // A11：连接字段变了（身份已变），旧测速结果已
+                        // 过期，清零再写库；未变节点不走这条路，延迟
+                        // 照常保留。字段默认值见 ProxyEntity。
+                        entity.ping = 0
+                        entity.downloadSpeed = 0L
+                        entity.status = 0
+                        entity.error = null
                         entity.putBean(bean)
                         toUpdate.add(entity)
                         updated[entity.displayName()] = name

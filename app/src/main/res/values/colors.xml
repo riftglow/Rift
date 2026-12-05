@@ -294,6 +294,8 @@
     <color name="color_rift_pills_track">#EDEDED</color>
     <color name="color_rift_success">#2E7D32</color>
     <color name="color_rift_danger">#C62828</color>
+    <!-- 无加密/明文标记底（-115 A10）：淡红，白天 #FFEBEE，红字 #C62828 对比度 4.92；夜间 #3D1F1F。 -->
+    <color name="color_rift_danger_pill_bg">#FFEBEE</color>
     <!-- 协议标签底（2026-11-13，0.2.23 -6）：暖灰，白天比页面底 #EDEAE3 略深一点，
          在白卡上看得出是个标签；夜间深灰。 -->
     <color name="color_rift_protocol_pill_bg">#E7E2DA</color>

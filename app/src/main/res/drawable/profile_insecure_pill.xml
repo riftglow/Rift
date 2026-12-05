@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 无加密/明文标记底（-115 A10）：照抄 profile_type_pill 的形状（8dp 圆角），
+     底换成淡红（color_rift_danger_pill_bg），字用 color_rift_danger 红字。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="8dp" />
+    <solid android:color="@color/color_rift_danger_pill_bg" />
+</shape>

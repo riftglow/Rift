@@ -103,6 +103,26 @@
 
                         </LinearLayout>
 
+                        <!-- -115 A6：分类快捷勾选 chip 行（数据源与自动选择弹窗同一份
+                             loadPresetFile()）。只有 ≥1 个已装应用的分类才建 chip；
+                             预设文件为空（master 为空）或应用列表未加载出来时整行隐藏。
+                             点 chip 直接套用该分类，不经弹窗。 -->
+                        <HorizontalScrollView
+                            android:id="@+id/presetChipScroll"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:scrollbars="none"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:id="@+id/presetChips"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal" />
+
+                        </HorizontalScrollView>
+
                         <com.google.android.material.textfield.TextInputLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

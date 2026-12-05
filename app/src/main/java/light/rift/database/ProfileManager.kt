@@ -7,6 +7,7 @@ import android.widget.Toast
 import light.rift.R
 import light.rift.aidl.TrafficData
 import light.rift.fmt.AbstractBean
+import light.rift.fmt.outboundGroupId
 import light.rift.ktx.FrontLink
 import light.rift.ktx.FrontTarget
 import light.rift.ktx.Logs
@@ -232,6 +233,36 @@ object ProfileManager {
         }
         AutoBackup.schedule()
         return orphanedRules
+    }
+
+    // -115 A9：删节点转移规则：查引用这些节点的全部规则（outbound = 节点 id）。
+    // 一条规则只指一个出口，不同节点的规则集不重叠。须在后台线程调用。
+    fun rulesReferencingProfiles(profileIds: Collection<Long>): List<RuleEntity> =
+        profileIds.flatMap { RiftDatabase.rulesDao.getByOutbound(it) }
+
+    // -115 A9：把仍引用已删节点的规则改到目标出口。调用方先改规则、再删节点，
+    // deleteProfile2 的悬空计数就不含已转移的规则，也就不再弹悬空 Toast。
+    // 目标是同批被删的节点、或库里已没有的节点/分组时，回落到代理(0)，
+    // 不让规则指到刚删掉的出口。须在后台线程调用。
+    suspend fun retargetRules(
+        profileId: Long,
+        target: Long,
+        deletingIds: Set<Long> = emptySet(),
+    ): Int {
+        val rules = RiftDatabase.rulesDao.getByOutbound(profileId)
+        if (rules.isEmpty()) return 0
+        val resolved = when {
+            target == 0L || target == -1L || target == -2L -> target
+            target in deletingIds -> 0L
+            outboundGroupId(target) != null ->
+                if (RiftDatabase.groupDao.getById(outboundGroupId(target)!!) != null) target else 0L
+            else -> if (getProfile(target) != null) target else 0L
+        }
+        for (rule in rules) rule.outbound = resolved
+        RiftDatabase.rulesDao.updateRules(rules)
+        ruleIterator { rules.forEach { onUpdated(it) } }
+        AutoBackup.schedule()
+        return rules.size
     }
 
     // -100：删节点后引用它的规则失去出口（规则本身不动，只做可见性）；

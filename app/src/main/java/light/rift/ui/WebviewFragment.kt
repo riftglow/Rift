@@ -118,7 +118,9 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
              * 的注释；-54 之前两次只调 query 抹除时机都证伪）。故无 body 的 API 请求
              * （GET/DELETE）在这里用原生 HttpURLConnection（Proxy.NO_PROXY＋Bearer）
              * 代取后返回。POST/PUT/PATCH 带 JSON body、拦截拿不到 body，暂放行；
-             * 失败时返回 null，让 WebView 自己再试一次，不比原来更差。 */
+             * 失败时返回 null，让 WebView 自己再试一次，不比原来更差。
+             * -118 例外：流式端点（/traffic、/memory、/connections、/logs）不拦截，
+             * 见方法内的注释——拦截会掐断 WebSocket 与 fetch 流，仪表盘概览全 0。 */
             override fun shouldInterceptRequest(
                 view: WebView?, request: WebResourceRequest?
             ): WebResourceResponse? {
@@ -134,9 +136,30 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
                 // 只拦截 API 请求（非 /ui 静态资源）；静态文件本来就能加载，不动它。
                 val path = uri.path ?: return null
                 if (path.startsWith("/ui")) return null
+                val method = req.method.uppercase()
+                // 流式端点不拦截（-118）：/traffic、/memory、/connections、/logs 是
+                // WebSocket（yacd 另有 fetch 流式兜底），拦截会把 WebSocket 握手当成
+                // 普通 GET 用 HttpURLConnection 代取，返回的不是 101，握手直接失败；
+                // fetch 流式响应又会在 readBytes() 里永远读不到头。结果仪表盘概览
+                // 永远全 0（2026-12-05 实机报：后台放 YouTube，上传/下载/总量/
+                // 活动连接/内存全 0，就是摆设）。yacd 自己会带认证（WebSocket URL
+                // 里 ?token=，fetch 带 Bearer 头；sing-box server.go:193 认
+                // ?token=），放行让 WebView 自己连——127.0.0.1:9090 的直连本就
+                // 能通（/ui 静态资源就是这么加载的）。Upgrade 头是握手的最直接
+                // 信号，路径是兜底（有的 WebView 版本 requestHeaders 里看不到
+                // Upgrade）。DELETE /connections 仍走拦截（关连接，带 body 的
+                // 判定在下面）。
+                val isWebSocket = req.requestHeaders.entries.any {
+                    it.key.equals("Upgrade", ignoreCase = true) &&
+                        it.value.equals("websocket", ignoreCase = true)
+                }
+                if (isWebSocket) return null
+                if (method == "GET" &&
+                    (path == "/traffic" || path == "/memory" ||
+                        path == "/connections" || path == "/logs")
+                ) return null
                 // 只拦无 body 的方法：拦截拿不到请求体，POST/PUT/PATCH（yacd 均带
                 // JSON body，如切节点 PUT /proxies 的 {"name": ...}）必须放行。
-                val method = req.method.uppercase()
                 if (method != "GET" && method != "DELETE") return null
                 return fetchApiDirect(req)
             }

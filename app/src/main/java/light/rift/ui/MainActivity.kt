@@ -47,6 +47,7 @@ import light.rift.database.RiftDatabase
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
+import light.rift.database.ProxyEntity
 import light.rift.database.ProxyGroup
 import light.rift.database.SubscriptionBean
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
@@ -83,6 +84,10 @@ class MainActivity : ThemedActivity(),
     // 抽屉当前选中行（2026-11-10 第 19 项手写行）：displayFragmentWithId 与
     // Activity 重建后都经 updateDrawerItemSelection 更新，点已在当前页的行只关抽屉。
     private var selectedDrawerId: Int = R.id.nav_configuration
+
+    // -117 A14③：首页点当前节点名跳到其分组并闪一下；跨页时目标节点经
+    // 这里暂存，ConfigurationFragment 组列表就绪后认领（见 GroupPagerAdapter.reload）。
+    var pendingJumpProfile: ProxyEntity? = null
 
     // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0 的 setupWith 只跑一次，
     // 存 facade 备用；开关切换只改显隐与栏背景。
@@ -176,13 +181,26 @@ class MainActivity : ThemedActivity(),
             )
         }
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
-        // 点底栏节点名回到节点列表（Hiddify/Karing 同款入口）；点底栏其他
-        // 地方仍是测速。节点名自己有点击监听时，底栏的点击不会被触发。
+        // 点底栏节点名跳到当前节点所在的分组并闪一下标出（-117 A14③，
+        // 复用 -114 的 jumpToProfile/pendingFlash）；点底栏其他地方仍是测速。
+        // 节点名自己有点击监听时，底栏的点击不会被触发。
         binding.stats.findViewById<TextView>(R.id.node).setOnClickListener {
-            // 已在节点列表就什么都不做：否则每次点都 replace 重建整个
-            // 列表，旧列表未拆完、新列表已开始布局 = 重影闪。
+            val profile = ProfileManager.getProfile(DataStore.selectedProxy)
             val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-            if (current !is ConfigurationFragment) displayFragmentWithId(R.id.nav_configuration)
+            if (profile == null) {
+                // 无选中节点时保持老行为：只回到节点列表。
+                if (current !is ConfigurationFragment) displayFragmentWithId(R.id.nav_configuration)
+                return@setOnClickListener
+            }
+            if (current is ConfigurationFragment) {
+                // 已在节点列表：直接跳，不 replace 重建（否则旧列表未拆完、
+                // 新列表已开始布局 = 重影闪）。
+                current.jumpToProfile(profile)
+            } else {
+                // 跨页：先存目标再切页，组列表就绪后认领。
+                pendingJumpProfile = profile
+                displayFragmentWithId(R.id.nav_configuration)
+            }
         }
 
         setContentView(binding.root)
@@ -741,11 +759,16 @@ class MainActivity : ThemedActivity(),
     private fun currentConfigurationFragment(): ConfigurationFragment? =
         supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ConfigurationFragment
 
+    // -117 A5/C2：用量页实时曲线的数据源（在用量页时才有，其他页返回 null）。
+    private fun currentUsageFragment(): UsageFragment? =
+        supportFragmentManager.findFragmentById(R.id.fragment_holder) as? UsageFragment
+
     // may NOT called when app is in background
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
         binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
         currentConfigurationFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
+        currentUsageFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
     }
 
     override fun cbTrafficUpdate(data: TrafficData) {

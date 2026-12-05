@@ -111,6 +111,9 @@
     <string name="action_import">从剪切板导入</string>
     <string name="action_import_file">从文件中导入</string>
     <string name="action_export_msg">导出成功!</string>
+    <string name="copy_share_links">复制分享链接</string>
+    <string name="copy_share_links_ok">已复制 %1$d 条分享链接</string>
+    <string name="copy_share_links_failed">复制失败</string>
     <string name="action_export_err">导出失败.</string>
     <string name="action_import_msg">导入成功!</string>
     <string name="action_import_err">导入失败.</string>
@@ -340,6 +343,8 @@
     <string name="subscription_update">订阅更新</string>
     <string name="subscription_update_message">正更新 %s …</string>
     <string name="subscription_link_expired">链接已过期，去服务商网站重新开启</string>
+    <string name="subscription_link_expired_hint">去面板取新链接替换后重新更新</string>
+    <string name="subscription_update_failed_hint">检查网络后稍后再试；若一直失败，检查订阅链接是否有效</string>
     <string name="update_subscription_warning">代理未连接, 您确定要继续更新吗\?</string>
     <string name="subscription_used">已用 %s</string>
     <string name="subscription_traffic">已用 %s / 剩余 %s</string>
@@ -692,6 +697,9 @@
     <string name="usage_billing_day_value">每月 %1$d 日</string>
     <string name="usage_billing_day_n">%1$d 日</string>
     <string name="usage_last_30_days">最近 30 天</string>
+    <string name="usage_realtime">实时流量</string>
+    <string name="usage_per_day">按日期明细</string>
+    <string name="usage_last_7_days_total">最近 7 天合计：%1$s↑ %2$s↓</string>
     <string name="usage_per_node">各节点流量</string>
     <string name="usage_per_node_note">累计流量（自导入起，含 0.2.21 之前的旧数据）</string>
     <string name="usage_no_data">还没有流量记录</string>

@@ -246,6 +246,9 @@
     <string name="action_import">Import from Clipboard</string>
     <string name="action_import_file">Import from file</string>
     <string name="action_export_msg">Successfully export!</string>
+    <string name="copy_share_links">Copy share links</string>
+    <string name="copy_share_links_ok">Copied %1$d share links</string>
+    <string name="copy_share_links_failed">Failed to copy</string>
     <string name="action_export_err">Failed to export.</string>
     <string name="action_import_msg">Successfully import!</string>
     <string name="action_import_err">Failed to import.</string>
@@ -383,6 +386,8 @@
     <string name="subscription_update">Subscription Update</string>
     <string name="subscription_update_message">Updating %s …</string>
     <string name="subscription_link_expired">The subscription link has expired. Go to your provider\'s website to renew it.</string>
+    <string name="subscription_link_expired_hint">Get a new link from your provider's panel, replace the old one, then update again</string>
+    <string name="subscription_update_failed_hint">Check your network and try again later; if it keeps failing, check whether the subscription link is still valid</string>
     <string name="subscription_used">%s Used</string>
     <string name="subscription_traffic">%s Used / %s Remaining</string>
     <string name="subscription_expire">Expire: %s</string>
@@ -740,6 +745,9 @@
     <string name="usage_billing_day_value">Monthly on day %1$d</string>
     <string name="usage_billing_day_n">Day %1$d</string>
     <string name="usage_last_30_days">Last 30 days</string>
+    <string name="usage_realtime">Real-time traffic</string>
+    <string name="usage_per_day">Daily breakdown</string>
+    <string name="usage_last_7_days_total">Last 7 days: %1$s↑ %2$s↓</string>
     <string name="usage_per_node">Per-node traffic</string>
     <string name="usage_per_node_note">Cumulative since import, including data recorded before 0.2.21</string>
     <string name="usage_no_data">No traffic recorded yet</string>

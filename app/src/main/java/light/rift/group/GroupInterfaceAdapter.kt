@@ -103,13 +103,18 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
             // 失败只弹 3.5 秒底部横条看不到（用户实测连点 5 次全没看到）：
             // 改弹窗，停留到用户点掉。403 是订阅链接过期（服务商限制，
             // 不是 Rift 的 bug），用大白话；其他失败仍显示原始错误文案。
+            // -117 A14④：原因后面追加可尝试的办法（只写确实可行的），
+            // 仍用 setMessage 单文本，不改成列表。
             val linkExpired = message.contains("403")
                     || message.contains("Forbidden", ignoreCase = true)
+            val base = if (linkExpired) context.getString(R.string.subscription_link_expired)
+            else message
+            val advice = context.getString(
+                    if (linkExpired) R.string.subscription_link_expired_hint
+                    else R.string.subscription_update_failed_hint
+            )
             RiftAlertDialogBuilder(context).setTitle(group.displayName())
-                .setMessage(
-                    if (linkExpired) context.getString(R.string.subscription_link_expired)
-                    else message
-                )
+                .setMessage("$base\n\n$advice")
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }

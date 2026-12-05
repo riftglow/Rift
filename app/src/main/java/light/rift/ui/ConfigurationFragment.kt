@@ -293,10 +293,48 @@ class ConfigurationFragment @JvmOverloads constructor(
     fun refreshSelectionMenu() {
         val adapter = getCurrentGroupFragment()?.adapter ?: return
         toolbar.menu.findItem(R.id.action_cancel_selection)?.isVisible = adapter.selectionMode
+        // -117 A14②：多选复制分享链接，只在多选且有选中节点时可见。
+        toolbar.menu.findItem(R.id.action_copy_share_links)?.isVisible =
+            adapter.selectionMode && adapter.selectedIds.isNotEmpty()
         val canTest = !adapter.selectionMode || adapter.selectedIds.isNotEmpty()
         toolbar.menu.findItem(R.id.action_connection_tcp_ping)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_url_test)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_download_test)?.isEnabled = canTest
+    }
+
+    /** -117 A14②：多选节点一次复制分享链接。取法与单节点分享一致
+     * （标准链接优先、否则通用链接，见 showQrCode / export）；逐条
+     * 失败的跳过不计入；0 条时报复制失败，不报成功。 */
+    private fun copySelectedShareLinks() {
+        val adapter = getCurrentGroupFragment()?.adapter ?: return
+        if (!adapter.selectionMode || adapter.selectedIds.isEmpty()) return
+        val selectedIds = adapter.selectedIds.toSet()
+        runOnDefaultDispatcher {
+            val group = DataStore.currentGroup()
+            val links = RiftDatabase.proxyDao.getByGroup(group.id)
+                .filter { it.id in selectedIds }
+                .mapNotNull { entity ->
+                    try {
+                        when {
+                            entity.haveStandardLink() -> entity.toStdLink()
+                            entity.haveLink() -> entity.requireBean().toUniversalLink()
+                            else -> null
+                        }
+                    } catch (e: Exception) {
+                        Logs.w(e)
+                        null
+                    }
+                }
+            onMainDispatcher {
+                if (links.isEmpty()) {
+                    snackbar(getString(R.string.copy_share_links_failed)).show()
+                } else if (RiftApp.trySetPrimaryClip(links.joinToString("\n"))) {
+                    snackbar(getString(R.string.copy_share_links_ok, links.size)).show()
+                } else {
+                    snackbar(getString(R.string.copy_share_links_failed)).show()
+                }
+            }
+        }
     }
 
     val updateSelectedCallback = object : ViewPager2.OnPageChangeCallback() {
@@ -1195,6 +1233,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 getCurrentGroupFragment()?.adapter?.exitSelectionMode()
             }
 
+            R.id.action_copy_share_links -> {
+                copySelectedShareLinks()
+            }
+
             R.id.action_connection_tcp_ping -> {
                 pingTest(false)
             }
@@ -1946,6 +1988,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                         toolbar.elevation = if (hideTab) 0F else dp2px(4).toFloat()
                         if (!select) {
                             groupPager.registerOnPageChangeCallback(updateSelectedCallback)
+                        }
+                        // -117 A14③：首页点当前节点名跳过来时，组列表刚就绪，
+                        // 在这里认领待跳目标（onResume 时组列表还是空的）。
+                        (activity as? MainActivity)?.let { host ->
+                            host.pendingJumpProfile?.let { profile ->
+                                host.pendingJumpProfile = null
+                                jumpToProfile(profile)
+                            }
                         }
                     }
                 }

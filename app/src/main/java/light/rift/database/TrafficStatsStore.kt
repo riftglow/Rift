@@ -198,4 +198,20 @@ object TrafficStatsStore {
         }
         return out
     }
+
+    /** 最近 30 天（含今天），按日期升序，逐日 (日期, tx, rx)；没有记录的天为 0。
+     *（-117 A5/C2：日期明细表用；getLast30Days 只给合计，签名不动。） */
+    fun getLast30DaysDetail(): List<Triple<String, Long, Long>> {
+        val today = LocalDate.now()
+        val out = ArrayList<Triple<String, Long, Long>>(30)
+        synchronized(lock) {
+            val map = loadLocked()
+            for (i in 29 downTo 0) {
+                val key = today.minusDays(i.toLong()).format(dateFmt)
+                val day = map[key]
+                out.add(Triple(key, day?.tx ?: 0L, day?.rx ?: 0L))
+            }
+        }
+        return out
+    }
 }

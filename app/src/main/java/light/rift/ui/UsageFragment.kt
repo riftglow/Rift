@@ -14,6 +14,7 @@ import light.rift.database.TrafficStatsStore
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.widget.SparklineView
 import light.rift.widget.UsageChartView
 
 /**
@@ -34,8 +35,13 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     private lateinit var periodSub: TextView
     private lateinit var billingValue: TextView
     private lateinit var chart: UsageChartView
+    private lateinit var realtimeChart: SparklineView
+    private lateinit var dayList: LinearLayout
+    private lateinit var last7Value: TextView
     private lateinit var nodeList: LinearLayout
     private lateinit var nodeEmpty: TextView
+    // 实时曲线只种一次历史（与首页 ConfigurationFragment 同款守卫）。
+    private var realtimeSeeded = false
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -48,6 +54,11 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         periodSub = view.findViewById(R.id.usage_period_sub)
         billingValue = view.findViewById(R.id.usage_billing_value)
         chart = view.findViewById(R.id.usage_chart)
+        realtimeChart = view.findViewById(R.id.usage_realtime_chart)
+        // 双线：上行绿 + 下行琥珀；首页那支不调这个，仍是单线。
+        realtimeChart.setDualLine(true)
+        dayList = view.findViewById(R.id.usage_day_list)
+        last7Value = view.findViewById(R.id.usage_last7_value)
         nodeList = view.findViewById(R.id.usage_node_list)
         nodeEmpty = view.findViewById(R.id.usage_node_empty)
 
@@ -60,6 +71,29 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     override fun onResume() {
         super.onResume()
         refresh()
+        // 回到用量页时把 service 记的下行历史种进实时曲线（与首页同款），
+        // 后台流过的量也有记录；只种一次，live 样本不断就不再重种。
+        seedRealtimeFromHistory()
+    }
+
+    // MainActivity.cbSpeedUpdate 每秒转发一次（只在连接着时推；未连接
+    // 时不推，曲线停在原样）。只喂曲线自己 invalidate，不重刷整页。
+    fun onSpeedUpdate(txRate: Long, rxRate: Long) {
+        if (!::realtimeChart.isInitialized || !isAdded) return
+        seedRealtimeFromHistory()
+        realtimeChart.addSamples(txRate, rxRate)
+    }
+
+    // 首页 seedSparklineFromHistory 同款：service 每 60 秒把最近 60 个
+    // 下行速率写进 DataStore；第一个 live 样本（或回页）时读一次当初始
+    // 样本。上行没有历史记录，从 live 样本起攒。只种一次。
+    private fun seedRealtimeFromHistory() {
+        if (realtimeSeeded || !::realtimeChart.isInitialized || !isAdded) return
+        if (!DataStore.serviceState.connected) return
+        val history = TrafficStatsStore.getSparklineHistory()
+        if (history.isEmpty()) return
+        realtimeChart.setSamples(history)
+        realtimeSeeded = true
     }
 
     private fun refresh() {
@@ -86,6 +120,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         billingValue.text = getString(R.string.usage_billing_day_value, billingDay)
 
         chart.setData(TrafficStatsStore.getLast30Days())
+        refreshDayList()
         refreshNodeList()
     }
 
@@ -107,38 +142,68 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
                 if (!isAdded) return@onMainDispatcher
                 nodeList.removeAllViews()
                 nodeEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
-                val ctx = requireContext()
-                val padY = (6 * resources.displayMetrics.density).toInt()
-                val secondary = ctx.getColorAttr(android.R.attr.textColorSecondary)
                 for (profile in profiles) {
-                    val row = LinearLayout(ctx).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        setPadding(0, padY, 0, padY)
-                    }
-                    val name = TextView(ctx).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                        )
-                        text = profile.displayName()
-                        textSize = 15f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                    val traffic = TextView(ctx).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        )
-                        text = trafficText(profile.tx, profile.rx)
-                        textSize = 14f
-                        setTextColor(secondary)
-                    }
-                    row.addView(name)
-                    row.addView(traffic)
-                    nodeList.addView(row)
+                    addTrafficRow(nodeList, profile.displayName(), profile.tx, profile.rx)
                 }
             }
         }
+    }
+
+    // 按日期明细（-117 A5/C2）：最近 30 天逐日上行/下行/合计，最新一天在上；
+    // 无记录的天也列一行 0 B，与柱状图 30 根一一对应。第一行是最近 7 天合计。
+    // 同步读已重载的内存镜像，30 行程序化建，不走后台线程。
+    private fun refreshDayList() {
+        val days = TrafficStatsStore.getLast30DaysDetail()
+        var last7Tx = 0L
+        var last7Rx = 0L
+        for ((_, tx, rx) in days.takeLast(7)) {
+            last7Tx += tx
+            last7Rx += rx
+        }
+        val ctx = requireContext()
+        last7Value.text = getString(
+            R.string.usage_last_7_days_total,
+            Formatter.formatFileSize(ctx, last7Tx),
+            Formatter.formatFileSize(ctx, last7Rx)
+        )
+        dayList.removeAllViews()
+        for ((date, tx, rx) in days.asReversed()) {
+            // 日桶 key 是 yyyy-MM-dd，取后 5 位当 MM-dd。
+            addTrafficRow(dayList, date.substring(5), tx, rx)
+        }
+    }
+
+    // 程序化流量行（节点列表与日期明细共用）：左名右数，与 refreshNodeList
+    // 原来那套做法一致。
+    private fun addTrafficRow(container: LinearLayout, name: String, tx: Long, rx: Long) {
+        val ctx = requireContext()
+        val padY = (6 * resources.displayMetrics.density).toInt()
+        val secondary = ctx.getColorAttr(android.R.attr.textColorSecondary)
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, padY, 0, padY)
+        }
+        val nameView = TextView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            text = name
+            textSize = 15f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val traffic = TextView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            text = trafficText(tx, rx)
+            textSize = 14f
+            setTextColor(secondary)
+        }
+        row.addView(nameView)
+        row.addView(traffic)
+        container.addView(row)
     }
 
     private fun showBillingDayPicker() {

@@ -386,7 +386,7 @@
     <string name="subscription_update">Subscription Update</string>
     <string name="subscription_update_message">Updating %s …</string>
     <string name="subscription_link_expired">The subscription link has expired. Go to your provider\'s website to renew it.</string>
-    <string name="subscription_link_expired_hint">Get a new link from your provider's panel, replace the old one, then update again</string>
+    <string name="subscription_link_expired_hint">Get a new link from your provider\'s panel, replace the old one, then update again</string>
     <string name="subscription_update_failed_hint">Check your network and try again later; if it keeps failing, check whether the subscription link is still valid</string>
     <string name="subscription_used">%s Used</string>
     <string name="subscription_traffic">%s Used / %s Remaining</string>

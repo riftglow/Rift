@@ -58,8 +58,22 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         if (webViewDestroyed) return
         val url = DataStore.yacdURL
         val secret = DataStore.clashApiSecret
+        // -121 根因修复：yacdURL 是 .../ui（不带斜杠），服务端 301 到 /ui/ 时会
+        // 丢掉 ?secret=（sing-box server.go:140 的 RedirectHandler 不保留 query，
+        // 本机 Go 实测：/ui?secret=xxx → Location: /ui/）。于是 yacd 的 m3()
+        // 读到空的 location.search，g3() 永远拿不到口令，localStorage 里存着的
+        // 口令一直是空；yacd 自己发的所有认证请求（WS ?token=、fetch Bearer、
+        // POST）全部 401，概览永远全 0。onPageFinished 拿到的是重定向后的 /ui/
+        //（无 secret=），所以 -120 的检查与抹除（都守在 "secret=" in url 后面）
+        // 永远不会被调度——-120 日志里一行 secret-check 都没有的原因。
+        // 修法：先把路径补成 / 结尾再挂 query，query 才能活着到达 yacd；
+        // .../ui/?secret=xxx 不触发重定向，直接走 FileServer。一次加载就把
+        // 存量空口令覆盖掉，-120 的检查与抹除也恢复正常调度。
+        val base = url.substringBefore("?").let { if (it.endsWith("/")) it else "$it/" }
+        val rest = url.substringAfter("?", "")
         mWebView.loadUrl(
-            if (secret.isNotBlank()) url + (if ("?" in url) "&" else "?") + "secret=" + secret else url
+            if (secret.isNotBlank()) base + "secret=" + secret + if (rest.isNotEmpty()) "&$rest" else ""
+            else if (rest.isNotEmpty()) "$base?$rest" else base
         )
     }
 

@@ -42,10 +42,13 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
 
     /** 加载仪表盘。Clash API secret（0.2.29 -26）放 URL 参数里带过去；不改存着的 yacdURL。
      * 注意：secret 只能放 query——yacd 只从 query（或它自己的 cookie）读 secret，
-     * localStorage/cookie 的键又是 yacd 版本私有的。所以加载时仍带 secret，
-     * 加载完延后 3 秒用 replaceState 把 query 从地址栏抹掉（见 onPageFinished）：
-     * 后续 API 请求的 Referer 与历史记录里不再带 secret。首次加载瞬间 URL 里仍带
-     * secret，这是 yacd 的既定机制，改不掉。
+     * localStorage/cookie 的键又是 yacd 版本私有的。所以加载时仍带 secret。
+     * -122：不再用 replaceState 抹 query。抹除是竞态：onPageFinished 会触发多次，
+     * 每次都排一个 10 秒抹除，最早那个能在 yacd 的 module 初始化（g3 读 query）
+     * 完成前把 query 抹掉，首载存着的口令就是空的，只能靠 -120 的 repair 重载
+     * 救回来（-121 日志：首查 LEN=0 QUERY=false）。WebView 没有地址栏，query
+     * 留在 URL 里不可见，Referer 也只发给本机 Clash API（口令本就是给它的），
+     * 抹不抹无实际意义；留着 query，g3 无论何时初始化都能读到。
      * 另见 shouldInterceptRequest（-55）：WebView 自己的请求到 127.0.0.1:9090
      * 会经 mixed 入站走代理而失败，根因见 ConnectionsFragment 的 NO_PROXY 注释；
      * 故无 body 的 API 请求（GET/DELETE）在拦截里用原生 HttpURLConnection
@@ -56,6 +59,8 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         // 会在已销毁的 WebView 上 loadUrl 而闪退。-108 声称修过但没落地，
         // 这里补上守卫；关闭后重进仪表盘页会重建 WebView。
         if (webViewDestroyed) return
+        // -122：每次加载都重新允许一次 secret 检查（见 onPageFinished 的守卫）。
+        dashboardSecretCheckScheduled = false
         val url = DataStore.yacdURL
         val secret = DataStore.clashApiSecret
         // -121 根因修复：yacdURL 是 .../ui（不带斜杠），服务端 301 到 /ui/ 时会
@@ -84,6 +89,11 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
      * 查法：在 JS 里读 yacd 的 localStorage（键 yacd.metacubex.one），把存着
      * 的 secret 长度与是否匹配带回日志；secret 本身绝不出 WebView。 */
     private var dashboardSecretRepairDone = false
+
+    // -122：secret 检查每 load 一次只排一次。onPageFinished 会触发多次（-121
+    // 日志里同一秒成对出现），不守卫会排几十个检查、打几十行日志。loadDashboard
+    // 与 repair 重载前把它清掉，下次 onPageFinished 才能再排。
+    private var dashboardSecretCheckScheduled = false
 
     private fun checkDashboardSecret() {
         if (webViewDestroyed) return
@@ -132,6 +142,9 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         mWebView.evaluateJavascript(js) { result ->
             Log.d("RiftDashboard", "secret-repair $result")
             if (result?.contains("REPAIRED") == true) {
+                // -122：重载前把检查守卫清掉，让重载后的 onPageFinished 能再排
+                // 一次确认检查（否则 load 一次只查一次，重载后就不再确认了）。
+                dashboardSecretCheckScheduled = false
                 mWebView.reload()
             }
         }
@@ -179,35 +192,21 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                // secret 由 yacd 在启动时从 query 读走（存进它自己的配置里），把 query
-                // 从地址栏抹掉：后续 API 请求的 Referer 与历史记录里不再带 secret。
-                // 只在 URL 真带 secret 时才动，避免多余地改写地址。
-                // 延后 3 秒再抹：yacd 是 module 脚本（约 600KB 两包），初始化读 query
-                // 可能晚于 onPageFinished；立刻抹会抢在它读之前，仪表板就读不到
-                // secret、停在连接表单上（-53 实机验）。3 秒足够它读完并连上。
-                // -119：-118 实机仍全 0，冷启动下 module 初始化可能比 3 秒还晚，
-                // 读不到 secret 就全程拿不到流数据；先放宽到 10 秒再看诊断日志。
-                // 这只是兜底，secret 仍会在 10 秒后从地址栏抹掉。
-                if (url != null && "secret=" in url) {
+                // -120：页面起来 5 秒后查一次 yacd 存着的 secret 到底对不对
+                // （只记长度与是否匹配，secret 本身不出 WebView）；不对就地
+                // 修进 localStorage 再重载一次。见 checkDashboardSecret。
+                // -122：① 检查每 load 只排一次（onPageFinished 会触发多次，
+                // 不守卫会排几十个检查、打几十行日志）；② 删掉 10 秒 replaceState
+                // 抹除——它就是首载要靠 repair 的原因：多次触发排出的抹除里最早
+                // 那个能在 yacd 初始化读 query 前把 query 抹掉（-121 日志首查
+                // LEN=0 QUERY=false）。query 留着，g3 何时初始化都能读到。
+                if (url != null && "secret=" in url && !dashboardSecretCheckScheduled) {
+                    dashboardSecretCheckScheduled = true
                     val webView = view
-                    // -120：页面起来 5 秒后查一次 yacd 存着的 secret 到底对不对
-                    // （只记长度与是否匹配，secret 本身不出 WebView）；不对就地
-                    // 修进 localStorage 再重载一次。见 checkDashboardSecret。
                     webView?.postDelayed({
                         if (webViewDestroyed) return@postDelayed
                         checkDashboardSecret()
                     }, 5000)
-                    webView?.postDelayed({
-                        // 10 秒内已退出仪表板就不抹，避免对已销毁的 WebView 调方法。
-                        if (webViewDestroyed) return@postDelayed
-                        try {
-                            webView.evaluateJavascript(
-                                "history.replaceState(null,'',location.pathname+location.hash);",
-                                null
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }, 10000)
                 }
             }
 

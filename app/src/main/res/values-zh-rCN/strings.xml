@@ -313,6 +313,7 @@
     <string name="auto_update_delay">自动更新间隔 (分)</string>
     <string name="subscription_default_auto_update_delay">新订阅默认更新间隔</string>
     <string name="subscription_fetch_mode">订阅更新连接方式</string>
+    <string name="subscription_hwid">订阅更新时发送设备 ID（HWID）</string>
     <string name="subscription_fetch_mode_proxy_first">优先代理</string>
     <string name="subscription_fetch_mode_proxy_only">仅代理</string>
     <string name="subscription_fetch_mode_direct_only">仅直连</string>
@@ -356,6 +357,8 @@
 <string name="hysteria_auth_type">认证类型</string>
 <string name="hysteria_auth_payload">认证密码</string>
     <string name="hysteria_obfs">混淆密码</string>
+    <string name="hysteria_certificate_sha256">证书 SHA-256 指纹</string>
+    <string name="hysteria_certificate_sha256_invalid">证书 SHA-256 指纹格式不正确，应为 64 位十六进制（可带冒号分隔）或 32 字节的 Base64</string>
     <string name="hysteria_upload_mbps">最大上行 (Mbps)</string>
     <string name="hysteria_download_mbps">最大下行 (Mbps)</string>
     <string name="group_order">排序</string>
@@ -694,6 +697,7 @@
     <string name="home_empty_add">添加节点</string>
     <!-- 节点筛选（同行批第 1 项第一批） -->
     <string name="node_filter_count">找到 %1$d 个</string>
+    <string name="node_filter_cross_group">跨分组</string>
     <string name="node_filter_untested">未测</string>
     <string name="node_filter_unknown">未知</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->

@@ -23,6 +23,8 @@ class HysteriaBean : AbstractBean() {
     var obfuscation: String = ""
     var sni: String = ""
     var caText: String = ""
+    // -114 A2：证书 SHA-256 指纹，存规范形（64 位小写 hex，无分隔符）；空 = 未设。
+    var certificateSha256: String = ""
     var uploadMbps: Int = 0
     var downloadMbps: Int = 0
     var allowInsecure: Boolean = false
@@ -60,6 +62,7 @@ class HysteriaBean : AbstractBean() {
         if (sni == null) sni = ""
         if (alpn == null) alpn = ""
         if (caText == null) caText = ""
+        if (certificateSha256 == null) certificateSha256 = ""
         if (allowInsecure == null) allowInsecure = false
 
         if (uploadMbps == null) uploadMbps = 0
@@ -78,7 +81,7 @@ class HysteriaBean : AbstractBean() {
     }
 
     override fun serialize(output: ByteBufferOutput) {
-        output.writeInt(9)
+        output.writeInt(10)
         super.serialize(output)
 
         output.writeInt(protocolVersion!!)
@@ -105,6 +108,7 @@ class HysteriaBean : AbstractBean() {
         output.writeBoolean(disableChromeParrot!!)
         output.writeBoolean(brutalDebug!!)
         output.writeString(hopPorts)
+        output.writeString(certificateSha256)
     }
 
     override fun deserialize(input: ByteBufferInput) {
@@ -172,6 +176,11 @@ class HysteriaBean : AbstractBean() {
             } else {
                 hopPorts = ""
             }
+        }
+        if (version >= 10) {
+            certificateSha256 = input.readString()
+        } else {
+            certificateSha256 = ""
         }
     }
 

@@ -5,6 +5,7 @@ import light.rift.fmt.AbstractBean
 import light.rift.fmt.Serializable
 import light.rift.fmt.http.parseHttp
 import light.rift.fmt.hysteria.HysteriaBean
+import light.rift.fmt.hysteria.normalizeCertificateSha256
 import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.internal.InternalBean
 import light.rift.fmt.parseUniversal
@@ -158,6 +159,11 @@ fun validateBean(bean: AbstractBean): String? {
         // Hysteria2 uses serverPorts (single port, range or list), not serverPort.
         val firstPort = bean.serverPorts.substringBefore('-').substringBefore(',').trim().toIntOrNull()
         if (firstPort == null || firstPort !in 1..65535) return "invalid port"
+        // -114 A2：证书 SHA-256 指纹非空时必须是可归一化的写法（64 位 hex，
+        // 可带分隔符，或 32 字节 Base64）；非法值整条跳过、不静默丢指纹。
+        if (bean.certificateSha256.isNotBlank() &&
+            normalizeCertificateSha256(bean.certificateSha256) == null
+        ) return "invalid certificate sha256 fingerprint"
         return null
     }
     if (bean.serverPort !in 1..65535) return "invalid port"

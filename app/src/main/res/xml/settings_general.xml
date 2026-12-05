@@ -90,6 +90,10 @@
             app:key="subscriptionFetchMode"
             app:title="@string/subscription_fetch_mode"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:key="subscriptionHwidEnabled"
+            app:title="@string/subscription_hwid" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_advanced">
         <light.rift.core.ui.LongClickListPreference

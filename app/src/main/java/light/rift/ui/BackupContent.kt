@@ -114,6 +114,10 @@ object BackupContent {
                 put("settings", JSONArray().apply {
                     PublicDatabase.kvPairDao.all()
                         .filterNot { anonymous && it.key in SENSITIVE_SETTING_KEYS }
+                        // -114 A1：HWID UUID 不进备份——每台设备各用各的 UUID，
+                        // 恢复别人的 UUID 会占掉对方的设备位、也把两台设备
+                        // 算成同一台；开关本身照常备份。
+                        .filterNot { it.key == Key.SUBSCRIPTION_HWID_UUID }
                         .forEach {
                             put(it.toBase64Str())
                         }

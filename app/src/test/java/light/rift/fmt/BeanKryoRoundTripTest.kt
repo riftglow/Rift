@@ -37,6 +37,7 @@ class BeanKryoRoundTripTest {
             disableMtuDiscovery = true
             authPayloadType = HysteriaBean.TYPE_STRING
             alpn = "h3"
+            certificateSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
         val restored = KryoConverters.deserialize(HysteriaBean(), KryoConverters.serialize(bean))
 
@@ -50,6 +51,11 @@ class BeanKryoRoundTripTest {
         assertEquals(true, restored.disableMtuDiscovery)
         assertEquals(HysteriaBean.TYPE_STRING, restored.authPayloadType)
         assertEquals("h3", restored.alpn)
+        // -114 A2：v10 新增字段同样往返无损。
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            restored.certificateSha256
+        )
         // 绑定字段同样往返无损（对照组）。
         assertEquals("example.com", restored.serverAddress)
         assertEquals(443, restored.serverPort)

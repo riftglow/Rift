@@ -1894,6 +1894,12 @@ class SingBoxOptions {
 
         var certificate_path: String? = null
 
+        // -114 A2：证书 SHA-256 固定（sing-box 1.15.0-alpha.7+ 原生字段，
+        // option/tls.go OutboundTLSOptions.CertificateSHA256，
+        // Listable[[]byte]——JSON 里是 Base64 字符串，见 HysteriaFmt
+        // certificateSha256ToBase64）。只用于 HY2 出站。
+        var certificate_sha256: MutableList<String>? = null
+
         // mTLS 客户端证书/私钥（B3，sing-box 1.13+ 原生字段）：PEM 内容。
         var client_certificate: String? = null
 

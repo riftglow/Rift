@@ -200,6 +200,7 @@ object Key {
     const val SERVER_ENCRYPTION = "serverEncryption"
     const val SERVER_ALPN = "serverALPN"
     const val SERVER_CERTIFICATES = "serverCertificates"
+    const val SERVER_CERTIFICATE_SHA256 = "serverCertificateSha256"
     const val SERVER_MTU = "serverMTU"
 
     const val SERVER_CONFIG = "serverConfig"
@@ -260,6 +261,10 @@ object Key {
     const val SUBSCRIPTION_AUTO_UPDATE_DELAY = "subscriptionAutoUpdateDelay"
     const val SUBSCRIPTION_DEFAULT_AUTO_UPDATE_DELAY = "subscriptionDefaultAutoUpdateDelay"
     const val SUBSCRIPTION_FETCH_MODE = "subscriptionFetchMode"
+    // -114 A1：HWID 订阅设备绑定（Remna.st 规范，x-hwid 头）。开关默认关；
+    // UUID 随安装生成、备份不带（见 BackupContent / BackupFragment）。
+    const val SUBSCRIPTION_HWID_ENABLED = "subscriptionHwidEnabled"
+    const val SUBSCRIPTION_HWID_UUID = "subscriptionHwidUuid"
 
     //
 

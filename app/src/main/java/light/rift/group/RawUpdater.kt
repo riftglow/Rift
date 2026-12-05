@@ -134,6 +134,12 @@ object RawUpdater : GroupUpdater() {
                             // -100 订阅条件请求：带上上次存的校验头；304 时跳过解析。
                             DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
                             DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
+                            // -114 A1：HWID 订阅设备绑定（Remna.st 规范，x-hwid 头，
+                            // 随安装生成的 UUID）。开关默认关；只在开着时发，UUID
+                            // 第一次发时才生成落盘；备份不带此 ID。
+                            if (DataStore.subscriptionHwidEnabled) {
+                                setHeader("X-HWID", DataStore.subscriptionHwidUuid)
+                            }
                         }.execute()
                         statusCode = response.statusCode
                         body = Util.getStringBox(response.contentString)

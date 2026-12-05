@@ -853,6 +853,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
             }
             settings = list
+            // -114 A1：手改的备份里若带了别人的 HWID UUID 也丢掉——恢复后
+            // 本机 UUID 由第一次开开关拉订阅时重新生成，不认外来的。
+            settings = settings?.filterNot { it.key == Key.SUBSCRIPTION_HWID_UUID }
         }
         // A10: validate uniqueness before any write. Dao.insert has
         // no conflict strategy, so a duplicate id/key inside one

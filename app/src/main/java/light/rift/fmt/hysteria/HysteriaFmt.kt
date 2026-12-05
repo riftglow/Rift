@@ -1,9 +1,51 @@
 package light.rift.fmt.hysteria
 
+import android.util.Base64
 import light.rift.database.DataStore
 import light.rift.ktx.*
 import light.rift.core.SingBoxOptions
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+// -114 A2：证书 SHA-256 指纹归一化。接受三种写法，统一存 64 位小写 hex：
+// ① 64 位 hex（可带 : / 空格 / - 分隔，如 openssl -fingerprint 输出）；
+// ② 32 字节的 Base64（3x-ui 订阅的 pinSHA256 有这个 bug 写法，见 #4818）；
+// ③ 已是规范形。其他一律返回 null（非法，调用方必须明说、不得静默吞掉）。
+// 注意 sing-box 侧 JSON 里 []byte 按 Base64 解（实测：64 位 hex 原样发会
+// 被当 Base64 解成 48 字节、校验永远对不上），所以下发时 hex→32 字节→Base64。
+fun normalizeCertificateSha256(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val deSep = trimmed.filter { it != ':' && it != ' ' && it != '-' }
+    if (deSep.length == 64 && deSep.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+        return deSep.lowercase()
+    }
+    // Base64 形：标准 Base64 只含 A-Za-z0-9+/=，且解出来恰好 32 字节。
+    if (trimmed.length == 44 && trimmed.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '/' || it == '=' }) {
+        try {
+            val bytes = Base64.decode(trimmed, Base64.NO_WRAP)
+            if (bytes.size == 32) {
+                // Byte 是有符号的，%x 前先 & 0xFF，否则 0x80 以上会
+                // 符号扩展成 8 位 ffffff80。
+                return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            }
+        } catch (_: IllegalArgumentException) {
+            // 不是合法 Base64，落到底下返回 null。
+        }
+    }
+    return null
+}
+
+// 规范形 hex（64 位）→ sing-box JSON 要的 Base64（32 字节）。
+fun certificateSha256ToBase64(canonicalHex: String): String? {
+    if (canonicalHex.length != 64) return null
+    val bytes = ByteArray(32)
+    for (i in 0 until 32) {
+        val hi = canonicalHex[i * 2].digitToIntOrNull(16) ?: return null
+        val lo = canonicalHex[i * 2 + 1].digitToIntOrNull(16) ?: return null
+        bytes[i] = ((hi shl 4) or lo).toByte()
+    }
+    return Base64.encodeToString(bytes, Base64.NO_WRAP)
+}
 
 
 // hysteria2://[auth@]hostname[:port]/?[key=value]&[key=value]...
@@ -63,9 +105,14 @@ fun parseHysteria2(url: String): HysteriaBean {
         link.queryParameter("obfs-password")?.also {
             obfuscation = it
         }
-//        link.queryParameter("pinSHA256")?.also {
-//            // TODO your box do not support it
-//        }
+        // -114 A2：hy2 链接的 pinSHA256（官方 URI 方案：64 位小写 hex）。
+        // 有效写法归一化成规范形存；非法写法原样存，由 validateBean 在
+        // parseProxies 里按“invalid certificate sha256 fingerprint”跳过
+        // 整条（见 Formats.kt）——直接丢掉会让用户以为 pinning 生效了。
+        // 3x-ui 发 Base64 形 pinSHA256 的 bug 写法也在归一化里兼容。
+        link.queryParameter("pinSHA256")?.also {
+            certificateSha256 = normalizeCertificateSha256(it) ?: it.trim()
+        }
     }
 }
 
@@ -102,6 +149,12 @@ fun HysteriaBean.toUri(): String {
     if (obfuscation.isNotBlank()) {
         builder.addQueryParameter("obfs", "salamander")
         builder.addQueryParameter("obfs-password", obfuscation)
+    }
+    // -114 A2：指纹随链接一起分享，规范形 64 位小写 hex（官方 URI 方案）。
+    // 只发归一化后的值——库里理论上只有规范形，非规范形一律不发，不把
+    // 脏值扩散到分享出去的链接里。
+    normalizeCertificateSha256(certificateSha256)?.let {
+        builder.addQueryParameter("pinSHA256", it)
     }
     return builder.toLink("hy2")
 }
@@ -186,6 +239,15 @@ fun buildSingBoxOutboundHysteriaBean(bean: HysteriaBean): SingBoxOptions.SingBox
                 alpn = mutableListOf("h3")
                 if (bean.caText.isNotBlank()) {
                     certificate = bean.caText
+                }
+                // -114 A2：证书 SHA-256 固定（sing-box 1.15 原生字段）。
+                // JSON 里 []byte 按 Base64 解（实测），先把规范形 hex 解成
+                // 32 字节再 Base64；非规范形（理论上到不了这里，validateBean
+                // 与编辑页已拦）不发字段，绝不发一段解不出来的脏值。
+                normalizeCertificateSha256(bean.certificateSha256)?.let { canonical ->
+                    certificateSha256ToBase64(canonical)?.let {
+                        certificate_sha256 = mutableListOf(it)
+                    }
                 }
                 insecure = bean.allowInsecure || DataStore.globalAllowInsecure
                 enabled = true

@@ -188,6 +188,57 @@ class ConfigurationFragment @JvmOverloads constructor(
     internal fun exitCountryForCurrentNode(nodeId: Long): String? =
         if (nodeId == DataStore.selectedProxy) cachedExitCountry else null
 
+    // -114 A8 跨分组搜索：全局开关（不在某一页的 adapter 里，各页共用）。
+    // 开着时各页 adapter 的数据源是全库节点（见 reloadProfiles），结果行
+    // 带分组标注；点结果跳到其分组并闪一下标出（jumpToProfile）。
+    // 选择模式（select）下不显示跨分组 chip，开关恒为 false。
+    var crossGroupSearch = false
+        private set
+
+    // 跳转后待闪的节点（id + 所在分组 id）。目标页在 reloadProfiles 的
+    // post 里或切页后由 consumePendingFlash() 认领；不是该分组的页不碰它。
+    var pendingFlashProfile: ProxyEntity? = null
+
+    // 开/关跨分组搜索：当前页 adapter 换数据源并重算筛选；其他页在各自
+    // onResume 里按开关比对 adapter.crossGroup，不一致时重载（见 onResume）。
+    fun setCrossGroupSearch(on: Boolean) {
+        if (select || crossGroupSearch == on) return
+        crossGroupSearch = on
+        val fragment = getCurrentGroupFragment() ?: return
+        val pageAdapter = fragment.adapter ?: return
+        runOnDefaultDispatcher {
+            pageAdapter.reloadProfiles()
+        }
+    }
+
+    // 点跨分组结果：先退跨分组模式，再切到节点所在分组页，目标页认领
+    // pendingFlashProfile 后滚到该节点并闪一下标出。同组结果也走这里：
+    // 切页是 no-op，reloadProfiles 的 post 里同样认领。
+    fun jumpToProfile(profile: ProxyEntity) {
+        pendingFlashProfile = profile
+        crossGroupSearch = false
+        val index = adapter.groupList.indexOfFirst { it.id == profile.groupId }
+        if (index == -1) {
+            pendingFlashProfile = null
+            return
+        }
+        if (index == groupPager.currentItem) {
+            // 已在目标页：直接重载回单分组视图，post 里认领并闪一下。
+            val fragment = getCurrentGroupFragment() ?: return
+            val pageAdapter = fragment.adapter ?: return
+            runOnDefaultDispatcher {
+                pageAdapter.reloadProfiles()
+            }
+            return
+        }
+        groupPager.setCurrentItem(index, false)
+        // 切页动画后 onPageSelected / 目标页 onResume 会认领；这里再补一
+        // 次 post，防目标页已建好且 onResume 不重跑的情况。
+        groupPager.post {
+            getCurrentGroupFragment()?.consumePendingFlash()
+        }
+    }
+
     fun getCurrentGroupFragment(): GroupFragment? {
         // -94: exit-IP fetch can finish before this fragment is attached;
         // getChildFragmentManager() then throws (caught, but logs an error).
@@ -261,6 +312,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         // -98：切页那路不要跑 200ms 高度动画（与 ViewPager 滑动叠加会闪），直接落位。
         override fun onPageSelected(position: Int) {
             onListScrolled(false, animate = false)
+            // -114 A8：切到目标分组页后，认领待闪的节点（若本页就是目标页）。
+            getCurrentGroupFragment()?.consumePendingFlash()
         }
 
         // -98：切页滑停后强制对一次状态。切页时列表布局一动可能误触发
@@ -2133,9 +2186,10 @@ class ConfigurationFragment @JvmOverloads constructor(
         private var filterChipViews = listOf<FilterChip>()
         private var lastFilterFacets: FilterFacets? = null
 
-        // 筛选 chip：kind 0=全部（清所有筛选），1=可用桶，2=协议，3=地区。
-        // value：可用桶是 "0"/"1"/"2"，协议是 displayType()，地区是 ISO 码
-        // （""=未知桶），全部是 null。
+        // 筛选 chip：kind 0=全部（清所有筛选），1=可用桶，2=协议，3=地区，
+        // 4=跨分组开关（-114 A8，点一下切数据源）。value：可用桶是
+        // "0"/"1"/"2"，协议是 displayType()，地区是 ISO 码（""=未知桶），
+        // 全部与跨分组是 null。
         private data class FilterChip(val view: TextView, val kind: Int, val value: String?)
 
         private data class FilterFacets(
@@ -2172,6 +2226,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             } else if (!::configurationListView.isInitialized) {
                 onViewCreated(requireView(), null)
+            }
+            // -114 A8：跨分组开关是全局的，切页回来时本页数据源可能还是旧
+            // 模式（开着时是全库、关了是本组），不一致就重载一次对齐。
+            val parentCrossGroup = (parentFragment as? ConfigurationFragment)?.crossGroupSearch
+            if (::configurationListView.isInitialized && adapter?.crossGroup != parentCrossGroup) {
+                runOnDefaultDispatcher {
+                    adapter?.reloadProfiles()
+                }
             }
             syncSubscriptionCard()
             checkOrderMenu()
@@ -2402,6 +2464,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 adapter.statusFilter = null
                 adapter.protocolFilter = null
                 adapter.countryFilter = null
+                // -114 A8：全库都空了同样退跨分组模式——否则空态走
+                // “找到 0 个”分支，加节点按钮出不来。setCrossGroupSearch
+                // 会再触发一次重载，第二次进这里时开关已是关，早退。
+                (parentFragment as? ConfigurationFragment)?.setCrossGroupSearch(false)
                 filterChips.removeAllViews()
                 filterChipViews = emptyList()
                 lastFilterFacets = null
@@ -2413,7 +2479,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 countries = profiles.mapNotNull { adapter.countryCodeOf(it) }.distinct().sorted(),
                 hasUnknownCountry = profiles.any { adapter.countryCodeOf(it) == null },
             )
-            if (facets == lastFilterFacets) return
+            if (facets == lastFilterFacets) {
+                // 值域没变也不直接走：跨分组开关只改数据源、不改值域时（如
+                // 只有一个分组），chip 选中态仍要按开关刷新，否则开关开了
+                // chip 还是未选中态。
+                refreshFilterChipStates()
+                return
+            }
             lastFilterFacets = facets
             var cleared = false
             if (adapter.statusFilter != null && adapter.statusFilter !in facets.statusBuckets) {
@@ -2440,6 +2512,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 built.add(FilterChip(chip, kind, value))
             }
             addChip(getString(R.string.log_filter_all), 0, null)
+            // -114 A8：跨分组开关 chip（kind 4）。点一下切数据源（本组 ↔
+            // 全库），选中态就是父 fragment 的 crossGroupSearch；不参与
+            // “全部”的清筛选语义（清筛选不关跨分组）。
+            addChip(getString(R.string.node_filter_cross_group), 4, null)
             if (1 in facets.statusBuckets) {
                 addChip(getString(R.string.streaming_available), 1, "1")
             }
@@ -2491,6 +2567,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                     if (adapter.protocolFilter == value) null else value
                 3 -> adapter.countryFilter =
                     if (adapter.countryFilter == value) null else value
+                // -114 A8：跨分组开关。切数据源要重载整表（见
+                // setCrossGroupSearch），不能只 applyFilter；chip 选中态
+                // 由重载后 rebuildFilterChips 的 refreshFilterChipStates 刷。
+                4 -> (parentFragment as? ConfigurationFragment)?.let {
+                    it.setCrossGroupSearch(!it.crossGroupSearch)
+                    return
+                }
             }
             adapter.applyFilter()
             refreshFilterChipStates()
@@ -2505,6 +2588,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                         adapter.countryFilter == null
                     1 -> adapter.statusFilter?.toString() == value
                     2 -> adapter.protocolFilter == value
+                    // -114 A8：跨分组 chip 的选中态就是父 fragment 的开关。
+                    4 -> (parentFragment as? ConfigurationFragment)?.crossGroupSearch == true
                     else -> adapter.countryFilter == value
                 }
             }
@@ -2517,6 +2602,33 @@ class ConfigurationFragment @JvmOverloads constructor(
             val show = adapter.isFiltering() && adapter.itemCount > 0
             filterCount.isVisible = show
             if (show) filterCount.text = getString(R.string.node_filter_count, adapter.itemCount)
+        }
+
+        // -114 A8：跳到分组后认领待闪的节点。只认领本组的目标（pending
+        // 的 groupId 对不上就留着，等切到目标页再认领）；列表里没有该
+        // 节点也留着（重载的 post 里会再认领一次）。认领成功后滚到该
+        // 行、闪 1.5 秒琥珀卡态标出，再清掉闪态。
+        fun consumePendingFlash() {
+            val parent = parentFragment as? ConfigurationFragment ?: return
+            val pending = parent.pendingFlashProfile ?: return
+            if (pending.groupId != proxyGroup.id) return
+            val pageAdapter = adapter ?: return
+            val pos = pageAdapter.configurationIdList.indexOf(pending.id)
+            if (pos == -1) return
+            parent.pendingFlashProfile = null
+            if (!::configurationListView.isInitialized) return
+            configurationListView.post {
+                configurationListView.scrollTo(pos, true)
+                pageAdapter.flashNodeId = pending.id
+                pageAdapter.notifyItemChanged(pos)
+                configurationListView.postDelayed({
+                    if (pageAdapter.flashNodeId == pending.id) {
+                        pageAdapter.flashNodeId = null
+                        val posNow = pageAdapter.configurationIdList.indexOf(pending.id)
+                        if (posNow != -1) pageAdapter.notifyItemChanged(posNow)
+                    }
+                }, 1500)
+            }
         }
 
         override fun onDestroy() {
@@ -2553,9 +2665,24 @@ class ConfigurationFragment @JvmOverloads constructor(
             var protocolFilter: String? = null // displayType() 精确值
             var countryFilter: String? = null // ISO 码；""=未知桶（名字与缓存都查不到）
 
+            // -114 A8 跨分组搜索：本页 adapter 当前数据源是不是全库。
+            // 与父 fragment 的 crossGroupSearch 对齐（reloadProfiles /
+            // onResume）；开着时 isFiltering() 为真——跨分组的可视位置不
+            // 是任一分组的真实顺序，拖拽排序必须禁掉（getDragDirs 与
+            // move() 两道守卫都靠 isFiltering()）。
+            var crossGroup = false
+
+            // -114 A8：跳到分组后待闪的节点 id（琥珀卡态），1.5 秒后由
+            // consumePendingFlash 的 postDelayed 清掉。
+            var flashNodeId: Long? = null
+
+            // -114 A8：分组 id → 显示名（跨分组结果行标注用）。reloadProfiles
+            // 里随数据源一起刷，不在 bind() 里查库。
+            var groupNames: Map<Long, String> = emptyMap()
+
             fun isFiltering(): Boolean =
                 queryText.isNotEmpty() || statusFilter != null || protocolFilter != null ||
-                    countryFilter != null
+                    countryFilter != null || crossGroup
 
             fun statusBucketOf(status: Int): Int = when {
                 status == 1 -> 1
@@ -2858,7 +2985,28 @@ class ConfigurationFragment @JvmOverloads constructor(
                     selectionMode = false
                     selectedIds.clear()
                 }
-                var newProfiles = RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
+                // -114 A8：跨分组开着时数据源是全库节点，按分组在页签里
+                // 的顺序、组内按 userOrder 排；关着时只取本组。分组顺序
+                // 取 groupDao.allGroups()（与页签同源）；getAll() 无序，
+                // 故按 (groupIndex, userOrder) 再排一次。组名映射随数据源
+                // 一起刷，供跨分组结果行标注。
+                val parentCrossGroup =
+                    (parentFragment as? ConfigurationFragment)?.crossGroupSearch == true
+                crossGroup = parentCrossGroup
+                var newProfiles = if (parentCrossGroup) {
+                    val groups = RiftDatabase.groupDao.allGroups()
+                    groupNames = groups.associate { it.id to it.displayName() }
+                    val groupIndex = groups.mapIndexed { index, group -> group.id to index }.toMap()
+                    RiftDatabase.proxyDao.getAll().sortedWith(
+                        compareBy(
+                            { groupIndex[it.groupId] ?: Int.MAX_VALUE },
+                            { it.userOrder }
+                        )
+                    )
+                } else {
+                    groupNames = emptyMap()
+                    RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
+                }
                 when (proxyGroup.order) {
                     GroupOrder.BY_NAME -> {
                         newProfiles = newProfiles.sortedBy { it.displayName() }
@@ -2901,6 +3049,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // -99：重载后可见行数可能变了（清筛选回满、订阅更新后
                     // 增删节点），迷你栏显隐要重算；已在 post 里，布局后才读。
                     (parentFragment as? ConfigurationFragment)?.syncScrollState()
+                    // -114 A8：跳到分组后认领待闪的节点（列表刚铺好，位置可算）。
+                    this@GroupFragment.consumePendingFlash()
                 }
             }
 
@@ -2917,6 +3067,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             val profileName: TextView = view.findViewById(R.id.profile_name)
             val profileFlag: TextView = view.findViewById(R.id.profile_flag)
             val profileType: TextView = view.findViewById(R.id.profile_type)
+            // -114 A8：跨分组结果行的分组标注（layout_profile.xml 的
+            // profile_group，默认 gone，只在跨分组结果里显示）。
+            val profileGroup: TextView = view.findViewById(R.id.profile_group)
             val profilePrimary: TextView = view.findViewById(R.id.profile_primary)
             val profileStatus: TextView = view.findViewById(R.id.profile_status)
             val profileCheckbox: CheckBox = view.findViewById(R.id.profile_checkbox)
@@ -3101,6 +3254,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 view.setOnClickListener {
                     if (adapter?.selectionMode == true) {
                         toggleSelection(proxyEntity.id)
+                    } else if (adapter?.crossGroup == true) {
+                        // -114 A8：跨分组结果行——点一下跳到其分组并闪一下
+                        // 标出（不是选节点）；多选模式仍优先于跳转。
+                        (parentFragment as? ConfigurationFragment)?.jumpToProfile(proxyEntity)
                     } else if (select) {
                         (requireActivity() as SelectCallback).returnProfile(proxyEntity.id)
                     } else {
@@ -3128,6 +3285,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                     proxyEntity.displayName(), adapter?.queryText.orEmpty()
                 )
                 profileType.text = proxyEntity.displayType()
+                // -114 A8：跨分组结果行标所在分组；单分组视图不显示。
+                // holder 复用要每行重算，跨分组关了的旧标注不能留。
+                if (adapter?.crossGroup == true) {
+                    val groupName = adapter?.groupNames?.get(proxyEntity.groupId)
+                    profileGroup.isVisible = groupName != null
+                    profileGroup.text = groupName.orEmpty()
+                } else {
+                    profileGroup.isGone = true
+                }
                 // 主备组（2026-11-17，PRE -22）：本组主节点显示“主”标记。
                 profilePrimary.isVisible =
                     DataStore.groupPrimaryProfile(proxyGroup.id) == proxyEntity.id
@@ -3168,7 +3334,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val selected = (selectedItem?.id ?: DataStore.selectedProxy) == proxyEntity.id
                     onMainDispatcher {
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
-                        applySelectedCard(selected)
+                        // -114 A8：跳到分组后的闪一下与选中态共用琥珀卡；
+                        // flashNodeId 由 consumePendingFlash 在 1.5 秒后清掉
+                        // 并重刷本行，闪态不残留。
+                        applySelectedCard(selected || adapter?.flashNodeId == proxyEntity.id)
                     }
                 }
             }

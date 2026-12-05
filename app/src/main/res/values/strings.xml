@@ -354,6 +354,7 @@
     <string name="auto_update_delay">Auto Update Delay (In minutes)</string>
     <string name="subscription_default_auto_update_delay">Default auto-update interval for new subscriptions</string>
     <string name="subscription_fetch_mode">Subscription update connection</string>
+    <string name="subscription_hwid">Send device ID (HWID) with subscription updates</string>
     <string name="subscription_fetch_mode_proxy_first">Prefer proxy</string>
     <string name="subscription_fetch_mode_proxy_only">Proxy only</string>
     <string name="subscription_fetch_mode_direct_only">Direct only</string>
@@ -395,6 +396,8 @@
 <string name="hysteria_auth_type">Authentication Type</string>
 <string name="hysteria_auth_payload">Authentication Payload</string>
     <string name="hysteria_obfs">Obfuscation Password</string>
+    <string name="hysteria_certificate_sha256">Certificate SHA-256 fingerprint</string>
+    <string name="hysteria_certificate_sha256_invalid">Invalid certificate SHA-256 fingerprint: must be 64 hex characters (colons allowed) or base64 of 32 bytes</string>
     <string name="hysteria_upload_mbps">Max Upload Speed (in Mbps)</string>
     <string name="hysteria_download_mbps">Max Download Speed (in Mbps)</string>
     <string name="group_order">Order</string>
@@ -742,6 +745,7 @@
     <string name="home_empty_add">Add node</string>
     <!-- 节点筛选（同行批第 1 项第一批） -->
     <string name="node_filter_count">Found %1$d</string>
+    <string name="node_filter_cross_group">Cross-group</string>
     <string name="node_filter_untested">Untested</string>
     <string name="node_filter_unknown">Unknown</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->

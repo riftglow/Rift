@@ -136,6 +136,23 @@
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
+                <!-- 跨分组搜索（-114 A8）：只在跨分组结果里显示节点所在分组，
+                     平时 gone，不占位；样式复用协议 pill。 -->
+                <TextView
+                    android:id="@+id/profile_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/profile_type_pill"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:text="VmRack链式" />
+
                 <!-- 主备组（2026-11-17，PRE -22）：本组主节点标记，仅主节点显示。 -->
                 <TextView
                     android:id="@+id/profile_primary"

@@ -181,8 +181,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             before is HysteriaBean && after is HysteriaBean -> buildList {
                 // 已绑定（HysteriaSettingsActivity init/serialize 双向映射）：
                 // name/protocolVersion/protocol/serverAddress/serverPorts/hopPorts/
-                // obfuscation/authPayload/sni/caText/allowInsecure/uploadMbps/
-                // downloadMbps/hopInterval —— 不断言。
+                // obfuscation/authPayload/sni/caText/certificateSha256/allowInsecure/
+                // uploadMbps/downloadMbps/hopInterval —— 不断言。
                 if (before.hopIntervalMax != after.hopIntervalMax) add("hopIntervalMax")
                 if (before.bbrProfile != after.bbrProfile) add("bbrProfile")
                 if (before.disableChromeParrot != after.disableChromeParrot) add("disableChromeParrot")

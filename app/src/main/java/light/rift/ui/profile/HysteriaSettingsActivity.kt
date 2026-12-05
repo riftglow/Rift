@@ -1,6 +1,7 @@
 package light.rift.ui.profile
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -9,6 +10,7 @@ import light.rift.R
 import light.rift.database.DataStore
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.fmt.hysteria.HysteriaBean
+import light.rift.fmt.hysteria.normalizeCertificateSha256
 import light.rift.ktx.applyDefaultValues
 
 class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
@@ -24,6 +26,7 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
         DataStore.serverPassword = authPayload
         DataStore.serverSNI = sni
         DataStore.serverCertificates = caText
+        DataStore.serverCertificateSha256 = certificateSha256
         DataStore.serverAllowInsecure = allowInsecure
         DataStore.serverUploadSpeed = uploadMbps
         DataStore.serverDownloadSpeed = downloadMbps
@@ -42,10 +45,28 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
         authPayload = DataStore.serverPassword
         sni = DataStore.serverSNI
         caText = DataStore.serverCertificates
+        certificateSha256 = DataStore.serverCertificateSha256
         allowInsecure = DataStore.serverAllowInsecure
         uploadMbps = DataStore.serverUploadSpeed
         downloadMbps = DataStore.serverDownloadSpeed
         hopInterval = DataStore.serverHopInterval
+    }
+
+    // -114 A2：指纹保存前校验。非法值拦下保存、Toast 明说，不静默吞掉；
+    // 有效写法（带冒号分隔的 hex、Base64）先归一化成规范形再存。
+    override suspend fun saveAndExit() {
+        val raw = DataStore.serverCertificateSha256
+        if (raw.isNotBlank()) {
+            val canonical = normalizeCertificateSha256(raw)
+            if (canonical == null) {
+                Toast.makeText(
+                    this, R.string.hysteria_certificate_sha256_invalid, Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+            DataStore.serverCertificateSha256 = canonical
+        }
+        super.saveAndExit()
     }
 
     private fun <T : Preference> PreferenceFragmentCompat.pref(key: String): T =

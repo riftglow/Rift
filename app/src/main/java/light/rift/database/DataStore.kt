@@ -22,6 +22,7 @@ import light.rift.ktx.string
 import light.rift.ktx.stringToInt
 import light.rift.ktx.stringToIntIfExists
 import light.rift.core.TempDatabase
+import java.util.UUID
 
 object DataStore : OnPreferenceDataStoreChangeListener {
 
@@ -367,6 +368,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var serverEncryption by profileCacheStore.string(Key.SERVER_ENCRYPTION)
     var serverALPN by profileCacheStore.string(Key.SERVER_ALPN)
     var serverCertificates by profileCacheStore.string(Key.SERVER_CERTIFICATES)
+    // -114 A2：HY2 证书 SHA-256 指纹（64 位小写 hex，编辑页临时键）。
+    var serverCertificateSha256 by profileCacheStore.string(Key.SERVER_CERTIFICATE_SHA256)
     var serverMTU by profileCacheStore.stringToInt(Key.SERVER_MTU)
     var serverHeaders by profileCacheStore.string(Key.SERVER_HEADERS)
     var serverAllowInsecure by profileCacheStore.boolean(Key.SERVER_ALLOW_INSECURE)
@@ -434,6 +437,24 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 更新时现读，改了不用重载，故不接 reloadListener；默认值须与
     // settings_general.xml 的 app:defaultValue="0" 一致。
     var subscriptionFetchMode by configurationStore.stringToInt(Key.SUBSCRIPTION_FETCH_MODE) { 0 }
+
+    // -114 A1：HWID 订阅设备绑定（Remna.st 规范）。开关默认关——用户是
+    // 自建 3x-ui 面板唯一用户，面板不用 HWID；持久设备 ID 默认不要往外发。
+    // 读订阅时现读，改了不用重载，故不接 reloadListener。
+    var subscriptionHwidEnabled by configurationStore.boolean(Key.SUBSCRIPTION_HWID_ENABLED)
+
+    // 随安装生成的 UUID（标准 UUID 形，36 字符，符合 Remnawave v3.0.0 的
+    // /^[a-zA-Z0-9=-]{10,64}$/ 校验）。第一次开开关拉订阅时才生成并落盘；
+    // 备份不带此 ID（见 BackupContent），每台设备各用各的 UUID。
+    private var subscriptionHwidUuidStored by configurationStore.string(Key.SUBSCRIPTION_HWID_UUID)
+    val subscriptionHwidUuid: String
+        get() {
+            val existing = subscriptionHwidUuidStored
+            if (existing.isNotBlank()) return existing
+            val generated = UUID.randomUUID().toString()
+            subscriptionHwidUuidStored = generated
+            return generated
+        }
 
     // 2026-11-14，0.2.24 -19，M-12：从 profileCacheStore（TempDatabase，
     // 内存库，进程重启即清零）移到 configurationStore（PublicDatabase，

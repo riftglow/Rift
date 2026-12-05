@@ -63,6 +63,66 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         )
     }
 
+    /** -120：yacd 存着的 secret 是否就是当前 Clash API 用的那个。
+     * 2026-12-05 诊断已定：-119 的日志里 yacd 的 POST（清 FakeIP、重载配置）
+     * 直接报 Unauthorized，说明 yacd 自己的口令不对/没有——拦截补的 Bearer
+     * 只救得了 GET，WebSocket 与 fetch 流、POST 全靠 yacd 自己的口令。
+     * 查法：在 JS 里读 yacd 的 localStorage（键 yacd.metacubex.one），把存着
+     * 的 secret 长度与是否匹配带回日志；secret 本身绝不出 WebView。 */
+    private var dashboardSecretRepairDone = false
+
+    private fun checkDashboardSecret() {
+        if (webViewDestroyed) return
+        val expected = DataStore.clashApiSecret
+        if (expected.isBlank() || "'" in expected || "\\" in expected) {
+            Log.d("RiftDashboard", "secret-check skipped: no usable secret configured")
+            return
+        }
+        val js = "(function(){try{" +
+            "var raw=localStorage.getItem('yacd.metacubex.one');" +
+            "if(!raw) return 'NOCONFIG';" +
+            "var s=JSON.parse(raw);" +
+            "var idx=s.selectedClashAPIConfigIndex||0;" +
+            "var cfg=(s.clashAPIConfigs||[])[idx];" +
+            "if(!cfg) return 'NOCFG';" +
+            "var sec=cfg.secret||'';" +
+            "var hasQuery=(window.location.search||'').indexOf('secret=')!==-1;" +
+            "return 'LEN='+sec.length+' MATCH='+(sec==='" + expected + "')+' QUERY='+hasQuery+' BASE='+cfg.baseURL;" +
+            "}catch(e){return 'ERR '+e.message;}})()"
+        mWebView.evaluateJavascript(js) { result ->
+            Log.d("RiftDashboard", "secret-check $result")
+            val match = result?.contains("MATCH=true") == true
+            if (!match && !dashboardSecretRepairDone) {
+                // 存着的口令不对（或没有），URL 里的没落到位：直接把对的写进
+                // yacd 的 localStorage 再重载一次页面，让它用存着的对口令。
+                // 只修一次，避免重载循环；修完下次检查应为 MATCH=true。
+                dashboardSecretRepairDone = true
+                repairDashboardSecret(expected)
+            }
+        }
+    }
+
+    private fun repairDashboardSecret(expected: String) {
+        if (webViewDestroyed) return
+        val js = "(function(){try{" +
+            "var raw=localStorage.getItem('yacd.metacubex.one');" +
+            "var s=raw?JSON.parse(raw):{};" +
+            "if(!s.clashAPIConfigs||!s.clashAPIConfigs.length){return 'NO-CONFIG-TO-REPAIR';}" +
+            "var idx=s.selectedClashAPIConfigIndex||0;" +
+            "var cfg=s.clashAPIConfigs[idx];" +
+            "if(!cfg) return 'NO-SELECTED-CONFIG';" +
+            "cfg.secret='" + expected + "';" +
+            "localStorage.setItem('yacd.metacubex.one',JSON.stringify(s));" +
+            "return 'REPAIRED';" +
+            "}catch(e){return 'REPAIR-ERR '+e.message;}})()"
+        mWebView.evaluateJavascript(js) { result ->
+            Log.d("RiftDashboard", "secret-repair $result")
+            if (result?.contains("REPAIRED") == true) {
+                mWebView.reload()
+            }
+        }
+    }
+
     /** Stops the WebView and releases its native resources (M-7). */
     private fun destroyWebView() {
         if (::mWebView.isInitialized && !webViewDestroyed) {
@@ -116,8 +176,15 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
                 // 这只是兜底，secret 仍会在 10 秒后从地址栏抹掉。
                 if (url != null && "secret=" in url) {
                     val webView = view
+                    // -120：页面起来 5 秒后查一次 yacd 存着的 secret 到底对不对
+                    // （只记长度与是否匹配，secret 本身不出 WebView）；不对就地
+                    // 修进 localStorage 再重载一次。见 checkDashboardSecret。
                     webView?.postDelayed({
-                        // 3 秒内已退出仪表板就不抹，避免对已销毁的 WebView 调方法。
+                        if (webViewDestroyed) return@postDelayed
+                        checkDashboardSecret()
+                    }, 5000)
+                    webView?.postDelayed({
+                        // 10 秒内已退出仪表板就不抹，避免对已销毁的 WebView 调方法。
                         if (webViewDestroyed) return@postDelayed
                         try {
                             webView.evaluateJavascript(

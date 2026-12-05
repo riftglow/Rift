@@ -3,6 +3,7 @@ package light.rift.ui
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.view.MenuItem
 import android.view.View
 import android.webkit.*
@@ -82,6 +83,19 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         webView.settings.domStorageEnabled = true
         webView.settings.javaScriptEnabled = true
+        // -119 诊断：把 yacd 的 console 输出打进 logcat（导出日志里可见），
+        // 才能看到 WebSocket/fetch 流到底报了什么错；定位后可删。
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                consoleMessage?.let {
+                    Log.d(
+                        "RiftDashboard",
+                        "console ${it.messageLevel()}: ${it.message()} (${it.sourceId()}:${it.lineNumber()})"
+                    )
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun onReceivedError(
                 view: WebView?, request: WebResourceRequest?, error: WebResourceError?
@@ -97,6 +111,9 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
                 // 延后 3 秒再抹：yacd 是 module 脚本（约 600KB 两包），初始化读 query
                 // 可能晚于 onPageFinished；立刻抹会抢在它读之前，仪表板就读不到
                 // secret、停在连接表单上（-53 实机验）。3 秒足够它读完并连上。
+                // -119：-118 实机仍全 0，冷启动下 module 初始化可能比 3 秒还晚，
+                // 读不到 secret 就全程拿不到流数据；先放宽到 10 秒再看诊断日志。
+                // 这只是兜底，secret 仍会在 10 秒后从地址栏抹掉。
                 if (url != null && "secret=" in url) {
                     val webView = view
                     webView?.postDelayed({
@@ -109,7 +126,7 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
                             )
                         } catch (_: Exception) {
                         }
-                    }, 3000)
+                    }, 10000)
                 }
             }
 
@@ -153,11 +170,15 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
                     it.key.equals("Upgrade", ignoreCase = true) &&
                         it.value.equals("websocket", ignoreCase = true)
                 }
+                // -119 诊断：只记流式端点的拦截决策（路径＋方法，不记 query，
+                // token 不落日志），看握手/fetch 到底走没走到放行分支。
+                val isStreamPath = path == "/traffic" || path == "/memory" ||
+                    path == "/connections" || path == "/logs"
+                if (isWebSocket || isStreamPath) {
+                    Log.d("RiftDashboard", "stream $method $path upgrade=$isWebSocket")
+                }
                 if (isWebSocket) return null
-                if (method == "GET" &&
-                    (path == "/traffic" || path == "/memory" ||
-                        path == "/connections" || path == "/logs")
-                ) return null
+                if (method == "GET" && isStreamPath) return null
                 // 只拦无 body 的方法：拦截拿不到请求体，POST/PUT/PATCH（yacd 均带
                 // JSON body，如切节点 PUT /proxies 的 {"name": ...}）必须放行。
                 if (method != "GET" && method != "DELETE") return null

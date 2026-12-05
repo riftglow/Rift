@@ -154,6 +154,7 @@
     <string name="route_asset_versions_differ">Versions differ</string>
     <string name="route_asset_service_map_partial">Downloaded %1$d/%2$d · missing %3$d</string>
     <string name="route_asset_skipped_custom">Skipped %1$d custom file(s)</string>
+    <string name="route_skipped_rules_missing_srs">Skipped %1$d rule(s) (missing rule sets); update them from the routing-assets page</string>
     <string name="route_not_asset">Not an asset file: expected .srs, but %s</string>
     <string name="route_update_all">Update Rule Sets</string>
     <string name="route_rollback">Rollback</string>

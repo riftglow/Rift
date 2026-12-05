@@ -1,5 +1,6 @@
 package light.rift.fmt
 
+import android.widget.Toast
 import java.io.File
 import light.rift.*
 import light.rift.bg.VpnService
@@ -971,6 +972,8 @@ fun buildConfig(
             }
         }
 
+        // C1（-113）：缺 .srs 而跳过的规则计数，循环结束汇总提示一次。
+        var skippedRuleCount = 0
         // apply user rules (service-map family rules last, see orderedRules)
         for (rule in orderedRules) {
             // C1：规则引用的 rule_set 对应 .srs 文件不存在时，整条规则跳过
@@ -991,6 +994,7 @@ fun buildConfig(
                         missingRuleSets.joinToString() +
                         "; update them from the routing-assets page"
                 )
+                skippedRuleCount++
                 continue
             }
             if (rule.packages.isNotEmpty()) {
@@ -1143,6 +1147,25 @@ fun buildConfig(
                     route?.rules?.add(ruleObj)
                     route?.rule_set?.addAll(ruleSets)
                 }
+            }
+        }
+
+        // C1（-113）：缺 .srs 而跳过的规则只记日志，用户在界面上看不到，
+        // 备份恢复后某分类会静默不生效。连接时汇总提示一次（测速/导出用
+        // 的临时配置不提示）。buildConfig 跑在主线程协程里（BaseService
+        // runOnMainDispatcher → proxy.init()），Toast 可直接发，与
+        // generateRuleSet 里既有的缺文件 Toast 同一条路。
+        if (skippedRuleCount > 0 && !forTest && !forExport) {
+            try {
+                Toast.makeText(
+                    RiftApp.application,
+                    RiftApp.application.getString(
+                        R.string.route_skipped_rules_missing_srs, skippedRuleCount
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (_: Throwable) {
+                // Toast 是尽力而为；上面的日志是记录。
             }
         }
 

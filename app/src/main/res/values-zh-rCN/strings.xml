@@ -254,6 +254,7 @@
     <string name="route_asset_versions_differ">版本不一致</string>
     <string name="route_asset_service_map_partial">已下载 %1$d/%2$d · 缺失 %3$d 个</string>
     <string name="route_asset_skipped_custom">已跳过 %1$d 个自定义文件</string>
+    <string name="route_skipped_rules_missing_srs">已跳过 %1$d 条规则（缺少规则集），请到资源页更新</string>
     <string name="profile_deleted_front_orphaned">已删除节点，%1$d 个节点的前置已失效</string>
     <string name="route_assets">资源</string>
     <string name="route_rules_provider">路由资源更新源</string>

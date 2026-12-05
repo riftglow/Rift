@@ -51,6 +51,10 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
      * （Proxy.NO_PROXY＋Bearer）代取。POST/PUT/PATCH 带 JSON body、拦截拿不到
      * body，暂放行（切节点 PUT /proxies 的 body 是 {"name": ...}）。 */
     private fun loadDashboard() {
+        // C7（-113）：仪表盘“关闭”后 WebView 已销毁，再点“设置面板地址”→确定
+        // 会在已销毁的 WebView 上 loadUrl 而闪退。-108 声称修过但没落地，
+        // 这里补上守卫；关闭后重进仪表盘页会重建 WebView。
+        if (webViewDestroyed) return
         val url = DataStore.yacdURL
         val secret = DataStore.clashApiSecret
         mWebView.loadUrl(

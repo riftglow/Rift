@@ -784,6 +784,7 @@
 
     <!-- -116 A12：STUN NAT 类型 + 经由节点。 -->
     <string name="network_quality_diagnosis">网络质量诊断</string>
+    <string name="network_quality_diagnosis_summary">20 秒串行测试：空闲延迟、上下行容量与 RPM，判断当前节点够不够快。</string>
     <string name="webrtc_leak_nat_type">NAT 类型：%1$s（映射：%2$s / 过滤：%3$s）</string>
     <string name="webrtc_leak_nat_unsupported">NAT 类型：服务器不支持检测（未返回备用地址）</string>
     <string name="webrtc_leak_nat_none">NAT 类型：未测出（STUN 无响应）</string>

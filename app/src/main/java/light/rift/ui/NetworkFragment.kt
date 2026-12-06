@@ -65,9 +65,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding.webrtcLeakTest.setOnClickListener {
             doWebrtcLeakCheck(binding)
         }
-        // A12（-116）：网络质量诊断入口，启动 A7 的 NetworkQualityActivity。
-        // 只写启动 Intent，Activity 本身由 A7 交付。
-        binding.networkQualityEntry.setOnClickListener {
+        // -123：网络质量诊断入口改到独立卡片（layout_network.xml 的 networkQualityStart
+        // 按钮）。之前是 NAT 卡按钮行里的小 pill，用户在 WebRTC 卡没看到入口；
+        // 独立成卡后一眼可见。启动的仍是 A7 的 NetworkQualityActivity。
+        binding.networkQualityStart.setOnClickListener {
             startActivity(Intent(requireContext(), NetworkQualityActivity::class.java))
         }
         binding.urlCheckTest.setOnClickListener {

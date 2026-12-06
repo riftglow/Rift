@@ -823,6 +823,7 @@
 
     <!-- -116 A12: STUN NAT type + via node. -->
     <string name="network_quality_diagnosis">Network quality diagnosis</string>
+    <string name="network_quality_diagnosis_summary">20-second serial test: idle latency, download/upload capacity and RPM, to judge whether the current node is fast enough.</string>
     <string name="webrtc_leak_nat_type">NAT type: %1$s (mapping: %2$s / filtering: %3$s)</string>
     <string name="webrtc_leak_nat_unsupported">NAT type: server does not support detection (no alternate address returned)</string>
     <string name="webrtc_leak_nat_none">NAT type: not measured (no STUN response)</string>

@@ -131,24 +131,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
-// -98：状态卡折叠阈值（dp）。列表滑出这么多才算离开顶部；切页时列表
-// 布局一动也会回调 onScrolled，偏移到不了这个数就不会误判折叠。
-// 两处共用（滚动监听 + syncScrollState），改只改这里。
-private const val STATUS_CARD_COLLAPSE_THRESHOLD_DP = 24
-
-// -124：状态卡展开阈值（dp），与折叠阈值构成回滞。单阈值时，滚动偏移
-// 在 24dp 附近晃一下（布局/迷你栏显隐都会动 offset）就会让卡在折叠
-// 与展开间来回翻，整列跟着抖（2026-12-06 实机视频：卡在全高/半高/
-// 0 之间跳）。折叠 >24dp，展开 <8dp，中间 16dp 死区内保持当前态。
-private const val STATUS_CARD_EXPAND_THRESHOLD_DP = 8
-
-// -124：按滚动偏移算目标折叠态（回滞版）。死区内返回当前态，不翻。
-private fun collapsedForOffset(offsetPx: Int, currentlyCollapsed: Boolean): Boolean = when {
-    offsetPx > dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP) -> true
-    offsetPx < dp2px(STATUS_CARD_EXPAND_THRESHOLD_DP) -> false
-    else -> currentlyCollapsed
-}
-
 class ConfigurationFragment @JvmOverloads constructor(
     val select: Boolean = false, val selectedItem: ProxyEntity? = null, val titleRes: Int = 0
 ) : ToolbarFragment(R.layout.layout_group_list),
@@ -179,7 +161,6 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 卡全程保持 VISIBLE，只改 layoutParams.height（0 ↔ 实测 wrap 高），
     // 每秒的 refreshStatusCard / onSpeedUpdate 继续写同一批 view。
     private lateinit var statusCard: View
-    private var statusCardCollapsed = false
     private var lastTxRate = 0L
     private var lastRxRate = 0L
     // 波形图（2026-11-12，0.2.21 -5）：service 记的历史只在进首页时
@@ -551,34 +532,21 @@ class ConfigurationFragment @JvmOverloads constructor(
         (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
     }
 
-    // 状态卡折叠状态的读口（-97/-98 用；-99 起底栏同步改走 shouldShowStatsBar）。
-    fun isStatusCardCollapsed(): Boolean = statusCardCollapsed
-
-    // -99：迷你栏显隐与状态卡折叠拆开。栏显示条件 = 卡已折叠，或当前
-    // 列表根本滑不动（短组，内容塞不满一屏）。列表未建好时回退到折叠
-    // 状态，别在未布局时读 range/height。
+    // -127：迷你栏不再按折叠/短组显隐。用户明说“迷你栏不要隐藏”——
+    // 恒显示（未连接时 setHomeStatsBarVisible 那道 connected 门
+    // 本来就会藏栏）。卡片恒全高、迷你栏恒显示，顶底两处信息都在，
+    // 不再有任何随滚动的显隐切换，也就没有显隐带来的抖动。
     fun shouldShowStatsBar(): Boolean {
-        if (statusCardCollapsed) return true
-        val fragment = getCurrentGroupFragment() ?: return statusCardCollapsed
-        if (!fragment.isConfigurationListReady()) return statusCardCollapsed
-        return !fragment.isListScrollable()
+        return true
     }
 
-    // 按当前可见分组列表的实际滚动位置同步一次。post 到列表布局后：
-    // 刚进页/刚切页时子页 view 可能还没量好，滚动偏移不准。
-    // 初始同步里 onListScrolled 状态不变时直接 return，所以这里无条件
-    // 再按实测状态套一次底栏显隐（进页时 applyStatsBarVisibility 先
-    // performShow 的那一下就靠这里压回去）。
+    // -127：只剩迷你栏同步（卡片不再折叠）。post 到列表布局后，
+    // 按 shouldShowStatsBar（恒 true）把迷你栏显示出来。
     fun syncScrollState() {
         val fragment = getCurrentGroupFragment() ?: return
         if (!fragment.isConfigurationListReady()) return
         fragment.configurationListView.post {
             if (!isAdded || !::statusCard.isInitialized) return@post
-            val collapsed = collapsedForOffset(
-                fragment.configurationListView.computeVerticalScrollOffset(),
-                statusCardCollapsed
-            )
-            onListScrolled(collapsed)
             (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
         }
     }
@@ -2074,51 +2042,21 @@ class ConfigurationFragment @JvmOverloads constructor(
         // .isInitialized 编不过（#89：Backing field not accessible）。
         fun isConfigurationListReady(): Boolean = ::configurationListView.isInitialized
 
-        // -99：列表能不能滑出折叠阈值。最大可滚距离 = range - extent；
-        // 只有超过 24dp 时，用户才真能把卡滑走（与 -98 的折叠阈值同一
-        // 把尺子，避免“能滑一点点但到不了阈值、栏永远不出”的夹缝组；
-        // 列表的 76dp 底边距也由此被 extent 吃掉，不再单独算）。
-        // 必须在布局完成后读；还没量出高时按能滑算，shouldShowStatsBar
-        // 回退到旧规则（只看折叠状态）。
-        fun isListScrollable(): Boolean {
-            if (configurationListView.height == 0) return true
-            val range = configurationListView.computeVerticalScrollRange()
-            val extent = configurationListView.computeVerticalScrollExtent()
-            return range - extent > dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
-        }
-
-        // 首页改版 -97：状态卡随列表滚动折叠。
-        // -98：按真实滚动距离判——滑出阈值才算离开顶部；切页时列表
-        // 布局一动也会回调 onScrolled，偏移到不了阈值就不会误判折叠。
-        // 复用字段 + 先 remove 再 add：onViewCreated 会重跑
-        //（onViewStateRestored / onResume 补调），不去重会挂多个监听。
-        private val collapseScrollListener = object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                val parent = parentFragment as? ConfigurationFragment ?: return
-                parent.onListScrolled(
-                    collapsedForOffset(
-                        recyclerView.computeVerticalScrollOffset(),
-                        parent.isStatusCardCollapsed()
-                    )
-                )
-            }
-        }
-
-        // -111：竖滑优先 + 顶端下拉展开状态卡（见 list-stutter 诊断 §5 A/B）。
+        // -111：竖滑优先（见 list-stutter 诊断 §5 A）。
         // 分组页是原生 ViewPager2 + 原生竖直 RecyclerView，零自定义拦截：
         // 横滑接管阈值只有系统 touch slop（约 8dp），300px 下拉偏 5° 就漂移
         // 26px，手指稍斜就被抢走切组；顶部 offset 0 时竖滑连抢手势的资格
         // 都没有。做法：ACTION_MOVE 里一旦 |dy| > touchSlop 且 |dy| > |dx|，
         // 就 requestDisallowInterceptTouchEvent(true)，本次手势内 ViewPager2
-        // 不再拦截；offset 0 且下拉时直接展开状态卡——顶端下拉不产生任何
-        // 滚动事件，卡片只能靠这条路回来。横滑起手 |dx| 先占优时不抢，
-        // 正常横滑切组不受影响。返回 false，绝不劫持点击/长按/拖拽。
+        // 不再拦截。-127：原来还有 B 路“顶端下拉展开状态卡”，卡片不再折叠后
+        // 已无物可展开，那一路随折叠机制一起删了。
+        // 横滑起手 |dx| 先占优时不抢，正常横滑切组不受影响。
+        // 返回 false，绝不劫持点击/长按/拖拽。
         private val verticalScrollTouchListener = object : RecyclerView.OnItemTouchListener {
             private var downX = 0f
             private var downY = 0f
             private var touchSlop = 0
             private var gestureLocked = false
-            private var pullDownExpanded = false
 
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
                 when (e.actionMasked) {
@@ -2127,7 +2065,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                         downY = e.y
                         touchSlop = ViewConfiguration.get(rv.context).scaledTouchSlop
                         gestureLocked = false
-                        pullDownExpanded = false
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (gestureLocked) return false
@@ -2137,14 +2074,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                             // 竖直占优：锁住本次手势，ViewPager2 不再拦截。
                             gestureLocked = true
                             rv.parent.requestDisallowInterceptTouchEvent(true)
-                            // B：顶端下拉 → 展开状态卡。offset 0 时下拉不产生
-                            // 滚动事件（collapseScrollListener 收不到 onScrolled），
-                            // 这是卡片唯一的下拉恢复入口；onListScrolled 本身是
-                            // latch，未折叠时调用即 no-op。
-                            if (dy > 0 && !rv.canScrollVertically(-1) && !pullDownExpanded) {
-                                pullDownExpanded = true
-                                (parentFragment as? ConfigurationFragment)?.onListScrolled(false)
-                            }
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -2388,12 +2317,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }).attachToRecyclerView(configurationListView)
 
             }
-
-            // -97：状态卡滚动折叠的监听（见 collapseScrollListener）。
-            // 挂在这里、ItemTouchHelper 之后：attachToRecyclerView 已完成，
-            // 列表已是最终形态。remove 再 add 防 onViewCreated 重跑时重复挂。
-            configurationListView.removeOnScrollListener(collapseScrollListener)
-            configurationListView.addOnScrollListener(collapseScrollListener)
 
             // -111：竖滑优先 + 顶端下拉展开状态卡（见 verticalScrollTouchListener）。
             // 同样 remove 再 add，onViewCreated 重跑时不重复挂。

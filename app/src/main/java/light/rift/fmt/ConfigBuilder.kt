@@ -921,7 +921,16 @@ fun buildConfig(
         }
 
         // build outbounds
-        if (buildSelector) {
+        // -144：主代理的 failover/urltest 组不能绑在 buildSelector（group.isSelector）上。
+        // isSelector 是分组实体字段（默认 false，订阅分组一般不开），而分组出站模式
+        // （groupOutboundMode）是独立的 DataStore 设置。用户在分组设置里选了“自动故障
+        // 切换”，groupOutboundMode 就是 failover，但 isSelector 仍是 false，于是
+        // buildSelector 为 false，整支 failover 分支走不到，主代理直接建成单节点 SS，
+        // 流量根本不进 urltest 组，-141/-143 修的都是 urltest 内部，自然全不生效。
+        // 修法：只要模式是 failover 或 urltest，就按分组建出站（与 isSelector 无关）；
+        // 只有纯 selector 模式才继续要求 isSelector。
+        val mainMode = if (group != null) DataStore.groupOutboundMode(group.id) else "selector"
+        if (group != null && (buildSelector || mainMode == "failover" || mainMode == "urltest")) {
             val list = group.id.let { RiftDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
@@ -933,7 +942,7 @@ fun buildConfig(
             // 节点排第一（存的列表顺序不动），死了切备用、活了自动回来。
             // interval 3m 与 idle_timeout 30m 是核心默认值，不发；
             // tolerance 与 balancer 在 failover 下不发（发了是启动错误/告警）。
-            if (DataStore.groupOutboundMode(group.id) == "failover") {
+            if (mainMode == "failover") {
                 val memberTags = list.mapNotNull { tagMap[it.id] }.toMutableList()
                 DataStore.groupFailoverPreferred(group.id).let { preferredId ->
                     tagMap[preferredId]?.takeIf { memberTags.contains(it) }?.let { preferredTag ->
@@ -948,6 +957,17 @@ fun buildConfig(
                     url = DataStore.connectionTestURL
                     mode = "failover"
                     interrupt_exist_connections = false
+                })
+            } else if (mainMode == "urltest") {
+                // -144：主代理 urltest（最快）模式与规则引用分组一致，发 urltest 组
+                // （无 mode 即 fastest），不是 selector。之前这里落到 else 发
+                // selector 是错的；isSelector 为 false 时更是直接走单节点直连。
+                val memberTags = list.mapNotNull { tagMap[it.id] }.toMutableList()
+                outbounds?.add(0, Outbound_URLTestOptions().apply {
+                    type = "urltest"
+                    tag = TAG_PROXY
+                    outbounds = memberTags
+                    url = DataStore.connectionTestURL
                 })
             } else {
                 outbounds?.add(0, Outbound_SelectorOptions().apply {

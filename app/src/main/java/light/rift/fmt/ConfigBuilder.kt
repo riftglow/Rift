@@ -697,6 +697,17 @@ fun buildConfig(
 
                 // chain rules
                 if (index > 0) {
+                    // S-142：detour/路由指向的必须是本跳的实际 tag。
+                    // 前置（needGlobal）若已建成全局出站（globalOutbounds
+                    // 已有记录，例如它同时是主节点、tag 是 "proxy"），就
+                    // 必须指那个已有的 tag，不能硬指 "g-<id>"——否则链指
+                    // 着一个不存在的出站，核心以 dependency[g-<id>]
+                    // not found 拒掉整个配置、服务起不来。
+                    val detourTarget = if (needGlobal) {
+                        globalOutbounds[proxyEntity.id] ?: tagOut
+                    } else {
+                        tagOut
+                    }
                     // chain route/proxy rules
                     if (pastEntity!!.needExternal()) {
                         // S-C4：pastInboundTag 只在上一成员建了 dokodemo-door
@@ -709,7 +720,7 @@ fun buildConfig(
                         pastInboundTag?.let { tag ->
                             route?.rules?.add(Rule_DefaultOptions().apply {
                                 inbound = mutableListOf(tag)
-                                outbound = tagOut
+                                outbound = detourTarget
                             })
                         } ?: Logs.w(
                             "Chain member '${pastEntity!!.requireBean().displayName()}' " +
@@ -737,11 +748,11 @@ fun buildConfig(
                         val acceptsDetour = findField(pastOutbound.javaClass, "detour") != null ||
                             (rawType != null && rawType in DIALER_OUTBOUND_TYPES)
                         if (acceptsDetour) {
-                            pastOutbound._hack_config_map["detour"] = tagOut
+                            pastOutbound._hack_config_map["detour"] = detourTarget
                         } else {
                             Logs.w(
                                 "Chain member '${pastEntity!!.requireBean().displayName()}' " +
-                                    "does not accept a detour; skipping detour to '$tagOut', " +
+                                    "does not accept a detour; skipping detour to '$detourTarget', " +
                                     "the previous hop will dial directly and the rest of " +
                                     "the chain is bypassed"
                             )

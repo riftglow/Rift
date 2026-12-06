@@ -3520,7 +3520,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             /** ⋮ 菜单（2026-11-13，0.2.23 -4）。链式节点没有链接，分享/二维码去掉；
-             * 正在跑的节点不能编辑/删除，对应项置灰。 */
+             * -125：正在跑的节点也能进编辑页（只读配置、保存进库，运行中的
+             * 连接不受影响，改动下次连接生效）；删除仍置灰——删正在跑的
+             * 节点会拆掉当前连接的配置。 */
             private fun showItemMenu(anchor: View, proxyEntity: ProxyEntity) {
                 val popup = PopupMenu(requireContext(), anchor)
                 popup.menuInflater.inflate(R.menu.profile_item_menu, popup.menu)
@@ -3544,7 +3546,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 ) {
                     popup.menu.removeItem(R.id.action_item_set_primary)
                 }
-                popup.menu.findItem(R.id.action_item_edit)?.isEnabled = !started
                 popup.menu.findItem(R.id.action_item_delete)?.isEnabled = !started
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {

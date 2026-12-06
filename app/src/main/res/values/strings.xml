@@ -11,7 +11,6 @@
     <string name="export_logcat">Export log to local file</string>
     <string name="log_exported">Log exported</string>
     <string name="log_exported_redacted">Log exported, sensitive info hidden</string>
-    <string name="log_filter_all">All</string>
     <string name="menu_configuration">Configuration</string>
     <string name="menu_group">Group</string>
     <string name="drawer_section_nav">Navigation</string>

@@ -82,23 +82,6 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root, ListListener)
 
-        // 级别筛选 chips（2026-11-16，0.2.29）：点一下筛一行，选中态琥珀描边。
-        val chips = listOf(
-            binding.chipAll to null,
-            binding.chipInfo to LogLevel.INFO,
-            binding.chipWarn to LogLevel.WARN,
-            binding.chipError to LogLevel.ERROR,
-            binding.chipDebug to LogLevel.DEBUG,
-        )
-        for ((chip, level) in chips) {
-            chip.setOnClickListener {
-                logFilter = level
-                updateFilterChips()
-                reloadSession()
-            }
-        }
-        updateFilterChips()
-
         reloadSession()
     }
 
@@ -107,9 +90,6 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     private val ansiRegex = Regex("\u001B\\[[0-9;]*m")
 
     private enum class LogLevel { DEBUG, INFO, WARN, ERROR }
-
-    // 当前级别筛选（null = 全部）。点 chip 切换，reloadSession 时筛行。
-    private var logFilter: LogLevel? = null
 
     // 行首单词就是级别（去 ANSI 之后如 "INFO [4307] ..."）。
     // 旧判定 contains("INFO[") 永远匹配不上（实际是 "INFO ["，中间有空格），
@@ -134,21 +114,6 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         )
     }
 
-    private fun updateFilterChips() {
-        val chips = listOf(
-            binding.chipAll to null,
-            binding.chipInfo to LogLevel.INFO,
-            binding.chipWarn to LogLevel.WARN,
-            binding.chipError to LogLevel.ERROR,
-            binding.chipDebug to LogLevel.DEBUG,
-        )
-        for ((chip, level) in chips) {
-            // 选中态由 chip_log_filter_bg / chip_log_filter_text 的 state_selected 画，
-            // 这里只改 isSelected。
-            chip.isSelected = (logFilter == level)
-        }
-    }
-
     // L-2: 50KB 日志的读文件＋逐行解析放后台线程，建好 Spannable 再回主线程上屏；
     // 解析期间 Fragment 可能已退出，回主线程先判 isAdded。
     private fun reloadSession() {
@@ -156,14 +121,9 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             val raw = String(SendLog.getRiftLog(50 * 1024), Charsets.UTF_8)
             val text = StringBuilder()
             val spans = mutableListOf<Triple<Int, Int, ForegroundColorSpan>>()
-            var lastLevel: LogLevel? = null
             for (rawLine in raw.lines()) {
                 val line = ansiRegex.replace(rawLine, "")
                 val ownLevel = levelOf(line)
-                if (ownLevel != null) lastLevel = ownLevel
-                // 无级别的行继承上一行的级别（多行堆栈跟所属条目走），过滤时才不丢。
-                val effectiveLevel = ownLevel ?: lastLevel
-                if (logFilter != null && effectiveLevel != logFilter) continue
                 val start = text.length
                 text.append(line).append('\n')
                 spans.add(Triple(start, text.length - 1, ForegroundColorSpan(colorFor(ownLevel))))

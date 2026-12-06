@@ -8,6 +8,7 @@ import light.rift.database.DataStore
 import light.rift.database.ProxyEntity
 import light.rift.database.ProxyEntity.Companion.TYPE_CONFIG
 import light.rift.database.RiftDatabase
+import light.rift.database.RuleEntity
 import light.rift.fmt.ConfigBuildResult.IndexEntity
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.buildSingBoxOutboundHysteriaBean
@@ -1019,6 +1020,21 @@ fun buildConfig(
 
         // C1（-113）：缺 .srs 而跳过的规则计数，循环结束汇总提示一次。
         var skippedRuleCount = 0
+        // 分流容错（-140）：规则按是否需要解析分流。域名规则（geosite/域名）
+        // 不需要 resolve，排在 resolve 之前，匹配到直接走，轮不到 resolve；
+        // IP 规则（geoip/ip_cidr）需要解析出的 IP 才能判，排在 resolve 之后。
+        // 这样主节点死时，分流域名规则不受 resolve（走主代理的 dns-remote）牵连。
+        // 分类：rule.ip 非空，或 domains 里有 geoip: 条目，即为 IP 规则；
+        // 其余（纯域名/geosite/端口/协议/应用）为域名规则。
+        fun ruleNeedsResolve(rule: RuleEntity): Boolean {
+            if (rule.ip.isNotBlank()) return true
+            if (rule.domains.isNotBlank()) {
+                return rule.domains.listByLineOrComma().any { it.startsWith("geoip:") }
+            }
+            return false
+        }
+        val domainRuleObjs = mutableListOf<Rule_DefaultOptions>()
+        val ipRuleObjs = mutableListOf<Rule_DefaultOptions>()
         // apply user rules (service-map family rules last, see orderedRules)
         for (rule in orderedRules) {
             // C1：规则引用的 rule_set 对应 .srs 文件不存在时，整条规则跳过
@@ -1189,11 +1205,21 @@ fun buildConfig(
                         ruleObj.outbound = null
                         ruleObj.action = "reject"
                     }
-                    route?.rules?.add(ruleObj)
+                    if (ruleNeedsResolve(rule)) ipRuleObjs.add(ruleObj) else domainRuleObjs.add(ruleObj)
                     route?.rule_set?.addAll(ruleSets)
                 }
             }
         }
+
+        // 分流容错（-140）：域名规则在前、resolve 在中、IP 规则在后。
+        // resolve 只对没匹配到域名规则的连接做解析；分流域名规则先匹配走人，
+        // 主节点死也不受牵连。geoip-cn 等 IP 规则仍靠 resolve 后的 IP 匹配。
+        route?.rules?.addAll(domainRuleObjs)
+        route?.rules?.add(Rule_DefaultOptions().apply {
+            action = "resolve"
+            strategy = genDomainStrategy(true)
+        })
+        route?.rules?.addAll(ipRuleObjs)
 
         // C1（-113）：缺 .srs 而跳过的规则只记日志，用户在界面上看不到，
         // 备份恢复后某分类会静默不生效。连接时汇总提示一次（测速/导出用
@@ -1357,15 +1383,16 @@ fun buildConfig(
             dns!!.rules = mutableListOf()
         } else {
             // 1.13 起嗅探改由路由规则动作实现（入站 sniff 字段已是 legacy，非空即报错）。
-            // 两条都用 add(0)，后加的排前面，故先加 resolve、再加 sniff，
-            // 最终顺序是 sniff、resolve：先嗅探出域名，后面的域名分流规则才能匹配。
+            // sniff 用 add(0) 插到最前：先嗅探出域名，后面的域名分流规则才能匹配。
             // resolve 默认生成（0.2.29 -26，分流修法第一步）：sing-box 的 geoip 规则是纯 IP
             // 匹配，域名必须先由 resolve 动作解析成 IP 才能判；以前只在 resolveDestination
             // 开关打开时才生成（默认关），geoip-cn 兜底是死代码，国内站漏到 final 走代理。
             // 现在无条件生成，开关删了。代价：每连接多一次 DNS 解析，解析失败时连接直接
             // 失败（不走 final）——显性失败比隐性漏网好。
+            // -140：resolve 不再插最前，改在域名规则与 IP 规则之间生成（见上文组装处）；
+            // 域名规则先匹配走人，轮不到 resolve，只有没匹配到域名规则的连接才解析。
             // WebRTC STUN 拦截（2026-11-24）：UDP 3478/19302 一律 reject（drop，静默丢弃），
-            // 防止浏览器/应用经 STUN 探测泄露真实 IP。插在 resolve 之后、用户规则之前：
+            // 防止浏览器/应用经 STUN 探测泄露真实 IP。插在用户规则之前：
             // 国内 STUN 服务器会命中 geoip-cn 直连规则，放用户规则之后就拦不住。
             // 只在代理模式下生成（直连模式 routeMode==2 不加，拦了也没意义）。
             // 注意：Rule_DefaultOptions 没有 method 字段（代码生成缺口），走 _hack_config_map 注入。
@@ -1377,10 +1404,6 @@ fun buildConfig(
                     _hack_config_map["method"] = "drop"
                 })
             }
-            route?.rules?.add(0, Rule_DefaultOptions().apply {
-                action = "resolve"
-                strategy = genDomainStrategy(true)
-            })
             if (needSniff) {
                 route?.rules?.add(0, Rule_DefaultOptions().apply {
                     action = "sniff"

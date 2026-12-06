@@ -41,6 +41,7 @@
                 android:layout_gravity="center_vertical"
                 android:contentDescription="@string/service_map_title"
                 android:padding="8dp"
+                android:tint="?android:attr/textColorSecondary"
                 app:srcCompat="@drawable/ic_chevron_right_24" />
 
         </LinearLayout>

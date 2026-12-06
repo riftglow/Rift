@@ -2959,7 +2959,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 runOnDefaultDispatcher {
                     // -145：failover 分组时高亮实际在跑的成员，不是选中的节点；
                     // 选节点模式（select）下仍按 selectedItem 高亮。
-                    val displayId = selectedItem?.id ?: failoverDisplayNodeId()
+                    // Holder 是 Adapter 的内类、Adapter 又是 Fragment 的内类，
+                    // 跨两层调 Fragment 的 private 方法须显式写 this@，
+                    // 否则 runOnDefaultDispatcher 的 CoroutineScope 接收者
+                    // 会挡住隐式解析（-145 构建 #138 就是这么挂的）。
+                    val displayId = selectedItem?.id
+                        ?: this@ConfigurationFragment.failoverDisplayNodeId()
                     val selected = displayId == proxyEntity.id
                     onMainDispatcher {
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE

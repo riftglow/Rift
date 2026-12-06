@@ -398,11 +398,13 @@
     <string-array name="group_outbound_modes">
         <item>@string/group_outbound_mode_manual</item>
         <item>@string/group_outbound_mode_urltest</item>
+        <item>@string/group_outbound_mode_failover</item>
     </string-array>
 
     <string-array name="group_outbound_mode_values">
         <item>selector</item>
         <item>urltest</item>
+        <item>failover</item>
     </string-array>
 
     <string-array name="ssh_auth_type">

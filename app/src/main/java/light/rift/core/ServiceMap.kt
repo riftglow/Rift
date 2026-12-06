@@ -24,34 +24,31 @@ import java.util.concurrent.atomic.AtomicBoolean
 // 是 AND，必须拆两条）。setFamilyTarget 只增或改该分类的规则，永不重复。
 object ServiceMap {
 
-    data class Category(val id: String, val label: String, val hint: String?)
+    // -131：成员提示（hint）已删——应用内不写说明，家族名本身已够用。
+    data class Category(val id: String, val label: String)
 
-    // 成员提示来源：google / meta / disney 按移植文档给的照用；其余只取
-    // 自 v2fly/domain-list-community 的源列表（2026-12-02 核对过），
-    // 单一产品的分类（discord / twitch / spotify / zoom / reddit /
-    // pinterest / linkedin）没有可列的成员，留空，绝不凭空编。
     val CATEGORIES = listOf(
-        Category("google", "Google 全家", "YouTube、Gmail、Google Play、Maps"),
-        Category("meta", "Meta 全家", "Facebook、Instagram、WhatsApp、Messenger、Threads"),
-        Category("tiktok", "TikTok", "TikTok、TikTok Shop、musical.ly"),
-        Category("disney", "迪士尼", "Hulu、ESPN 等"),
-        Category("twitter", "X（Twitter）", "X、Periscope、TweetDeck"),
-        Category("telegram", "Telegram", "Telegram、t.me、telegra.ph"),
-        Category("netflix", "Netflix", "Netflix、fast.com"),
-        Category("discord", "Discord", null),
-        Category("twitch", "Twitch", null),
-        Category("spotify", "Spotify", null),
-        Category("apple", "Apple", "App Store、iCloud、Apple Music、Apple TV+"),
-        Category("microsoft", "微软", "Bing、Office、OneDrive、Xbox"),
-        Category("amazon", "亚马逊", "AWS、Prime Video、Kindle、IMDb、Audible"),
-        Category("openai", "OpenAI", "ChatGPT、Sora"),
-        Category("github", "GitHub", "GitHub、Copilot、npm"),
-        Category("cloudflare", "Cloudflare", "Cloudflare、WARP、Workers"),
-        Category("zoom", "Zoom", null),
-        Category("reddit", "Reddit", null),
-        Category("pinterest", "Pinterest", null),
-        Category("linkedin", "LinkedIn", null),
-        Category("line", "LINE", "LINE、LINE GAME、LINE TV"),
+        Category("google", "Google 全家"),
+        Category("meta", "Meta 全家"),
+        Category("tiktok", "TikTok"),
+        Category("disney", "迪士尼"),
+        Category("twitter", "X（Twitter）"),
+        Category("telegram", "Telegram"),
+        Category("netflix", "Netflix"),
+        Category("discord", "Discord"),
+        Category("twitch", "Twitch"),
+        Category("spotify", "Spotify"),
+        Category("apple", "Apple"),
+        Category("microsoft", "微软"),
+        Category("amazon", "亚马逊"),
+        Category("openai", "OpenAI"),
+        Category("github", "GitHub"),
+        Category("cloudflare", "Cloudflare"),
+        Category("zoom", "Zoom"),
+        Category("reddit", "Reddit"),
+        Category("pinterest", "Pinterest"),
+        Category("linkedin", "LinkedIn"),
+        Category("line", "LINE"),
     )
 
     fun category(id: String): Category? = CATEGORIES.firstOrNull { it.id == id }

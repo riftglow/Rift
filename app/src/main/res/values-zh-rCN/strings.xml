@@ -377,6 +377,8 @@
     <string name="group_outbound_mode_summary">仅对路由规则引用本分组时生效</string>
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
+    <string name="group_outbound_mode_failover">自动故障切换</string>
+    <string name="group_failover_back_to_manual">已切回手动选择</string>
     <string name="group_primary">主</string>
     <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
     <string name="profile_insecure_unencrypted">无加密</string>

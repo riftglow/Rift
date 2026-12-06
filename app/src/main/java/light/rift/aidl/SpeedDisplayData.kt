@@ -19,4 +19,8 @@ data class SpeedDisplayData(
     var rxRateDirect: Long = 0L,
     var txTotal: Long = 0L,
     var rxTotal: Long = 0L,
+    // -131 D2：主代理当前实际走的成员 tag（failover 组由核心按 3m 探活
+    // 自动切，UI 靠它显示真实出口节点）。selector/单节点时就是当前
+    // 选中成员的 tag。只追加在末尾，不可改已有字段顺序。
+    var activeOutboundTag: String? = null,
 ) : Parcelable

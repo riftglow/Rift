@@ -432,11 +432,6 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             layoutInflater, rowsContainer, true
                         )
                         row.serviceMapName.text = cat.label
-                        if (cat.hint.isNullOrBlank()) {
-                            row.serviceMapHint.visibility = View.GONE
-                        } else {
-                            row.serviceMapHint.text = cat.hint
-                        }
                         rowSpinners[cat.id] = row.serviceMapTarget
                         setupSpinner(cat, row.serviceMapTarget)
                     }

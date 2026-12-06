@@ -914,12 +914,30 @@ fun buildConfig(
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
             }
-            outbounds?.add(0, Outbound_SelectorOptions().apply {
-                type = "selector"
-                tag = TAG_PROXY
-                default_ = tagMap[proxy.id]
-                outbounds = tagMap.values.toMutableList()
-            })
+            // -131 D2：当前分组是 failover 模式时，主代理（tag "proxy"）
+            // 也是 failover 组（列表顺序即优先级），不是手动 selector。
+            // 成员顺序必须用 userOrder（getByGroup 已按 userOrder 排），
+            // 不能用 tagMap.values（HashMap，顺序不定）。interval 3m 与
+            // idle_timeout 30m 是核心默认值，不发；tolerance 与 balancer
+            // 在 failover 下不发（发了是启动错误/告警）。
+            if (DataStore.groupOutboundMode(group.id) == "failover") {
+                val memberTags = list.mapNotNull { tagMap[it.id] }
+                outbounds?.add(0, Outbound_URLTestOptions().apply {
+                    type = "urltest"
+                    tag = TAG_PROXY
+                    outbounds = memberTags
+                    url = DataStore.connectionTestURL
+                    mode = "failover"
+                    interrupt_exist_connections = false
+                })
+            } else {
+                outbounds?.add(0, Outbound_SelectorOptions().apply {
+                    type = "selector"
+                    tag = TAG_PROXY
+                    default_ = tagMap[proxy.id]
+                    outbounds = tagMap.values.toMutableList()
+                })
+            }
         } else {
             // S-C6：非 selector 模式也要把主链 tag 登记进 tagMap。
             // 否则下面组选择器的 default_ 回落（tagMap[proxy.id] 为空 →
@@ -958,6 +976,19 @@ fun buildConfig(
                     tag = selectorTag
                     outbounds = memberTags
                     url = DataStore.connectionTestURL
+                })
+            } else if (DataStore.groupOutboundMode(groupId) == "failover") {
+                // -131 D2：规则引用的分组是 failover 模式时，该组出站是
+                // urltest failover 组（列表顺序即优先级，主活着用主、主死
+                // 切备用、主恢复自动回切）。interval 3m 与 idle_timeout
+                // 30m 是核心默认值，不发；tolerance 与 balancer 不发。
+                outbounds?.add(Outbound_URLTestOptions().apply {
+                    type = "urltest"
+                    tag = selectorTag
+                    outbounds = memberTags
+                    url = DataStore.connectionTestURL
+                    mode = "failover"
+                    interrupt_exist_connections = false
                 })
             } else {
                 outbounds?.add(Outbound_SelectorOptions().apply {

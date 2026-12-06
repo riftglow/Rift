@@ -69,6 +69,45 @@ fi
 echo ">> Applying Rift patch: reality-client-version-183"
 git apply "$PATCH_DIR/reality-client-version-183.patch"
 echo ">> Patch applied"
+
+# lx urltest-mode graft（第 5 批 D2 failover / 第 6 批 D1 balancer）：
+# Leadaxe/sing-box-lx 分支 lx、HEAD 59d3436 的 urltest-mode 包整包移植。
+# 形态：四个 patch（只改 option/group.go、protocol/group/urltest.go、
+# constant/proxy.go——后者只加 URLTestMode/Sticky/Pool 三组常量，不带
+# lx 的 TypeMASQUE/TypeTrustTunnel/TypeChain；adapter/inbound.go 只加
+# ActualOutboundLx 一个字段）＋新文件从
+# buildScript/lib/core/lx-urltest/ 按上游目录结构拷进检出目录。
+# lxtrace 只取 stub（Rift 构建不设 with_lx_command tag）。
+# 缺失任何一个 patch 或源文件都必须让构建失败（与 REALITY 补丁同理）。
+LX_DIR="$REPO_ROOT/buildScript/lib/core/lx-urltest"
+for patch in lx-urltest-option-group lx-urltest-urltest lx-urltest-constant-proxy lx-urltest-adapter-inbound; do
+  if [ ! -f "$PATCH_DIR/$patch.patch" ]; then
+    echo "!! Missing required patch: $PATCH_DIR/$patch.patch" >&2
+    exit 1
+  fi
+  echo ">> Applying Rift patch: $patch"
+  git apply "$PATCH_DIR/$patch.patch"
+done
+echo ">> lx urltest patches applied"
+# 先清掉上次残留的 graft 文件（checkout --force 不清 untracked 文件，
+# lx 文件删减后旧文件会滞留），再按上游目录结构拷入。
+rm -f protocol/group/*_lx.go option/urltest_tolerance_lx.go \
+  common/urltest/history_lx.go common/urltest/measure_lx.go adapter/*_lx.go
+rm -rf common/lxtrace
+for f in protocol/group option common/urltest common/lxtrace adapter; do
+  if [ ! -d "$LX_DIR/$f" ]; then
+    echo "!! Missing lx graft dir: $LX_DIR/$f" >&2
+    exit 1
+  fi
+done
+cp "$LX_DIR"/protocol/group/*_lx.go protocol/group/
+cp "$LX_DIR"/option/urltest_tolerance_lx.go option/
+cp "$LX_DIR"/common/urltest/history_lx.go "$LX_DIR"/common/urltest/measure_lx.go common/urltest/
+cp "$LX_DIR"/adapter/*_lx.go adapter/
+mkdir -p common/lxtrace
+cp "$LX_DIR"/common/lxtrace/doc.go "$LX_DIR"/common/lxtrace/trace_stub.go \
+  "$LX_DIR"/common/lxtrace/findings_stub.go "$LX_DIR"/common/lxtrace/endat_stub.go common/lxtrace/
+echo ">> lx urltest graft files copied"
 popd
 
 popd

@@ -3379,6 +3379,20 @@ class ConfigurationFragment @JvmOverloads constructor(
             /** 点卡 / ⋮ 菜单“连接”共用：选这个节点，切节点后若 VPN 在跑就重载。 */
             private fun selectProfile(proxyEntity: ProxyEntity) {
                 runOnDefaultDispatcher {
+                    // -131 D2：failover 组里点节点 = 手动接管。failover 组按
+                    // 列表顺序自动选活节点，点节点本身对 failover 选路无效；
+                    // 所以点节点时先把本组模式切回 selector，再按正常流程
+                    // 选节点。切回后 failover 即关掉，想再开去分组设置里改。
+                    if (DataStore.groupOutboundMode(proxyGroup.id) == "failover") {
+                        DataStore.setGroupOutboundMode(proxyGroup.id, "selector")
+                        onMainDispatcher {
+                            Toast.makeText(
+                                requireContext(),
+                                R.string.group_failover_back_to_manual,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                     var update: Boolean
                     var lastSelected: Long
                     profileAccess.withLock {

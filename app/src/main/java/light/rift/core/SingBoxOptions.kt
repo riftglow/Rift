@@ -4407,6 +4407,14 @@ class SingBoxOptions {
 
         var tolerance: Int? = null
 
+        // -131 D2 failover（lx graft）：urltest 组的模式。null = 不发该键，
+        // 核心按默认 fastest 走；"failover" = 按列表顺序取第一个活节点。
+        var mode: String? = null
+
+        // -131 D2 failover：切换时是否断开存量连接。null = 不发该键（核心
+        // 默认 false）；failover 显式发 false，防以后默认值漂移。
+        var interrupt_exist_connections: Boolean? = null
+
     }
 
     class Rule_DefaultOptions : Rule() {

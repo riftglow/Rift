@@ -1,0 +1,12 @@
+--- a/adapter/inbound.go
++++ b/adapter/inbound.go
+@@ -60,6 +60,9 @@
+ 	RouteOutbound string
+ 	OutboundChain []Outbound
+ 
++	// lx: SPEC 138 — the node a per-connection group picked, shared by every copy
++	ActualOutboundLx *ActualOutboundLx
++
+ 	// sniffer
+ 
+ 	Protocol      string

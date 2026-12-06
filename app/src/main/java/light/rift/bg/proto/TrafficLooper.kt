@@ -301,7 +301,14 @@ class TrafficLooper
                 if (showDirectSpeed) itemBypass.txRate else 0L,
                 if (showDirectSpeed) itemBypass.rxRate else 0L,
                 mainTx,
-                mainRx
+                mainRx,
+                // -131 D2：主代理当前实际走的成员 tag。failover 组由核心
+                // 按 3m 探活自动切成员，UI 靠它显示真实出口节点；空串
+                // （未连上/无 box）记 null，UI 不用。runCatching 兜住
+                // 核心异常——速度循环每秒跑，不能因为一次取 tag 崩掉。
+                activeOutboundTag = runCatching {
+                    proxy?.box?.getActiveOutboundTag("")?.ifEmpty { null }
+                }.getOrNull()
             )
 
             // broadcast (MainActivity)

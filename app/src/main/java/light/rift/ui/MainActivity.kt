@@ -85,6 +85,11 @@ class MainActivity : ThemedActivity(),
     // Activity 重建后都经 updateDrawerItemSelection 更新，点已在当前页的行只关抽屉。
     private var selectedDrawerId: Int = R.id.nav_configuration
 
+    // -131 D2：上一次速度回调里核心报的主代理成员 tag。failover 组由核心
+    // 按 3m 探活自动切成员，tag 变了才重算底栏节点名；连上时清掉，保证
+    // 重连后第一次回调就重算（tag 没变也要算——底栏在断开时已清）。
+    private var lastActiveOutboundTag: String? = null
+
     // -117 A14③：首页点当前节点名跳到其分组并闪一下；跨页时目标节点经
     // 这里暂存，ConfigurationFragment 组列表就绪后认领（见 GroupPagerAdapter.reload）。
     var pendingJumpProfile: ProxyEntity? = null
@@ -690,6 +695,9 @@ class MainActivity : ThemedActivity(),
             setHomeStatsBarVisible(it.shouldShowStatsBar())
         }
         if (state == BaseService.State.Connected) {
+            // -131 D2：重连后第一次速度回调就重算 failover 成员名（tag
+            // 没变也要算——底栏在断开时已清，只剩 selectedProxy 的名）。
+            lastActiveOutboundTag = null
             // 服务地图预取（三个时机之一：会话连上；启动时 VPN 往往还没
             // 起来，下载会被 reset，连上后再跑一次才可靠）。
             ServiceMap.prefetch()
@@ -769,6 +777,37 @@ class MainActivity : ThemedActivity(),
         binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
         currentConfigurationFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
         currentUsageFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
+        // -131 D2：主代理成员 tag 变了（failover 组核心自动切走），刷新
+        // 底栏节点名。tag 不变不重算——每秒回调一次，DB 读放后台。
+        val tag = stats.activeOutboundTag
+        if (tag != null && tag != lastActiveOutboundTag) {
+            lastActiveOutboundTag = tag
+            onFailoverMemberChanged(tag)
+        }
+    }
+
+    /**
+     * -131 D2：failover 组当前成员变了，底栏节点名跟过去。只在主代理
+     * 所在分组是 failover 模式时用核心给的成员名；否则底栏仍显示
+     * selectedProxy（selector/单节点时核心给的 tag 就是当前选中）。
+     * tag 形如 "g-<id>"（链式是 "g-<头id>-<成员id>"，取最后一段），
+     * "proxy"（单节点主代理）取不到 id，直接跳过。
+     */
+    private fun onFailoverMemberChanged(tag: String) {
+        runOnDefaultDispatcher {
+            val profile = ProfileManager.getProfile(DataStore.selectedProxy)
+                ?: return@runOnDefaultDispatcher
+            if (DataStore.groupOutboundMode(profile.groupId) != "failover") {
+                return@runOnDefaultDispatcher
+            }
+            val memberId = tag.substringAfterLast('-').toLongOrNull()
+                ?: return@runOnDefaultDispatcher
+            val name = ProfileManager.getProfile(memberId)?.displayName()
+                ?: return@runOnDefaultDispatcher
+            onMainDispatcher {
+                if (DataStore.serviceState.connected) binding.stats.setNodeName(name)
+            }
+        }
     }
 
     override fun cbTrafficUpdate(data: TrafficData) {

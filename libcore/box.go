@@ -503,6 +503,29 @@ func (b *BoxInstance) SelectOutbound(tag string) bool {
 	return false
 }
 
+// SelectGroupOutbound switches the member of a selector group at runtime
+// ( -131 D2). Only selector groups can be switched — the Clash API has the
+// same rule (PUT /proxies/{name} on a non-selector group returns 400
+// "Must be a Selector"). A failover/urltest group has no manual pin in v1:
+// switch its mode back to selector or force a retest instead.
+// The Selector_OnProxySelected callback is deliberately NOT fired here:
+// it drives the notification title (the main node), and a rule group's
+// member switch must not rewrite it — same as a Clash API switch.
+func (b *BoxInstance) SelectGroupOutbound(groupTag string, tag string) bool {
+	if b == nil || b.Box == nil {
+		return false
+	}
+	detour, ok := b.Outbound().Outbound(groupTag)
+	if !ok || detour == nil {
+		return false
+	}
+	selector, ok := detour.(*group.Selector)
+	if !ok {
+		return false
+	}
+	return selector.SelectOutbound(tag)
+}
+
 func (b *BoxInstance) GetActiveOutboundTag(groupTag string) string {
 	if b == nil || b.Box == nil {
 		return ""

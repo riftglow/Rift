@@ -1,8 +1,5 @@
 package light.rift.ui
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
@@ -183,7 +180,6 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 每秒的 refreshStatusCard / onSpeedUpdate 继续写同一批 view。
     private lateinit var statusCard: View
     private var statusCardCollapsed = false
-    private var statusCardAnimator: ValueAnimator? = null
     private var lastTxRate = 0L
     private var lastRxRate = 0L
     // 波形图（2026-11-12，0.2.21 -5）：service 记的历史只在进首页时
@@ -544,16 +540,14 @@ class ConfigurationFragment @JvmOverloads constructor(
         refreshStatusCard()
     }
 
-    // 首页改版 -97：列表滚动折叠状态卡 + 底部智能切换。
-    // GroupFragment 的滚动监听调这里（collapsed = 列表滑出阈值，即已离开顶部）；
-    // 切页回调与 onResume 经 syncScrollState 走同一条路。
-    // 状态不变直接 return：onScrolled 每帧都来，不在这里重复做动画/显隐。
-    // animate 默认 true（手指滚动）；切页那路传 false，直接落位不跑动画。
+    // -127：状态卡不再随滚动折叠。-97/-98/-99/-111/-124 五轮修下来，
+    // 甩动时仍抖：200ms 高度动画改 RecyclerView 布局、布局又反过来
+    // 影响 offset 读数，耦合拆不掉；回滞只治住了定点抖，没治住甩动
+    // 时的动画重叠。卡片恒为全高（正好也是“不要隐藏”），信息一直在
+    // 顶上；迷你栏只留给滑不动的短组（-99 那条路）。
+    // collapsed/animate 参数保留（调用方不动），这里不再用它们。
     fun onListScrolled(collapsed: Boolean, animate: Boolean = true) {
         if (!isAdded || !::statusCard.isInitialized) return
-        if (collapsed == statusCardCollapsed) return
-        statusCardCollapsed = collapsed
-        animateStatusCard(collapsed, animate)
         (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
     }
 
@@ -587,74 +581,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             onListScrolled(collapsed)
             (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
         }
-    }
-
-    // 状态卡高度动画（-97）：200ms，0 ↔ 实测 wrap 高；结束时展开态落回
-    // WRAP_CONTENT（内容变了如下次刷出城市名，高度自己跟得上），折叠态落 0。
-    // 全程 VISIBLE，refreshStatusCard / onSpeedUpdate 继续写同一批 view。
-    private fun animateStatusCard(collapsed: Boolean, animate: Boolean = true) {
-        val card = statusCard
-        statusCardAnimator?.cancel()
-        statusCardAnimator = null
-        // -98：不要动画时直接落位（0 或 WRAP_CONTENT），正在跑的 animator
-        // 上面已经 cancel + 置空，不会再回来改高度。
-        if (!animate) {
-            card.layoutParams = card.layoutParams.apply {
-                height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-            }
-            return
-        }
-        val fromHeight = card.height
-        val toHeight = if (collapsed) 0 else measureStatusCardHeight(card)
-        // 还没量好（刚进页、宽还是 0）：直接落 WRAP_CONTENT，不循环 post
-        // 等布局——这时用户还没见过卡，瞬时展开与动画展开看不出区别。
-        if (toHeight == 0 && !collapsed) {
-            card.layoutParams = card.layoutParams.apply {
-                height = ViewGroup.LayoutParams.WRAP_CONTENT
-            }
-            return
-        }
-        if (fromHeight == toHeight) {
-            card.layoutParams = card.layoutParams.apply {
-                height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-            }
-            return
-        }
-        val animator = ValueAnimator.ofInt(fromHeight, toHeight).apply {
-            duration = 200
-            addUpdateListener {
-                card.layoutParams = card.layoutParams.apply {
-                    height = it.animatedValue as Int
-                }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (statusCardAnimator !== animation) return
-                    statusCardAnimator = null
-                    card.layoutParams = card.layoutParams.apply {
-                        height = if (collapsed) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
-                    }
-                }
-            })
-        }
-        statusCardAnimator = animator
-        animator.start()
-    }
-
-    // 实测状态卡的 wrap 高：卡折叠时 layoutParams.height 是 0，height 读不到，
-    // 用 UNSPECIFIED 高重测一次（卡是 VISIBLE，子 view 内容都在，能量出真高）。
-    private fun measureStatusCardHeight(card: View): Int {
-        val lp = card.layoutParams as? ViewGroup.MarginLayoutParams
-        val width = card.width.takeIf { it > 0 }
-            ?: ((card.parent as? View)?.width?.takeIf { it > 0 }?.let {
-                it - (lp?.marginStart ?: 0) - (lp?.marginEnd ?: 0)
-            } ?: 0)
-        if (width <= 0) return 0
-        card.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        return card.measuredHeight
     }
 
     // 波形图（2026-11-12，0.2.21 -5）：service 每 60 秒把最近 60 个下行
@@ -2612,7 +2538,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 adapter.statusFilter = null
                 cleared = true
             }
-            if (adapter.protocolFilter != null && adapter.protocolFilter !in facets.protocols) {
+            // -127：协议分类 chip 取消（用户觉得没用）。chip 行没了，
+            // 残留的 protocolFilter 也一并清掉，避免筛选项藏起来、
+            // 列表一直被滤着。
+            if (adapter.protocolFilter != null) {
                 adapter.protocolFilter = null
                 cleared = true
             }
@@ -2645,7 +2574,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (0 in facets.statusBuckets) {
                 addChip(getString(R.string.node_filter_untested), 1, "0")
             }
-            for (type in facets.protocols) addChip(type, 2, type)
             filterChipViews = built
             refreshFilterChipStates()
             updateFilterUi()

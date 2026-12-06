@@ -111,9 +111,6 @@
                 android:id="@+id/action_connection_test_delete_slow"
                 android:title="@string/connection_test_delete_slow" />
             <item
-                android:id="@+id/action_filter_by_protocol"
-                android:title="@string/filter_by_protocol" />
-            <item
                 android:id="@+id/action_order"
                 android:title="@string/group_order">
                 <menu>

@@ -752,16 +752,10 @@
     <string name="usage_no_data">No traffic recorded yet</string>
     <string name="usage_session_today">Session %1$s↑ %2$s↓ · Today %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
-    <string name="home_subscription_update">Update</string>
     <string name="home_empty_state">No nodes here yet — add one to get started.</string>
     <string name="home_empty_add">Add node</string>
     <!-- 节点筛选（同行批第 1 项第一批） -->
     <string name="node_filter_count">Found %1$d</string>
-    <string name="node_filter_cross_group">Cross-group</string>
-    <string name="node_filter_untested">Untested</string>
-    <string name="node_filter_unknown">Unknown</string>
-    <string name="filter_by_protocol">Filter by protocol</string>
-    <string name="home_subscription_updated">Last updated: %1$s</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 Settings</string>
     <string name="cag_anytls">AnyTLS Settings</string>

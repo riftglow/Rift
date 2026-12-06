@@ -47,7 +47,6 @@ import light.rift.database.RiftDatabase
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
-import light.rift.database.ProxyEntity
 import light.rift.database.ProxyGroup
 import light.rift.database.SubscriptionBean
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
@@ -89,10 +88,6 @@ class MainActivity : ThemedActivity(),
     // 按 3m 探活自动切成员，tag 变了才重算底栏节点名；连上时清掉，保证
     // 重连后第一次回调就重算（tag 没变也要算——底栏在断开时已清）。
     private var lastActiveOutboundTag: String? = null
-
-    // -117 A14③：首页点当前节点名跳到其分组并闪一下；跨页时目标节点经
-    // 这里暂存，ConfigurationFragment 组列表就绪后认领（见 GroupPagerAdapter.reload）。
-    var pendingJumpProfile: ProxyEntity? = null
 
     // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0 的 setupWith 只跑一次，
     // 存 facade 备用；开关切换只改显隐与栏背景。
@@ -186,26 +181,12 @@ class MainActivity : ThemedActivity(),
             )
         }
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
-        // 点底栏节点名跳到当前节点所在的分组并闪一下标出（-117 A14③，
-        // 复用 -114 的 jumpToProfile/pendingFlash）；点底栏其他地方仍是测速。
+        // 点底栏节点名回到节点列表（-134：筛选行/跨分组取消后，跳分组+
+        // 闪一下的机制一并去掉，只回列表）。
         // 节点名自己有点击监听时，底栏的点击不会被触发。
         binding.stats.findViewById<TextView>(R.id.node).setOnClickListener {
-            val profile = ProfileManager.getProfile(DataStore.selectedProxy)
             val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-            if (profile == null) {
-                // 无选中节点时保持老行为：只回到节点列表。
-                if (current !is ConfigurationFragment) displayFragmentWithId(R.id.nav_configuration)
-                return@setOnClickListener
-            }
-            if (current is ConfigurationFragment) {
-                // 已在节点列表：直接跳，不 replace 重建（否则旧列表未拆完、
-                // 新列表已开始布局 = 重影闪）。
-                current.jumpToProfile(profile)
-            } else {
-                // 跨页：先存目标再切页，组列表就绪后认领。
-                pendingJumpProfile = profile
-                displayFragmentWithId(R.id.nav_configuration)
-            }
+            if (current !is ConfigurationFragment) displayFragmentWithId(R.id.nav_configuration)
         }
 
         setContentView(binding.root)

@@ -92,6 +92,7 @@ class MainActivity : ThemedActivity(),
 
     // -145：failover 组当前在跑的成员 id（由 onFailoverMemberChanged 维护，
     // 供状态卡 refreshStatusCard 用；非 failover 分组时忽略）。
+    @Volatile
     var currentFailoverMemberId: Long? = null
 
     // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0 的 setupWith 只跑一次，
@@ -715,6 +716,9 @@ class MainActivity : ThemedActivity(),
         } else {
             // 断开时清掉状态卡的出口 IP（底栏由 StatsBar.changeState 自己清）。
             currentConfigurationFragment()?.onExitIpChanged(null, null, null)
+            // -149：断开时成员 id 也清掉，否则状态卡断开后还显示旧成员
+            // （refreshStatusCard 每秒跑，断开态也会按成员 id 取名）。
+            currentFailoverMemberId = null
         }
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
     }

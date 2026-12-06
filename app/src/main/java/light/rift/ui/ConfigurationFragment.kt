@@ -65,6 +65,7 @@ import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.ProxyGroup
+import light.rift.database.SubscriptionBean
 import light.rift.database.RiftDatabase
 import light.rift.database.TrafficStatsStore
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
@@ -88,6 +89,7 @@ import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.core.utils.Util
+import light.rift.core.utils.toBytesString
 import light.rift.ktx.runOnLifecycleDispatcher
 import light.rift.ktx.runOnMainDispatcher
 import light.rift.ktx.scrollTo
@@ -2234,6 +2236,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 4 项：订阅卡（分组有订阅且非选择模式时显示）。
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionName: TextView
+        private lateinit var subscriptionTraffic: TextView
         private lateinit var subscriptionUpdated: TextView
         private lateinit var subscriptionUpdate: View
 
@@ -2367,6 +2370,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 更新按钮复用 GroupUpdater.startUpdate（内部已防重复更新）。
             subscriptionCard = view.findViewById(R.id.subscription_card)
             subscriptionName = view.findViewById(R.id.subscription_name)
+            subscriptionTraffic = view.findViewById(R.id.subscription_traffic)
             subscriptionUpdated = view.findViewById(R.id.subscription_updated)
             subscriptionUpdate = view.findViewById(R.id.subscription_update)
             subscriptionUpdate.setOnClickListener {
@@ -2472,9 +2476,11 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         }
 
-        // 批三第 4 项：订阅卡。分组有订阅且非选择模式时显示订阅名 + 上次更新时间；
-        // 从未更新过显示“从未更新”（复用 group_status_empty_subscription）。
-        // 自建节点没有流量/到期数据，不画用量条。订阅更新后 groupUpdated 会触发
+        // 批三第 4 项：订阅卡。分组有订阅且非选择模式时显示订阅名 + 用量 +
+        // 节点数 + 上次更新时间；从未更新过显示“从未更新”（复用
+        // group_status_empty_subscription）。-126：用量与节点数照分组页
+        // 同款（subscription_traffic / group_status_proxies），免得用户
+        // 为看这点信息还得切到分组页去。订阅更新后 groupUpdated 会触发
         // adapter 刷新，observer 的 onChanged 会顺带刷这张卡。
         private fun syncSubscriptionCard() {
             if (!::subscriptionCard.isInitialized) return
@@ -2485,13 +2491,63 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             subscriptionCard.isVisible = true
             subscriptionName.text = proxyGroup.displayName()
+            // 用量：SIP008（bytesUsed/bytesRemaining）优先，否则解析
+            // subscriptionUserinfo（upload/download/total）。与分组页
+            // GroupFragment 同款文案；无数据时整行藏起来。
+            val trafficText = subscriptionTrafficText(subscription)
+            if (trafficText != null) {
+                subscriptionTraffic.isVisible = true
+                subscriptionTraffic.text = trafficText
+            } else {
+                subscriptionTraffic.isGone = true
+            }
+            // 节点数 + 上次更新：configurationList 是全量分组（过滤只动
+            // 可视 id 表），size 就是本组节点数。
+            val count = adapter?.configurationList?.size ?: 0
             subscriptionUpdated.text = if (subscription.lastUpdated > 0) {
-                getString(
-                    R.string.home_subscription_updated,
-                    Util.timeStamp2Text(subscription.lastUpdated * 1000L)
-                )
+                getString(R.string.group_status_proxies, count) + " | " +
+                    getString(
+                        R.string.home_subscription_updated,
+                        Util.timeStamp2Text(subscription.lastUpdated * 1000L)
+                    )
             } else {
                 getString(R.string.group_status_empty_subscription)
+            }
+        }
+
+        // -126：订阅用量文案（分组页 GroupFragment 同款）。SIP008 优先；
+        // 否则解析 userinfo；都没数据返回 null。
+        private fun subscriptionTrafficText(subscription: SubscriptionBean): String? {
+            if (subscription.bytesUsed > 0L) {
+                val ctx = requireContext()
+                return if (subscription.bytesRemaining > 0L) {
+                    getString(
+                        R.string.subscription_traffic,
+                        Formatter.formatFileSize(ctx, subscription.bytesUsed),
+                        Formatter.formatFileSize(ctx, subscription.bytesRemaining)
+                    )
+                } else {
+                    getString(
+                        R.string.subscription_used,
+                        Formatter.formatFileSize(ctx, subscription.bytesUsed)
+                    )
+                }
+            }
+            val info = subscription.subscriptionUserinfo
+            if (info.isNullOrBlank()) return null
+            fun get(regex: String): Long? =
+                regex.toRegex().find(info)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val used = (get("upload=([0-9]+)") ?: 0L) + (get("download=([0-9]+)") ?: 0L)
+            val total = get("total=([0-9]+)") ?: 0L
+            if (used <= 0L && total <= 0L) return null
+            val remain = total - used
+            return if (remain > 0L) {
+                getString(
+                    R.string.subscription_traffic,
+                    used.toBytesString(), remain.toBytesString()
+                )
+            } else {
+                getString(R.string.subscription_used, used.toBytesString())
             }
         }
 

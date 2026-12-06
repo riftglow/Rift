@@ -39,6 +39,15 @@
                     android:textAppearance="?attr/textAppearanceSubtitle1" />
 
                 <TextView
+                    android:id="@+id/subscription_traffic"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/subscription_updated"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

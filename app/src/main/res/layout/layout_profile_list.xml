@@ -9,7 +9,10 @@
     android:orientation="vertical">
 
     <!-- -136：订阅卡两行紧凑版。第一行节点数 + 上次更新，第二行用量 +
-         到期；只在分组有订阅且非选择模式时显示。更新按钮不放回卡上。 -->
+         到期；只在分组有订阅且非选择模式时显示。-137：卡底色换状态卡
+         同款浅米色（color_rift_status_card_bg，夜间自动变深），与白底
+         节点行一眼区分；更新按钮以琥珀色文字放回卡片右侧，横向布局
+         center_vertical，按钮落在卡片正中间。 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/subscription_card"
         android:layout_width="match_parent"
@@ -17,30 +20,55 @@
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
         android:layout_marginTop="4dp"
-        android:visibility="gone">
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/color_rift_status_card_bg">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:paddingStart="16dp"
             android:paddingTop="10dp"
-            android:paddingEnd="16dp"
+            android:paddingEnd="8dp"
             android:paddingBottom="10dp">
 
-            <TextView
-                android:id="@+id/subscription_line1"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceSubtitle1" />
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/subscription_line1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="?attr/textAppearanceSubtitle1" />
+
+                <TextView
+                    android:id="@+id/subscription_line2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/subscription_line2"
+                android:id="@+id/subscription_update"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="8dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/home_subscription_update"
+                android:textAppearance="?attr/textAppearanceSubtitle1"
+                android:textColor="@color/color_rift_accent" />
 
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

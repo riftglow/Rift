@@ -1991,6 +1991,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionLine1: TextView
         private lateinit var subscriptionLine2: TextView
+        private lateinit var subscriptionUpdate: View
 
         // SimpleDateFormat 非线程安全，照 Util.kt 用 ThreadLocal，每线程一份。
         private val sdfShortLocal = ThreadLocal.withInitial {
@@ -2093,10 +2094,17 @@ class ConfigurationFragment @JvmOverloads constructor(
             configurationListView.adapter = adapter
             configurationListView.setItemViewCacheSize(20)
 
-            // -136：订阅卡两行版。更新按钮不放回卡上，更新订阅走 ⋮ 菜单。
+            // -136：订阅卡两行版。-137：更新按钮以琥珀色文字放回卡片
+            // 右侧（横向布局 center_vertical，按钮居中），点一下走
+            // GroupUpdater.startUpdate（内部已防重复更新）；⋮ 菜单的
+            // 「更新订阅」入口同样保留。
             subscriptionCard = view.findViewById(R.id.subscription_card)
             subscriptionLine1 = view.findViewById(R.id.subscription_line1)
             subscriptionLine2 = view.findViewById(R.id.subscription_line2)
+            subscriptionUpdate = view.findViewById(R.id.subscription_update)
+            subscriptionUpdate.setOnClickListener {
+                GroupUpdater.startUpdate(proxyGroup, true)
+            }
             syncSubscriptionCard()
 
             // 批三第 17 项：空状态。节点数为 0 时显示一句话 + 添加按钮；

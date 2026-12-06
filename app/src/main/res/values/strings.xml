@@ -390,6 +390,7 @@
     <string name="subscription_update_failed_hint">Check your network and try again later; if it keeps failing, check whether the subscription link is still valid</string>
     <string name="subscription_used">%s Used</string>
     <string name="subscription_traffic">%s Used / %s Remaining</string>
+    <string name="home_subscription_update">Update</string>
     <string name="subscription_expire">Expire: %s</string>
     <string name="subscription_import">Import subscription</string>
     <string name="subscription_import_message">Confirm you want to import subscription %s? If you

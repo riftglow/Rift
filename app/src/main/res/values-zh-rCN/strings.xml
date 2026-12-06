@@ -348,6 +348,7 @@
     <string name="update_subscription_warning">代理未连接, 您确定要继续更新吗\?</string>
     <string name="subscription_used">已用 %s</string>
     <string name="subscription_traffic">已用 %s / 剩余 %s</string>
+    <string name="home_subscription_update">更新</string>
     <string name="subscription_import">导入订阅</string>
     <string name="subscription_import_message">确认要导入订阅 %s？如果来源不可信, 您的 IP 和行为将被泄露.</string>
     <string name="profile_import">导入配置</string>

@@ -137,6 +137,19 @@ import java.util.zip.ZipInputStream
 // 两处共用（滚动监听 + syncScrollState），改只改这里。
 private const val STATUS_CARD_COLLAPSE_THRESHOLD_DP = 24
 
+// -124：状态卡展开阈值（dp），与折叠阈值构成回滞。单阈值时，滚动偏移
+// 在 24dp 附近晃一下（布局/迷你栏显隐都会动 offset）就会让卡在折叠
+// 与展开间来回翻，整列跟着抖（2026-12-06 实机视频：卡在全高/半高/
+// 0 之间跳）。折叠 >24dp，展开 <8dp，中间 16dp 死区内保持当前态。
+private const val STATUS_CARD_EXPAND_THRESHOLD_DP = 8
+
+// -124：按滚动偏移算目标折叠态（回滞版）。死区内返回当前态，不翻。
+private fun collapsedForOffset(offsetPx: Int, currentlyCollapsed: Boolean): Boolean = when {
+    offsetPx > dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP) -> true
+    offsetPx < dp2px(STATUS_CARD_EXPAND_THRESHOLD_DP) -> false
+    else -> currentlyCollapsed
+}
+
 class ConfigurationFragment @JvmOverloads constructor(
     val select: Boolean = false, val selectedItem: ProxyEntity? = null, val titleRes: Int = 0
 ) : ToolbarFragment(R.layout.layout_group_list),
@@ -565,8 +578,10 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (!fragment.isConfigurationListReady()) return
         fragment.configurationListView.post {
             if (!isAdded || !::statusCard.isInitialized) return@post
-            val collapsed = fragment.configurationListView.computeVerticalScrollOffset() >
-                dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
+            val collapsed = collapsedForOffset(
+                fragment.configurationListView.computeVerticalScrollOffset(),
+                statusCardCollapsed
+            )
             onListScrolled(collapsed)
             (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
         }
@@ -2151,11 +2166,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         //（onViewStateRestored / onResume 补调），不去重会挂多个监听。
         private val collapseScrollListener = object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                (parentFragment as? ConfigurationFragment)
-                    ?.onListScrolled(
-                        recyclerView.computeVerticalScrollOffset() >
-                            dp2px(STATUS_CARD_COLLAPSE_THRESHOLD_DP)
+                val parent = parentFragment as? ConfigurationFragment ?: return
+                parent.onListScrolled(
+                    collapsedForOffset(
+                        recyclerView.computeVerticalScrollOffset(),
+                        parent.isStatusCardCollapsed()
                     )
+                )
             }
         }
 

@@ -681,9 +681,6 @@
 <string name="ssh_auth_type_none">无</string>
     <!-- 主页状态卡 / 订阅卡 / 空状态（2026-11-10，批三第 4、16、17 项） -->
     <string name="home_status_node_none">未选择节点</string>
-    <string name="home_status_ip">出口 IP：%1$s</string>
-    <string name="home_status_ip_off">未连接</string>
-    <string name="home_status_ip_fetching">获取中…</string>
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">已连接</string>
     <string name="home_status_disconnected">未连接</string>
@@ -705,7 +702,6 @@
     <string name="usage_no_data">还没有流量记录</string>
     <string name="usage_session_today">本次 %1$s↑ %2$s↓ · 今日 %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
-    <string name="home_subscription_updated">上次更新：%1$s</string>
     <string name="home_subscription_update">更新</string>
     <string name="home_empty_state">这里还没有节点，先添加一个吧</string>
     <string name="home_empty_add">添加节点</string>
@@ -714,6 +710,7 @@
     <string name="node_filter_cross_group">跨分组</string>
     <string name="node_filter_untested">未测</string>
     <string name="node_filter_unknown">未知</string>
+    <string name="filter_by_protocol">按协议筛选</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 设置</string>
     <string name="cag_anytls">AnyTLS 设置</string>

@@ -729,9 +729,6 @@
 <string name="ssh_auth_type_none">None</string>
     <!-- 主页状态卡 / 订阅卡 / 空状态（2026-11-10，批三第 4、16、17 项） -->
     <string name="home_status_node_none">No node selected</string>
-    <string name="home_status_ip">Exit IP: %1$s</string>
-    <string name="home_status_ip_off">Not connected</string>
-    <string name="home_status_ip_fetching">Fetching…</string>
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">Connected</string>
     <string name="home_status_disconnected">Disconnected</string>
@@ -753,7 +750,6 @@
     <string name="usage_no_data">No traffic recorded yet</string>
     <string name="usage_session_today">Session %1$s↑ %2$s↓ · Today %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
-    <string name="home_subscription_updated">Last updated: %1$s</string>
     <string name="home_subscription_update">Update</string>
     <string name="home_empty_state">No nodes here yet — add one to get started.</string>
     <string name="home_empty_add">Add node</string>
@@ -762,6 +758,7 @@
     <string name="node_filter_cross_group">Cross-group</string>
     <string name="node_filter_untested">Untested</string>
     <string name="node_filter_unknown">Unknown</string>
+    <string name="filter_by_protocol">Filter by protocol</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 Settings</string>
     <string name="cag_anytls">AnyTLS Settings</string>

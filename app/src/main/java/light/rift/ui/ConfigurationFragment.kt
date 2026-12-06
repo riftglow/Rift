@@ -147,13 +147,13 @@ class ConfigurationFragment @JvmOverloads constructor(
     lateinit var tabLayout: TabLayout
     lateinit var groupPager: ViewPager2
 
-    // 批三第 16 项：列表顶状态卡。节点名/速度/出口 IP 由 MainActivity 转发
-    // （速度回调、节点切换回调、连接成功时查到的出口 IP），这里只缓存 + 显示。
+    // 批三第 16 项：列表顶状态卡。节点名/速度由 MainActivity 转发
+    // （速度回调、节点切换回调），这里只缓存 + 显示。
+    // -129：出口 IP 行拿掉（迷你栏里已有 IP＋国家，只丢城市名），
+    // 但出口缓存仍要维护：节点列表的旗优先用出口国家。
     private lateinit var statusNode: TextView
     private lateinit var statusRx: TextView
     private lateinit var statusTx: TextView
-    private lateinit var statusIp: TextView
-    private lateinit var statusLocation: TextView
     private lateinit var statusConn: TextView
     private lateinit var statusPing: TextView
     private lateinit var sparkline: SparklineView
@@ -461,8 +461,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         statusNode = view.findViewById(R.id.home_status_node)
         statusRx = view.findViewById(R.id.home_status_rx)
         statusTx = view.findViewById(R.id.home_status_tx)
-        statusIp = view.findViewById(R.id.home_status_ip)
-        statusLocation = view.findViewById(R.id.home_status_location)
         statusConn = view.findViewById(R.id.home_status_conn)
         statusPing = view.findViewById(R.id.home_status_ping)
         // -97 第 1 项：点延迟 pill 重测，与底栏点击同一条路
@@ -659,32 +657,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (lastTxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
         )
         if (statusTx.currentTextColor != txColor) statusTx.setTextColor(txColor)
-        // 出口 IP：未连接显示“未连接”；已连接但还没拿到（MainActivity 转发丢了，
-        // 比如连接时人不在主页）就地补查一次，失败 30 秒内不重试。
-        val ipText = when {
-            !DataStore.serviceState.connected -> getString(
-                R.string.home_status_ip, getString(R.string.home_status_ip_off)
-            )
-
-            cachedExitIp.isNullOrBlank() -> {
-                fetchExitIpIfNeeded()
-                getString(R.string.home_status_ip, getString(R.string.home_status_ip_fetching))
-            }
-
-            else -> {
-                val flag = EgressIp.flagEmoji(cachedExitCountry ?: "")
-                val ip = if (flag.isNotBlank()) "$flag $cachedExitIp" else cachedExitIp!!
-                getString(R.string.home_status_ip, ip)
-            }
+        // -129：出口 IP 行拿掉（迷你栏里已有 IP＋国家）。但出口缓存仍要
+        // 维护：节点列表的旗优先用出口国家（exitCountryForCurrentNode）。
+        // MainActivity 转发丢了（连接时人不在主页）就地补查一次。
+        if (DataStore.serviceState.connected && cachedExitIp.isNullOrBlank()) {
+            fetchExitIpIfNeeded()
         }
-        if (statusIp.text.toString() != ipText) statusIp.text = ipText
-        // 出口 IP 行右边：国家 · 英文城市（“美国 · Los Angeles”），只作装饰、填右边
-        // 的空（用户 2026-11-12 定：显示，英文也行）。未连接/还没拿到时隐藏。
-        val locText = if (DataStore.serviceState.connected && !cachedExitIp.isNullOrBlank()) {
-            exitLocationText()
-        } else ""
-        if (statusLocation.text.toString() != locText) statusLocation.text = locText
-        statusLocation.visibility = if (locText.isBlank()) View.GONE else View.VISIBLE
         // 卡顶状态行（2026-11-12 首页重设计 -4）：左边绿“已连接”（未连接时灰“未连接”），
         // 右边当前节点延时（有测速结果才显示）。延时读当前节点的 ping（批量测速/
         // 底栏重测会写回它），每秒速度回调都会顺带刷一次。
@@ -700,29 +678,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         val pingText = if (connected && ping > 0) "$ping ms" else ""
         if (statusPing.text.toString() != pingText) statusPing.text = pingText
         statusPing.visibility = if (pingText.isBlank()) View.GONE else View.VISIBLE
-    }
-
-    /** 国家名（中文）· 英文城市，如“美国 · Los Angeles”。国家名用系统 Locale 由
-     * countryCode 翻；城市名 ipwho.is 只给英文，系统翻不了中文，直接显示英文。 */
-    private fun exitLocationText(): String {
-        val country = countryName(cachedExitCountry)
-        val city = cachedExitCity?.trim().orEmpty()
-        return when {
-            country.isNotBlank() && city.isNotBlank() -> "$country · $city"
-            country.isNotBlank() -> country
-            city.isNotBlank() -> city
-            else -> ""
-        }
-    }
-
-    private fun countryName(countryCode: String?): String {
-        if (countryCode.isNullOrBlank() || countryCode.length != 2) return ""
-        return try {
-            java.util.Locale("", countryCode.uppercase())
-                .getDisplayCountry(java.util.Locale.CHINESE)
-        } catch (_: Exception) {
-            ""
-        }
     }
 
     private fun fetchExitIpIfNeeded() {
@@ -1005,6 +960,25 @@ class ConfigurationFragment @JvmOverloads constructor(
                         GroupUpdater.startUpdate(group, true)
                     }
                 }
+            }
+
+            // -129 ⑤：按协议筛选（⋮ 菜单入口）。列表只取当前数据源里
+            // 实际出现的协议（跨分组时就是全库的）；“全部”清掉协议筛。
+            // 列表弹窗不调 setMessage（AppCompat 会把列表吞掉，-85 教训）。
+            R.id.action_filter_by_protocol -> {
+                val groupFragment = getCurrentGroupFragment()
+                val protocols = groupFragment?.protocolsInList().orEmpty()
+                val items = mutableListOf(getString(R.string.log_filter_all))
+                items.addAll(protocols)
+                RiftAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.filter_by_protocol)
+                    .setItems(items.toTypedArray()) { _, which ->
+                        val protocol = if (which == 0) null else items[which]
+                        groupFragment?.setProtocolFilter(protocol)
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create()
+                    .tryToShow()
             }
 
             R.id.action_clear_traffic_statistics -> {
@@ -2091,8 +2065,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 4 项：订阅卡（分组有订阅且非选择模式时显示）。
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionName: TextView
-        private lateinit var subscriptionTraffic: TextView
-        private lateinit var subscriptionUpdated: TextView
+        private lateinit var subscriptionDetail: TextView
         private lateinit var subscriptionUpdate: View
 
         // 批三第 17 项：空状态（节点数为 0 时显示）。
@@ -2100,11 +2073,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var emptyStateAdd: View
         private lateinit var emptyStateText: TextView
 
-        // 同行批第 1 项第一批：筛选 chips 行 + 结果计数。chips 只取当前分组
+        // 同行批第 1 项第一批：筛选 chips 行。chips 只取当前分组
         // 实际出现的值，动态建；行常驻（非空分组），选择模式下不显示。
+        // -129：“找到 N 个”计数行拿掉（筛出几个眼睛一看列表就知道，
+        // 占一行是浪费），只剩 chips 行。
         private lateinit var filterRow: HorizontalScrollView
         private lateinit var filterChips: LinearLayout
-        private lateinit var filterCount: TextView
         private var filterChipViews = listOf<FilterChip>()
         private var lastFilterFacets: FilterFacets? = null
 
@@ -2225,8 +2199,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 更新按钮复用 GroupUpdater.startUpdate（内部已防重复更新）。
             subscriptionCard = view.findViewById(R.id.subscription_card)
             subscriptionName = view.findViewById(R.id.subscription_name)
-            subscriptionTraffic = view.findViewById(R.id.subscription_traffic)
-            subscriptionUpdated = view.findViewById(R.id.subscription_updated)
+            subscriptionDetail = view.findViewById(R.id.subscription_detail)
             subscriptionUpdate = view.findViewById(R.id.subscription_update)
             subscriptionUpdate.setOnClickListener {
                 GroupUpdater.startUpdate(proxyGroup, true)
@@ -2249,11 +2222,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 popup.show()
             }
-            // 同行批第 1 项第一批：筛选 chips 行 + 结果计数。值由 reloadProfiles /
+            // 同行批第 1 项第一批：筛选 chips 行。值由 reloadProfiles /
             // 增删改回调里 rebuildFilterChips() 填，这里只接 view。
             filterRow = view.findViewById(R.id.filter_row)
             filterChips = view.findViewById(R.id.filter_chips)
-            filterCount = view.findViewById(R.id.filter_count)
 
             adapter?.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                 override fun onChanged() {
@@ -2328,9 +2300,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 4 项：订阅卡。分组有订阅且非选择模式时显示订阅名 + 用量 +
         // 节点数 + 上次更新时间；从未更新过显示“从未更新”（复用
         // group_status_empty_subscription）。-126：用量与节点数照分组页
-        // 同款（subscription_traffic / group_status_proxies），免得用户
-        // 为看这点信息还得切到分组页去。订阅更新后 groupUpdated 会触发
-        // adapter 刷新，observer 的 onChanged 会顺带刷这张卡。
+        // -129：订阅卡压成两行。名字一行；用量 + 节点数 + 上次更新并成
+        // 一行（subscription_detail），短日期 MM-dd HH:mm，超长截断。
+        // 无用量时只剩节点数 + 更新时间；从未更新过显示“从未更新”。
         private fun syncSubscriptionCard() {
             if (!::subscriptionCard.isInitialized) return
             val subscription = proxyGroup.subscription
@@ -2340,28 +2312,23 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             subscriptionCard.isVisible = true
             subscriptionName.text = proxyGroup.displayName()
-            // 用量：SIP008（bytesUsed/bytesRemaining）优先，否则解析
-            // subscriptionUserinfo（upload/download/total）。与分组页
-            // GroupFragment 同款文案；无数据时整行藏起来。
-            val trafficText = subscriptionTrafficText(subscription)
-            if (trafficText != null) {
-                subscriptionTraffic.isVisible = true
-                subscriptionTraffic.text = trafficText
-            } else {
-                subscriptionTraffic.isGone = true
-            }
-            // 节点数 + 上次更新：configurationList 是全量分组（过滤只动
-            // 可视 id 表），size 就是本组节点数。
+            // 节点数：configurationList 是全量分组（过滤只动可视 id 表），
+            // size 就是本组节点数。
             val count = adapter?.configurationList?.size ?: 0
-            subscriptionUpdated.text = if (subscription.lastUpdated > 0) {
-                getString(R.string.group_status_proxies, count) + " | " +
-                    getString(
-                        R.string.home_subscription_updated,
-                        Util.timeStamp2Text(subscription.lastUpdated * 1000L)
-                    )
+            val countText = getString(R.string.group_status_proxies, count)
+            val detailParts = mutableListOf<String>()
+            subscriptionTrafficText(subscription)?.let { detailParts += it }
+            detailParts += countText
+            if (subscription.lastUpdated > 0) {
+                val shortDate = java.text.SimpleDateFormat(
+                    "MM-dd HH:mm", java.util.Locale.getDefault()
+                ).format(java.util.Date(subscription.lastUpdated * 1000L))
+                detailParts += shortDate
             } else {
-                getString(R.string.group_status_empty_subscription)
+                detailParts += getString(R.string.group_status_empty_subscription)
             }
+            subscriptionDetail.text = detailParts.joinToString(" · ")
+            subscriptionDetail.isVisible = true
         }
 
         // -126：订阅用量文案（分组页 GroupFragment 同款）。SIP008 优先；
@@ -2499,7 +2466,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             filterChipViews = built
             refreshFilterChipStates()
-            updateFilterUi()
         }
 
         // 节点筛选 chip 专用样式（chip_node_filter_bg / chip_log_filter_text）：
@@ -2566,13 +2532,22 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
-        // 结果计数：只在筛选中且有结果时显示一行小字；0 结果走空状态。
-        private fun updateFilterUi() {
-            if (!::filterCount.isInitialized) return
+        // -129 ⑤：协议筛选项收进 ⋮ 菜单（chip 行太挤，不恢复协议 chip，
+        // 但“协议是节点的根”，得留个入口）。供父 fragment 的 ⋮ 菜单调用：
+        // 弹协议列表，选一个就按它筛，选“全部”清掉协议筛。
+        fun protocolsInList(): List<String> {
+            val adapter = adapter ?: return emptyList()
+            return adapter.configurationList.values
+                .map { it.displayType() }
+                .distinct()
+                .sorted()
+        }
+
+        fun setProtocolFilter(protocol: String?) {
             val adapter = adapter ?: return
-            val show = adapter.isFiltering() && adapter.itemCount > 0
-            filterCount.isVisible = show
-            if (show) filterCount.text = getString(R.string.node_filter_count, adapter.itemCount)
+            adapter.protocolFilter = protocol
+            adapter.applyFilter()
+            refreshFilterChipStates()
         }
 
         // -114 A8：跳到分组后认领待闪的节点。只认领本组的目标（pending
@@ -2784,7 +2759,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                     )
                 ))
                 notifyDataSetChanged()
-                updateFilterUi()
                 // -99：可见行数变了，列表可能从能滑变滑不动（或反过来），
                 // 迷你栏显隐要重算。syncScrollState 自带 post，布局后才读
                 // range/height；文本查询与三组 chip 都走这里。
@@ -3040,7 +3014,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 筛选状态不随重载丢：重载先铺全量，再按现有筛选重算一遍。
                     if (isFiltering()) applyFilter() else notifyDataSetChanged()
                     rebuildFilterChips()
-                    updateFilterUi()
 
                     if (selectedProfileIndex != -1) {
                         configurationListView.scrollTo(selectedProfileIndex, true)

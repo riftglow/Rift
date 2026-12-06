@@ -178,36 +178,6 @@
 
             </FrameLayout>
 
-            <!-- 出口 IP 行（2026-11-12 首页重设计 -4）：设计图里出口 IP 在波形下面，
-                 左边是“出口 IP：国旗 IP”，右边是国家 · 英文城市（“美国 · Los Angeles”），
-                 右边那块是装饰、填右边的空。城市名 ipwho.is 只给英文，系统翻不了中文。
-                 未连接/获取中时右边那块隐藏。 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/home_status_ip"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/home_status_location"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-
-            </LinearLayout>
-
             <!-- 分流模式切换（2026-11-12 首页重设计）：从卡外独立行挪进状态卡底部，
                  一排小药丸。三个 TextView 手动管理选中态，不用 MaterialButtonToggleGroup
                  （冷启动/主题切换首帧会在每字后留竖条残影，#79/#81 两版都复现）。

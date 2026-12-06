@@ -38,20 +38,15 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="?attr/textAppearanceSubtitle1" />
 
+                <!-- -129：订阅卡压成两行。用量 + 节点数 + 上次更新并成一行
+                     （subscription_detail），短日期 MM-dd HH:mm，超长截断不换行。 -->
                 <TextView
-                    android:id="@+id/subscription_traffic"
+                    android:id="@+id/subscription_detail"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/subscription_updated"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceBody2"
                     android:textColor="?android:attr/textColorSecondary" />
 
@@ -90,17 +85,6 @@
             android:gravity="center_vertical"
             android:orientation="horizontal" />
     </HorizontalScrollView>
-
-    <TextView
-        android:id="@+id/filter_count"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:paddingStart="12dp"
-        android:paddingTop="2dp"
-        android:paddingBottom="2dp"
-        android:textAppearance="?attr/textAppearanceBody2"
-        android:textColor="?android:attr/textColorSecondary"
-        android:visibility="gone" />
 
     <FrameLayout
         android:layout_width="match_parent"

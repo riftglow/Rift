@@ -4,9 +4,9 @@
 
 # 🌌 Rift
 
-**这是一款按照自己心意的代理软件！**
+**一款按自己心意打造的代理软件！**
 
-Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的样子，核心换成官方 sing-box 1.15，补上了 NekoBox 没有的 XHTTP。
+Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的底子！
 
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg)](https://developer.android.com)
 [![Latest Release](https://img.shields.io/github/v/release/riftglow/Rift)](https://github.com/riftglow/Rift/releases)
@@ -40,7 +40,7 @@ Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的样子，核�
 
 ## 🎯 我们的取舍（图什么）
 
-* 够用就行，绝不盲目堆砌功能。
+* 功能补齐，做成自己喜欢的样子！
 * 规则集内置于安装包，更新需手动触发；更新前会进行校验，并保留旧版以便随时回滚。
 * **真机实测**：VLESS + REALITY、Hysteria2、链式 XHTTP、AnyTLS 均经过真机实测；其余协议主要依赖框架与核心层支持，未逐一深度测试。
 

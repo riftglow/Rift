@@ -33,15 +33,18 @@
              国旗（2026-11-13，0.2.23 -10）：第一行名字前面一面旗（emoji，20sp），
              国家先从名字解析（美国/香港/圣何塞……），没有再查服务器 IP 归属；
              查不到就不显示（gone），不占位。 -->
+        <!-- -130：节点卡压 ~8dp（paddingTop/Bottom 10→8dp，⋮ padding 8→6dp）。
+             名字、延迟、协议、流量全显示，不动字号、不并行。⋮ 点击区从 40dp
+             降到 36dp，仍可点；再往下压就该点歪了，不值。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:nextFocusRight="@+id/overflow"
             android:orientation="vertical"
             android:paddingStart="14dp"
-            android:paddingTop="10dp"
+            android:paddingTop="8dp"
             android:paddingEnd="4dp"
-            android:paddingBottom="10dp">
+            android:paddingBottom="8dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -111,7 +114,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/more_options"
                     android:focusable="true"
-                    android:padding="8dp"
+                    android:padding="6dp"
                     app:srcCompat="@drawable/ic_baseline_more_vert_24" />
 
             </LinearLayout>

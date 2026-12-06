@@ -2065,7 +2065,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 4 项：订阅卡（分组有订阅且非选择模式时显示）。
         private lateinit var subscriptionCard: View
         private lateinit var subscriptionName: TextView
-        private lateinit var subscriptionDetail: TextView
+        private lateinit var subscriptionTraffic: TextView
+        private lateinit var subscriptionUpdated: TextView
         private lateinit var subscriptionUpdate: View
 
         // 批三第 17 项：空状态（节点数为 0 时显示）。
@@ -2199,7 +2200,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 更新按钮复用 GroupUpdater.startUpdate（内部已防重复更新）。
             subscriptionCard = view.findViewById(R.id.subscription_card)
             subscriptionName = view.findViewById(R.id.subscription_name)
-            subscriptionDetail = view.findViewById(R.id.subscription_detail)
+            subscriptionTraffic = view.findViewById(R.id.subscription_traffic)
+            subscriptionUpdated = view.findViewById(R.id.subscription_updated)
             subscriptionUpdate = view.findViewById(R.id.subscription_update)
             subscriptionUpdate.setOnClickListener {
                 GroupUpdater.startUpdate(proxyGroup, true)
@@ -2300,9 +2302,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 批三第 4 项：订阅卡。分组有订阅且非选择模式时显示订阅名 + 用量 +
         // 节点数 + 上次更新时间；从未更新过显示“从未更新”（复用
         // group_status_empty_subscription）。-126：用量与节点数照分组页
-        // -129：订阅卡压成两行。名字一行；用量 + 节点数 + 上次更新并成
-        // 一行（subscription_detail），短日期 MM-dd HH:mm，超长截断。
-        // 无用量时只剩节点数 + 更新时间；从未更新过显示“从未更新”。
+        // -130：订阅卡回 3 行（-129 压成两行截断了，节点数和日期看不到）。
+        // 名字一行、用量一行、节点数 + 上次更新一行；从未更新过显示“从未更新”
+        // （复用 group_status_empty_subscription）。-126：用量与节点数照分组页
+        // 同款（subscription_traffic / group_status_proxies），免得用户
+        // 为看这点信息还得切到分组页去。订阅更新后 groupUpdated 会触发
+        // adapter 刷新，observer 的 onChanged 会顺带刷这张卡。
         private fun syncSubscriptionCard() {
             if (!::subscriptionCard.isInitialized) return
             val subscription = proxyGroup.subscription
@@ -2312,23 +2317,28 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             subscriptionCard.isVisible = true
             subscriptionName.text = proxyGroup.displayName()
-            // 节点数：configurationList 是全量分组（过滤只动可视 id 表），
-            // size 就是本组节点数。
-            val count = adapter?.configurationList?.size ?: 0
-            val countText = getString(R.string.group_status_proxies, count)
-            val detailParts = mutableListOf<String>()
-            subscriptionTrafficText(subscription)?.let { detailParts += it }
-            detailParts += countText
-            if (subscription.lastUpdated > 0) {
-                val shortDate = java.text.SimpleDateFormat(
-                    "MM-dd HH:mm", java.util.Locale.getDefault()
-                ).format(java.util.Date(subscription.lastUpdated * 1000L))
-                detailParts += shortDate
+            // 用量：SIP008（bytesUsed/bytesRemaining）优先，否则解析
+            // subscriptionUserinfo（upload/download/total）。与分组页
+            // GroupFragment 同款文案；无数据时整行藏起来。
+            val trafficText = subscriptionTrafficText(subscription)
+            if (trafficText != null) {
+                subscriptionTraffic.isVisible = true
+                subscriptionTraffic.text = trafficText
             } else {
-                detailParts += getString(R.string.group_status_empty_subscription)
+                subscriptionTraffic.isGone = true
             }
-            subscriptionDetail.text = detailParts.joinToString(" · ")
-            subscriptionDetail.isVisible = true
+            // 节点数 + 上次更新：configurationList 是全量分组（过滤只动
+            // 可视 id 表），size 就是本组节点数。
+            val count = adapter?.configurationList?.size ?: 0
+            subscriptionUpdated.text = if (subscription.lastUpdated > 0) {
+                getString(R.string.group_status_proxies, count) + " | " +
+                    getString(
+                        R.string.home_subscription_updated,
+                        Util.timeStamp2Text(subscription.lastUpdated * 1000L)
+                    )
+            } else {
+                getString(R.string.group_status_empty_subscription)
+            }
         }
 
         // -126：订阅用量文案（分组页 GroupFragment 同款）。SIP008 优先；

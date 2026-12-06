@@ -711,6 +711,7 @@
     <string name="node_filter_untested">未测</string>
     <string name="node_filter_unknown">未知</string>
     <string name="filter_by_protocol">按协议筛选</string>
+    <string name="home_subscription_updated">上次更新：%1$s</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 设置</string>
     <string name="cag_anytls">AnyTLS 设置</string>

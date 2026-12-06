@@ -3013,9 +3013,18 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // Clash/Surge 也是这样：手动选只是临时指定，策略一直在）。
                 // failover 组里点节点 = 把它记为优先节点（只排第一，存的
                 // 列表顺序不动）：活着就用它，死了切备用，活了自动回来；
-                // 再也不用去设置里把故障切换开回来。-133 的确认框随之
-                // 删掉；-138 的已选节点守卫也不需要了（点已选节点就是
-                // 把它记为优先，本来就是无操作）。
+                // 再也不用去设置里把故障切换开回来。-133 的确认框随之删掉。
+                // -150：-138 的已选节点守卫要加回来，但只挡“无操作”的情况
+                // （点已选节点且已是优先、或不是 failover 组）：否则电视上
+                // 点当前节点会走到 selectProfileAfterConfirm 的 else if
+                // 分支把服务开关一次。failover 组里点未优先的节点是设优先，
+                // 不能挡。
+                if (proxyEntity.id == DataStore.selectedProxy) {
+                    val isFailover = DataStore.groupOutboundMode(proxyGroup.id) == "failover"
+                    val alreadyPreferred = !isFailover ||
+                        DataStore.groupFailoverPreferred(proxyGroup.id) == proxyEntity.id
+                    if (alreadyPreferred) return
+                }
                 selectProfileAfterConfirm(proxyEntity)
             }
 
@@ -3038,16 +3047,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                         update = DataStore.selectedProxy != proxyEntity.id
                         lastSelected = DataStore.selectedProxy
                         DataStore.selectedProxy = proxyEntity.id
-                        onMainDispatcher {
-                            selectedView.visibility = View.VISIBLE
-                            // 新行不等重绑就先上高亮（postUpdate 只重绑旧行）；
-                            // 旧行靠下面的 postUpdate(lastSelected) 重绑后恢复默认。
-                            applySelectedCard(true)
-                        }
                     }
 
                     if (update || preferredChanged) {
+                        // -150：新行也 postUpdate 重绑，高亮由 bind 按节点 id
+                        // 算，不再直接碰 selectedView。直接碰 view 有竞态：
+                        // onMainDispatcher 切回主线程前行被复用给别的节点，
+                        // 高亮就闪到错的行上（之后重绑才纠回来）。
                         ProfileManager.postUpdate(lastSelected)
+                        ProfileManager.postUpdate(proxyEntity.id)
                         if (DataStore.serviceState.canStop && reloadAccess.tryLock()) {
                             RiftApp.reloadService()
                             reloadAccess.unlock()

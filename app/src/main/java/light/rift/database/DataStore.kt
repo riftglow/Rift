@@ -86,8 +86,26 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     fun groupOutboundMode(groupId: Long): String =
         configurationStore.getString("groupOutboundMode_$groupId", "selector") ?: "selector"
 
-    fun setGroupOutboundMode(groupId: Long, mode: String) =
+    fun setGroupOutboundMode(groupId: Long, mode: String) {
         configurationStore.putString("groupOutboundMode_$groupId", mode)
+        // -139：模式切离 failover 时清掉本组的手动优先节点——
+        // 优先只在 failover 下有意义；不清掉的话以后再切回
+        // failover 会突然用回一个旧的优先，吓人一跳。
+        if (mode != "failover") {
+            configurationStore.remove("groupFailoverPreferred_$groupId")
+        }
+    }
+
+    // -139：failover 组里手动点的节点 = 优先节点（只排第一，
+    // 存的列表顺序不动）。死了切备用、活了自动回来；0 = 没指定，
+    // 按列表顺序。模式是分组的属性，点节点永远不改模式——
+    // 成熟软件（Clash/Surge）也是这样：手动选只是临时指定，
+    // 策略本身一直在。
+    fun groupFailoverPreferred(groupId: Long): Long =
+        configurationStore.getLong("groupFailoverPreferred_$groupId", 0L)
+
+    fun setGroupFailoverPreferred(groupId: Long, profileId: Long) =
+        configurationStore.putLong("groupFailoverPreferred_$groupId", profileId)
 
     // Primary (主) member of a group, 0 = none (fall back to current main / first member).
     fun groupPrimaryProfile(groupId: Long): Long =
@@ -133,6 +151,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 组 key：出站模式、主节点、订阅提醒的三处去重标记、上次缺失集合。
     fun removeGroupKeys(groupId: Long) {
         configurationStore.remove("groupOutboundMode_$groupId")
+        configurationStore.remove("groupFailoverPreferred_$groupId")
         configurationStore.remove("groupPrimaryProfile_$groupId")
         configurationStore.remove("subReminderExpireDay_$groupId")
         configurationStore.remove("subReminderTraffic_$groupId")

@@ -2982,36 +2982,28 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             /** 点卡 / ⋮ 菜单“连接”共用：选这个节点，切节点后若 VPN 在跑就重载。 */
             private fun selectProfile(proxyEntity: ProxyEntity) {
-                // -138：点已经选中的节点 = 什么都不换，直接返回，不弹确认。
-                // 否则 failover 组里点一下正在用的节点也会弹“会关闭自动
-                // 故障切换”，点了确定还会白白关掉 failover（节点没换、
-                // 也不重连）。点别的节点仍走下面的 -133 确认。
-                if (proxyEntity.id == DataStore.selectedProxy) return
-                // -133：failover 组里点节点 = 手动接管，会关掉 failover。
-                // -131 是直接切 + Toast，用户一点就把 failover 关了还
-                // 不知道（-132 用户反馈“手动切换一次，自动故障切换就
-                // 失效了”）。改成先弹确认：点确定才切回手动并选节点，
-                // 点取消留在 failover、什么都不做。
-                if (DataStore.groupOutboundMode(proxyGroup.id) == "failover") {
-                    RiftAlertDialogBuilder(requireContext())
-                        .setMessage(R.string.group_failover_manual_confirm)
-                        .setPositiveButton(R.string.yes) { _, _ ->
-                            selectProfileAfterConfirm(proxyEntity)
-                        }
-                        .setNegativeButton(R.string.no, null)
-                        .show()
-                    return
-                }
+                // -139：模式是分组的属性，点节点永远不改模式（成熟软件
+                // Clash/Surge 也是这样：手动选只是临时指定，策略一直在）。
+                // failover 组里点节点 = 把它记为优先节点（只排第一，存的
+                // 列表顺序不动）：活着就用它，死了切备用，活了自动回来；
+                // 再也不用去设置里把故障切换开回来。-133 的确认框随之
+                // 删掉；-138 的已选节点守卫也不需要了（点已选节点就是
+                // 把它记为优先，本来就是无操作）。
                 selectProfileAfterConfirm(proxyEntity)
             }
 
             private fun selectProfileAfterConfirm(proxyEntity: ProxyEntity) {
                 runOnDefaultDispatcher {
-                    // 已确认手动接管：先把本组模式切回 selector，再按
-                    // 正常流程选节点。切回后 failover 即关掉，想再开
-                    // 去分组设置里改。
+                    // -139：failover 组里点节点记优先；优先变了、哪怕选的
+                    // 节点没变也要重载配置，否则新顺序下次重连才生效。
+                    // -133 的“切回 selector”删掉：点节点永远不改模式。
+                    var preferredChanged = false
                     if (DataStore.groupOutboundMode(proxyGroup.id) == "failover") {
-                        DataStore.setGroupOutboundMode(proxyGroup.id, "selector")
+                        preferredChanged =
+                            DataStore.groupFailoverPreferred(proxyGroup.id) != proxyEntity.id
+                        if (preferredChanged) {
+                            DataStore.setGroupFailoverPreferred(proxyGroup.id, proxyEntity.id)
+                        }
                     }
                     var update: Boolean
                     var lastSelected: Long
@@ -3027,7 +3019,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         }
                     }
 
-                    if (update) {
+                    if (update || preferredChanged) {
                         ProfileManager.postUpdate(lastSelected)
                         if (DataStore.serviceState.canStop && reloadAccess.tryLock()) {
                             RiftApp.reloadService()

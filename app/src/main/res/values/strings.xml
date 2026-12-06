@@ -418,7 +418,6 @@
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>
     <string name="group_outbound_mode_failover">Auto failover</string>
-    <string name="group_failover_manual_confirm">Manually picking a node turns off auto failover. Continue?</string>
     <string name="group_primary">Primary</string>
     <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
     <string name="profile_insecure_unencrypted">Unencrypted</string>

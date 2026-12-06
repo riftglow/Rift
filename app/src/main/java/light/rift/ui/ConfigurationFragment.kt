@@ -3378,20 +3378,31 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             /** 点卡 / ⋮ 菜单“连接”共用：选这个节点，切节点后若 VPN 在跑就重载。 */
             private fun selectProfile(proxyEntity: ProxyEntity) {
+                // -133：failover 组里点节点 = 手动接管，会关掉 failover。
+                // -131 是直接切 + Toast，用户一点就把 failover 关了还
+                // 不知道（-132 用户反馈“手动切换一次，自动故障切换就
+                // 失效了”）。改成先弹确认：点确定才切回手动并选节点，
+                // 点取消留在 failover、什么都不做。
+                if (DataStore.groupOutboundMode(proxyGroup.id) == "failover") {
+                    RiftAlertDialogBuilder(requireContext())
+                        .setMessage(R.string.group_failover_manual_confirm)
+                        .setPositiveButton(R.string.yes) { _, _ ->
+                            selectProfileAfterConfirm(proxyEntity)
+                        }
+                        .setNegativeButton(R.string.no, null)
+                        .show()
+                    return
+                }
+                selectProfileAfterConfirm(proxyEntity)
+            }
+
+            private fun selectProfileAfterConfirm(proxyEntity: ProxyEntity) {
                 runOnDefaultDispatcher {
-                    // -131 D2：failover 组里点节点 = 手动接管。failover 组按
-                    // 列表顺序自动选活节点，点节点本身对 failover 选路无效；
-                    // 所以点节点时先把本组模式切回 selector，再按正常流程
-                    // 选节点。切回后 failover 即关掉，想再开去分组设置里改。
+                    // 已确认手动接管：先把本组模式切回 selector，再按
+                    // 正常流程选节点。切回后 failover 即关掉，想再开
+                    // 去分组设置里改。
                     if (DataStore.groupOutboundMode(proxyGroup.id) == "failover") {
                         DataStore.setGroupOutboundMode(proxyGroup.id, "selector")
-                        onMainDispatcher {
-                            Toast.makeText(
-                                requireContext(),
-                                R.string.group_failover_back_to_manual,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
                     }
                     var update: Boolean
                     var lastSelected: Long

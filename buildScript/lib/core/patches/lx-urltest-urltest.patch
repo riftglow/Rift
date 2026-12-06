@@ -210,6 +210,15 @@
  	if g.closed.Swap(true) {
  		return nil
  	}
+@@ -365,7 +403,7 @@
+ }
+ 
+ func (g *URLTestGroup) loopCheck(ticker *time.Ticker, closeChan <-chan struct{}) {
+-	if time.Since(g.lastActive.Load()) > g.interval {
++	if g.firstTickRunLx() { // lx: SPEC 125 — the first tick runs at once, not after an interval
+ 		g.lastActive.Store(time.Now())
+ 		g.CheckOutbounds(g.ctx, false)
+ 	}
 @@ -386,16 +424,19 @@
  			g.access.Unlock()
  			return

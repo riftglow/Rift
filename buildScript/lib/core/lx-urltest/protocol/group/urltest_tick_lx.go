@@ -47,6 +47,16 @@ func (g *URLTestGroup) tickTooSoon() bool {
 	return mark != 0 && time.Since(rrTime(mark)) < g.interval/2
 }
 
+// firstTickRunLx reports whether loopCheck runs a probe at once when the ticker
+// starts: always, unless the group is out of the active routing tree (SPEC 020).
+// Batch 2 (-141): the first tick used to wait a full interval (time.NewTicker),
+// so a dead selected member was not re-probed until interval after the group
+// started, and every restart reset that wait. The PostStart one-shot is a single
+// attempt; the ticker is the recurring prober, so its first run must not wait.
+func (g *URLTestGroup) firstTickRunLx() bool {
+	return !g.probeGatedLx()
+}
+
 // tickFreshWindow returns the freshness window for a tick run: the time since
 // the previous tick run ended, at most interval; interval before the first run.
 func tickFreshWindow(interval time.Duration, lastEnd, now time.Time) time.Duration {

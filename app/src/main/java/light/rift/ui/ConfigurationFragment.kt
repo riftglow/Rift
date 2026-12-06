@@ -2982,6 +2982,11 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             /** 点卡 / ⋮ 菜单“连接”共用：选这个节点，切节点后若 VPN 在跑就重载。 */
             private fun selectProfile(proxyEntity: ProxyEntity) {
+                // -138：点已经选中的节点 = 什么都不换，直接返回，不弹确认。
+                // 否则 failover 组里点一下正在用的节点也会弹“会关闭自动
+                // 故障切换”，点了确定还会白白关掉 failover（节点没换、
+                // 也不重连）。点别的节点仍走下面的 -133 确认。
+                if (proxyEntity.id == DataStore.selectedProxy) return
                 // -133：failover 组里点节点 = 手动接管，会关掉 failover。
                 // -131 是直接切 + Toast，用户一点就把 failover 关了还
                 // 不知道（-132 用户反馈“手动切换一次，自动故障切换就

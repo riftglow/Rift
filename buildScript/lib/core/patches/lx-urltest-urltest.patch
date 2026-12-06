@@ -125,7 +125,7 @@
  	default:
  		return nil, E.Extend(N.ErrUnknownNetwork, network)
  	}
-@@ -187,35 +204,53 @@
+@@ -187,35 +204,63 @@
  	if outbound == nil {
  		return nil, E.New("missing supported outbound")
  	}
@@ -133,6 +133,11 @@
 +	outbound, dialCtx, err := s.dialStartLx(ctx, network, outbound, &picked) // lx: SPEC 073 — the chain leaf; SPEC 138 — a round_robin dial in flight is tracked; SPEC 168 — a member that cannot open UDP
 +	if err != nil {
 +		return nil, err
++	}
++	if s.ordered { // lx: SPEC 168 — failover: a dial that hangs never reaches the retry; cap each candidate dial
++		var cancel context.CancelFunc
++		dialCtx, cancel = context.WithTimeout(dialCtx, 5*time.Second)
++		defer cancel()
 +	}
 +	conn, err := outbound.DialContext(dialCtx, network, destination) // lx: SPEC 138 — dialCtx
  	if err == nil {
@@ -168,6 +173,11 @@
 +	if err != nil {
 +		return nil, err
 +	}
++	if s.ordered { // lx: SPEC 168 — failover: a dial that hangs never reaches the retry; cap each candidate dial
++		var cancel context.CancelFunc
++		dialCtx, cancel = context.WithTimeout(dialCtx, 5*time.Second)
++		defer cancel()
++	}
 +	conn, err := outbound.ListenPacket(dialCtx, destination) // lx: SPEC 138 — dialCtx
  	if err == nil {
 +		conn = s.rrWatchPacket(ctx, outbound, conn, picked) // lx: SPEC 138 — round_robin watches for the first packet
@@ -186,7 +196,7 @@
  	}
  	return nil, err
  }
-@@ -244,6 +279,7 @@
+@@ -244,6 +289,7 @@
  	started                      atomic.Bool
  	closed                       atomic.Bool
  	lastActive                   common.TypedValue[time.Time]
@@ -194,7 +204,7 @@
  }
  
  func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManager, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, tolerance uint16, idleTimeout time.Duration, interruptExternalConnections bool) (*URLTestGroup, error) {
-@@ -285,6 +321,7 @@
+@@ -285,6 +331,7 @@
  	defer g.access.Unlock()
  	g.started.Store(true)
  	g.lastActive.Store(time.Now())
@@ -202,7 +212,7 @@
  	go g.CheckOutbounds(g.ctx, false)
  }
  
-@@ -310,6 +347,7 @@
+@@ -310,6 +357,7 @@
  func (g *URLTestGroup) Close() error {
  	g.access.Lock()
  	defer g.access.Unlock()
@@ -210,7 +220,7 @@
  	if g.closed.Swap(true) {
  		return nil
  	}
-@@ -365,7 +403,7 @@
+@@ -365,7 +413,7 @@
  }
  
  func (g *URLTestGroup) loopCheck(ticker *time.Ticker, closeChan <-chan struct{}) {
@@ -219,7 +229,7 @@
  		g.lastActive.Store(time.Now())
  		g.CheckOutbounds(g.ctx, false)
  	}
-@@ -386,16 +424,19 @@
+@@ -386,16 +434,19 @@
  			g.access.Unlock()
  			return
  		}
@@ -241,7 +251,7 @@
  }
  
  func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
-@@ -403,8 +444,11 @@
+@@ -403,8 +454,11 @@
  		return make(map[string]uint16), nil
  	}
  	defer g.checking.Store(false)
@@ -255,7 +265,7 @@
  	g.history.NotifyUpdated()
  	return result, nil
  }
-@@ -435,7 +479,7 @@
+@@ -435,7 +489,7 @@
  }
  
  func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
@@ -264,7 +274,7 @@
  	testBatch := &urlTestBatch{
  		ctx:      ctx,
  		outbound: outboundManager,
-@@ -464,6 +508,9 @@
+@@ -464,6 +518,9 @@
  		if b.checked[tag] {
  			continue
  		}
@@ -274,7 +284,7 @@
  		switch nested := detour.(type) {
  		case *URLTest:
  			b.checked[tag] = true
-@@ -507,6 +554,7 @@
+@@ -507,6 +564,7 @@
  						return nil, nil
  					}
  					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
@@ -282,7 +292,7 @@
  					b.access.Lock()
  					b.deleted = append(b.deleted, tag)
  					b.access.Unlock()
-@@ -519,6 +567,7 @@
+@@ -519,6 +577,7 @@
  					}
  					b.result[tag] = testResult.delay
  					b.access.Unlock()
@@ -290,7 +300,7 @@
  				}
  				return nil, nil
  			})
-@@ -527,6 +576,10 @@
+@@ -527,6 +586,10 @@
  }
  
  func (g *URLTestGroup) performUpdateCheck() bool {
@@ -301,7 +311,7 @@
  	g.updateAccess.Lock()
  	defer g.updateAccess.Unlock()
  	var (
-@@ -534,7 +587,7 @@
+@@ -534,7 +597,7 @@
  		selected bool
  	)
  	selectedOutboundTCP := g.selectedOutboundTCP.Load()
@@ -310,7 +320,7 @@
  		if selectedOutboundTCP != nil {
  			updated = true
  		}
-@@ -542,7 +595,7 @@
+@@ -542,7 +605,7 @@
  		selected = true
  	}
  	selectedOutboundUDP := g.selectedOutboundUDP.Load()
@@ -319,7 +329,7 @@
  		if selectedOutboundUDP != nil {
  			updated = true
  		}
-@@ -552,5 +605,8 @@
+@@ -552,5 +615,8 @@
  	if updated {
  		g.interruptGroup.Interrupt(g.interruptExternalConnections)
  	}

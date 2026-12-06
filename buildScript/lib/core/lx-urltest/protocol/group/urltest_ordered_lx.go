@@ -455,6 +455,8 @@ func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destinat
 	if leafErr != nil {
 		return nil, false
 	}
+	leafCtx, cancel := context.WithTimeout(leafCtx, 5*time.Second) // lx: SPEC 168 — failover: cap the retry dial too, so a dead second candidate fails fast
+	defer cancel()
 	conn, dialErr := dialer.DialContext(leafCtx, network, destination)
 	if dialErr != nil {
 		g.logger.Error("urltest failover: retry via ", next.Tag(), ": ", E.Cause(dialErr, "dial"))

@@ -985,7 +985,13 @@ fun buildConfig(
         }
         // build outbounds from route item
         extraProxies.forEach { (key, p) ->
-            tagMap[key] = buildChain(key, p)
+            // -151：规则单独指的节点若已在主分组里建成（tagMap 已有），
+            // 不能再 buildChain 一次——buildChain 会往共享 outbounds
+            // 里再加一份，链式节点就会出现两个同 tag 的出站
+            // （decode config: duplicate outbound/endpoint tag:
+            // c-<id>-<id>），整个配置被拒、服务起不来。14 Pro 上复现，
+            // 小米 15 因配置不同没触发。复用已建好的 tag 即可。
+            tagMap[key] ?: buildChain(key, p).also { tagMap[key] = it }
         }
         // Batch 2 item 5: build one outbound per group referenced by a rule.
         // Members are built exactly like route-item profiles (guarded by tagMap

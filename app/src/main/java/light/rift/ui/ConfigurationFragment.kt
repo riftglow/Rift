@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -129,6 +130,21 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+
+// -145：状态卡 / 列表高亮要显示的节点 id。failover 分组且 MainActivity 已算出
+// 当前成员时用成员 id，否则用选中节点。顶层函数：ConfigurationHolder 在
+// GroupFragment 里，GroupFragment 是静态嵌套类（无 inner），Holder 够不着
+// ConfigurationFragment 的实例方法，只能传 activity 进来算。
+private fun failoverDisplayNodeId(activity: Activity?): Long {
+    val selected = ProfileManager.getProfile(DataStore.selectedProxy)
+    return if (selected != null
+        && DataStore.groupOutboundMode(selected.groupId) == "failover"
+    ) {
+        (activity as? MainActivity)?.currentFailoverMemberId ?: DataStore.selectedProxy
+    } else {
+        DataStore.selectedProxy
+    }
+}
 
 class ConfigurationFragment @JvmOverloads constructor(
     val select: Boolean = false, val selectedItem: ProxyEntity? = null, val titleRes: Int = 0
@@ -582,24 +598,11 @@ class ConfigurationFragment @JvmOverloads constructor(
         syncScrollState()
     }
 
-    // -145：状态卡要显示的节点 id。failover 分组且 MainActivity 已算出
-    // 当前成员时用成员 id，否则用选中节点。
-    private fun failoverDisplayNodeId(): Long {
-        val selected = ProfileManager.getProfile(DataStore.selectedProxy)
-        return if (selected != null
-            && DataStore.groupOutboundMode(selected.groupId) == "failover"
-        ) {
-            (activity as? MainActivity)?.currentFailoverMemberId ?: DataStore.selectedProxy
-        } else {
-            DataStore.selectedProxy
-        }
-    }
-
     private fun refreshStatusCard() {
         if (!isAdded || !::statusNode.isInitialized) return
         // -145：failover 分组时显示实际在跑的成员，不是选中的节点。
         // 节点名现查：改名后不用等回调也能跟上。
-        val displayId = failoverDisplayNodeId()
+        val displayId = failoverDisplayNodeId(activity)
         val name = ProfileManager.getProfile(displayId)?.displayName()
         val nodeText = name ?: getString(R.string.home_status_node_none)
         if (statusNode.text.toString() != nodeText) statusNode.text = nodeText
@@ -2959,12 +2962,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 runOnDefaultDispatcher {
                     // -145：failover 分组时高亮实际在跑的成员，不是选中的节点；
                     // 选节点模式（select）下仍按 selectedItem 高亮。
-                    // Holder 是 Adapter 的内类、Adapter 又是 Fragment 的内类，
-                    // 跨两层调 Fragment 的 private 方法须显式写 this@，
-                    // 否则 runOnDefaultDispatcher 的 CoroutineScope 接收者
-                    // 会挡住隐式解析（-145 构建 #138 就是这么挂的）。
+                    // Holder 在 GroupFragment 里，GroupFragment 是静态嵌套类
+                    // （无 inner），够不着 ConfigurationFragment 的实例方法，
+                    // 故调顶层函数并把 GroupFragment 的 activity 传进去
+                    // （-146 构建 #139/#140 的 this@ConfigurationFragment
+                    // 就是这么报 Unresolved label 的）。
                     val displayId = selectedItem?.id
-                        ?: this@ConfigurationFragment.failoverDisplayNodeId()
+                        ?: failoverDisplayNodeId(this@GroupFragment.activity)
                     val selected = displayId == proxyEntity.id
                     onMainDispatcher {
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE

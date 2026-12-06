@@ -925,7 +925,7 @@ fun buildConfig(
                 outbounds?.add(0, Outbound_URLTestOptions().apply {
                     type = "urltest"
                     tag = TAG_PROXY
-                    outbounds = memberTags
+                    outbounds = memberTags.toMutableList()
                     url = DataStore.connectionTestURL
                     mode = "failover"
                     interrupt_exist_connections = false

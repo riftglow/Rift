@@ -2,6 +2,11 @@
 <!-- 主页节点列表页：节点列表 + 空状态。
      -134：订阅卡与筛选 chips 行取消；订阅更新改走 ⋮ 菜单「更新订阅」，
      工具栏搜索保留。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
 
     <FrameLayout
         android:layout_width="match_parent"

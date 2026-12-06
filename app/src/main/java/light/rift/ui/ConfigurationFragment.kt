@@ -61,6 +61,7 @@ import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.ProxyGroup
 import light.rift.database.RiftDatabase
+import light.rift.database.SubscriptionBean
 import light.rift.database.TrafficStatsStore
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.databinding.LayoutProfileListBinding
@@ -117,10 +118,13 @@ import light.rift.core.proxy.anytls.AnyTLSSettingsActivity
 import light.rift.core.proxy.config.ConfigSettingActivity
 import light.rift.core.proxy.shadowtls.ShadowTLSSettingsActivity
 import light.rift.core.ui.ConnectionTestNotification
+import light.rift.core.utils.toBytesString
 import okhttp3.internal.closeQuietly
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -1982,6 +1986,22 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var emptyStateAdd: View
         private lateinit var emptyStateText: TextView
 
+        // -136：订阅卡两行紧凑版（-134 删掉后加回）。第一行节点数 +
+        // 上次更新，第二行用量 + 到期；只在分组有订阅且非选择模式时显示。
+        private lateinit var subscriptionCard: View
+        private lateinit var subscriptionLine1: TextView
+        private lateinit var subscriptionLine2: TextView
+
+        // SimpleDateFormat 非线程安全，照 Util.kt 用 ThreadLocal，每线程一份。
+        private val sdfShortLocal = ThreadLocal.withInitial {
+            @SuppressLint("SimpleDateFormat")
+            SimpleDateFormat("MM-dd HH:mm")
+        }
+        private val sdfDateLocal = ThreadLocal.withInitial {
+            @SuppressLint("SimpleDateFormat")
+            SimpleDateFormat("yyyy-MM-dd")
+        }
+
         val select by lazy {
             try {
                 (parentFragment as ConfigurationFragment).select
@@ -2073,6 +2093,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             configurationListView.adapter = adapter
             configurationListView.setItemViewCacheSize(20)
 
+            // -136：订阅卡两行版。更新按钮不放回卡上，更新订阅走 ⋮ 菜单。
+            subscriptionCard = view.findViewById(R.id.subscription_card)
+            subscriptionLine1 = view.findViewById(R.id.subscription_line1)
+            subscriptionLine2 = view.findViewById(R.id.subscription_line2)
+            syncSubscriptionCard()
+
             // 批三第 17 项：空状态。节点数为 0 时显示一句话 + 添加按钮；
             // 按钮弹添加菜单（复用工具栏的 add_profile_menu 与 onMenuItemClick）。
             // 空状态只由 adapter 回调驱动：初次加载前 itemCount 是 0，不在这里
@@ -2092,6 +2118,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             adapter?.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                 override fun onChanged() {
+                    syncSubscriptionCard()
                     syncEmptyState()
                 }
 
@@ -2175,6 +2202,97 @@ class ConfigurationFragment @JvmOverloads constructor(
                 emptyStateText.text = getString(R.string.home_empty_state)
                 emptyStateAdd.isVisible = true
             }
+        }
+
+        // -136：订阅卡两行紧凑版（-134 删掉后按用户要求加回，照截图的
+        // 两行信息量）。第一行：节点数 + 上次更新（短日期）；第二行：
+        // 用量 + 到期，用 " · " 拼接，两样都没有时第二行藏起来。
+        // 更新按钮不放回卡上，更新订阅走 ⋮ 菜单。
+        private fun syncSubscriptionCard() {
+            if (!::subscriptionCard.isInitialized) return
+            val subscription = proxyGroup.subscription
+            if (subscription == null || select) {
+                subscriptionCard.isGone = true
+                return
+            }
+            subscriptionCard.isVisible = true
+            // 第一行：节点数 + 上次更新。configurationList 是全量分组，
+            // size 就是本组节点数；lastUpdated 是秒，转毫秒再格式化。
+            val count = adapter?.configurationList?.size ?: 0
+            subscriptionLine1.text = if (subscription.lastUpdated > 0) {
+                getString(
+                    R.string.group_status_proxies_subscription,
+                    count,
+                    sdfShortLocal.get()!!.format(Date(subscription.lastUpdated * 1000L))
+                )
+            } else {
+                getString(R.string.group_status_empty_subscription)
+            }
+            // 第二行：用量 + 到期，用 " · " 拼接；两样都没有整行藏起来。
+            val parts = mutableListOf<String>()
+            subscriptionTrafficText(subscription)?.let { parts.add(it) }
+            subscriptionExpireText(subscription)?.let { parts.add(it) }
+            if (parts.isEmpty()) {
+                subscriptionLine2.isGone = true
+            } else {
+                subscriptionLine2.isVisible = true
+                subscriptionLine2.text = parts.joinToString(" · ")
+            }
+        }
+
+        // -136：订阅用量文案（复用旧版逻辑）。SIP008（bytesUsed/
+        // bytesRemaining）优先，否则解析 subscriptionUserinfo
+        //（upload/download/total）；都没数据返回 null。
+        private fun subscriptionTrafficText(subscription: SubscriptionBean): String? {
+            if (subscription.bytesUsed > 0L) {
+                val ctx = requireContext()
+                return if (subscription.bytesRemaining > 0L) {
+                    getString(
+                        R.string.subscription_traffic,
+                        Formatter.formatFileSize(ctx, subscription.bytesUsed),
+                        Formatter.formatFileSize(ctx, subscription.bytesRemaining)
+                    )
+                } else {
+                    getString(
+                        R.string.subscription_used,
+                        Formatter.formatFileSize(ctx, subscription.bytesUsed)
+                    )
+                }
+            }
+            val info = subscription.subscriptionUserinfo
+            if (info.isNullOrBlank()) return null
+            fun get(regex: String): Long? =
+                regex.toRegex().find(info)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val used = (get("upload=([0-9]+)") ?: 0L) + (get("download=([0-9]+)") ?: 0L)
+            val total = get("total=([0-9]+)") ?: 0L
+            if (used <= 0L && total <= 0L) return null
+            val remain = total - used
+            return if (remain > 0L) {
+                getString(
+                    R.string.subscription_traffic,
+                    used.toBytesString(), remain.toBytesString()
+                )
+            } else {
+                getString(R.string.subscription_used, used.toBytesString())
+            }
+        }
+
+        // -136：到期文案。userinfo 的 expire= 秒数优先，否则
+        // subscription.expiryDate（秒）；都没数据返回 null。日期只取年月日。
+        private fun subscriptionExpireText(subscription: SubscriptionBean): String? {
+            val expireSec = subscription.subscriptionUserinfo
+                .takeIf { it.isNotBlank() }
+                ?.let { info ->
+                    "expire=([0-9]+)".toRegex().find(info)
+                        ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                }
+                ?.takeIf { it > 0L }
+                ?: subscription.expiryDate.takeIf { it > 0 }?.toLong()
+                ?: return null
+            return getString(
+                R.string.subscription_expire,
+                sdfDateLocal.get()!!.format(Date(expireSec * 1000L))
+            )
         }
 
         override fun onDestroy() {

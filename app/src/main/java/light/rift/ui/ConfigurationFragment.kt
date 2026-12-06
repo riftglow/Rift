@@ -582,10 +582,25 @@ class ConfigurationFragment @JvmOverloads constructor(
         syncScrollState()
     }
 
+    // -145：状态卡要显示的节点 id。failover 分组且 MainActivity 已算出
+    // 当前成员时用成员 id，否则用选中节点。
+    private fun failoverDisplayNodeId(): Long {
+        val selected = ProfileManager.getProfile(DataStore.selectedProxy)
+        return if (selected != null
+            && DataStore.groupOutboundMode(selected.groupId) == "failover"
+        ) {
+            (activity as? MainActivity)?.currentFailoverMemberId ?: DataStore.selectedProxy
+        } else {
+            DataStore.selectedProxy
+        }
+    }
+
     private fun refreshStatusCard() {
         if (!isAdded || !::statusNode.isInitialized) return
+        // -145：failover 分组时显示实际在跑的成员，不是选中的节点。
         // 节点名现查：改名后不用等回调也能跟上。
-        val name = ProfileManager.getProfile(DataStore.selectedProxy)?.displayName()
+        val displayId = failoverDisplayNodeId()
+        val name = ProfileManager.getProfile(displayId)?.displayName()
         val nodeText = name ?: getString(R.string.home_status_node_none)
         if (statusNode.text.toString() != nodeText) statusNode.text = nodeText
         // 速度（2026-11-12 首页重设计）：左右两个大数字，下载在左、上传在右，
@@ -620,7 +635,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (connected) requireContext().getColor(R.color.color_rift_success)
             else requireContext().getColor(android.R.color.tertiary_text_light)
         )
-        val ping = ProfileManager.getProfile(DataStore.selectedProxy)?.ping ?: 0
+        val ping = ProfileManager.getProfile(displayId)?.ping ?: 0
         val pingText = if (connected && ping > 0) "$ping ms" else ""
         if (statusPing.text.toString() != pingText) statusPing.text = pingText
         statusPing.visibility = if (pingText.isBlank()) View.GONE else View.VISIBLE
@@ -2942,7 +2957,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 overflowButton.setOnClickListener { showItemMenu(it, proxyEntity) }
 
                 runOnDefaultDispatcher {
-                    val selected = (selectedItem?.id ?: DataStore.selectedProxy) == proxyEntity.id
+                    // -145：failover 分组时高亮实际在跑的成员，不是选中的节点；
+                    // 选节点模式（select）下仍按 selectedItem 高亮。
+                    val displayId = selectedItem?.id ?: failoverDisplayNodeId()
+                    val selected = displayId == proxyEntity.id
                     onMainDispatcher {
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
                         applySelectedCard(selected)

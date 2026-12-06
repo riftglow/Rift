@@ -42,6 +42,7 @@ import light.rift.aidl.SpeedDisplayData
 import light.rift.aidl.TrafficData
 import light.rift.bg.BaseService
 import light.rift.bg.RiftConnection
+import light.rift.bg.ServiceNotification
 import light.rift.core.ServiceMap
 import light.rift.database.RiftDatabase
 import light.rift.database.DataStore
@@ -88,6 +89,10 @@ class MainActivity : ThemedActivity(),
     // 按 3m 探活自动切成员，tag 变了才重算底栏节点名；连上时清掉，保证
     // 重连后第一次回调就重算（tag 没变也要算——底栏在断开时已清）。
     private var lastActiveOutboundTag: String? = null
+
+    // -145：failover 组当前在跑的成员 id（由 onFailoverMemberChanged 维护，
+    // 供状态卡 refreshStatusCard 用；非 failover 分组时忽略）。
+    var currentFailoverMemberId: Long? = null
 
     // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0 的 setupWith 只跑一次，
     // 存 facade 备用；开关切换只改显隐与栏背景。
@@ -679,6 +684,9 @@ class MainActivity : ThemedActivity(),
             // -131 D2：重连后第一次速度回调就重算 failover 成员名（tag
             // 没变也要算——底栏在断开时已清，只剩 selectedProxy 的名）。
             lastActiveOutboundTag = null
+            // -145：同上，成员 id 也清掉，状态卡先回选中节点，等第一次
+            // 回调算出实际成员再跟过去。
+            currentFailoverMemberId = null
             // 服务地图预取（三个时机之一：会话连上；启动时 VPN 往往还没
             // 起来，下载会被 reset，连上后再跑一次才可靠）。
             ServiceMap.prefetch()
@@ -768,11 +776,16 @@ class MainActivity : ThemedActivity(),
     }
 
     /**
-     * -131 D2：failover 组当前成员变了，底栏节点名跟过去。只在主代理
-     * 所在分组是 failover 模式时用核心给的成员名；否则底栏仍显示
-     * selectedProxy（selector/单节点时核心给的 tag 就是当前选中）。
-     * tag 形如 "g-<id>"（链式是 "g-<头id>-<成员id>"，取最后一段），
-     * "proxy"（单节点主代理）取不到 id，直接跳过。
+     * -131 D2 / -145：failover 组当前成员变了，三处显示跟过去——迷你栏、
+     * 状态卡、通知栏标题。只在主代理所在分组是 failover 模式时用核心给的
+     * 成员名；否则仍显示 selectedProxy（selector/单节点时核心给的 tag
+     * 就是当前选中）。tag 形如 "g-<id>"（链式是 "g-<头id>-<成员id>"，
+     * 取最后一段），"proxy"（单节点主代理）取不到 id，直接跳过。
+     * 状态卡不直接写 statusNode：refreshStatusCard 每秒都会按
+     * selectedProxy 重算写回去，这里只记 currentFailoverMemberId，
+     * 让 refreshStatusCard 自己取成员名和延时；onNodeChanged 顺带清
+     * 出口 IP 缓存、立刻刷一次卡。通知栏在 :bg 进程，UI 够不着
+     * ServiceNotification，走 AIDL setNotificationTitle 推过去。
      */
     private fun onFailoverMemberChanged(tag: String) {
         runOnDefaultDispatcher {
@@ -783,10 +796,26 @@ class MainActivity : ThemedActivity(),
             }
             val memberId = tag.substringAfterLast('-').toLongOrNull()
                 ?: return@runOnDefaultDispatcher
-            val name = ProfileManager.getProfile(memberId)?.displayName()
+            val entity = ProfileManager.getProfile(memberId)
                 ?: return@runOnDefaultDispatcher
+            val name = entity.displayName()
+            val oldMemberId = currentFailoverMemberId
+            currentFailoverMemberId = memberId
+            // 列表高亮跟过去：重绑旧成员行（去掉高亮）与新成员行（加上高亮）。
+            if (oldMemberId != null && oldMemberId != memberId) {
+                ProfileManager.postUpdate(oldMemberId, true)
+            }
+            ProfileManager.postUpdate(memberId, true)
+            // 通知栏标题跟过去（锁屏/通知栏也显示实际在跑的成员）；
+            // 服务死了就丢掉，不打扰 UI。
+            runCatching {
+                connection.service?.setNotificationTitle(ServiceNotification.genTitle(entity))
+            }
             onMainDispatcher {
-                if (DataStore.serviceState.connected) binding.stats.setNodeName(name)
+                if (DataStore.serviceState.connected) {
+                    binding.stats.setNodeName(name)
+                    currentConfigurationFragment()?.onNodeChanged(memberId, name)
+                }
             }
         }
     }

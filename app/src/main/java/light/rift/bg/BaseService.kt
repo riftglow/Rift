@@ -148,6 +148,13 @@ class BaseService {
         override fun getState(): Int = (data?.state ?: State.Idle).ordinal
         override fun getProfileName(): String = data?.proxy?.displayProfileName ?: "Idle"
 
+        // -145：failover 成员变了，UI 进程推新的通知栏标题过来（锁屏/通知栏
+        // 也显示实际在跑的成员）。Binder 是 CoroutineScope，postNotificationTitle
+        // 是 suspend，用 launch 包起来。
+        override fun setNotificationTitle(title: String) {
+            launch { data?.notification?.postNotificationTitle(title) }
+        }
+
         override fun registerCallback(cb: IRiftAppServiceCallback, id: Int) {
             if (id == RiftConnection.CONNECTION_ID_RESTART_BG) {
                 Runtime.getRuntime().exit(0)

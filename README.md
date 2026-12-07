@@ -8,12 +8,26 @@
 
 Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的底子！
 
+Rift 是一款基于 sing-box 内核的 Android 代理客户端，从 NekoBoxForAndroid 分叉而来。
+
+An Android proxy client based on sing-box, forked from NekoBoxForAndroid.
+
 [![Platform](https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg)](https://developer.android.com)
 [![Latest Release](https://img.shields.io/github/v/release/riftglow/Rift)](https://github.com/riftglow/Rift/releases)
 [![sing-box](https://img.shields.io/badge/sing--box-1.15-orange.svg)](https://github.com/SagerNet/sing-box)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
 </div>
+
+---
+
+## ✨ 为什么用 Rift
+
+* **自动故障切换**：分组设置里选“自动故障切换”，主节点断了自动切到同组下一个活节点，不用手动换。
+* **服务地图**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
+* **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻、迷你栏常驻，随时点测速。
+
+![Rift 首页](docs/screenshots/home.png)
 
 ---
 
@@ -33,7 +47,7 @@ Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的底子！
 
 ## 🛠 支持协议
 
-* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC。
+* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell。
 * **说明**：WireGuard 已在 sing-box 1.15 中移除，因此本项目不再包含。
 
 ---
@@ -41,7 +55,7 @@ Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的底子！
 ## 🎯 我们的取舍（图什么）
 
 * 功能补齐，做成自己喜欢的样子！
-* 规则集内置于安装包，更新需手动触发；更新前会进行校验，并保留旧版以便随时回滚。
+* 规则集内置于安装包，默认每天自动检查更新，变了才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚。手动更新仍在资源页。
 * **真机实测**：VLESS + REALITY、Hysteria2、链式 XHTTP、AnyTLS 均经过真机实测；其余协议主要依赖框架与核心层支持，未逐一深度测试。
 
 ---

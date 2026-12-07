@@ -19,7 +19,7 @@ class ToolsFragment : ToolbarFragment(R.layout.layout_tools) {
         super.onViewCreated(view, savedInstanceState)
         toolbar.setTitle(R.string.menu_tools)
 
-        val pages = listOf<NamedFragment>(NetworkFragment(), RouteQueryFragment(), BackupFragment())
+        val pages = listOf<NamedFragment>(NetworkFragment(), LeakCheckFragment(), RouteQueryFragment(), BackupFragment())
         val binding = LayoutToolsBinding.bind(view)
         binding.toolsPager.adapter = ToolsAdapter(pages)
 

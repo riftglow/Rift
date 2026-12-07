@@ -238,20 +238,11 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
     }
 
+    // 探针见 LeakChecks.checkDns（与统一泄露页共用），这里只拼旧的多行文本，
+    // 结论与文案与原来完全一致。
     private fun checkDnsLeak(): String {
-        val connected = DataStore.serviceState.connected
-        val fakeDnsOn = DataStore.enableFakeDns
+        val outcome = LeakChecks.checkDns()
         val host = "www.google.com"
-        // 优先取 IPv4：Fake-IP 只对 A 记录返回 198.18.x.x，AAAA 会干扰判定。
-        var resolvedIp: String? = null
-        var resolveError: String? = null
-        try {
-            val addresses = InetAddress.getAllByName(host)
-            resolvedIp = addresses.firstOrNull { it is Inet4Address }?.hostAddress
-                ?: addresses.firstOrNull()?.hostAddress
-        } catch (e: Exception) {
-            resolveError = e.readableMessage
-        }
         // 出口对照：复用同一份出口查询（走 mixed 入站，未连接时直连）。
         // 失败不致命，DNS 结论照常给。
         val egressIp = try {
@@ -259,16 +250,14 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         } catch (_: Exception) {
             null
         }
-        val isFakeIp = resolvedIp != null &&
-            (resolvedIp.startsWith("198.18.") || resolvedIp.startsWith("198.19."))
         return buildString {
-            if (resolvedIp != null) {
+            if (outcome.resolvedIp != null) {
                 appendLine(
                     getString(
                         R.string.dns_leak_resolved,
-                        host, resolvedIp,
+                        host, outcome.resolvedIp,
                         getString(
-                            if (isFakeIp) R.string.dns_leak_fake_ip_on
+                            if (outcome.isFakeIp) R.string.dns_leak_fake_ip_on
                             else R.string.dns_leak_fake_ip_off
                         )
                     )
@@ -277,7 +266,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 appendLine(
                     getString(
                         R.string.dns_leak_resolve_failed,
-                        host, resolveError ?: getString(R.string.egress_check_unknown)
+                        host, outcome.resolveError ?: getString(R.string.egress_check_unknown)
                     )
                 )
             }
@@ -285,10 +274,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 appendLine(getString(R.string.dns_leak_egress, egressIp))
             }
             val conclusion = when {
-                !connected -> R.string.dns_leak_conclusion_direct
-                !fakeDnsOn -> R.string.dns_leak_conclusion_no_fakedns
-                resolvedIp == null -> R.string.dns_leak_conclusion_unknown
-                isFakeIp -> R.string.dns_leak_conclusion_safe
+                !outcome.connected -> R.string.dns_leak_conclusion_direct
+                !outcome.fakeDnsOn -> R.string.dns_leak_conclusion_no_fakedns
+                outcome.resolvedIp == null -> R.string.dns_leak_conclusion_unknown
+                outcome.isFakeIp -> R.string.dns_leak_conclusion_safe
                 else -> R.string.dns_leak_conclusion_maybe
             }
             append(getString(conclusion))

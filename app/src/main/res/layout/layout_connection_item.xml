@@ -48,10 +48,15 @@
                 android:layout_marginTop="8dp"
                 android:orientation="horizontal">
 
+                <!-- 规则徽章拿剩余宽度（weight 1）：之前是 wrap_content + maxWidth 180dp，
+                     横排 LinearLayout 先量它、后量的出口徽章只剩几 dp，规则一长
+                     （如 rule_set=geosite-github）出口徽章就被挤到 0 宽、看着是空的。
+                     现在出口徽章先按内容量宽（上限 120dp），规则徽章拿剩下的、超长省略。 -->
                 <TextView
                     android:id="@+id/conn_rule"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:background="@drawable/bg_conn_rule_pill"
                     android:ellipsize="end"
                     android:maxLines="1"

@@ -121,6 +121,18 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
     )
 
+    override fun onDestroyView() {
+        // 切去别的页面时把服务地图收起：21 行顶着会把下面的自定义规则
+        // 埋住。只改存值，不碰保存逻辑——展开是即时保存的，收起不丢
+        // 任何设置；下次进分流页直接是收起状态。
+        // 转屏（Activity 重建）不收，免得正看着地图一转屏就没了；
+        // 别的 Activity 盖上来不触发 onDestroyView，不影响中途选节点。
+        if (!requireActivity().isChangingConfigurations) {
+            DataStore.serviceMapExpanded = false
+        }
+        super.onDestroyView()
+    }
+
     override fun onDestroy() {
         if (::ruleAdapter.isInitialized) {
             ProfileManager.removeListener(ruleAdapter)

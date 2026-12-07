@@ -67,6 +67,9 @@ object Key {
     const val MODE_VPN = "vpn"
     const val MODE_PROXY = "proxy"
 
+    // Kill Switch（仅链接，不存值）：只用来找设置行，点开系统 VPN 设置。
+    const val KILL_SWITCH = "killSwitch"
+
     const val GLOBAL_CUSTOM_CONFIG = "globalCustomConfig"
 
     const val REMOTE_DNS = "remoteDns"

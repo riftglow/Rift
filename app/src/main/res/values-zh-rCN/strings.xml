@@ -36,6 +36,7 @@
         \n%s</string>
     <!-- misc -->
     <string name="service_mode">运行模式</string>
+    <string name="kill_switch">Kill Switch</string>
     <string name="port_proxy">代理端口</string>
     <string name="local_proxy_auth">本地代理认证</string>
     <string name="local_proxy_password">本地代理密码</string>

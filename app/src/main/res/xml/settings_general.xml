@@ -25,6 +25,10 @@
             app:key="serviceMode"
             app:title="@string/service_mode"
             app:useSimpleSummaryProvider="true" />
+        <Preference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="killSwitch"
+            app:title="@string/kill_switch" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_network_core">
         <Preference

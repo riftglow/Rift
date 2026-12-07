@@ -47,6 +47,7 @@
     <string name="group_duplicate">Duplicate: \n%s</string>
     <!-- misc -->
     <string name="service_mode">Service Mode</string>
+    <string name="kill_switch">Kill Switch</string>
     <string name="port_proxy">Proxy Port</string>
     <string name="local_proxy_auth">Local Proxy Authentication</string>
     <string name="local_proxy_password">Local Proxy Password</string>

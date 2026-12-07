@@ -219,6 +219,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             true
         }
 
+        // Kill Switch（仅链接）：系统级断网保护只能在系统 VPN 设置里开，应用无权代开。
+        // Intent 用字面量——Settings.ACTION_VPN_SETTINGS 常量是 API 24 才加的，
+        // minSdk 21 直接引用会触发 lint NewApi；无该页面的机型由 runCatching 兜住。
+        findPreference<Preference>(Key.KILL_SWITCH)?.setOnPreferenceClickListener {
+            runCatching { startActivity(Intent("android.settings.VPN_SETTINGS")) }
+            true
+        }
+
         val acquireWakeLock = findPreference<SwitchPreference>(Key.ACQUIRE_WAKE_LOCK)
         findPreference<SwitchPreference>(Key.ENABLE_CLASH_API)?.setOnPreferenceChangeListener { _, newValue ->
             (activity as MainActivity?)?.refreshNavMenu(newValue as Boolean)

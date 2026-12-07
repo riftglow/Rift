@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 统一泄露检测页：DNS / WebRTC / IPv6 / 出口 IP 四项并行跑，
-     每项只给状态 + 一行详情 + 一行修复提示（点名要改的设置），不写说明段落。
-     探针见 ui/LeakChecks.kt（与网络页 DNS 卡、-84 STUN 探针、EgressIp 回退链同一份逻辑）。
+     每项给状态 + 详情 + 一行修复提示（点名要改的设置），不写说明段落。
+     详情首行是 verdict，下面是证据行（-158 全量移植：网络页 DNS/WebRTC/
+     出口自检三张卡的详情行原样搬进来，诊断页完整度优先）。
+     探针见 ui/LeakChecks.kt（与 -84 STUN 探针、EgressIp 回退链同一份逻辑）。
      卡片样式沿用 layout_network.xml：白圆角卡 + 描边药丸“开始”按钮（TextView，
      Button 加自定义背景会变灰）。 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"

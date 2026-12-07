@@ -456,18 +456,13 @@
     <string name="resolve_destination_summary">If the destination address is a domain, it is then
         passed out based on the IPv6 strategy (conflicts with FakeDNS)</string>
 
-    <string name="egress_check">Egress check</string>
-    <string name="egress_check_summary">Check the current egress IP, region and ISP through the active node. When VPN is off the result is your direct connection, not an egress node.</string>
-    <string name="egress_check_idle">Not checked yet.</string>
     <string name="egress_check_testing">Checking…</string>
     <string name="egress_check_error">Check failed: %1$s</string>
     <string name="egress_check_mixed_unready">Local mixed inbound is not ready, cannot confirm traffic goes through the node.</string>
-    <string name="egress_check_direct">Mode: direct (VPN off)</string>
     <string name="egress_check_via_node">Mode: via current node (%1$s)</string>
     <string name="egress_check_via_node_plain">Mode: via current node</string>
     <string name="egress_check_source_elapsed">Source: %1$s · Request time: %2$d ms</string>
     <string name="dns_leak_test">DNS leak test</string>
-    <string name="dns_leak_test_summary">Resolve a domain and check whether it lands in the VPN Fake-IP range, then compare with the egress IP. Not a full leak test.</string>
     <string name="dns_leak_resolved">Resolved: %1$s → %2$s (%3$s)</string>
     <string name="dns_leak_fake_ip_on">Fake-IP active</string>
     <string name="dns_leak_fake_ip_off">not Fake-IP</string>
@@ -479,13 +474,10 @@
     <string name="dns_leak_conclusion_no_fakedns">FakeDNS is off, resolution returns real IPs — cannot tell from here.</string>
     <string name="dns_leak_conclusion_unknown">Resolution failed, cannot tell whether DNS leaks.</string>
     <string name="webrtc_leak_test">WebRTC leak test</string>
-    <string name="webrtc_leak_test_summary">Gather ICE candidates from public STUN servers and compare the public address with the egress IP. This is a STUN candidate check, not a full browser fingerprint test.</string>
     <string name="webrtc_leak_block_on">STUN block: on</string>
     <string name="webrtc_leak_block_off">STUN block: off</string>
-    <string name="webrtc_leak_proxy_only">Proxy-only mode: the STUN block only works in VPN mode, so this result is for reference only.</string>
     <string name="webrtc_leak_server_google">Google</string>
     <string name="webrtc_leak_server_miwifi">Xiaomi</string>
-    <string name="webrtc_leak_host">Local address: %1$s</string>
     <string name="webrtc_leak_server_srflx">%1$s STUN public address: %2$s</string>
     <string name="webrtc_leak_server_none">%1$s STUN: no public candidate (blocked or no response)</string>
     <string name="webrtc_leak_conclusion_safe_no_srflx">No public candidate from either STUN server — STUN got no response (the block is working, or the network is unreachable); cannot tell the two apart here.</string>

@@ -1,9 +1,16 @@
 package light.rift.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import light.rift.IPv6Mode
 import light.rift.Key
 import light.rift.R
 import light.rift.database.DataStore
+import light.rift.database.RiftDatabase
+import light.rift.fmt.TAG_BYPASS
+import light.rift.fmt.TAG_DIRECT
+import light.rift.fmt.TAG_PROXY
 import light.rift.ktx.app
 import light.rift.ktx.readableMessage
 import org.json.JSONObject
@@ -12,9 +19,11 @@ import java.net.Inet6Address
 import java.net.InetAddress
 
 /**
- * 泄露检测共用探针（统一泄露页 + 网络页 DNS 卡共用）：
- * 每项只返回结构化结果（状态 + 一行详情 + 一行修复提示），文案由调用方拼——
- * 网络页沿用旧的多行文本，统一页只取这三样。探针本身不写说明段落。
+ * 泄露检测共用探针（统一泄露页用）：
+ * 每项只返回结构化结果（状态 + 详情 + 修复提示），文案由调用方拼——
+ * 详情是 verdict 在首行、证据行在下的多行文本（-158 全量移植：网络页
+ * DNS/WebRTC/出口自检三张卡的详情行原样搬进来，诊断页完整度优先）。
+ * 探针本身不写说明段落。
  *
  * 隧道流量走本地 mixed 入站 SOCKS5（EgressIp / StunProbe 同一条路），
  * VPN 与仅代理模式都能测：App 自身流量不进 TUN，WebView 或裸 Socket
@@ -27,8 +36,9 @@ object LeakChecks {
 
     enum class Status { PASS, FAIL, WARN, UNKNOWN }
 
-    /** 一项检测结果：状态 + 一行详情；hint 只在未通过/需注意时给，点名要改的设置。 */
-    data class Item(val status: Status, val detail: String, val hint: String?)
+    /** 一项检测结果：状态 + 详情 + 修复提示；hint 只在未通过/需注意时给，点名要改的设置。
+     * detail 首行是 verdict，后面是证据行；ip 只给出口 IP 项（点 IP 测速用）。 */
+    data class Item(val status: Status, val detail: String, val hint: String?, val ip: String? = null)
 
     private const val DNS_HOST = "www.google.com"
 
@@ -122,8 +132,17 @@ object LeakChecks {
         if (DataStore.serviceState.connected) StunProbe.probeAll() else emptyList()
 
     /** 统一页的 WebRTC 项：STUN 公网候选对照出口 IP。
-     * 不含网络页那套 NAT 类型 / 经由节点行。results 与 egressIp 由调用方并行取好再传。 */
-    fun webrtcItem(results: List<StunProbe.ServerResult>, egressIp: String?): Item {
+     * detail 首行是 verdict，后面是证据行——照网络页旧卡原样搬（-158 全量移植）：
+     * STUN 拦截状态、出口 IP、NAT 类型/映射/过滤（+ 那行“出口节点侧 NAT”说明）、
+     * 经由节点、Google/小米 STUN 各自的结果行；两路都没回候选时再加“区分不了这两者”那句。
+     * NAT 与经由节点由调用方并行取好再传（outboundName 是显示名，nat 是 StunNATTest 结果）。
+     * 仅代理模式那句“拦截只在 VPN 生效”不搬——hint 里已有（泄漏时提示切 VPN 模式）。 */
+    fun webrtcItem(
+        results: List<StunProbe.ServerResult>,
+        egressIp: String?,
+        outboundName: String?,
+        nat: NatTestResult?,
+    ): Item {
         if (!DataStore.serviceState.connected) {
             return Item(
                 Status.WARN,
@@ -140,43 +159,193 @@ object LeakChecks {
                 app.getString(R.string.leak_hint_network)
             )
         }
-        val srflx = results.mapNotNull { it.srflxIp }.distinct()
-        if (srflx.isEmpty()) {
-            // 无公网候选：拦截开着是预期结果；没开则可能是无响应，报注意不断言。
-            return if (DataStore.blockStun) {
-                Item(Status.PASS, app.getString(R.string.leak_webrtc_blocked), null)
+        // 两个 STUN 服务器各一组：Google（国外 IP，走节点）与小米（国内 IP，走直连），
+        // 显示顺序固定，不依赖回传顺序。
+        val srflxByServer = results.filter { it.srflxIp != null }
+            .groupBy({ it.server }, { it.srflxIp!! })
+        val srflx = srflxByServer.values.flatten().distinct()
+        val (status, verdict, hint) = when {
+            srflx.isEmpty() -> if (DataStore.blockStun) {
+                // 无公网候选：拦截开着是预期结果。
+                Triple(Status.PASS, app.getString(R.string.leak_webrtc_blocked), null)
             } else {
-                Item(
+                // 没开拦截也可能是无响应，报注意不断言。
+                Triple(
                     Status.WARN,
                     app.getString(R.string.leak_webrtc_no_srflx),
                     app.getString(R.string.leak_hint_stun)
                 )
             }
-        }
-        if (egressIp == null) {
-            return Item(
+            egressIp == null -> Triple(
                 Status.UNKNOWN,
                 app.getString(R.string.webrtc_leak_conclusion_unknown),
                 app.getString(R.string.leak_hint_network)
             )
-        }
-        val leaking = srflx.firstOrNull { it != egressIp }
-        if (leaking != null) {
-            // STUN 拦截只在 VPN 模式生效（SettingsPreferenceFragment 的开关
-            // 在仅代理模式下直接禁用）：仅代理模式下提示切模式，别让人白开开关。
-            val hint = if (DataStore.serviceMode != Key.MODE_VPN) {
-                app.getString(R.string.leak_hint_stun_vpn)
-            } else {
-                app.getString(R.string.leak_hint_stun)
+            srflx.firstOrNull { it != egressIp } != null -> {
+                val leaking = srflx.first { it != egressIp }
+                // STUN 拦截只在 VPN 模式生效（SettingsPreferenceFragment 的开关
+                // 在仅代理模式下直接禁用）：仅代理模式下提示切模式，别让人白开开关。
+                val h = if (DataStore.serviceMode != Key.MODE_VPN) {
+                    app.getString(R.string.leak_hint_stun_vpn)
+                } else {
+                    app.getString(R.string.leak_hint_stun)
+                }
+                Triple(Status.FAIL, app.getString(R.string.leak_webrtc_leak, leaking), h)
             }
-            return Item(
-                Status.FAIL,
-                app.getString(R.string.leak_webrtc_leak, leaking),
-                hint
-            )
+            else -> Triple(Status.PASS, app.getString(R.string.leak_webrtc_safe), null)
         }
-        return Item(Status.PASS, app.getString(R.string.leak_webrtc_safe), null)
+        val lines = mutableListOf(verdict)
+        lines += app.getString(
+            if (DataStore.blockStun) R.string.webrtc_leak_block_on
+            else R.string.webrtc_leak_block_off
+        )
+        if (egressIp != null) {
+            lines += app.getString(R.string.dns_leak_egress, egressIp)
+        }
+        lines += natTypeLine(nat)
+        lines += app.getString(R.string.webrtc_leak_nat_note)
+        lines += if (outboundName != null) {
+            app.getString(R.string.webrtc_leak_via_node, outboundName)
+        } else {
+            app.getString(R.string.webrtc_leak_via_unknown)
+        }
+        for (server in listOf("google", "miwifi")) {
+            val ips = srflxByServer[server].orEmpty()
+            if (ips.isEmpty()) {
+                lines += app.getString(R.string.webrtc_leak_server_none, serverName(server))
+            } else {
+                ips.forEach {
+                    lines += app.getString(
+                        R.string.webrtc_leak_server_srflx, serverName(server), it
+                    )
+                }
+            }
+        }
+        if (srflx.isEmpty()) {
+            // 两路都没回候选：拦截生效还是网络不通，这里区分不了——原话照搬。
+            lines += app.getString(R.string.webrtc_leak_conclusion_safe_no_srflx)
+        }
+        return Item(status, lines.joinToString("\n"), hint)
     }
+
+    // A12：NAT 检测服务器与 StunActivity 默认值、sing-box 默认一致。
+    private const val STUN_NAT_SERVER = "stun.voipgate.com:3478"
+    private const val STUN_NAT_HOST = "stun.voipgate.com"
+    private const val STUN_NAT_PORT = 3478
+    // 每路超时：NAT 检测要跑多次 STUN 交换（RFC 5780），比 probeAll
+    // 单路 4 秒宽松；routeMatch 内部解析最多 8 秒，12 秒兜底。
+    private const val STUN_NAT_TIMEOUT_MS = 15_000L
+    private const val STUN_ROUTE_TIMEOUT_MS = 12_000L
+
+    /** Go StunNATTest 的 JSON 解析结果；null = 无响应/超时/解析失败。
+     * 字段名按 libcore/network_quality.go 的 stunNATResult struct tag
+     * （snake_case）；nat_mapping/nat_filtering 是紧凑 token
+     * （EndpointIndependent / AddressDependent /
+     * AddressAndPortDependent / Unknown），展示时再翻成带空格的词。 */
+    data class NatTestResult(
+        val natType: String,
+        val natMapping: String,
+        val natFiltering: String,
+        val natTypeSupported: Boolean,
+    )
+
+    // A12：调 MainActivity.stunNATTest（A7 加 Binder 转发 + MainActivity
+    // 转发，Go 侧 StunNATTest 已在 libcore/network_quality.go）。
+    // 同步 Binder 调用放 Dispatchers.IO；Go 侧 Context 没设总超时，
+    // 这里 withTimeoutOrNull 兜底 15 秒，不让检测无限等。
+    // 注意超时只取消等待，不中断已发出的 Binder 调用（线程会等调用返回），
+    // 界面侧不再等它。失败只返回 null，由调用方按“未测出”显示。
+    suspend fun fetchNatType(activity: MainActivity): NatTestResult? {
+        val jsonStr = withTimeoutOrNull(STUN_NAT_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching { activity.stunNATTest(STUN_NAT_SERVER) }.getOrNull()
+            }
+        } ?: return null
+        return runCatching {
+            val json = JSONObject(jsonStr)
+            NatTestResult(
+                natType = json.optString("nat_type"),
+                natMapping = json.optString("nat_mapping"),
+                natFiltering = json.optString("nat_filtering"),
+                natTypeSupported = json.optBoolean("nat_type_supported"),
+            )
+        }.getOrNull()
+    }
+
+    // A12：routeMatch 问 stun.voipgate.com:3478 实际走哪个出口。
+    // 注意两点局限（文案不夸大）：① routeMatch 是离线规则复算，不是抓包
+    // 实证；② 它目前写死 TCP（libcore/box.go 的 RouteMatch 里
+    // Network: N.NetworkTCP），而 STUN 是 UDP——带 network 条件
+    // （如仅 UDP 走某出口）的规则下，结论可能与真实 UDP 流量不一致。
+    // 未连接时不取（没有隧道可对照），返回 null。
+    suspend fun fetchStunOutbound(activity: MainActivity): String? {
+        if (!DataStore.serviceState.connected) return null
+        val jsonStr = withTimeoutOrNull(STUN_ROUTE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching { activity.routeMatch(STUN_NAT_HOST, STUN_NAT_PORT) }.getOrNull()
+            }
+        } ?: return null
+        val tag = runCatching {
+            JSONObject(jsonStr).optString("outbound").ifBlank { null }
+        }.getOrNull() ?: return null
+        return outboundTagDisplayName(tag)
+    }
+
+    /** NAT 类型行。Go 的 nat_type 是经典名（Full Cone NAT 等），表外组合
+     * 为空；nat_mapping/nat_filtering 是紧凑 token。 */
+    private fun natTypeLine(nat: NatTestResult?): String {
+        if (nat == null) return app.getString(R.string.webrtc_leak_nat_none)
+        if (!nat.natTypeSupported) return app.getString(R.string.webrtc_leak_nat_unsupported)
+        val mapping = natTokenText(nat.natMapping)
+        val filtering = natTokenText(nat.natFiltering)
+        return if (nat.natType.isNotBlank()) {
+            app.getString(R.string.webrtc_leak_nat_type, nat.natType, mapping, filtering)
+        } else {
+            app.getString(R.string.webrtc_leak_nat_undefined, mapping, filtering)
+        }
+    }
+
+    /** Go 的紧凑 token 翻成展示词；未知 token 一律按未知显示，不硬编。 */
+    private fun natTokenText(token: String): String = app.getString(
+        when (token) {
+            "EndpointIndependent" -> R.string.nat_token_endpoint_independent
+            "AddressDependent" -> R.string.nat_token_address_dependent
+            "AddressAndPortDependent" -> R.string.nat_token_address_port_dependent
+            else -> R.string.nat_token_unknown
+        }
+    )
+
+    /** routeMatch 给的出口 tag 反查节点名。tag 是运行时状态（selector 已按
+     * 当前选中解过一层），绝不能拿 DataStore.selectedProxy 直接当答案——
+     * Clash API 切节点、链式节点、分流规则都会让配置值与实测不一致。
+     * 反查是 ConfigBuilder.profileTagMap 的 UI 侧等价推导（profileTagMap
+     * 本身在 :bg 进程，UI 进程拿不到；tag 的生成规则见 ConfigBuilder
+     * .buildChain）： "proxy" 是主出站（buildConfig 时登记的就是当前主
+     * 节点）；"c-<id>-…" 的 id 就是链实体的 id；"g-<id>" 的 id 直接嵌
+     * 在 tag 里；选择器模式下成员 tag 就是节点显示名（selectorName），
+     * 查不到时直接显示 tag 本身；"direct"/"bypass" 都是直连出站。 */
+    private fun outboundTagDisplayName(tag: String): String {
+        if (tag == TAG_DIRECT || tag == TAG_BYPASS) {
+            return app.getString(R.string.webrtc_leak_via_direct)
+        }
+        val id: Long? = when {
+            tag == TAG_PROXY -> DataStore.selectedProxy
+            tag.startsWith("c-") -> tag.removePrefix("c-").substringBefore('-').toLongOrNull()
+            tag.startsWith("g-") -> tag.removePrefix("g-").substringBefore('-').toLongOrNull()
+            else -> null
+        }
+        val name = id?.let {
+            runCatching { RiftDatabase.proxyDao.getById(it)?.displayName() }.getOrNull()
+        }
+        return name?.ifBlank { null } ?: tag
+    }
+
+    private fun serverName(key: String): String = app.getString(
+        when (key) {
+            "miwifi" -> R.string.webrtc_leak_server_miwifi
+            else -> R.string.webrtc_leak_server_google
+        }
+    )
 
     /** IPv6 泄露检测：AAAA 解析 + 配置门控。
      * ConfigBuilder 的门控（实测依据，不猜）：IPv6 关 → domain_strategy
@@ -235,8 +404,12 @@ object LeakChecks {
         }
     }
 
-    /** 出口 IP 项：复用 EgressIp 回退链的同一份查询结果（调用方传），不另发请求。 */
-    fun egressItem(json: JSONObject?): Item {
+    /** 出口 IP 项：复用 EgressIp 回退链的同一份查询结果（调用方传），不另发请求。
+     * detail 首行是出口 IP（+ 地区/ISP），后面是证据行——照网络页出口自检卡原样搬
+     * （-158 全量移植）：模式（经当前节点名）、数据来源 + 请求耗时。
+     * elapsedMs 是调用方那次查询实测的耗时；点 IP 测速那行不在这里，由页里另接
+     * （Item.ip 给页里做点按定位用）。 */
+    fun egressItem(json: JSONObject?, elapsedMs: Long? = null): Item {
         val connected = DataStore.serviceState.connected
         val j = json ?: return Item(
             Status.UNKNOWN,
@@ -262,12 +435,30 @@ object LeakChecks {
             )
             if (place.isNotBlank()) append(" · $place")
             if (isp.isNotBlank()) append(" · $isp")
+            if (connected) {
+                // 模式：经当前节点名（查不到名时只写“经当前节点”）。
+                val name = try {
+                    RiftDatabase.proxyDao.getById(DataStore.currentProfile)?.displayName()
+                } catch (_: Exception) {
+                    null
+                }
+                append("\n")
+                append(
+                    if (!name.isNullOrBlank()) app.getString(R.string.egress_check_via_node, name)
+                    else app.getString(R.string.egress_check_via_node_plain)
+                )
+            }
+            val source = j.optString("source")
+            if (source.isNotBlank() && elapsedMs != null) {
+                append("\n")
+                append(app.getString(R.string.egress_check_source_elapsed, source, elapsedMs))
+            }
         }
         return if (connected) {
-            Item(Status.PASS, detail, null)
+            Item(Status.PASS, detail, null, ip)
         } else {
             Item(
-                Status.WARN, detail, app.getString(R.string.leak_hint_connect)
+                Status.WARN, detail, app.getString(R.string.leak_hint_connect), ip
             )
         }
     }

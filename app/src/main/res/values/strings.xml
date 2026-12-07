@@ -159,6 +159,9 @@
     <string name="route_skipped_rules_missing_srs">Skipped %1$d rule(s) (missing rule sets); update them from the routing-assets page</string>
     <string name="route_not_asset">Not an asset file: expected .srs, but %s</string>
     <string name="route_update_all">Update Rule Sets</string>
+    <string name="action_rule_auto_update">Auto-update rules</string>
+    <string name="rule_auto_update_title">Rule update</string>
+    <string name="rule_auto_update_message">Rules updated, takes effect on next connection</string>
     <string name="route_rollback">Rollback</string>
     <string name="route_rollback_title">Roll back rule set</string>
     <string name="route_rules_updated">Rule sets updated. New connections use the new rules.</string>

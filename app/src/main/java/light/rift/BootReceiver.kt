@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import light.rift.bg.AutoSpeedTest
+import light.rift.bg.RuleAutoUpdater
 import light.rift.bg.SubscriptionUpdater
 import light.rift.database.DataStore
 import light.rift.ktx.app
@@ -46,6 +47,8 @@ class BootReceiver : BroadcastReceiver() {
             SubscriptionUpdater.reconfigureUpdater()
             // Auto speed test (step ②): re-enqueue the periodic worker after reboot.
             AutoSpeedTest.reconfigure()
+            // Rule auto-update: re-enqueue the daily worker after reboot.
+            RuleAutoUpdater.reconfigure()
         }
 
         if (!DataStore.persistAcrossReboot) {

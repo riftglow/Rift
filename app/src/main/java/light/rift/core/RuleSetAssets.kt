@@ -3,6 +3,7 @@ package light.rift.core
 import light.rift.RiftApp
 import light.rift.database.DataStore
 import light.rift.core.utils.Util
+import light.rift.parseProxyAppsFile
 import libcore.Libcore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -305,6 +306,110 @@ object RuleSetAssets {
                 // 只取第 0/1 段（日期/sha），标记不影响显示与过期判断；
                 // 备份文件名与回滚重建的版本串也会带上它。
                 val newVersion = "${todayString()} $branchSha downloaded"
+                writeTextAtomic(versionFile, newVersion)
+                return newVersion
+            }
+            return "${todayString()} $branchSha"
+        } finally {
+            client.close()
+        }
+    }
+
+    // Validates a downloaded proxy-apps.txt with the same parser the
+    // per-app page uses, so a file the Assets screen accepts is one
+    // auto-select can read. Same failure-visibility principle as
+    // verifySrsFile: a bad download throws before the stored copy is
+    // touched. The count band (100..2000, in parseProxyAppsFile) is
+    // deliberately looser than the repo-side gate ([550, 700]) so
+    // legitimate upstream growth does not brick updates on the phone.
+    private fun verifyProxyAppsFile(tmp: File) {
+        if (!tmp.isFile || tmp.length() == 0L) {
+            error("Downloaded preset list is empty: ${tmp.name}")
+        }
+        if (tmp.length() > 1024 * 1024) {
+            error("Downloaded preset list is unexpectedly large: ${tmp.name}")
+        }
+        val parsed = try {
+            parseProxyAppsFile(tmp.readText())
+        } catch (_: Exception) {
+            null
+        }
+        if (parsed == null) {
+            error("Downloaded preset list is invalid: ${tmp.name}")
+        }
+    }
+
+    // Downloads proxy-apps.txt (the per-app preset master list) and, only
+    // after validation, replaces the stored copy. Shared by the manual
+    // Assets screen and the rule auto-update worker: same rift-rules
+    // "srs" branch, same via-proxy HTTP client, same "<date> <sha>"
+    // version sidecar and checked sidecar. Returns the new version
+    // string, or null when already on the latest branch commit. Any
+    // failure throws before the stored file is touched. No versioned
+    // backup: the APK-bundled proxy-apps.txt is always the fallback,
+    // so a bad download can never strand the user without a preset list.
+    // knownBranchSha：批量调用方已取过一次 branch sha 时传下来共用（G9），
+    // 不再每文件各调一次 GitHub API；null 时自己取。
+    suspend fun updateProxyAppsFile(
+        file: File,
+        versionFile: File,
+        knownBranchSha: String? = null,
+    ): String? {
+        val fileName = file.name
+        val localVersion = if (versionFile.isFile) {
+            try { versionFile.readText().trim() } catch (_: Throwable) { "" }
+        } else {
+            ""
+        }
+        val localSha = versionSha(localVersion)
+
+        val branchSha = knownBranchSha ?: branchHeadSha(RIFT_RULES_REPO, RIFT_RULES_BRANCH)
+        // I2（与 updateSrsFile 同理）：只比版本号不看文件会把“文件被删、
+        // 版本文件还在”判成已是最新，缺失的 proxy-apps.txt 永远下不回来。
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
+            val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
+            try {
+                writeTextAtomic(checkedFile, "${todayString()} $branchSha")
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+
+        val client = newHttpClient()
+        try {
+            val response = client.newRequest().apply {
+                setURL("https://raw.githubusercontent.com/$RIFT_RULES_REPO/$RIFT_RULES_BRANCH/$fileName")
+            }.execute()
+
+            val tmpFile = File(file.parentFile, file.name + ".tmp")
+            tmpFile.parentFile?.mkdirs()
+            // Same checked-download shape as updateSrsFile: Content-Length
+            // compared with bytes written, then validation; any failure
+            // deletes the tmp file and leaves the stored copy untouched.
+            try {
+                response.writeTo(tmpFile.canonicalPath)
+                val expected = try {
+                    Util.getStringBox(response.getHeader("Content-Length"))
+                        ?.toLongOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (expected != null && expected >= 0 && tmpFile.length() != expected) {
+                    error("Downloaded preset list size mismatch: expected $expected bytes, got ${tmpFile.length()}")
+                }
+                verifyProxyAppsFile(tmpFile)
+            } catch (e: Throwable) {
+                tmpFile.delete()
+                throw e
+            }
+
+            replaceSrsFile(tmpFile, file)
+
+            // No "downloaded" marker here: that marker is only read by
+            // libcore's extractSRSAsset for rule-sets, and nothing reads
+            // it for the preset list. Date + sha is the whole version.
+            if (branchSha != "unknown") {
+                val newVersion = "${todayString()} $branchSha"
                 writeTextAtomic(versionFile, newVersion)
                 return newVersion
             }

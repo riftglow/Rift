@@ -238,6 +238,9 @@
     <string name="lines">%d 行</string>
     <string name="route_not_asset">不是资源文件: 预期 .srs 为扩展名, 但 %s</string>
     <string name="route_update_all">更新规则集</string>
+    <string name="action_rule_auto_update">自动更新规则</string>
+    <string name="rule_auto_update_title">规则更新</string>
+    <string name="rule_auto_update_message">规则已更新，下次连接生效</string>
     <string name="route_rollback">回滚</string>
     <string name="route_rollback_title">回滚规则集</string>
     <string name="route_rules_updated">规则集已更新，新连接即生效。</string>

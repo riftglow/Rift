@@ -136,6 +136,10 @@ object Key {
     const val AUTO_BACKUP_ENABLED = "autoBackupEnabled"
     const val AUTO_BACKUP_LAST_TIME = "autoBackupLastTime"
     const val AUTO_BACKUP_LAST_RESULT = "autoBackupLastResult"
+    // Rule auto-update (2026-12-07): daily check, download only when the
+    // branch SHA changed; lastCheck 0 = never checked.
+    const val RULE_AUTO_UPDATE = "ruleAutoUpdate"
+    const val RULE_AUTO_UPDATE_LAST_CHECK = "ruleAutoUpdateLastCheck"
     // Restore strategy: 0 = overwrite (clear first), 1 = merge (keep existing).
     const val RESTORE_STRATEGY = "restoreStrategy"
     // Routing mode: 0 = rule (default), 1 = global (all via proxy), 2 = direct.

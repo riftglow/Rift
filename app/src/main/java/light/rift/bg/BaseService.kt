@@ -517,6 +517,12 @@ class BaseService {
                     data.changeState(State.Connected)
 
                     lateInit()
+
+                    // 规则自动更新（2026-12-07）：连上后若距上次检查超 24h，
+                    // 后台跑一次；只发协程、不阻塞连接。
+                    runOnDefaultDispatcher {
+                        RuleAutoUpdater.checkOnConnected()
+                    }
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
                 } catch (_: UnknownHostException) {
                     stopRunner(false, getString(R.string.invalid_server))

@@ -11,4 +11,9 @@
         android:id="@+id/action_update_all_srs"
         android:title="@string/route_update_all"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_rule_auto_update"
+        android:checkable="true"
+        android:title="@string/action_rule_auto_update"
+        app:showAsAction="never" />
 </menu>

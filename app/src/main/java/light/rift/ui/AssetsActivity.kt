@@ -13,10 +13,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.delay
 import light.rift.PROXY_APPS_FILE
-import light.rift.parseProxyAppsFile
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.bg.BaseService
+import light.rift.bg.RuleAutoUpdater
 import light.rift.core.RuleSetAssets
 import light.rift.core.ServiceMap
 import light.rift.database.DataStore
@@ -25,7 +25,6 @@ import light.rift.databinding.LayoutAssetItemBinding
 import light.rift.databinding.LayoutAssetsBinding
 import light.rift.ktx.*
 import light.rift.widget.UndoSnackbarManager
-import light.rift.core.utils.Util
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -131,6 +130,11 @@ class AssetsActivity : ThemedActivity() {
         return true
     }
 
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_rule_auto_update)?.isChecked = DataStore.ruleAutoUpdate
+        return super.onPrepareOptionsMenu(menu)
+    }
+
     val importFile = registerForActivityResult(ActivityResultContracts.GetContent()) { file ->
         if (file != null) {
             val rawName = contentResolver.query(file, null, null, null, null)?.use { cursor ->
@@ -221,6 +225,12 @@ class AssetsActivity : ThemedActivity() {
             }
             R.id.action_update_all_srs -> {
                 updateAllSrs()
+                return true
+            }
+            R.id.action_rule_auto_update -> {
+                DataStore.ruleAutoUpdate = !DataStore.ruleAutoUpdate
+                item.isChecked = DataStore.ruleAutoUpdate
+                RuleAutoUpdater.reconfigure()
                 return true
             }
         }
@@ -471,7 +481,7 @@ class AssetsActivity : ThemedActivity() {
                 binding.rulesUpdate.isInvisible = true
                 runOnDefaultDispatcher {
                     runCatching {
-                        if (isProxyApps) updateProxyAppsFile(file, versionFile)
+                        if (isProxyApps) RuleSetAssets.updateProxyAppsFile(file, versionFile)
                         else RuleSetAssets.updateSrsFile(file, versionFile)
                     }.onSuccess { newVersion ->
                         onMainDispatcher {
@@ -718,104 +728,6 @@ class AssetsActivity : ThemedActivity() {
         }
     }
 
-    // Validates a downloaded proxy-apps.txt with the same parser the
-    // per-app page uses, so a file the Assets screen accepts is one
-    // auto-select can read. Same failure-visibility principle as
-    // verifySrsFile: a bad download throws before the stored copy is
-    // touched. The count band (100..2000, in parseProxyAppsFile) is
-    // deliberately looser than the repo-side gate ([550, 700]) so
-    // legitimate upstream growth does not brick updates on the phone.
-    private fun verifyProxyAppsFile(tmp: File) {
-        if (!tmp.isFile || tmp.length() == 0L) {
-            error("Downloaded preset list is empty: ${tmp.name}")
-        }
-        if (tmp.length() > 1024 * 1024) {
-            error("Downloaded preset list is unexpectedly large: ${tmp.name}")
-        }
-        val parsed = try {
-            parseProxyAppsFile(tmp.readText())
-        } catch (_: Exception) {
-            null
-        }
-        if (parsed == null) {
-            error("Downloaded preset list is invalid: ${tmp.name}")
-        }
-    }
-
-    // Downloads proxy-apps.txt (the per-app preset master list) and, only
-    // after validation, replaces the stored copy. Same manual-only path
-    // as the .srs update: same screen, same rift-rules "srs" branch,
-    // same via-proxy HTTP client, same "<date> <sha>" version sidecar
-    // and checked sidecar. Returns the new version string, or null when
-    // already on the latest branch commit. Any failure throws before the
-    // stored file is touched. No versioned backup: the APK-bundled
-    // proxy-apps.txt is always the fallback, so a bad download
-    // can never strand the user without a preset list.
-    private suspend fun updateProxyAppsFile(file: File, versionFile: File): String? {
-        val fileName = file.name
-        val localVersion = if (versionFile.isFile) {
-            try { versionFile.readText().trim() } catch (_: Throwable) { "" }
-        } else {
-            ""
-        }
-        val localSha = RuleSetAssets.versionSha(localVersion)
-
-        val branchSha = RuleSetAssets.branchHeadSha(RuleSetAssets.RIFT_RULES_REPO, RuleSetAssets.RIFT_RULES_BRANCH)
-        // I2（与 updateSrsFile 同理）：只比版本号不看文件会把“文件被删、
-        // 版本文件还在”判成已是最新，缺失的 proxy-apps.txt 永远下不回来。
-        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
-            val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
-            try {
-                RuleSetAssets.writeTextAtomic(checkedFile, "${RuleSetAssets.todayString()} $branchSha")
-            } catch (_: Throwable) {
-            }
-            return null
-        }
-
-        val client = RuleSetAssets.newHttpClient()
-        try {
-            val response = client.newRequest().apply {
-                setURL("https://raw.githubusercontent.com/${RuleSetAssets.RIFT_RULES_REPO}/${RuleSetAssets.RIFT_RULES_BRANCH}/$fileName")
-            }.execute()
-
-            val tmpFile = File(file.parentFile, file.name + ".tmp")
-            tmpFile.parentFile?.mkdirs()
-            // Same checked-download shape as RuleSetAssets.updateSrsFile: Content-Length
-            // compared with bytes written, then validation; any failure
-            // deletes the tmp file and leaves the stored copy untouched.
-            try {
-                response.writeTo(tmpFile.canonicalPath)
-                val expected = try {
-                    Util.getStringBox(response.getHeader("Content-Length"))
-                        ?.toLongOrNull()
-                } catch (_: Throwable) {
-                    null
-                }
-                if (expected != null && expected >= 0 && tmpFile.length() != expected) {
-                    error("Downloaded preset list size mismatch: expected $expected bytes, got ${tmpFile.length()}")
-                }
-                verifyProxyAppsFile(tmpFile)
-            } catch (e: Throwable) {
-                tmpFile.delete()
-                throw e
-            }
-
-            RuleSetAssets.replaceSrsFile(tmpFile, file)
-
-            // No "downloaded" marker here: that marker is only read by
-            // libcore's extractSRSAsset for rule-sets, and nothing reads
-            // it for the preset list. Date + sha is the whole version.
-            if (branchSha != "unknown") {
-                val newVersion = "${RuleSetAssets.todayString()} $branchSha"
-                RuleSetAssets.writeTextAtomic(versionFile, newVersion)
-                return newVersion
-            }
-            return "${RuleSetAssets.todayString()} $branchSha"
-        } finally {
-            client.close()
-        }
-    }
-
     private fun showRollbackDialog(file: File, versionFile: File, backups: List<File>) {
         val labels = backups.map { backupDisplayName(it, file) }.toTypedArray()
         RiftAlertDialogBuilder(this)
@@ -1036,7 +948,7 @@ class AssetsActivity : ThemedActivity() {
                 }
                 try {
                     val newVersion = if (target.name == PROXY_APPS_FILE) {
-                        updateProxyAppsFile(target, versionFile)
+                        RuleSetAssets.updateProxyAppsFile(target, versionFile)
                     } else {
                         RuleSetAssets.updateSrsFile(target, versionFile)
                     }

@@ -212,6 +212,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var autoBackupEnabled by configurationStore.boolean(Key.AUTO_BACKUP_ENABLED) { true }
     var autoBackupLastTime by configurationStore.long(Key.AUTO_BACKUP_LAST_TIME) { 0L }
     var autoBackupLastResult by configurationStore.string(Key.AUTO_BACKUP_LAST_RESULT) { "" }
+    // Rule auto-update (2026-12-07): on by default; lastCheck 0 = never checked.
+    var ruleAutoUpdate by configurationStore.boolean(Key.RULE_AUTO_UPDATE) { true }
+    var ruleAutoUpdateLastCheck by configurationStore.long(Key.RULE_AUTO_UPDATE_LAST_CHECK) { 0L }
     // Last manual WebDAV upload (backup page "Backup now" row).
     var webdavLastUploadTime by configurationStore.long(Key.WEBDAV_LAST_UPLOAD_TIME) { 0L }
     var webdavLastUploadResult by configurationStore.string(Key.WEBDAV_LAST_UPLOAD_RESULT) { "" }

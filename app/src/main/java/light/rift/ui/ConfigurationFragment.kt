@@ -36,6 +36,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.size
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceDataStore
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -2855,6 +2856,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             private var defaultStrokeWidth = -1
 
             private fun applySelectedCard(selected: Boolean) {
+                // 2026-12-07 闪退：bind() 的选中协程跑在 GlobalScope，
+                // 切页/退出致 Fragment detach 后主线程回调才跑，
+                // requireContext() 抛 IllegalStateException；未 attached
+                // 直接返回（跑在主线程，isAdded 与 requireContext()
+                // 之间不会被 detach 插队，故无竞态）。
+                if (!isAdded) return
                 val card = view as? MaterialCardView ?: return
                 if (defaultCardBackground == null) {
                     defaultCardBackground = card.cardBackgroundColor?.defaultColor
@@ -2964,7 +2971,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                 overflowButton.isGone = select
                 overflowButton.setOnClickListener { showItemMenu(it, proxyEntity) }
 
-                runOnDefaultDispatcher {
+                // 2026-12-07：跟 view 生命周期走，切页/退出销毁 view 即取消，
+                // 不再让 GlobalScope 协程在 detach 后回主线程刷死 view。
+                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
                     // -145：failover 分组时高亮实际在跑的成员，不是选中的节点；
                     // 选节点模式（select）下仍按 selectedItem 高亮。
                     // Holder 在 GroupFragment 里，GroupFragment 是静态嵌套类

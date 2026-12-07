@@ -19,7 +19,18 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
     fun getInt(key: String) = read(key)?.long?.toInt()
     fun getLong(key: String) = read(key)?.long
     fun getString(key: String) = read(key)?.string
-    fun getStringSet(key: String) = read(key)?.stringSet
+    fun getStringSet(key: String): Set<String>? {
+        val pair = read(key) ?: return null
+        val set = pair.stringSet
+        if (set == null && pair.valueType == KeyValuePair.TYPE_STRING_SET) {
+            // 损坏的 StringSet（旧 put 字符数/字节数错位，见
+            // KeyValuePair）：读到即删掉这个键，下次写入即新格式，
+            // 不让每次订阅更新都重复报 Warning。空集合解析出来是
+            // 空集不是 null，所以 null 在这里只代表损坏。
+            remove(key)
+        }
+        return set
+    }
 
     // -79 B-I3：测速互斥的原子抢占（见 KeyValuePair.Dao.tryAcquireTestMutex）。
     // 返回 true 表示抢到了（本方已写入新值），false 表示对方的键还新鲜、

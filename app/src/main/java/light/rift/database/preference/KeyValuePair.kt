@@ -107,16 +107,26 @@ class KeyValuePair() : Parcelable {
     val string: String?
         get() = if (valueType == TYPE_STRING) String(value) else null
     val stringSet: Set<String>?
-        get() = if (valueType == TYPE_STRING_SET) {
+        get() {
+            if (valueType != TYPE_STRING_SET) return null
             val buffer = ByteBuffer.wrap(value)
             val result = HashSet<String>()
             while (buffer.hasRemaining()) {
-                val chArr = ByteArray(buffer.int)
+                // 损坏防护（2026-12-07 闪退）：长度前缀本身要占 4 字节；
+                // 长度为负、或超过剩余字节数，说明字节流已错位——旧
+                // put 写的是字符数、存的却是 UTF-8 字节，含非 ASCII
+                // （如中文节点名）的集合读回时必然错位，下一段长度读
+                // 成负数就抛 NegativeArraySizeException。停止解析、返
+                // 回 null 走调用方默认值，不抛。
+                if (buffer.remaining() < 4) return null
+                val len = buffer.int
+                if (len < 0 || len > buffer.remaining()) return null
+                val chArr = ByteArray(len)
                 buffer.get(chArr)
                 result.add(String(chArr))
             }
-            result
-        } else null
+            return result
+        }
 
     @Ignore
     constructor(key: String) : this() {
@@ -161,9 +171,16 @@ class KeyValuePair() : Parcelable {
         val stream = ByteArrayOutputStream()
         val intBuffer = ByteBuffer.allocate(4)
         for (v in value) {
+            // 2026-12-07 闪退：长度前缀必须写 UTF-8 字节数，不能写
+            // v.length（字符数）。中文一个字符 3 字节，旧写法读回时
+            // 必然错位、下一段长度读成负数炸 NegativeArraySizeException。
+            // 旧数据兼容：全 ASCII 的旧数据字符数 = 字节数，新读法照
+            // 常读出；含非 ASCII 的旧数据已错位，新 getter 校验到即
+            // 返回 null 走默认值，下次订阅更新重写为新格式。
+            val bytes = v.toByteArray()
             intBuffer.rewind()
-            stream.write(intBuffer.putInt(v.length).array())
-            stream.write(v.toByteArray())
+            stream.write(intBuffer.putInt(bytes.size).array())
+            stream.write(bytes)
         }
         this.value = stream.toByteArray()
         return this

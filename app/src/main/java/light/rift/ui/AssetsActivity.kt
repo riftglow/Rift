@@ -537,8 +537,12 @@ class AssetsActivity : ThemedActivity() {
             // member is on disk; a partial pack shows how many are
             // downloaded instead of passing one member's version off
             // as the pack's. Null versions (missing version file) are
-            // ignored in the comparison — only >= 2 distinct non-empty
-            // versions count as "versions differ".
+            // ignored in the comparison. Comparison is by SHA, not the
+            // full "<date> <sha>" string: the date is only the download
+            // date, so members downloaded on different days at the same
+            // branch commit are the same version, not "versions differ".
+            // A version with no SHA (e.g. "Custom") falls back to its
+            // full string, distinct from any SHA.
             val versions = members.mapNotNull { member ->
                 val versionFile = File(
                     member.parentFile, "${member.nameWithoutExtension}.version.txt"
@@ -549,7 +553,24 @@ class AssetsActivity : ThemedActivity() {
                 } catch (_: Throwable) {
                     null
                 }
-            }.distinct()
+            }
+            // One comparison key per member: the branch SHA when present,
+            // else the full version string. All members on one key = one
+            // version; display the newest download date with that SHA
+            // (ISO dates compare lexicographically, so max() is newest).
+            val keys = versions.map { RuleSetAssets.versionSha(it) ?: it }.distinct()
+            val packVersion: String? = when {
+                keys.size == 1 -> {
+                    val sha = RuleSetAssets.versionSha(versions[0])
+                    if (sha != null) {
+                        val newest = versions.mapNotNull(::versionDate).maxOrNull()
+                        if (newest != null) "$newest $sha" else versions[0]
+                    } else {
+                        versions[0]
+                    }
+                }
+                else -> null
+            }
             var status = when {
                 members.size < total -> getString(
                     R.string.route_asset_status,
@@ -558,8 +579,8 @@ class AssetsActivity : ThemedActivity() {
                         members.size, total, total - members.size
                     )
                 )
-                versions.size == 1 ->
-                    getString(R.string.route_asset_status, displayVersion(versions[0]))
+                packVersion != null ->
+                    getString(R.string.route_asset_status, displayVersion(packVersion))
                 versions.isEmpty() ->
                     getString(R.string.route_asset_status, "<unknown>")
                 else -> getString(

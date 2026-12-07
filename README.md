@@ -25,7 +25,9 @@ An Android proxy client based on sing-box, forked from NekoBoxForAndroid.
 * **服务地图**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
 * **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻、迷你栏常驻，随时点测速。
 
-![Rift 首页](docs/screenshots/home.png)
+| 首页 | 服务地图 | 路由 |
+| --- | --- | --- |
+| ![首页](docs/screenshots/home.png) | ![服务地图](docs/screenshots/service-map.png) | ![路由](docs/screenshots/route.png) |
 
 ---
 

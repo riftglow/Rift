@@ -21,6 +21,8 @@ import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.ssh.buildSingBoxOutboundSSHBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
+import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.masque.buildMasqueEndpoint
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.buildSingBoxOutboundTuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -574,6 +576,11 @@ fun buildConfig(
 
         outbounds = mutableListOf()
 
+        // 第 6 批 MASQUE：MASQUE 节点不进 outbounds，进顶层 endpoints
+        // 数组（buildChain 里按 bean 类型分流）。核心要求出站与端点
+        // tag 全局唯一（-152 同类问题），tag 仍走同一套 tagOut 规则。
+        endpoints = mutableListOf()
+
         // init routing object
         route = RouteOptions().apply {
             auto_detect_interface = true
@@ -826,6 +833,12 @@ fun buildConfig(
                         is SnellBean ->
                             buildSingBoxOutboundSnellBean(bean)
 
+                        // 第 6 批 MASQUE：MASQUE 是 endpoint 不是
+                        // outbound，生成 Endpoint_MASQUEClientOptions，
+                        // 下面按 bean 类型进 endpoints 列表。
+                        is MasqueBean ->
+                            buildMasqueEndpoint(bean)
+
                         else -> throw IllegalStateException("can't reach")
                     }
 
@@ -910,7 +923,17 @@ fun buildConfig(
                 // pastInboundTag 恒为 null，下一跳不会拿到旧值。
                 pastInboundTag = null
 
-                outbounds?.add(currentOutbound)
+                // 第 6 批 MASQUE：MASQUE 是 endpoint 不是 outbound，
+                // 进 endpoints 列表；其它出站进 outbounds。tag 已在上面
+                // 经 _hack_config_map 注入；domain_strategy /
+                // tcp_keep_alive / domain_resolver 的注入也已在上面按
+                // DialerOptions 字段探查完成（Endpoint_MASQUEClientOptions
+                // 含 detour 与 domain_strategy，探查通过）。
+                if (bean is MasqueBean) {
+                    endpoints?.add(currentOutbound)
+                } else {
+                    outbounds?.add(currentOutbound)
+                }
                 chainOutbounds.add(currentOutbound)
                 pastOutbound = currentOutbound
                 pastEntity = proxyEntity
@@ -930,7 +953,7 @@ fun buildConfig(
         // 修法：只要模式是 failover 或 urltest，就按分组建出站（与 isSelector 无关）；
         // 只有纯 selector 模式才继续要求 isSelector。
         val mainMode = if (group != null) DataStore.groupOutboundMode(group.id) else "selector"
-        if (group != null && (buildSelector || mainMode == "failover" || mainMode == "urltest")) {
+        if (group != null && (buildSelector || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
             val list = group.id.let { RiftDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
@@ -958,6 +981,19 @@ fun buildConfig(
                     mode = "failover"
                     interrupt_exist_connections = false
                 })
+            } else if (mainMode == "balancer") {
+                // 第 6 批 D1：负载均衡模式，主代理也是 urltest 组，mode
+                // balancer——连接在存活节点池里轮转（核心默认 pool 3，
+                // 不发 balancer 块；tolerance 不发）。与 failover 不同：
+                // 没有“优先节点”概念，不排首位、不追踪单个活节点。
+                val memberTags = list.mapNotNull { tagMap[it.id] }.toMutableList()
+                outbounds?.add(0, Outbound_URLTestOptions().apply {
+                    type = "urltest"
+                    tag = TAG_PROXY
+                    outbounds = memberTags
+                    url = DataStore.connectionTestURL
+                    mode = "balancer"
+                })
             } else if (mainMode == "urltest") {
                 // -144：主代理 urltest（最快）模式与规则引用分组一致，发 urltest 组
                 // （无 mode 即 fastest），不是 selector。之前这里落到 else 发
@@ -982,6 +1018,16 @@ fun buildConfig(
             // 否则下面组选择器的 default_ 回落（tagMap[proxy.id] 为空 →
             // memberTags[0]），且主节点作为组成员时会被重复 build 一次。
             tagMap[proxy.id] = buildChain(0, proxy)
+            // 第 6 批 MASQUE：单节点模式下主代理若是 MASQUE，必须显式
+            // final_=proxy。MASQUE 是 endpoint 不在 outbounds 里，final
+            // 不填时核心取“第一个出站”当默认（manager.go:185），会错指
+            // 到 direct/直连上去、流量不走代理。final 指 endpoint tag
+            // 时核心经 EndpointManager 解析（manager.go Initialize），
+            // 能正确落到 MASQUE 端点上。规则模式（routeMode 0）才需要；
+            // 全局模式上面已写 final_=proxy，直连模式 final_=direct 是对的。
+            if (proxy.requireBean() is MasqueBean && DataStore.routeMode == 0) {
+                route?.final_ = TAG_PROXY
+            }
         }
         // build outbounds from route item
         extraProxies.forEach { (key, p) ->
@@ -1041,6 +1087,17 @@ fun buildConfig(
                     url = DataStore.connectionTestURL
                     mode = "failover"
                     interrupt_exist_connections = false
+                })
+            } else if (DataStore.groupOutboundMode(groupId) == "balancer") {
+                // 第 6 批 D1：规则引用的分组是负载均衡模式时，该组出站是
+                // urltest balancer 组（连接在存活节点池里轮转，核心默认
+                // pool 3，不发 balancer 块；无优先节点概念）。
+                outbounds?.add(Outbound_URLTestOptions().apply {
+                    type = "urltest"
+                    tag = selectorTag
+                    outbounds = memberTags
+                    url = DataStore.connectionTestURL
+                    mode = "balancer"
                 })
             } else {
                 outbounds?.add(Outbound_SelectorOptions().apply {

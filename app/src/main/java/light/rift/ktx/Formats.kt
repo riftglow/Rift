@@ -13,6 +13,7 @@ import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.parseSOCKS
 import light.rift.fmt.snell.parseSnell
+import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -384,6 +385,8 @@ suspend fun parseProxies(text: String): ParseResult {
                 tryParse("anytls", ::parseAnytls)
             link.startsWith("snell://") ->
                 tryParse("snell", ::parseSnell)
+            link.startsWith("masque://") ->
+                tryParse("masque", ::parseMasque)
         }
     }
 

@@ -16,6 +16,7 @@ object TypeMap : HashMap<String, Int>() {
             "tuic" to ProxyEntity.TYPE_TUIC,
             "anytls" to ProxyEntity.TYPE_ANYTLS,
             "snell" to ProxyEntity.TYPE_SNELL,
+            "masque" to ProxyEntity.TYPE_MASQUE,
             "config" to ProxyEntity.TYPE_CONFIG
         ).forEach { (scheme, code) -> put(scheme, code) }
     }

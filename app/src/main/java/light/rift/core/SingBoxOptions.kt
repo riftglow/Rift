@@ -99,6 +99,12 @@ class SingBoxOptions {
 
         var outbounds: MutableList<SingBoxOption>? = null
 
+        // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（"masque-client"），
+        // 配置走顶层 endpoints 数组，不是 outbounds。OutboundManager
+        // 查 tag 时会回落到 EndpointManager，所以 endpoint tag 能进
+        // selector/urltest 组成员、能被路由规则指。
+        var endpoints: MutableList<SingBoxOption>? = null
+
         var route: RouteOptions? = null
 
         var experimental: ExperimentalOptions? = null
@@ -1989,6 +1995,10 @@ class SingBoxOptions {
         var config: MutableList<String>? = null
 
         var config_path: String? = null
+
+        // 第 6 批 ECH：上游 option/tls.go OutboundECHOptions 有此字段，
+        // Rift 原先漏了。DNS 查 ECH 配置时用的域名，默认用 TLS server_name。
+        var query_server_name: String? = null
 
     }
 
@@ -4408,7 +4418,8 @@ class SingBoxOptions {
         var tolerance: Int? = null
 
         // -131 D2 failover（lx graft）：urltest 组的模式。null = 不发该键，
-        // 核心按默认 fastest 走；"failover" = 按列表顺序取第一个活节点。
+        // 核心按默认 fastest 走；"failover" = 按列表顺序取第一个活节点；
+        // 第 6 批 D1 "balancer" = 连接在存活节点池里轮转（默认 pool 3）。
         var mode: String? = null
 
         // -131 D2 failover：切换时是否断开存量连接。null = 不发该键（核心
@@ -4800,6 +4811,39 @@ class SingBoxOptions {
         var mode: String? = null
 
         var reuse: Boolean? = null
+
+    }
+
+    // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（option/masque.go
+    // MASQUEClientEndpointOptions），不是 outbound。只含 Rift 用到的
+    // 字段：DialerOptions 里只要 detour / domain_strategy（buildChain
+    // 用 findField 探查这两个字段决定注不注入 detour、domain_strategy、
+    // tcp_keep_alive、domain_resolver；没有就静默跳过、链路走错）。
+    // tag 不写字段，buildChain 经 _hack_config_map 注入。
+    class Endpoint_MASQUEClientOptions : SingBoxOption() {
+
+        var type: String? = null
+
+        // Generate note: nested type DialerOptions
+        var detour: String? = null
+
+        var domain_strategy: String? = null
+
+        // Generate note: nested type ServerOptions
+        var server: String? = null
+
+        var server_port: Int? = null
+
+        var username: String? = null
+
+        var password: String? = null
+
+        var tls: OutboundTLSOptions? = null
+
+        var path: String? = null
+
+        // 上游 enum 0,1,2,3；0 = 默认 3。Rift 的 bean 默认 3，直接发。
+        var version: Int? = null
 
     }
 

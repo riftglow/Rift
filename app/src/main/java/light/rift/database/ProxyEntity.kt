@@ -14,6 +14,8 @@ import light.rift.fmt.internal.ChainBean
 import light.rift.fmt.shadowsocks.*
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.toUri
+import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.masque.toUri
 import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.toUri
@@ -71,6 +73,7 @@ data class ProxyEntity(
     var shadowTLSBean: ShadowTLSBean? = null,
     var anyTLSBean: AnyTLSBean? = null,
     var snellBean: SnellBean? = null,
+    var masqueBean: MasqueBean? = null,
     var chainBean: ChainBean? = null,
     var configBean: ConfigBean? = null,
 ) : Serializable() {
@@ -93,6 +96,9 @@ data class ProxyEntity(
         const val TYPE_TUIC = 20
         const val TYPE_ANYTLS = 22
         const val TYPE_SNELL = 24
+
+        // 第 6 批 MASQUE：新类型号 25（24 是 Snell；退役号永不复用）。
+        const val TYPE_MASQUE = 25
 
         const val TYPE_CONFIG = 998
 
@@ -189,6 +195,7 @@ data class ProxyEntity(
             TYPE_SHADOWTLS -> shadowTLSBean = KryoConverters.shadowTLSDeserialize(byteArray)
             TYPE_ANYTLS -> anyTLSBean = KryoConverters.anyTLSDeserialize(byteArray)
             TYPE_SNELL -> snellBean = KryoConverters.snellDeserialize(byteArray)
+            TYPE_MASQUE -> masqueBean = KryoConverters.masqueDeserialize(byteArray)
             TYPE_CHAIN -> chainBean = KryoConverters.chainDeserialize(byteArray)
             TYPE_CONFIG -> configBean = KryoConverters.configDeserialize(byteArray)
         }
@@ -207,6 +214,7 @@ data class ProxyEntity(
         TYPE_SHADOWTLS -> "ShadowTLS"
         TYPE_ANYTLS -> "AnyTLS"
         TYPE_SNELL -> "Snell"
+        TYPE_MASQUE -> "MASQUE"
         TYPE_CHAIN -> chainName
         TYPE_CONFIG -> configBean!!.displayType()
         else -> "Undefined type $type"
@@ -229,6 +237,7 @@ data class ProxyEntity(
             TYPE_SHADOWTLS -> shadowTLSBean
             TYPE_ANYTLS -> anyTLSBean
             TYPE_SNELL -> snellBean
+            TYPE_MASQUE -> masqueBean
             TYPE_CHAIN -> chainBean
             TYPE_CONFIG -> configBean
             else -> error("Undefined type $type")
@@ -263,6 +272,7 @@ data class ProxyEntity(
             is TuicBean -> toUri()
             is AnyTLSBean -> toUri()
             is SnellBean -> toUri()
+            is MasqueBean -> toUri()
             else -> toUniversalLink()
         }
     }
@@ -332,6 +342,7 @@ data class ProxyEntity(
         shadowTLSBean = null
         anyTLSBean = null
         snellBean = null
+        masqueBean = null
         chainBean = null
         configBean = null
 
@@ -396,6 +407,11 @@ data class ProxyEntity(
                 snellBean = bean
             }
 
+            is MasqueBean -> {
+                type = TYPE_MASQUE
+                masqueBean = bean
+            }
+
             is ChainBean -> {
                 type = TYPE_CHAIN
                 chainBean = bean
@@ -426,6 +442,7 @@ data class ProxyEntity(
                 TYPE_SHADOWTLS -> ShadowTLSSettingsActivity::class.java
                 TYPE_ANYTLS -> AnyTLSSettingsActivity::class.java
                 TYPE_SNELL -> SnellSettingsActivity::class.java
+                TYPE_MASQUE -> MasqueSettingsActivity::class.java
                 TYPE_CHAIN -> ChainSettingsActivity::class.java
                 TYPE_CONFIG -> ConfigSettingActivity::class.java
                 else -> throw IllegalArgumentException()

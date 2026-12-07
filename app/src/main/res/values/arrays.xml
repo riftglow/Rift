@@ -399,12 +399,14 @@
         <item>@string/group_outbound_mode_manual</item>
         <item>@string/group_outbound_mode_urltest</item>
         <item>@string/group_outbound_mode_failover</item>
+        <item>@string/group_outbound_mode_balancer</item>
     </string-array>
 
     <string-array name="group_outbound_mode_values">
         <item>selector</item>
         <item>urltest</item>
         <item>failover</item>
+        <item>balancer</item>
     </string-array>
 
     <string-array name="ssh_auth_type">
@@ -486,6 +488,18 @@
         <item>4</item>
         <item>5</item>
         <item>6</item>
+    </string-array>
+
+    <string-array name="masque_versions_entry">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+
+    <string-array name="masque_versions_value">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
     </string-array>
 
     <string-array name="snell_obfs_modes_entry">

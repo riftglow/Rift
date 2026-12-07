@@ -97,6 +97,7 @@ import light.rift.ui.profile.HysteriaSettingsActivity
 import light.rift.ui.profile.SSHSettingsActivity
 import light.rift.ui.profile.ShadowsocksSettingsActivity
 import light.rift.ui.profile.SnellSettingsActivity
+import light.rift.ui.profile.MasqueSettingsActivity
 import light.rift.ui.profile.SocksSettingsActivity
 import light.rift.ui.profile.TrojanSettingsActivity
 import light.rift.ui.profile.TuicSettingsActivity
@@ -904,6 +905,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             R.id.action_new_snell -> {
                 startActivity(Intent(requireActivity(), SnellSettingsActivity::class.java))
+            }
+
+            R.id.action_new_masque -> {
+                startActivity(Intent(requireActivity(), MasqueSettingsActivity::class.java))
             }
 
             R.id.action_new_config -> {

@@ -378,6 +378,7 @@
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
     <string name="group_outbound_mode_failover">自动故障切换</string>
+    <string name="group_outbound_mode_balancer">负载均衡</string>
     <string name="group_primary">主</string>
     <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
     <string name="profile_insecure_unencrypted">无加密</string>
@@ -732,6 +733,8 @@
     <string name="snell_obfs_mode">Obfs 模式</string>
     <string name="snell_obfs_host">Obfs 主机</string>
     <string name="snell_mode">模式</string>
+    <string name="masque_version">版本</string>
+    <string name="masque_path">路径</string>
     <string name="snell_reuse">复用</string>
     <string name="snell_reuse_summary">仅适用于 v4-v6</string>
     <string name="dns_optimistic">乐观 DNS</string>

@@ -219,6 +219,7 @@
     <string name="action_trojan" translatable="false">Trojan</string>
     <string name="action_anytls" translatable="false">AnyTLS</string>
     <string name="action_snell" translatable="false">Snell</string>
+    <string name="action_masque" translatable="false">MASQUE</string>
     <string name="snell_psk">Pre-shared Key</string>
     <string name="snell_userkey">User Key</string>
     <string name="snell_version">Version</string>
@@ -227,6 +228,8 @@
     <string name="snell_obfs_host">Obfs Host</string>
     <string name="snell_mode">Mode</string>
     <string name="snell_reuse">Reuse</string>
+    <string name="masque_version">Version</string>
+    <string name="masque_path">Path</string>
     <string name="snell_reuse_summary">v4-v6 only</string>
     <string name="action_hysteria" translatable="false">Hysteria</string>
     <string name="action_ssh" translatable="false">SSH</string>
@@ -417,6 +420,7 @@
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>
     <string name="group_outbound_mode_failover">Auto failover</string>
+    <string name="group_outbound_mode_balancer">Load balancing</string>
     <string name="group_primary">Primary</string>
     <!-- -115 A10：无加密/明文节点标记，文案就是原因本身。 -->
     <string name="profile_insecure_unencrypted">Unencrypted</string>

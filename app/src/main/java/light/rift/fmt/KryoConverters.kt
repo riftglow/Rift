@@ -17,6 +17,7 @@ import light.rift.fmt.internal.ChainBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.snell.SnellBean
+import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
@@ -144,6 +145,14 @@ object KryoConverters {
     fun snellDeserialize(bytes: ByteArray?): SnellBean? {
         if (JavaUtil.isEmpty(bytes)) return null
         return deserialize(SnellBean(), bytes)
+    }
+
+    // 第 6 批 MASQUE
+    @TypeConverter
+    @JvmStatic
+    fun masqueDeserialize(bytes: ByteArray?): MasqueBean? {
+        if (JavaUtil.isEmpty(bytes)) return null
+        return deserialize(MasqueBean(), bytes)
     }
 
     @TypeConverter

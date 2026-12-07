@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <EditTextPreference
+        app:icon="@drawable/ic_social_emoji_symbols"
+        app:key="name"
+        app:title="@string/profile_name"
+        app:useSimpleSummaryProvider="true" />
+
+    <PreferenceCategory app:title="@string/proxy_cat">
+
+        <EditTextPreference
+            app:icon="@drawable/ic_hardware_router"
+            app:key="serverAddress"
+            app:title="@string/server_address"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:icon="@drawable/ic_maps_directions_boat"
+            app:key="serverPort"
+            app:title="@string/server_port"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_person_24"
+            app:key="username"
+            app:title="@string/username"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_settings_password"
+            app:key="password"
+            app:title="@string/password" />
+
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverName"
+            app:title="@string/sni"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="allowInsecure"
+            app:title="@string/allow_insecure" />
+
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_add_road_24"
+            app:key="path"
+            app:title="@string/masque_path"
+            app:useSimpleSummaryProvider="true" />
+
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="3"
+            app:entries="@array/masque_versions_entry"
+            app:entryValues="@array/masque_versions_value"
+            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:key="version"
+            app:title="@string/masque_version"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

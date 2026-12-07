@@ -774,10 +774,16 @@ fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
             }
         }
         if (bean.enableECH) {
-            ech = OutboundECHOptions().apply {
-                enabled = true
-                if (bean.echConfig.isNotBlank()) {
-                    config = bean.echConfig.lines().toMutableList()
+            // 第 6 批 ECH：REALITY 与 ECH 冲突，核心直接拒配置
+            // （common/tls/utls_client.go："Reality is conflict
+            // with ECH"）。节点开了 REALITY 时不发 ECH，REALITY
+            // 优先；否则两个开关同时开会让服务起不来。
+            if (bean.realityPubKey.isBlank()) {
+                ech = OutboundECHOptions().apply {
+                    enabled = true
+                    if (bean.echConfig.isNotBlank()) {
+                        config = bean.echConfig.lines().toMutableList()
+                    }
                 }
             }
         }

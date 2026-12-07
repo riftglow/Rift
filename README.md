@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="Rift Banner" width="100%">
+<img src="docs/banner.png?v=2" alt="Rift Banner" width="100%">
 
 # 🌌 Rift
 

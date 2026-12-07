@@ -1,12 +1,8 @@
 package light.rift.ui
 
+import android.graphics.Paint
 import android.os.Bundle
 import android.os.SystemClock
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.TextPaint
-import android.text.method.LinkMovementMethod
-import android.text.style.ClickableSpan
 import android.view.View
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -28,7 +24,10 @@ import light.rift.ktx.runOnLifecycleDispatcher
  * 统一泄露检测页（工具页新标签，网络标签之后）：
  * DNS / WebRTC / IPv6 / 出口 IP 四项并行跑，每项给状态 + 详情 +
  * 一行修复提示（点名要改的设置），不写说明段落。详情首行是 verdict，
- * 下面是证据行（-158 全量移植：网络页三张卡的详情行原样搬进来）。探针见 LeakChecks。
+ * 下面是证据行（-158 全量移植：网络页三张卡的详情行原样搬进来）。
+ * -160：四项各一张卡（跟网络页一个做法，一项一卡）；之前一张卡塞四项
+ * 只靠空行隔开，看不清楚。汇总 + 开始按钮在顶栏，不用滑到底才找得到。
+ * 出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角。探针见 LeakChecks。
  * 检测中禁用开始按钮（NetworkFragment.setStartEnabled 同一做法：
  * TextView 禁用时字色不会自动变灰，手动换色）。
  */
@@ -38,14 +37,13 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
 
     private var checking = false
 
-    // 出口 IP 行的点按测速状态（网络页出口自检卡原样搬过来，-158）：
-    // egressRow 是那行的三个控件；egressDetailBase 是不含测速行的详情原文，
-    // egressSpeedLine 是测速行当前内容（初始“点 IP 测速”，点后变“测速中…”再变结果）。
-    private var egressRow: Row? = null
-    private var egressDetailBase: String? = null
-    private var egressIp: String? = null
+    // 出口 IP 卡的点按测速状态（网络页出口自检卡原样搬过来，-158）：
+    // egressSpeedView 是测速行（初始“点 IP 测速”，点后变“测速中…”再变结果）；
+    // egressSpeedLine 是它当前内容；egressReady 表示卡里已有可点的 IP。
+    private var egressSpeedView: TextView? = null
     private var egressSpeedLine: String? = null
     private var speedTesting = false
+    private var egressReady = false
 
     /** 一行检测项的三个控件。 */
     private data class Row(val status: TextView, val detail: TextView, val hint: TextView)
@@ -53,15 +51,19 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutLeakCheckBinding.bind(view)
-        egressRow = rows(binding)[3]
+        egressSpeedView = binding.leakEgressSpeed
+        // 出口 IP 下划线表示可点（旧出口自检卡同一做法），点按测速。
+        binding.leakEgressIp.paintFlags =
+            binding.leakEgressIp.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+        binding.leakEgressIp.setOnClickListener { onEgressIpClicked() }
         binding.leakCheckStart.setOnClickListener { runChecks(binding) }
     }
 
+    /** 前三项的三个控件；出口 IP 卡是结构化展示，另走 renderEgressCard。 */
     private fun rows(binding: LayoutLeakCheckBinding) = listOf(
         Row(binding.leakDnsStatus, binding.leakDnsDetail, binding.leakDnsHint),
         Row(binding.leakWebrtcStatus, binding.leakWebrtcDetail, binding.leakWebrtcHint),
         Row(binding.leakIpv6Status, binding.leakIpv6Detail, binding.leakIpv6Hint),
-        Row(binding.leakEgressStatus, binding.leakEgressDetail, binding.leakEgressHint),
     )
 
     private fun runChecks(binding: LayoutLeakCheckBinding) {
@@ -78,6 +80,15 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             row.detail.isVisible = false
             row.hint.isVisible = false
         }
+        // 出口卡：状态置“检测中…”，内容区与提示藏起。
+        binding.leakEgressStatus.text = getString(R.string.egress_check_testing)
+        binding.leakEgressStatus.setTextColor(
+            ContextCompat.getColor(requireContext(), android.R.color.darker_gray)
+        )
+        binding.leakEgressBody.isVisible = false
+        binding.leakEgressDetail.isVisible = false
+        binding.leakEgressHint.isVisible = false
+        egressReady = false
         // A12：MainActivity 引用在主线程取好再进后台协程，
         // 后台里调 requireActivity 可能在 detach 时抛错。
         val activity = requireActivity() as MainActivity
@@ -139,9 +150,10 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                     binding.leakSummary.text = getString(R.string.leak_check_failed)
                     return@onMainDispatcher
                 }
-                for ((row, item) in rows(binding).zip(items)) {
+                for ((row, item) in rows(binding).zip(items.take(3))) {
                     renderRow(row, item)
                 }
+                renderEgressCard(binding, items[3])
                 val pass = items.count { it.status == LeakChecks.Status.PASS }
                 val fail = items.count { it.status == LeakChecks.Status.FAIL }
                 binding.leakSummary.isVisible = true
@@ -161,19 +173,20 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         }
     }
 
-    private fun renderRow(row: Row, item: LeakChecks.Item) {
-        row.status.text = getString(
-            when (item.status) {
+    /** 状态字 + 状态色（四张卡共用）。 */
+    private fun setStatus(statusView: TextView, status: LeakChecks.Status) {
+        statusView.text = getString(
+            when (status) {
                 LeakChecks.Status.PASS -> R.string.leak_status_pass
                 LeakChecks.Status.FAIL -> R.string.leak_status_fail
                 LeakChecks.Status.WARN -> R.string.leak_status_warn
                 LeakChecks.Status.UNKNOWN -> R.string.leak_status_unknown
             }
         )
-        row.status.setTextColor(
+        statusView.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                when (item.status) {
+                when (status) {
                     LeakChecks.Status.PASS -> R.color.color_rift_success
                     LeakChecks.Status.FAIL -> R.color.color_rift_danger
                     LeakChecks.Status.WARN -> R.color.color_rift_accent
@@ -181,54 +194,55 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                 }
             )
         )
+    }
+
+    private fun renderRow(row: Row, item: LeakChecks.Item) {
+        setStatus(row.status, item.status)
         row.detail.text = item.detail
         row.detail.isVisible = true
         row.hint.isVisible = !item.hint.isNullOrBlank()
         row.hint.text = item.hint
-        // 出口 IP 行：IP 下划线可点，点按测速（网络页出口自检卡原样搬过来，-158）。
-        // 测速行是详情末尾一行：初始“点 IP 测速”，点后变“测速中…”再变结果。
-        if (item.ip != null) {
-            egressDetailBase = item.detail
-            egressIp = item.ip
-            egressSpeedLine = getString(R.string.egress_speed_tap_hint)
-            renderEgressDetail(row)
-        }
     }
 
-    /** 出口详情 + 测速行：IP 上挂可点 span（只下划线，不改字色，跟详情同色）。 */
-    private fun renderEgressDetail(row: Row) {
-        val base = egressDetailBase ?: return
-        val ip = egressIp ?: return
-        val text = buildString {
-            append(base)
-            egressSpeedLine?.let { append("\n"); append(it) }
+    /** 出口 IP 卡：结构化展示（旧出口自检卡摆法）——国旗 + 大 IP 做主角，
+     * 下面再排地区、运营商、模式、来源耗时、点 IP 测速。查不到结构化数据
+     *（查询失败）时详情原文兜底显示。 */
+    private fun renderEgressCard(binding: LayoutLeakCheckBinding, item: LeakChecks.Item) {
+        setStatus(binding.leakEgressStatus, item.status)
+        binding.leakEgressHint.isVisible = !item.hint.isNullOrBlank()
+        binding.leakEgressHint.text = item.hint
+        val info = item.egress
+        if (info == null || item.ip == null) {
+            binding.leakEgressBody.isVisible = false
+            binding.leakEgressDetail.isVisible = true
+            binding.leakEgressDetail.text = item.detail
+            egressReady = false
+            return
         }
-        val spanned = SpannableStringBuilder(text)
-        val start = text.indexOf(ip)
-        if (start >= 0) {
-            spanned.setSpan(
-                IpClickSpan { onEgressIpClicked() },
-                start, start + ip.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
-        }
-        row.detail.text = spanned
-        row.detail.movementMethod = LinkMovementMethod.getInstance()
+        binding.leakEgressDetail.isVisible = false
+        binding.leakEgressBody.isVisible = true
+        binding.leakEgressFlag.text = EgressIp.flagEmoji(info.countryCode)
+        binding.leakEgressIp.text = item.ip
+        binding.leakEgressIpVersion.text = info.ipVersion
+        binding.leakEgressPlace.text =
+            info.place.ifBlank { getString(R.string.egress_check_unknown) }
+        binding.leakEgressIsp.text =
+            info.isp.ifBlank { getString(R.string.egress_check_unknown) }
+        binding.leakEgressMode.text = info.modeLine
+        binding.leakEgressSource.isVisible = info.sourceLine != null
+        binding.leakEgressSource.text = info.sourceLine
+        egressSpeedLine = getString(R.string.egress_speed_tap_hint)
+        binding.leakEgressSpeed.isVisible = true
+        binding.leakEgressSpeed.text = egressSpeedLine
+        egressReady = true
     }
 
-    /** 点 IP 用的 span：默认 ClickableSpan 会把字改成链接色，这里只加下划线。 */
-    private class IpClickSpan(private val onClick: () -> Unit) : ClickableSpan() {
-        override fun onClick(widget: View) = onClick()
-        override fun updateDrawState(ds: TextPaint) {
-            ds.isUnderlineText = true
-        }
-    }
-
+    /** 点 IP 测速（网络页出口自检卡原样搬过来，-158）：测速结果复用测速行。 */
     private fun onEgressIpClicked() {
-        val row = egressRow ?: return
-        if (speedTesting || egressDetailBase == null) return
+        if (speedTesting || !egressReady) return
         speedTesting = true
         egressSpeedLine = getString(R.string.egress_speed_testing)
-        renderEgressDetail(row)
+        egressSpeedView?.text = egressSpeedLine
         runOnLifecycleDispatcher {
             val result = try {
                 checkSpeed()
@@ -239,7 +253,7 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                 if (!isAdded) return@onMainDispatcher
                 speedTesting = false
                 egressSpeedLine = result
-                renderEgressDetail(row)
+                egressSpeedView?.text = egressSpeedLine
             }
         }
     }

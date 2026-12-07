@@ -416,6 +416,7 @@
     <string name="egress_check_via_node">模式：经当前节点（%1$s）</string>
     <string name="egress_check_via_node_plain">模式：经当前节点</string>
     <string name="egress_check_source_elapsed">数据来源：%1$s · 请求耗时：%2$d ms</string>
+    <string name="egress_check_direct">模式：直连（VPN 未开启）</string>
     <string name="dns_leak_test">DNS 泄露检测</string>
     <string name="dns_leak_resolved">解析结果：%1$s → %2$s（%3$s）</string>
     <string name="dns_leak_fake_ip_on">Fake-IP 已生效</string>

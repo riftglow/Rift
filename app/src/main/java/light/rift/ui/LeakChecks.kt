@@ -37,8 +37,27 @@ object LeakChecks {
     enum class Status { PASS, FAIL, WARN, UNKNOWN }
 
     /** 一项检测结果：状态 + 详情 + 修复提示；hint 只在未通过/需注意时给，点名要改的设置。
-     * detail 首行是 verdict，后面是证据行；ip 只给出口 IP 项（点 IP 测速用）。 */
-    data class Item(val status: Status, val detail: String, val hint: String?, val ip: String? = null)
+     * detail 首行是 verdict，后面是证据行；ip 只给出口 IP 项（点 IP 测速用）。
+     * egress 是出口 IP 项的结构化字段（统一页 hero 行用：国旗 + 大 IP + 地区/
+     * 运营商/模式/来源耗时各一行）；其余项为 null。 */
+    data class Item(
+        val status: Status,
+        val detail: String,
+        val hint: String?,
+        val ip: String? = null,
+        val egress: EgressInfo? = null,
+    )
+
+    /** 出口 IP 项的结构化字段。modeLine 在未连时是“直连（VPN 未开启）”
+     *（旧出口自检卡同一做法）；sourceLine 无来源/耗时时为 null。 */
+    data class EgressInfo(
+        val countryCode: String,
+        val ipVersion: String,
+        val place: String,
+        val isp: String,
+        val modeLine: String,
+        val sourceLine: String?,
+    )
 
     private const val DNS_HOST = "www.google.com"
 
@@ -428,6 +447,25 @@ object LeakChecks {
             j.optString("city")
         ).filter { it.isNotBlank() }.joinToString(" · ")
         val isp = j.optString("isp")
+        // 模式行与来源行先算出来：detail 照旧拼，卡里各行也用同一份值，
+        // 两边文案不可能对不上。模式行未连时是“直连（VPN 未开启）”
+        // ——旧出口自检卡同一做法；连着时经当前节点名。
+        val name = if (connected) {
+            try {
+                RiftDatabase.proxyDao.getById(DataStore.currentProfile)?.displayName()
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        val modeLine = when {
+            !connected -> app.getString(R.string.egress_check_direct)
+            !name.isNullOrBlank() -> app.getString(R.string.egress_check_via_node, name)
+            else -> app.getString(R.string.egress_check_via_node_plain)
+        }
+        val source = j.optString("source")
+        val sourceLine = if (source.isNotBlank() && elapsedMs != null) {
+            app.getString(R.string.egress_check_source_elapsed, source, elapsedMs)
+        } else null
         val detail = buildString {
             append(
                 if (connected) app.getString(R.string.leak_egress_ip, ip, version)
@@ -436,29 +474,27 @@ object LeakChecks {
             if (place.isNotBlank()) append(" · $place")
             if (isp.isNotBlank()) append(" · $isp")
             if (connected) {
-                // 模式：经当前节点名（查不到名时只写“经当前节点”）。
-                val name = try {
-                    RiftDatabase.proxyDao.getById(DataStore.currentProfile)?.displayName()
-                } catch (_: Exception) {
-                    null
-                }
                 append("\n")
-                append(
-                    if (!name.isNullOrBlank()) app.getString(R.string.egress_check_via_node, name)
-                    else app.getString(R.string.egress_check_via_node_plain)
-                )
+                append(modeLine)
             }
-            val source = j.optString("source")
-            if (source.isNotBlank() && elapsedMs != null) {
+            if (sourceLine != null) {
                 append("\n")
-                append(app.getString(R.string.egress_check_source_elapsed, source, elapsedMs))
+                append(sourceLine)
             }
         }
+        val egress = EgressInfo(
+            countryCode = j.optString("countryCode"),
+            ipVersion = version,
+            place = place,
+            isp = isp,
+            modeLine = modeLine,
+            sourceLine = sourceLine,
+        )
         return if (connected) {
-            Item(Status.PASS, detail, null, ip)
+            Item(Status.PASS, detail, null, ip, egress)
         } else {
             Item(
-                Status.WARN, detail, app.getString(R.string.leak_hint_connect), ip
+                Status.WARN, detail, app.getString(R.string.leak_hint_connect), ip, egress
             )
         }
     }

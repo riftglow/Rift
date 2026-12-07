@@ -462,6 +462,7 @@
     <string name="egress_check_via_node">Mode: via current node (%1$s)</string>
     <string name="egress_check_via_node_plain">Mode: via current node</string>
     <string name="egress_check_source_elapsed">Source: %1$s · Request time: %2$d ms</string>
+    <string name="egress_check_direct">Mode: direct (VPN off)</string>
     <string name="dns_leak_test">DNS leak test</string>
     <string name="dns_leak_resolved">Resolved: %1$s → %2$s (%3$s)</string>
     <string name="dns_leak_fake_ip_on">Fake-IP active</string>

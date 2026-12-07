@@ -27,10 +27,10 @@ An Android proxy client based on sing-box, forked from NekoBoxForAndroid.
 
 | 首页 | 服务地图 |
 | --- | --- |
-| ![首页](docs/screenshots/home.png) | ![服务地图](docs/screenshots/service-map.png) |
+| ![首页](docs/screenshots/home.png?v=2) | ![服务地图](docs/screenshots/service-map.png?v=2) |
 | 实时连接 | 抽屉 |
 | --- | --- |
-| ![实时连接](docs/screenshots/live-connections.png) | ![抽屉](docs/screenshots/drawer.png) |
+| ![实时连接](docs/screenshots/live-connections.png?v=2) | ![抽屉](docs/screenshots/drawer.png?v=2) |
 
 ---
 

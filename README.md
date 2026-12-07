@@ -6,8 +6,6 @@
 
 **一款按自己心意打造的代理软件！**
 
-Rift 是从 NekoBoxForAndroid 分叉出来的，留了它干净的底子！
-
 Rift 是一款基于 sing-box 内核的 Android 代理客户端，从 NekoBoxForAndroid 分叉而来。
 
 An Android proxy client based on sing-box, forked from NekoBoxForAndroid.

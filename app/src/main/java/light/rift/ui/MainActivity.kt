@@ -103,6 +103,13 @@ class MainActivity : ThemedActivity(),
     // onDrawerSlide 每帧都来，只在半径变了才重建 RenderEffect。
     private var drawerBlurRadius = -1
 
+    // 当前页（2026-12-08 偶发迷你开关）：displayFragment 同步记下的当前
+    // ToolbarFragment。切页事务是异步的（commitAllowingStateLoss），事务
+    // 真正执行前 FragmentManager 还指着旧页，一个状态变化/延时回调拿旧页
+    // 当 current 就会把底栏/FAB 重新顶出来；显隐判断一律以这个同步字段
+    // 为准，不读 FragmentManager。onCreate 重建恢复时也同步记一次。
+    private var currentToolbarFragment: ToolbarFragment? = null
+
     // 低内存设备（玻璃与景深共用；设备属性，不会变，懒加载一次）。
     private val isLowRamDevice: Boolean by lazy {
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice
@@ -158,6 +165,9 @@ class MainActivity : ThemedActivity(),
             // onCreate 里高度还是 0，藏了等于没藏。
             val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
             if (current is ToolbarFragment) {
+                // 同步记下恢复的当前页（与 displayFragment 同理），否则重建后
+                // 第一次状态变化前 currentToolbarFragment 还是 null。
+                currentToolbarFragment = current
                 binding.stats.post { applyStatsBarVisibility(current) }
                 // Activity 重建时 FragmentManager 恢复当前页，抽屉选中态也要跟着恢复，
                 // 否则还停在默认的配置行。非抽屉页（如设置页打开的日志）不映射，保持默认选中。
@@ -484,6 +494,7 @@ class MainActivity : ThemedActivity(),
     private fun applyStatsBarVisibility(fragment: ToolbarFragment) {
         if (fragment is ConfigurationFragment) {
             binding.stats.allowShow = true
+            binding.fab.allowShow = true
             // S-U5: allowShow alone does not bring a hidden bar
             // back — without performShow() it stays hidden until
             // the next scroll.
@@ -492,6 +503,7 @@ class MainActivity : ThemedActivity(),
             binding.statsBlur.isVisible = isGlassBottomBarEnabled()
         } else if (!DataStore.showBottomBar) {
             binding.stats.allowShow = false
+            binding.fab.allowShow = false
             binding.stats.performHide()
             binding.fab.hide()
             binding.statsBlur.isVisible = false
@@ -504,6 +516,8 @@ class MainActivity : ThemedActivity(),
             // 但 performShow 只在已连接时跑：断开时 changeState 本来就藏栏，
             // 切页不该把它重新顶出来。
             binding.stats.allowShow = true
+            // FAB 同理：showBottomBar 开着时开关留在各页，延时 show 不拦。
+            binding.fab.allowShow = true
             if (DataStore.serviceState.connected) {
                 binding.stats.performShow()
                 binding.statsBlur.isVisible = isGlassBottomBarEnabled()
@@ -530,7 +544,12 @@ class MainActivity : ThemedActivity(),
     // “未连接”上；连上时 MainActivity.changeState 的同步调用会
     // 按迷你栏规则重套一次，门不会挡住重连后的正常显示。
     fun setHomeStatsBarVisible(show: Boolean) {
-        if (show && DataStore.serviceState.connected) {
+        // 2026-12-08 偶发迷你开关：只在节点页才显。切页事务异步、旧节点页
+        // 的 post 回调（syncScrollState）与状态变化都可能拿着旧页调到这里；
+        // 以 displayFragment 同步记下的当前页为准，不在节点页时一律走藏栏，
+        // 不让迟到的 show 把底栏顶回非节点页。节点页行为不变。
+        val onHomePage = currentToolbarFragment is ConfigurationFragment
+        if (show && onHomePage && DataStore.serviceState.connected) {
             binding.stats.allowShow = true
             binding.stats.performShow()
             binding.statsBlur.isVisible = isGlassBottomBarEnabled()
@@ -632,6 +651,9 @@ class MainActivity : ThemedActivity(),
 
     @SuppressLint("CommitTransaction")
     fun displayFragment(fragment: ToolbarFragment) {
+        // 先同步记下当前页，再调显隐：事务是异步的，记晚了状态变化那一刻
+        // 还会读到旧页。
+        currentToolbarFragment = fragment
         applyStatsBarVisibility(fragment)
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
@@ -680,6 +702,15 @@ class MainActivity : ThemedActivity(),
         // 完就连上了）的 show。
         currentConfigurationFragment()?.let {
             setHomeStatsBarVisible(it.shouldShowStatsBar())
+        }
+        // 竞态兜底（2026-12-08 偶发迷你开关）：状态变化时按当前页重算显隐。
+        // 上面那行读 FragmentManager，切页事务异步时可能还指着旧节点页；
+        // 这里用 displayFragment 同步记下的当前页再套一次，非节点页 +
+        // showBottomBar 关时一定藏回去。只重算非节点页，节点页的迷你栏
+        // 仍由 setHomeStatsBarVisible 的规则管，不碰。
+        val currentPage = currentToolbarFragment
+        if (currentPage != null && currentPage !is ConfigurationFragment) {
+            applyStatsBarVisibility(currentPage)
         }
         if (state == BaseService.State.Connected) {
             // -131 D2：重连后第一次速度回调就重算 failover 成员名（tag

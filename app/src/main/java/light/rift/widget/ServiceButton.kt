@@ -65,7 +65,10 @@ class ServiceButton @JvmOverloads constructor(
             delayedAnimation = (context as LifecycleOwner).lifecycleScope.launchWhenStarted {
                 delay(context.resources.getInteger(android.R.integer.config_mediumAnimTime) + 1000L)
                 isIndeterminate = true
-                show()
+                // 2026-12-08：只在允许显示时才 show。连接中切页/在非节点页
+                // 重连时，这一下会落在切页之后，无条件 show 就把开关顶回
+                // 非节点页（偶发）。allowShow 由 MainActivity 在切页时同步设。
+                if (allowShow) show()
             }
         }
     }
@@ -80,6 +83,14 @@ class ServiceButton @JvmOverloads constructor(
 
     private var checked = false
     private var delayedAnimation: Job? = null
+
+    // 2026-12-08 偶发迷你开关：开关是否允许显示，由 MainActivity
+    // .applyStatsBarVisibility 跟底栏的 allowShow 一起设（节点页 true，
+    // 非节点页 + showBottomBar 关时 false）。延时 show 在执行那一刻才
+    // 读它——连接中切到非节点页、或在非节点页重连，1.4s 后那一下不再
+    // 把开关顶出来。
+    var allowShow = true
+
     private lateinit var progress: BaseProgressIndicator<*>
     fun initProgress(progress: BaseProgressIndicator<*>) {
         this.progress = progress

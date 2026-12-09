@@ -1819,7 +1819,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                         groupList = newGroupList
                         notifyDataSetChanged()
                         if (set) groupPager.setCurrentItem(selectedGroupIndex, false)
-                        val hideTab = groupList.size < 2
+                        // 只有一个分组时页签栏也显示（2026-12-09，169）：全新安装后
+                        // 只剩未分组一个组，旧逻辑 groupList.size < 2 会把整栏藏掉，
+                        // 用户觉得“主页没有显示分组了”。页签栏只要有分组就露出来，
+                        // 至少未分组一个页签也看得到；不要为凑两个分组造假分组。
+                        // 列表真空时（仅剩空的未分组被上面去掉）仍藏栏，没有页签可显示。
+                        val hideTab = groupList.isEmpty()
                         tabLayout.isGone = hideTab
                         toolbar.elevation = if (hideTab) 0F else dp2px(4).toFloat()
                         if (!select) {

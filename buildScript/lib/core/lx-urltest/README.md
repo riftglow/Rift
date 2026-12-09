@@ -39,7 +39,21 @@
 `ProcessPath`，上游 alpha.15 已改名 `PackageNames` /
 `ProcessPaths`（[]string）。已按 alpha.15 字段名改写（`PackageNames[0]`
 优先，`ProcessPaths[0]` 其次），语义不变。只影响 D1 balancer 的
-sticky-hash，D2 failover 不走这条路。
+sticky-hash，D2 failover 不走这条路。alpha.17 仍是这两个字段名，
+无需再改。
+
+## alpha.17 重合（2026-12-09）
+
+`lx-urltest-urltest.patch` 按 alpha.17 重新生成：上游 alpha.17 自己
+把 `protocol/group/urltest.go` 里的 `"slices"` import 删了、把
+` slices.Contains` 查重改成了 map 写法——与旧补丁里那两处改动完全
+相同，所以新补丁不再含这两段，只剩 23 段 lx hook；打完与 alpha.15
+打补丁后的文件逐字节相同。其余三个 lx 补丁与 REALITY 补丁在 alpha.17
+上原样打得上；`option/group.go`、`constant/proxy.go`、`adapter/inbound.go`
+（lx 补丁所改的字段之外）、`common/urltest`、`adapter/outbound.go`、
+`adapter/v2ray.go`、`log`、`schema` 上游均未动，graft 文件无需改动。
+XHTTP graft 用的 `tls.NewClient` / `tls.ClientHandshake` 签名未变、
+adapter 接口未变，也无需改动。
 
 ## 落地形态
 

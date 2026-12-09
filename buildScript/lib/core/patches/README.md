@@ -3,11 +3,11 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（目前共一个 .patch 文件）。
+一起构成 Rift 的核心改动（共五个 .patch 文件：一个 REALITY + 四个 lx-urltest）。
 
 ## reality-client-version-183.patch
 
-- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-alpha.15），仅一行：
+- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-alpha.17），仅一行：
   `hello.SessionId[2] = 2` → `= 3`，即 REALITY 客户端版本号 1.8.2 → 1.8.3。
 - 原因：sing-box 的 REALITY 客户端握手里写死的版本号是 1.8.2（实现
   REALITY 时抄自当时 Xray 的版本，之后从未跟进）；设了 minclientver

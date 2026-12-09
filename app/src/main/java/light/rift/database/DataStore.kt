@@ -56,7 +56,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
             selectedGroup = groupId
             return groupId
         }
-        val groupId = RiftDatabase.groupDao.createGroup(ProxyGroup(ungrouped = true))
+        val groupId = GroupManager.ensureUngroupedGroup().id
         selectedGroup = groupId
         return groupId
     }
@@ -70,9 +70,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         if (group != null) return group
         val groups = RiftDatabase.groupDao.allGroups()
         if (groups.isEmpty()) {
-            group = ProxyGroup(ungrouped = true).apply {
-                id = RiftDatabase.groupDao.createGroup(this)
-            }
+            group = GroupManager.ensureUngroupedGroup()
         } else {
             group = groups[0]
         }

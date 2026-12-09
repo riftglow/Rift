@@ -198,6 +198,14 @@ abstract class RiftDatabase : RoomDatabase() {
                 .setQueryExecutor { GlobalScope.launch { it.run() } }
                 .build()
             cleanupRemovedProtocols(db)
+            // 自愈重复的未分组种子组（2026-12-09，168）：空库并发建组与
+            // 合并恢复都可能留下多个种子组，分组页会显示两张“未分组”。
+            // 幂等、同步跑在 UI 读库之前；失败只记日志，不挡开库。
+            try {
+                GroupManager.dedupUngroupedGroups(db)
+            } catch (e: Exception) {
+                Log.w("RiftDatabase", "dedupUngroupedGroups failed", e)
+            }
             return db
         }
 

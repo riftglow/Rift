@@ -516,6 +516,11 @@ data class ProxyEntity(
         @Query("UPDATE proxy_entities SET dnsServer = :server WHERE id = :id")
         fun updateDnsServer(id: Long, server: String): Int
 
+        // 整组挪节点（2026-12-09，168：去重未分组种子组时，把多余行的节点
+        // 并进保留行）。单条 UPDATE，不用逐实体读-改-写。
+        @Query("UPDATE proxy_entities SET groupId = :toGroupId WHERE groupId = :fromGroupId")
+        fun moveGroup(fromGroupId: Long, toGroupId: Long): Int
+
         // 只写测速结果（-79 B-I5）：自动轮次写回 status/ping/error 时用
         // 这个，不用整实体 @Update——读-改-写之间别的写入者（流量回写、
         // 订阅更新、用户改配置）会被整实体写回盖掉。

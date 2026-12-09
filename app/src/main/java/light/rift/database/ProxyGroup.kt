@@ -107,6 +107,15 @@ data class ProxyGroup(
         @Query("SELECT * FROM proxy_groups ORDER BY userOrder")
         fun allGroups(): List<ProxyGroup>
 
+        // 未分组种子组单例查询（2026-12-09，168：两个未分组 bug）：
+        // 库里本应只有一个 ungrouped = 1 的行；建组与自愈都按 ungrouped 查，
+        // 不按名字或 id 猜——名字可改（167 起可改名），id 各库不同。
+        @Query("SELECT * FROM proxy_groups WHERE ungrouped = 1 ORDER BY id LIMIT 1")
+        fun getUngrouped(): ProxyGroup?
+
+        @Query("SELECT * FROM proxy_groups WHERE ungrouped = 1 ORDER BY id")
+        fun allUngrouped(): List<ProxyGroup>
+
         @Query("SELECT * FROM proxy_groups WHERE type = ${GroupType.SUBSCRIPTION}")
         suspend fun subscriptions(): List<ProxyGroup>
 

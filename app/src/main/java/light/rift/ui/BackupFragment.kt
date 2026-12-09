@@ -846,9 +846,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 // 备份里只有节点、没有分组（旧备份/只导节点的备份）：节点改到
                 // 未分组种子组，不让整个导入失败；groups 留 null，写库时不
                 // 动现有分组表。
-                val ungroupedId = RiftDatabase.groupDao.allGroups()
-                    .firstOrNull { it.ungrouped }?.id
-                    ?: RiftDatabase.groupDao.createGroup(ProxyGroup(ungrouped = true))
+                val ungroupedId = GroupManager.ensureUngroupedGroup().id
                 for (p in list) p.groupId = ungroupedId
                 groups = null
             }
@@ -983,8 +981,34 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         if (profiles != null || groups != null) {
             RiftDatabase.instance.runInTransaction {
                 if (merge) {
+                    // 合并恢复：备份里的种子组 id 与现库不同时，insertIgnore
+                    // 只按主键去重，会多插一行种子组（分组页出现两个“未分组”，
+                    // 168）。先把指向备份种子组的节点与规则出站重映射到现库
+                    // 种子组，再跳过备份种子组那一行不插；S-B7 与规则校验已
+                    // 在前面用原 id 跑过，重映射后的目标 id 也在有效集里，
+                    // 不影响校验。
+                    val liveUngrouped = RiftDatabase.groupDao.getUngrouped()
+                    val incomingSeed = groups?.firstOrNull { it.ungrouped }
+                    val dropIncomingSeed = liveUngrouped != null &&
+                        incomingSeed != null && incomingSeed.id != liveUngrouped.id
+                    if (dropIncomingSeed) {
+                        val fromId = incomingSeed!!.id
+                        val toId = liveUngrouped!!.id
+                        profiles?.forEach { if (it.groupId == fromId) it.groupId = toId }
+                        rules?.forEach {
+                            if (it.outbound <= GROUP_OUTBOUND_BASE) {
+                                val gid = GROUP_OUTBOUND_BASE - it.outbound
+                                if (gid == fromId) it.outbound = GROUP_OUTBOUND_BASE - toId
+                            }
+                        }
+                    }
                     profiles?.let { RiftDatabase.proxyDao.insertIgnore(it) }
-                    groups?.let { RiftDatabase.groupDao.insertIgnore(it) }
+                    groups?.let { incoming ->
+                        val toInsert = if (dropIncomingSeed) {
+                            incoming.filter { it.id != incomingSeed!!.id }
+                        } else incoming
+                        RiftDatabase.groupDao.insertIgnore(toInsert)
+                    }
                 } else {
                     // 覆盖模式：只重置实际导入的表。groups 缺失时不重置分组表，
                     // 否则会把现有分组全清掉、只剩被改到未分组的节点。
@@ -1000,6 +1024,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             }
             importPartiallyApplied = true
         }
+        // 旧备份里若已带两个种子组（恢复前就重复了），上面原样写进去；
+        // 开库自愈只在启动时跑，这里恢复完立即并一次，免得等到下次启动。
+        if (groups != null) GroupManager.dedupUngroupedGroups(RiftDatabase.instance)
         if (rules != null) {
             RiftDatabase.instance.runInTransaction {
                 if (merge) {

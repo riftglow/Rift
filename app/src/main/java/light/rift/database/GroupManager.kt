@@ -1,6 +1,7 @@
 package light.rift.database
 
 import light.rift.GroupType
+import light.rift.Key
 import light.rift.bg.SubscriptionUpdater
 import light.rift.ktx.Logs
 import light.rift.ktx.applyDefaultValues
@@ -106,6 +107,66 @@ object GroupManager {
         }
         AutoBackup.schedule()
         return group
+    }
+
+    // 未分组种子组单例锁（2026-12-09，168：两个未分组 bug）。
+    // 建种子组是先查后插，DataStore、首页重载、备份恢复三路调用方在空库上
+    // 并发时都会看到空表、各插一行。进程内用同一把锁串行化查+插；
+    // 跨进程的残留竞态由开库自愈 dedupUngroupedGroups 兜底。
+    private val ungroupedLock = Any()
+
+    /** 取已有的未分组种子组，没有就建一个。建之前先按 ungrouped 查库，杜绝重复种子组。 */
+    fun ensureUngroupedGroup(): ProxyGroup {
+        synchronized(ungroupedLock) {
+            RiftDatabase.groupDao.getUngrouped()?.let { return it }
+            val group = ProxyGroup(ungrouped = true)
+            group.id = RiftDatabase.groupDao.createGroup(group)
+            return group
+        }
+    }
+
+    /**
+     * 自愈：库里若有多个未分组种子组，只留 id 最小的一个，多余行的节点并
+     * 过去再删行。触发路径有二：①空库上多路并发建组（先查后插的 TOCTOU，
+     * 如重装后首次启动）；②合并恢复时 insertIgnore 只按主键去重，备份里
+     * 的种子组 id 与现库不同就多插一行。幂等：只有一个种子组时直接返回。
+     * 拿 db 当参数，不走 RiftDatabase.instance——开库时 instance 还在
+     * 初始化，碰它会死锁（与 cleanupRemovedProtocols 同理）。
+     * 内部 try/catch：自愈失败只记日志，不挡开库与恢复。
+     */
+    fun dedupUngroupedGroups(db: RiftDatabase) {
+        try {
+            val groupDao = db.groupDao()
+            val proxyDao = db.proxyDao()
+            val ungrouped = groupDao.allUngrouped()
+            if (ungrouped.size <= 1) return
+            val keep = ungrouped[0]
+            val extras = ungrouped.drop(1)
+            // 保留行名字为空、某多余行有名字时，把名字留给保留行
+            //（167 起未分组可改名，用户可能改过其中一行的名字）。
+            val namedExtra = extras.firstOrNull { !it.name.isNullOrBlank() }
+            db.runInTransaction {
+                if (keep.name.isNullOrBlank() && namedExtra != null) {
+                    keep.name = namedExtra.name
+                    groupDao.updateGroup(keep)
+                }
+                for (extra in extras) {
+                    proxyDao.moveGroup(extra.id, keep.id)
+                    groupDao.deleteById(extra.id)
+                }
+            }
+            // 动态 key 与当前选中组不在同一库里，事务外处理；读选中组用
+            // getLong 裸读，不走 selectedGroup 的委托默认值——默认值会调
+            // currentGroupId()，开库时碰 RiftDatabase.instance 会死锁。
+            val selected = DataStore.configurationStore.getLong(Key.PROFILE_GROUP, -1)
+            for (extra in extras) {
+                if (selected == extra.id) DataStore.selectedGroup = keep.id
+                DataStore.removeGroupKeys(extra.id)
+            }
+            Logs.i("Deduped ${extras.size} duplicate ungrouped group(s), kept ${keep.id}")
+        } catch (e: Exception) {
+            Logs.w("dedupUngroupedGroups failed", e)
+        }
     }
 
     suspend fun updateGroup(group: ProxyGroup) {

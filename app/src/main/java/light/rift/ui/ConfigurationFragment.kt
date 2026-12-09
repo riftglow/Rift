@@ -1792,7 +1792,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             runOnDefaultDispatcher {
                 var newGroupList = ArrayList(RiftDatabase.groupDao.allGroups())
                 if (newGroupList.isEmpty()) {
-                    RiftDatabase.groupDao.createGroup(ProxyGroup(ungrouped = true))
+                    GroupManager.ensureUngroupedGroup()
                     newGroupList = ArrayList(RiftDatabase.groupDao.allGroups())
                 }
                 newGroupList.find { it.ungrouped }?.let {

@@ -821,18 +821,6 @@
     <string name="nat_token_unknown">未知</string>
 
     <!-- -116 C1：按应用智能选择（推荐版）。 -->
-    <string name="app_recommend_better">当前：%1$s %2$dms · 推荐：%3$s %4$dms</string>
-    <string name="app_recommend_already_best">当前已是延迟最低 %2$dms</string>
-    <string name="app_recommend_current_unavailable">当前节点不可用 · 推荐：%3$s %4$dms</string>
-    <string name="app_recommend_no_speed_data">还没测速，测一次再推荐</string>
-    <string name="app_recommend_all_unavailable">节点都不可用，先测速</string>
-    <string name="app_recommend_direct_bypass">直连中 · 推荐节点%3$s（走代理时生效）</string>
-    <string name="app_recommend_direct_proxy">直连中 · 推荐节点%3$s（勾选进代理后生效）</string>
-    <string name="app_recommend_no_nodes">当前分组没有节点</string>
-    <string name="app_recommend_direct_rule">直连中 · 推荐节点%3$s（规则指定直连）</string>
-    <string name="app_recommend_direct_global">直连中 · 推荐节点%3$s（全局直连时不生效）</string>
-    <string name="app_recommend_blocked">已拦截 · 推荐节点%3$s %4$dms（取消拦截规则后生效）</string>
-    <string name="app_recommend_unknown_current">推荐：%3$s %4$dms</string>
 
     <!-- -116 A4：订阅更新后流水线。 -->
     <string name="subscription_pipeline_auto_test">更新后自动测速</string>

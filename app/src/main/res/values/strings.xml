@@ -861,18 +861,6 @@
     <string name="nat_token_unknown">Unknown</string>
 
     <!-- -116 C1: per-app smart selection (recommendation). -->
-    <string name="app_recommend_better">Current: %1$s %2$dms · Recommended: %3$s %4$dms</string>
-    <string name="app_recommend_already_best">Already the lowest latency: %2$dms</string>
-    <string name="app_recommend_current_unavailable">Current node unavailable · Recommended: %3$s %4$dms</string>
-    <string name="app_recommend_no_speed_data">No speed test yet — test once for a recommendation</string>
-    <string name="app_recommend_all_unavailable">All nodes unavailable — test first</string>
-    <string name="app_recommend_direct_bypass">Direct · Recommended node %3$s (applies when routed via proxy)</string>
-    <string name="app_recommend_direct_proxy">Direct · Recommended node %3$s (applies after ticking it into the proxy list)</string>
-    <string name="app_recommend_no_nodes">No nodes in the current group</string>
-    <string name="app_recommend_direct_rule">Direct · Recommended node %3$s (a rule forces direct)</string>
-    <string name="app_recommend_direct_global">Direct · Recommended node %3$s (inactive in global direct mode)</string>
-    <string name="app_recommend_blocked">Blocked · Recommended node %3$s %4$dms (applies after removing the block rule)</string>
-    <string name="app_recommend_unknown_current">Recommended: %3$s %4$dms</string>
 
     <!-- -116 A4: subscription post-update pipeline. -->
     <string name="subscription_pipeline_auto_test">Auto test after update</string>

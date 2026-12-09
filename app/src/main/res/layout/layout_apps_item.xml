@@ -55,19 +55,6 @@
                 android:textSize="12sp"
                 tools:text="com.package.name (10000)" />
 
-            <!-- C1（-116）：按应用智能选择推荐行，bind() 里只读内存 Map；
-                 快照没算好或仅代理模式下隐藏（View.GONE）。 -->
-            <TextView
-                android:id="@+id/recommend"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="?android:attr/textColorTertiary"
-                android:textSize="12sp"
-                android:visibility="gone"
-                tools:text="当前：主节点 210ms · 推荐：台湾-03 84ms" />
-
         </LinearLayout>
 
         <androidx.appcompat.widget.SwitchCompat

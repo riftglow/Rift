@@ -18,7 +18,10 @@ com.dena.pokota
 com.driverbrowser
 com.felixfilip.scpae
 com.google.android.apps.paidtasks
+com.google.android.gms
 com.google.android.gms.setup
+com.google.android.gsf
+com.google.android.gsf.login
 com.javdb.javrocket
 com.linekong.mars24
 com.mb.android.tg
@@ -335,6 +338,7 @@ com.pionex.client
 com.tradingview.tradingviewapp
 com.uphold.wallet
 com.wallet.crypto.trustapp
+com.ypt.pay
 im.token.app
 io.changenow.changenow
 io.metamask
@@ -603,6 +607,7 @@ com.rhmsoft.edit
 com.server.auditor.ssh.client
 com.shanga.walli
 com.snaptube.premium
+com.socialnmobile.dictapps.notepad.color.note
 com.sonelli.juicessh
 com.stackexchange.stackoverflow
 com.termux

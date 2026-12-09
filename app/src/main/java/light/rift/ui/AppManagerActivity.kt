@@ -49,13 +49,8 @@ import light.rift.widget.ListListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import light.rift.Key
 import light.rift.core.utils.NGUtil
-import light.rift.database.ProxyEntity
-import light.rift.database.RiftDatabase
-import light.rift.fmt.outboundGroupId
 import kotlin.coroutines.coroutineContext
 import java.io.File
 
@@ -65,9 +60,6 @@ class AppManagerActivity : ThemedActivity() {
         private var instance: AppManagerActivity? = null
         /** Payload marking a row whose checkbox state changed. */
         private const val PAYLOAD_SELECTION = "switch"
-
-        /** Payload marking a row whose recommendation line changed. */
-        private const val PAYLOAD_RECOMMEND = "recommend"
 
         private val installedAppMap
             get() = PackageCache.installedPackages.toMutableMap().apply {
@@ -101,34 +93,16 @@ class AppManagerActivity : ThemedActivity() {
             binding.title.text = app.name
             binding.desc.text = "${app.packageName} (${app.uid})"
             binding.itemcheck.isChecked = isProxiedApp(app)
-            bindRecommend(app)
-        }
-
-        // C1（-116）：推荐行只读内存 Map，不查库；快照没算好或仅代理模式下隐藏。
-        private fun bindRecommend(app: ProxiedApp) {
-            val text = recommendTexts[app.packageName]
-            if (recommendVisible && text != null) {
-                binding.recommend.visibility = View.VISIBLE
-                binding.recommend.text = text
-            } else {
-                binding.recommend.visibility = View.GONE
-                binding.recommend.text = ""
-            }
         }
 
         fun handlePayload(payloads: List<String>) {
             if (payloads.contains(PAYLOAD_SELECTION)) binding.itemcheck.isChecked = isProxiedApp(item)
-            if (payloads.contains(PAYLOAD_RECOMMEND)) bindRecommend(item)
         }
 
         override fun onClick(v: View?) {
             toggleProxied(item)
             refreshIndividual()
-            // 勾选翻了，TUN 层进出变了，该行推荐文案要跟着变（纯内存重算，不查库）。
-            refreshRecommendTexts(notify = false)
-
             appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
-            appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_RECOMMEND)
         }
     }
 
@@ -198,15 +172,6 @@ class AppManagerActivity : ThemedActivity() {
     private val appsAdapter = AppsAdapter()
     private var sysApps = true
 
-    // C1（-116）：推荐快照与每应用推荐文案（包名 -> 行文本），后台一次算好，
-    // bind() 只读这份内存，绝不查库。快照本身只含 DB 只读结果；bypass /
-    // routeMode / 各应用是否进隧道是易变输入，重算文案时现读。
-    private var recommendSnapshot: AppRecommend.Snapshot? = null
-    private var recommendTexts = emptyMap<String, String>()
-    private var recommendVisible = false
-    private var recommendJob: Job? = null
-    private var appsLoaded = false
-
     /** Selected apps first, then by name. */
     private fun sortApps(list: List<ProxiedApp>): List<ProxiedApp> =
         list.sortedWith(compareBy({ !isProxiedApp(it) }, { it.name.toString() }))
@@ -237,153 +202,6 @@ class AppManagerActivity : ThemedActivity() {
 
     private fun isProxiedApp(app: ProxiedApp) = proxiedUids[app.uid]
 
-    // C1（-116）：该应用流量是否进 TUN。注意开关态在两模式下意思相反，
-    // 必须以 DataStore.bypass 为分支条件，别写反：
-    // - 绕过模式：individual 是直连表，勾上 = 直连 = 不进隧道；
-    // - 代理模式：individual 是代理表，勾上 = 走代理 = 进隧道。
-    private fun isInTunnel(app: ProxiedApp): Boolean =
-        if (DataStore.bypass) !isProxiedApp(app) else isProxiedApp(app)
-
-    // C1（-116）：后台一次算好推荐快照（组最优节点 + 每应用当前出口的
-    // 输入：规则、分组默认节点），bind() 只读内存 Map。进页算一次
-    // （loadApps 末尾），onResume 再算一次（切主节点 / 改规则后返回
-    // 页面要更新；loadApps 只在 onCreate 跑）。
-    // 仅代理模式（serviceMode != MODE_VPN）下按应用勾选本身不生效，
-    // 推荐行直接隐藏，不查库。
-    private fun computeRecommendationsAsync() {
-        recommendJob?.cancel()
-        recommendJob = lifecycleScope.launch {
-            if (DataStore.serviceMode != Key.MODE_VPN) {
-                recommendSnapshot = null
-                recommendVisible = false
-                // 已显示的推荐行要通知隐藏（例如设置里切到仅代理后返回本页）。
-                refreshRecommendTexts()
-                return@launch
-            }
-            val snapshot = withContext(Dispatchers.IO) { loadRecommendSnapshot() }
-            if (snapshot == null) {
-                // 读库失败：藏起旧推荐行，别留着过期文案。
-                recommendSnapshot = null
-                recommendVisible = false
-                refreshRecommendTexts()
-                return@launch
-            }
-            recommendSnapshot = snapshot
-            recommendVisible = true
-            refreshRecommendTexts()
-        }
-    }
-
-    // C1（-116）：纯内存重算每应用推荐文案（快照 + 现读的 bypass /
-    // routeMode / 勾选态），不查库。勾选、模式 chip、预设套用、反选 /
-    // 清空 / 导入改了勾选态后调它，推荐行跟着变；notify 时只刷推荐行
-    // payload，不重绑图标。
-    private fun refreshRecommendTexts(notify: Boolean = true) {
-        val snapshot = recommendSnapshot
-        recommendTexts = if (snapshot == null || !recommendVisible) {
-            emptyMap()
-        } else {
-            val bypass = DataStore.bypass
-            val routeMode = DataStore.routeMode
-            apps.associate { app ->
-                app.packageName to AppRecommend.recommendationText(
-                    app.packageName, isInTunnel(app), snapshot, bypass, routeMode
-                ) { resId, args -> getString(resId, *args) }
-            }
-        }
-        if (notify && appsAdapter.itemCount > 0) {
-            appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_RECOMMEND)
-        }
-    }
-
-    // C1（-116）：后台读库，拼推荐快照。规则顺序与 ConfigBuilder
-    // orderedRules 一致（自定义在前、全家桶在后）；规则指向的节点与
-    // 分组 selector 默认节点一次批量查回。PackageCache 在 loadApps 里
-    // 已重载过，这里只 await 一下确保可用；规则按包名匹配（与
-    // ConfigBuilder 的 package_name 同一路），不需要 uid 映射。
-    // 坏实体（bean 为空导致 displayName 抛错）只跳过该节点，不丢整份快照。
-    private fun loadRecommendSnapshot(): AppRecommend.Snapshot? {
-        return try {
-            PackageCache.awaitLoadSync()
-            val group = DataStore.currentGroup()
-            val entities = RiftDatabase.proxyDao.getByGroup(group.id)
-            val nodes = entities.mapNotNull { it.toNodeInfoOrNull() }
-            val mainNode = RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
-                ?.toNodeInfoOrNull()
-            val enabledRules = RiftDatabase.rulesDao.enabledRules()
-            val orderedRules =
-                enabledRules.filter { it.family.isBlank() } +
-                    enabledRules.filter { it.family.isNotBlank() }
-            val resolvedRules = orderedRules.map { rule ->
-                AppRecommend.ResolvedRule(
-                    rule.packages,
-                    when {
-                        rule.outbound == 0L -> AppRecommend.RuleExit.ProxyMain
-                        rule.outbound == -1L -> AppRecommend.RuleExit.Direct
-                        rule.outbound == -2L -> AppRecommend.RuleExit.Blocked
-                        outboundGroupId(rule.outbound) != null ->
-                            AppRecommend.RuleExit.Group(outboundGroupId(rule.outbound)!!)
-                        else -> AppRecommend.RuleExit.Node(rule.outbound)
-                    },
-                )
-            }
-            // 分组 selector 默认：groupPrimaryProfile，否则主节点、再否则组内首成员
-            // （ConfigBuilder 建 selector 时的同一回落链；urltest 按 default 保守算）。
-            val wantedIds = mutableSetOf<Long>()
-            mainNode?.let { wantedIds += it.id }
-            resolvedRules.forEach {
-                if (it.exit is AppRecommend.RuleExit.Node) wantedIds += it.exit.nodeId
-            }
-            val groupDefaultNodeId = mutableMapOf<Long, Long>()
-            resolvedRules.mapNotNull { (it.exit as? AppRecommend.RuleExit.Group)?.groupId }
-                .distinct().forEach { groupId ->
-                    val members = RiftDatabase.proxyDao.getByGroup(groupId)
-                    val primary = DataStore.groupPrimaryProfile(groupId)
-                    val defaultId = when {
-                        primary != 0L && members.any { it.id == primary } -> primary
-                        mainNode != null && members.any { it.id == mainNode.id } -> mainNode.id
-                        members.isNotEmpty() -> members[0].id
-                        else -> null
-                    }
-                    if (defaultId != null) {
-                        groupDefaultNodeId[groupId] = defaultId
-                        wantedIds += defaultId
-                    }
-                }
-            val extraNodes = if (wantedIds.isEmpty()) emptyList()
-            else RiftDatabase.proxyDao.getEntities(wantedIds.toList())
-                .mapNotNull { it.toNodeInfoOrNull() }
-            val nodeById = (nodes + extraNodes + listOfNotNull(mainNode))
-                .associateBy { it.id }
-            AppRecommend.Snapshot(
-                groupId = group.id,
-                nodes = nodes,
-                recommended = AppRecommend.bestNode(nodes),
-                mainNode = mainNode,
-                nodeById = nodeById,
-                groupDefaultNodeId = groupDefaultNodeId,
-                rulesInOrder = resolvedRules,
-            )
-        } catch (e: Exception) {
-            Logs.e(e)
-            null
-        }
-    }
-
-    private fun ProxyEntity.toNodeInfoOrNull(): AppRecommend.NodeInfo? = try {
-        AppRecommend.NodeInfo(id, displayName(), status, ping, userOrder)
-    } catch (_: Exception) {
-        null
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // C1：切主节点 / 改规则后返回页面要更新推荐；loadApps 只在 onCreate
-        // 跑，所以这里重算一次。刚进页时 loadApps 还没跑完（appsLoaded 为
-        // false），跳过——loadApps 末尾自会算一次，避免重复查库。
-        if (appsLoaded) computeRecommendationsAsync()
-    }
-
     @UiThread
     private fun loadApps() {
         loader?.cancel()
@@ -399,8 +217,6 @@ class AppManagerActivity : ThemedActivity() {
             }
             adapter.filter.filter(binding.search.text?.toString() ?: "")
             setupPresetChips()
-            appsLoaded = true
-            computeRecommendationsAsync()
             if (apps.isEmpty()) {
                 binding.list.visibility = View.GONE
                 binding.appPlaceholder.root.crossFadeFrom(loading)
@@ -454,12 +270,10 @@ class AppManagerActivity : ThemedActivity() {
 
                 R.id.appProxyModeOn -> {
                     DataStore.bypass = false
-                    refreshRecommendTexts()
                 }
 
                 R.id.appProxyModeBypass -> {
                     DataStore.bypass = true
-                    refreshRecommendTexts()
                 }
             }
         }
@@ -520,7 +334,6 @@ class AppManagerActivity : ThemedActivity() {
                     apps = sortApps(apps)
                     onMainDispatcher {
                         applyFilter()
-                        refreshRecommendTexts()
                     }
                 }
 
@@ -534,7 +347,6 @@ class AppManagerActivity : ThemedActivity() {
                     apps = sortApps(apps)
                     onMainDispatcher {
                         applyFilter()
-                        refreshRecommendTexts()
                     }
                 }
             }
@@ -572,7 +384,6 @@ class AppManagerActivity : ThemedActivity() {
                         // package list; the field is `this.apps`.
                         this.apps = sortApps(this.apps)
                         applyFilter()
-                        refreshRecommendTexts()
                         return true
                     } catch (_: IllegalArgumentException) {
                     }
@@ -755,8 +566,6 @@ class AppManagerActivity : ThemedActivity() {
         refreshIndividual()
         apps = sortApps(apps)
         applyFilter()
-        // 勾选变了，TUN 层进出变了，推荐行跟着变（纯内存重算，不查库）。
-        refreshRecommendTexts()
         if (changed == 0) {
             Toast.makeText(this, R.string.auto_select_no_change, Toast.LENGTH_SHORT).show()
         } else {
@@ -778,7 +587,6 @@ class AppManagerActivity : ThemedActivity() {
     override fun onDestroy() {
         instance = null
         loader?.cancel()
-        recommendJob?.cancel()
         super.onDestroy()
     }
 }

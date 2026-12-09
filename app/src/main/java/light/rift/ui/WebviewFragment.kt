@@ -76,8 +76,12 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
         // 存量空口令覆盖掉，-120 的检查与抹除也恢复正常调度。
         val base = url.substringBefore("?").let { if (it.endsWith("/")) it else "$it/" }
         val rest = url.substringAfter("?", "")
+        // -121 的本意是 .../ui/?secret=xxx（见上），但这行重构时漏了 "?"，
+        // 实际拼出的是 .../ui/secret=xxx：FileServer 把 secret=xxx 当文件名
+        // 找，自然 404（-174 根因；外部浏览器直接开 /ui/ 能进，正是这个差别）。
+        // "?" 绝不能省：没有它，query 就变成路径段。
         mWebView.loadUrl(
-            if (secret.isNotBlank()) base + "secret=" + secret + if (rest.isNotEmpty()) "&$rest" else ""
+            if (secret.isNotBlank()) base + "?secret=" + secret + if (rest.isNotEmpty()) "&$rest" else ""
             else if (rest.isNotEmpty()) "$base?$rest" else base
         )
     }

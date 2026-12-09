@@ -40,6 +40,27 @@ func extractAssets() {
 	extract(yacdDstFolder)
 }
 
+// ensureYacd synchronously guarantees the bundled dashboard files exist
+// before a box starts (173). extractAssets() only runs in InitCore's
+// background goroutine (once per :bg process lifetime, async, racing box
+// Start) and checkLocalRuleSets only extracts when a rule-set is unusable,
+// so a normal connect can otherwise reach Clash API Start with a yacd dir
+// that is non-empty but has no index.html (e.g. a half-finished GitHub
+// download left behind by a killed process) — the server then 404s forever
+// because it only downloads when the dir is completely empty, and the 172
+// self-heal never gets a chance to run. Running the same extractAssetName
+// check here, on the Setup path before box.New, makes "connect → dashboard
+// opens" deterministic. Failures are logged loudly but never fail Setup:
+// the dashboard is not essential to the VPN. Main instance only; test
+// instances have no Clash API (see the platformLog gate at the call site).
+func ensureYacd() {
+	extractMu.Lock()
+	defer extractMu.Unlock()
+	if err := extractAssetName(yacdDstFolder); err != nil {
+		log.Println("Extract yacd failed:", err)
+	}
+}
+
 // writeFileAtomic writes data via a unique tmp file followed by
 // Rename (B10), so a crash mid-write cannot leave a half-written
 // version file that the next start mistakes for current.

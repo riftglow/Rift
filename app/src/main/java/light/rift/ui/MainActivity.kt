@@ -254,6 +254,11 @@ class MainActivity : ThemedActivity(),
     fun refreshNavMenu(clashApi: Boolean) {
         // 实时连接入口只在 Clash API 开时出现（行隐藏，不切页）。
         binding.navConnections.isVisible = clashApi
+        // 173：仪表板入口只在 Clash API 开且已连接时出现——它依赖正在
+        // 运行的 Clash API 服务（127.0.0.1:9090/ui），没启动或开关关时
+        // 都只是个打不开的入口（404/拒绝连接）。开关拨动时由设置页调这里
+        // 重算，连接/断开时由 changeState() 重算，不要只在启动时算一次。
+        binding.navDashboard.isVisible = clashApi && DataStore.serviceState.connected
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -690,6 +695,9 @@ class MainActivity : ThemedActivity(),
         profileName: String? = null,
     ) {
         DataStore.serviceState = state
+        // 173：仪表板入口跟连接状态实时走（见 refreshNavMenu）：连上出现，
+        // 断开藏起，不要断开后还留着能点。
+        refreshNavMenu(DataStore.enableClashAPI)
 
         binding.fab.changeState(state, DataStore.serviceState, animate)
         binding.stats.changeState(state, profileName)

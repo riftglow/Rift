@@ -236,6 +236,16 @@ func newSingBoxInstance(config string, localTransport LocalDNSTransport, platfor
 		}
 	}
 
+	// 173: dashboard files must exist before the box (and its Clash API
+	// server) starts. The InitCore background extraction is async and runs
+	// once per :bg process, so a connect can otherwise reach Start with a
+	// yacd dir that is non-empty but has no index.html and 404 forever
+	// (the server only downloads when the dir is completely empty).
+	// Test instances have no Clash API and skip this.
+	if platformLog {
+		ensureYacd()
+	}
+
 	// create box
 	// 测速实例（platformLog=false）传 nil：见 NewTestSingBoxInstance 批注。
 	var logWriter sblog.PlatformWriter

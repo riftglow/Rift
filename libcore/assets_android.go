@@ -265,6 +265,20 @@ func extractAssetName(name string) error {
 		//非官方源不升级
 	}
 
+	// 自愈（172）：版本号文件与实际文件可能脱节——Clash API 的
+	// checkAndDownloadExternalUI 在目录为空时从 GitHub 下载，下载失败会清空
+	// 整个目录（removeAllInDirectory），而版本号文件是目录外的兄弟文件、
+	// 不受影响；下次启动版本号对得上就不再重解压，目录永久为空、仪表板永久
+	// 404（alpha.17 升核后全新安装时复现）。所以版本号对得上也不信：目录里
+	// 没有 index.html 就强制重解压。有 index.html 时不动（可能是更新的
+	// GitHub 下载版，不降级）。
+	if !doExtract && name == yacdDstFolder {
+		if info, err := os.Stat(filepath.Join(dstName, "index.html")); err != nil || info.IsDir() {
+			log.Println("yacd dir missing index.html, re-extracting")
+			doExtract = true
+		}
+	}
+
 	if !doExtract {
 		return nil
 	}

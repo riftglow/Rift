@@ -3,7 +3,18 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（共五个 .patch 文件：一个 REALITY + 四个 lx-urltest）。
+一起构成 Rift 的核心改动（共六个 .patch 文件：一个 REALITY + 四个 lx-urltest + 一个 clashapi loglevel）。
+
+## clashapi-patch-configs-loglevel.patch
+
+- 改动：`experimental/clashapi/configs.go`（sing-box v1.15.0-alpha.17）。
+  上游 `patchConfigs` 只处理 Mode，LogLevel 完全没实现（收到就回 204、
+  什么都不做），仪表板里改日志级别永远不生效。补丁把 `logFactory` 传进
+  `patchConfigs`，解析 `LogLevel` 调 `SetLevel`（silent → LevelPanic，
+  sing-box 里没有 silent 级）；`getConfigs` 里 fatal/panic 按 silent 显示，
+  两边对上。改完仪表板改级别不用重连、立即生效。
+- 验证：175 实机验仪表板配置页改 Log Level（Info 等）后立即生效、刷新
+  仍显示新值。
 
 ## reality-client-version-183.patch
 

@@ -23,6 +23,7 @@ import light.rift.core.utils.SendLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     Toolbar.OnMenuItemClickListener {
@@ -179,13 +180,29 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                             }
                             if (n <= 0) break
                         }
-                        val exitCode = try {
-                            proc.waitFor()
+                        // G2（175）：waitFor 原来无超时；logcat -c 一旦挂住就永久
+                        // 占住一条 dispatcher 线程，清理流程卡死、无提示。5 秒
+                        // 超时则 destroy 并按清理失败提示。
+                        val exited = try {
+                            proc.waitFor(5, TimeUnit.SECONDS)
                         } catch (_: Exception) {
-                            -1
+                            false
                         }
-                        if (exitCode != 0) {
-                            logcatClearError = getString(R.string.logcat_clear_failed, exitCode)
+                        if (!exited) {
+                            try {
+                                proc.destroy()
+                            } catch (_: Exception) {
+                            }
+                            logcatClearError = getString(R.string.logcat_clear_timeout)
+                        } else {
+                            val exitCode = try {
+                                proc.exitValue()
+                            } catch (_: Exception) {
+                                -1
+                            }
+                            if (exitCode != 0) {
+                                logcatClearError = getString(R.string.logcat_clear_failed, exitCode)
+                            }
                         }
                     } catch (e: Exception) {
                         logcatClearError = e.readableMessage

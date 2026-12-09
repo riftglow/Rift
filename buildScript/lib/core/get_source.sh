@@ -70,6 +70,19 @@ echo ">> Applying Rift patch: reality-client-version-183"
 git apply "$PATCH_DIR/reality-client-version-183.patch"
 echo ">> Patch applied"
 
+# clashapi-patch-configs-loglevel（175）：上游 PATCH /configs 只处理
+# Mode，LogLevel 完全没实现（收到就回 204、什么都不做），仪表板里改
+# 日志级别永远不生效。补丁把 logFactory 传进 patchConfigs，解析
+# LogLevel 调 SetLevel（silent → LevelPanic），getConfigs 里 fatal/panic
+# 按 silent 显示，两边对上；改完仪表板改级别不用重连、立即生效。
+if [ ! -f "$PATCH_DIR/clashapi-patch-configs-loglevel.patch" ]; then
+  echo "!! Missing required patch: $PATCH_DIR/clashapi-patch-configs-loglevel.patch" >&2
+  exit 1
+fi
+echo ">> Applying Rift patch: clashapi-patch-configs-loglevel"
+git apply "$PATCH_DIR/clashapi-patch-configs-loglevel.patch"
+echo ">> Patch applied"
+
 # lx urltest-mode graft（第 5 批 D2 failover / 第 6 批 D1 balancer）：
 # Leadaxe/sing-box-lx 分支 lx、HEAD 59d3436 的 urltest-mode 包整包移植。
 # 形态：四个 patch（只改 option/group.go、protocol/group/urltest.go、

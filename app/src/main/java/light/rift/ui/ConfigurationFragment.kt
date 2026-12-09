@@ -374,6 +374,14 @@ class ConfigurationFragment @JvmOverloads constructor(
         groupPager.adapter = adapter
         groupPager.offscreenPageLimit = 2
 
+        // G1（175）：竖滑优先的 ViewPager2 层角度判断（见 pagerVerticalTouchListener）。
+        // 内部 RecyclerView 是 groupPager 的第 0 个子 view；同样 remove 再 add，
+        // onViewCreated 重跑时不重复挂。
+        (groupPager.getChildAt(0) as? RecyclerView)?.let { pagerRv ->
+            pagerRv.removeOnItemTouchListener(pagerVerticalTouchListener)
+            pagerRv.addOnItemTouchListener(pagerVerticalTouchListener)
+        }
+
         TabLayoutMediator(tabLayout, groupPager) { tab, position ->
             if (adapter.groupList.size > position) {
                 tab.text = adapter.groupList[position].displayName()
@@ -2001,6 +2009,52 @@ class ConfigurationFragment @JvmOverloads constructor(
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         gestureLocked = false
                         rv.parent.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {}
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        }
+
+        // G1（175）：竖滑优先的 ViewPager2 层角度判断。-111 只在子列表层做，
+        // 起手就斜的快速斜拉仍可能被 ViewPager2 先拦截（父级 onIntercept 先跑，
+        // 横向分量先过 paging slop 就切组，子列表监听器再也收不到事件）。
+        // ViewPager2 是 final 不能继承，拦截在它内部 RecyclerView 的
+        // onInterceptTouchEvent 里（先跑 OnItemTouchListener，再按横向分量
+        // 超 paging slop 判定拖拽）。这里在内部 RecyclerView
+        //（groupPager.getChildAt(0)）上挂同一个角度判断：ACTION_MOVE 里一旦
+        // |dy| > touchSlop 且 |dy| > |dx|，就 requestDisallowInterceptTouchEvent(true)。
+        // 它比子列表监听器跑得早（父级先跑），且覆盖不在列表上的触摸（状态卡
+        // 等处起手），子列表监听器保留作双保险。返回 false，绝不劫持点击/长按/拖拽。
+        private val pagerVerticalTouchListener = object : RecyclerView.OnItemTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var touchSlop = 0
+            private var gestureLocked = false
+
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        downY = e.y
+                        touchSlop = ViewConfiguration.get(rv.context).scaledTouchSlop
+                        gestureLocked = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (gestureLocked) return false
+                        val dx = e.x - downX
+                        val dy = e.y - downY
+                        if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                            // 竖直占优：锁住本次手势，ViewPager2 不再拦截。
+                            gestureLocked = true
+                            rv.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        gestureLocked = false
+                        rv.requestDisallowInterceptTouchEvent(false)
                     }
                 }
                 return false

@@ -1490,6 +1490,26 @@ fun buildConfig(
             // 失败（不走 final）——显性失败比隐性漏网好。
             // -140：resolve 不再插最前，改在域名规则与 IP 规则之间生成（见上文组装处）；
             // 域名规则先匹配走人，轮不到 resolve，只有没匹配到域名规则的连接才解析。
+            // 仪表板 Mode（175）：sing-box 的 SetMode 只接受模式列表里的值，
+            // 模式列表由规则的 clash_mode 算出；Rift 的规则原来一条 clash_mode
+            // 都不写，列表里只有默认 Rule，仪表板点 Global/Direct 都被静默拒绝。
+            // 这里在用户规则之前加两条按模式分的规则（Direct 全走直连、Global
+            // 全走代理），列表里就有了 Direct/Global/Rule。Script 是 Clash
+            // 高级版才有的，sing-box 没有，不用管它。
+            // 只有 outbound + clash_mode 的规则合法：DefaultRule.IsValid 用
+            // DeepEqual 判任一字段非空即合法；单条 ClashModeItem 全量匹配对应
+            // 模式（route/rule/rule_default.go、rule_item_clash_mode.go）。
+            // 位置：用 add(0) 插在 STUN/sniff/DNS 劫持之前（代码顺序），最终
+            // 落在它们之后、用户规则之前——DNS 劫持与 STUN 拦截不受模式影响；
+            // Rule 模式下这两条因 clash_mode 不匹配而跳过，现有分流一点不变。
+            route?.rules?.add(0, Rule_DefaultOptions().apply {
+                outbound = TAG_DIRECT
+                clash_mode = "Direct"
+            })
+            route?.rules?.add(0, Rule_DefaultOptions().apply {
+                outbound = TAG_PROXY
+                clash_mode = "Global"
+            })
             // WebRTC STUN 拦截（2026-11-24）：UDP 3478/19302 一律 reject（drop，静默丢弃），
             // 防止浏览器/应用经 STUN 探测泄露真实 IP。插在用户规则之前：
             // 国内 STUN 服务器会命中 geoip-cn 直连规则，放用户规则之后就拦不住。

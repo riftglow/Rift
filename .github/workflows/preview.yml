@@ -138,3 +138,23 @@ jobs:
             exit 1
           fi
           gh release delete "$STAGING_TAG" -y --cleanup-tag || echo "Warning: failed to clean up staging release $STAGING_TAG" >&2
+      # G3（175）：staging 发布残留清理。上面 Publish 步里删旧发布失败或
+      # 建正式发布失败时脚本直接 exit 1，末尾的删 staging 走不到，
+      # "$TAG-tmp-$GITHUB_RUN_ID" 预发布残留、越积越多。always() 步在作业
+      # 结束时总会跑，按 "$TAG-tmp-*" 删残留 staging（包括以前失败攒下的）。
+      # 清理本身失败只警告，不让作业变失败。
+      - name: Clean up leftover staging pre-releases
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' nb4a.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
+          if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty; skipping staging cleanup." >&2; exit 0; fi
+          STAGING_TAGS=$(gh release list --limit 200 --json tagName -q '.[].tagName' 2>/dev/null | grep "^${TAG}-tmp-" || true)
+          if [ -z "$STAGING_TAGS" ]; then echo "No leftover staging releases for $TAG."; exit 0; fi
+          printf '%s\n' "$STAGING_TAGS" | while IFS= read -r staging; do
+            [ -n "$staging" ] || continue
+            echo "Deleting leftover staging release $staging"
+            gh release delete "$staging" -y --cleanup-tag || echo "Warning: failed to delete staging release $staging" >&2
+          done
+          exit 0

@@ -1,0 +1,69 @@
+diff --git a/experimental/clashapi/configs.go b/experimental/clashapi/configs.go
+index 35a1d4bad..202556e9e 100644
+--- a/experimental/clashapi/configs.go
++++ b/experimental/clashapi/configs.go
+@@ -13,7 +13,7 @@ func configRouter(server *Server, logFactory log.Factory) http.Handler {
+ 	r := chi.NewRouter()
+ 	r.Get("/", getConfigs(server, logFactory))
+ 	r.Put("/", updateConfigs)
+-	r.Patch("/", patchConfigs(server))
++	r.Patch("/", patchConfigs(server, logFactory))
+ 	return r
+ }
+ 
+@@ -36,21 +36,25 @@ type configSchema struct {
+ func getConfigs(server *Server, logFactory log.Factory) func(w http.ResponseWriter, r *http.Request) {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		logLevel := logFactory.Level()
++		logLevelStr := log.FormatLevel(logLevel)
+ 		if logLevel == log.LevelTrace {
+-			logLevel = log.LevelDebug
++			logLevelStr = "debug"
+ 		} else if logLevel < log.LevelError {
+-			logLevel = log.LevelError
++			// Rift patch: yacd 只有 debug/info/warning/error/silent 五档；
++			// 比 error 更安静的 fatal/panic 按 silent 显示，与 patchConfigs
++			// 里 silent → LevelPanic 的映射对应，两边才能对上。
++			logLevelStr = "silent"
+ 		}
+ 		render.JSON(w, r, &configSchema{
+ 			Mode:        server.clashMode.Mode(),
+ 			ModeList:    server.clashMode.ModeList(),
+ 			BindAddress: "*",
+-			LogLevel:    log.FormatLevel(logLevel),
++			LogLevel:    logLevelStr,
+ 		})
+ 	}
+ }
+ 
+-func patchConfigs(server *Server) func(w http.ResponseWriter, r *http.Request) {
++func patchConfigs(server *Server, logFactory log.Factory) func(w http.ResponseWriter, r *http.Request) {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		var newConfig configSchema
+ 		err := render.DecodeJSON(r.Body, &newConfig)
+@@ -62,6 +66,25 @@ func patchConfigs(server *Server) func(w http.ResponseWriter, r *http.Request) {
+ 		if newConfig.Mode != "" {
+ 			server.clashMode.SetMode(newConfig.Mode)
+ 		}
++		if newConfig.LogLevel != "" {
++			// Rift patch: 上游 patchConfigs 只处理 Mode，LogLevel 完全
++			// 没实现（收到就回 204、什么都不做），仪表板里改级别永远
++			// 不生效。这里解析并实时设置，改完不用重连、立即生效。
++			var level log.Level
++			if newConfig.LogLevel == "silent" {
++				// yacd 的 silent 在 sing-box 里没有对应级别，映射到
++				// LevelPanic（只剩 panic 级，实际不再输出）。
++				level = log.LevelPanic
++			} else {
++				level, err = log.ParseLevel(newConfig.LogLevel)
++				if err != nil {
++					render.Status(r, http.StatusBadRequest)
++					render.JSON(w, r, ErrBadRequest)
++					return
++				}
++			}
++			logFactory.SetLevel(level)
++		}
+ 		render.NoContent(w, r)
+ 	}
+ }

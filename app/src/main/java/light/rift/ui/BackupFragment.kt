@@ -12,6 +12,7 @@ import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.inputmethod.EditorInfo
 import android.widget.ScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -180,12 +181,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     exportAnonymous
                 )
                 onMainDispatcher {
-                    val name = if (exportAnonymous) {
-                        "rift_backup_anonymous_${Date().toLocaleString()}.json"
-                    } else {
-                        "rift_backup_${Date().toLocaleString()}.json"
-                    }
-                    startFilesForResult(exportSettings, name)
+                    startFilesForResult(
+                        exportSettings,
+                        WebDavBackup.exportFileName(exportAnonymous)
+                    )
                 }
             }
         }
@@ -251,7 +250,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         } else {
             getString(R.string.webdav_title)
         }
-        binding.webdavFileNameValue.text = WebDavBackup.FILE_NAME
+        binding.webdavFileNameValue.text = WebDavBackup.currentFileName()
         // “最近备份”两条（选项卡，设计图）：自动一条、手动一条。
         // 放在 updateWebdavLastBackup 之前定义——Kotlin 局部函数
         // 只能在声明点之后调用，updateWebdavLastBackup 里要调它。
@@ -447,6 +446,42 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 不在此卡，改到导入对话框里选（恢复时才 relevant）。----
         // updateRecentBackups 定义在前面（updateWebdavLastBackup 之前），
         // 这里直接调。
+        // 备份文件名（选项卡）：本地导出、手动上传与自动备份共用。
+        // 失焦或按完成时校验并存盘；非法名字弹提示、恢复旧值。
+        fun saveBackupFileName() {
+            val normalized = WebDavBackup.normalizeFileName(
+                binding.backupFileNameInput.text.toString()
+            )
+            if (normalized == null) {
+                snackbar(getString(R.string.backup_file_name_invalid)).show()
+                binding.backupFileNameInput.setText(DataStore.backupFileName)
+                binding.backupFileNameInput.setSelection(
+                    binding.backupFileNameInput.text.length
+                )
+                return
+            }
+            if (normalized != DataStore.backupFileName) {
+                DataStore.backupFileName = normalized
+            }
+            // 补了 .json 后缀时把规范化后的名字写回输入框与远程卡。
+            binding.backupFileNameInput.setText(normalized)
+            binding.backupFileNameInput.setSelection(
+                binding.backupFileNameInput.text.length
+            )
+            binding.webdavFileNameValue.text = normalized
+        }
+        binding.backupFileNameInput.setText(DataStore.backupFileName)
+        binding.backupFileNameInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) scrollFieldIntoView(binding.backupFileNameInput)
+            else saveBackupFileName()
+        }
+        binding.backupFileNameInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                saveBackupFileName()
+                binding.backupFileNameInput.clearFocus()
+                true
+            } else false
+        }
         binding.autoBackupSwitch.isChecked = DataStore.autoBackupEnabled
         binding.autoBackupSwitch.setOnCheckedChangeListener { _, checked ->
             DataStore.autoBackupEnabled = checked
@@ -523,11 +558,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             )
             app.cacheDir.mkdirs()
             val cacheFile = File(
-                app.cacheDir, if (exportAnonymous) {
-                    "rift_backup_anonymous_${Date().toLocaleString()}.json"
-                } else {
-                    "rift_backup_${Date().toLocaleString()}.json"
-                }
+                app.cacheDir, WebDavBackup.exportFileName(exportAnonymous)
             )
             cacheFile.writeText(content)
             onMainDispatcher {

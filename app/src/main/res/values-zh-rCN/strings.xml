@@ -534,7 +534,7 @@
     <string name="webdav_server">WebDAV 服务器地址</string>
     <string name="webdav_username">账号</string>
     <string name="webdav_password">应用密码（不是登录密码）</string>
-    <string name="webdav_hint">服务器只填根地址（例如 https://dav.jianguoyun.com/dav/），Rift 会自动在里面建 Rift 文件夹，固定文件名 rift_backup.json，每次覆盖上一份。自动备份在修改配置 5 分钟后上传，同时留带时间戳的历史备份（最新 5 份）。坚果云请用账号安全页里开的应用密码。</string>
+    <string name="webdav_hint">服务器只填根地址（例如 https://dav.jianguoyun.com/dav/），Rift 会自动在里面建 Rift 文件夹，文件名可在下方修改，每次覆盖上一份。自动备份在修改配置 5 分钟后上传，同时留带时间戳的历史备份（最新 5 份）。坚果云请用账号安全页里开的应用密码。</string>
     <string name="webdav_upload">上传备份到 WebDAV</string>
     <string name="webdav_download">从 WebDAV 下载备份</string>
     <string name="webdav_upload_success">备份已上传到 WebDAV</string>
@@ -577,6 +577,7 @@
     <string name="local_backup_none_selected">未选任何项</string>
     <string name="webdav_nutstore_title">坚果云 WebDAV</string>
     <string name="webdav_file_name">备份文件</string>
+    <string name="backup_file_name_invalid">文件名无效</string>
     <string name="webdav_backup_now">立即备份</string>
     <string name="webdav_restore_cloud">从云端恢复</string>
     <string name="webdav_last_backup_success">上次 %1$s · 成功</string>

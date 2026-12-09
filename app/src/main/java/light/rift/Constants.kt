@@ -125,10 +125,14 @@ object Key {
     const val NETWORK_CHANGE_RESET_CONNECTIONS = "networkChangeResetConnections"
     const val WAKE_RESET_CONNECTIONS = "wakeResetConnections"
 
-    // WebDAV backup (manual + auto, one fixed file)
+    // WebDAV backup (manual + auto, one file; name configurable,
+    // default rift_backup.json)
     const val WEBDAV_SERVER = "webdavServer"
     const val WEBDAV_USERNAME = "webdavUsername"
     const val WEBDAV_PASSWORD = "webdavPasswordEncrypted"
+    // Backup file name: local export, manual WebDAV upload and auto
+    // backup all use this name.
+    const val BACKUP_FILE_NAME = "backupFileName"
     // Last manual WebDAV upload (for the backup page "Backup now" row:
     // shows the most recent of this and the auto-backup time).
     const val WEBDAV_LAST_UPLOAD_TIME = "webdavLastUploadTime"

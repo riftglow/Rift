@@ -584,7 +584,7 @@
     <string name="webdav_server">WebDAV server</string>
     <string name="webdav_username">Username</string>
     <string name="webdav_password">App password (not your login password)</string>
-    <string name="webdav_hint">Enter just the server root (e.g. https://dav.jianguoyun.com/dav/); Rift creates a Rift folder under it automatically and stores one fixed file, rift_backup.json, overwriting the previous copy. Auto backup uploads 5 minutes after a config change and also keeps timestamped history copies (latest 5). For Nutstore, use the app password from your account security page.</string>
+    <string name="webdav_hint">Enter just the server root (e.g. https://dav.jianguoyun.com/dav/); Rift creates a Rift folder under it automatically and stores one file, overwriting the previous copy. The file name can be changed below. Auto backup uploads 5 minutes after a config change and also keeps timestamped history copies (latest 5). For Nutstore, use the app password from your account security page.</string>
     <string name="webdav_upload">Upload backup to WebDAV</string>
     <string name="webdav_download">Download backup from WebDAV</string>
     <string name="webdav_upload_success">Backup uploaded to WebDAV</string>
@@ -627,6 +627,7 @@
     <string name="local_backup_none_selected">None selected</string>
     <string name="webdav_nutstore_title">Nutstore WebDAV</string>
     <string name="webdav_file_name">Backup file</string>
+    <string name="backup_file_name_invalid">Invalid file name</string>
     <string name="webdav_backup_now">Backup now</string>
     <string name="webdav_restore_cloud">Restore from cloud</string>
     <string name="webdav_last_backup_success">Last %1$s · OK</string>

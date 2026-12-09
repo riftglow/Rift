@@ -572,6 +572,38 @@
                     android:layout_marginTop="12dp"
                     android:background="@color/color_rift_card_stroke" />
 
+                <!-- 备份文件名：本地导出与 WebDAV 共用一个名字。 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:text="@string/webdav_file_name" />
+
+                    <EditText
+                        android:id="@+id/backup_file_name_input"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:imeOptions="actionDone"
+                        android:inputType="textNoSuggestions"
+                        android:maxLines="1"
+                        android:singleLine="true" />
+
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@color/color_rift_card_stroke" />
+
                 <!-- 保留策略：云端留最新 5 份。 -->
                 <LinearLayout
                     android:layout_width="match_parent"

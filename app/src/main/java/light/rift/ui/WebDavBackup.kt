@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import light.rift.database.DataStore
 import light.rift.ktx.Logs
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,10 +21,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Minimal WebDAV backup: one fixed file (rift_backup.json) plus
- * timestamped history copies. Manual upload/download and the
- * auto-backup worker (AutoBackup, 5 min after a config change)
- * both go through here.
+ * Minimal WebDAV backup: one file (name configurable on the backup
+ * page, default rift_backup.json) plus timestamped history copies.
+ * Manual upload/download and the auto-backup worker (AutoBackup,
+ * 5 min after a config change) both go through here.
  * Server / username are stored in DataStore; the password is never stored in
  * plain text -- it is AES/GCM encrypted with a key held in AndroidKeyStore
  * and only the ciphertext is stored in DataStore.
@@ -31,6 +32,45 @@ import javax.crypto.spec.GCMParameterSpec
 object WebDavBackup {
 
     const val FILE_NAME = "rift_backup.json"
+
+    // The file name the user set on the backup page (DataStore,
+    // default FILE_NAME). Every upload, download, history name and
+    // local export goes through here, so all of them use the same name.
+    // A stored value that somehow fails validation (e.g. hand-edited
+    // in an imported backup) falls back to the default, never to a
+    // broken name.
+    fun currentFileName(): String {
+        return normalizeFileName(DataStore.backupFileName) ?: FILE_NAME
+    }
+
+    /** File name without the .json suffix, for history / anonymous variants. */
+    fun fileBaseName(): String {
+        val name = currentFileName()
+        return if (name.endsWith(".json", ignoreCase = true)) name.dropLast(5) else name
+    }
+
+    /** Timestamped history copy: <base>_yyyyMMdd_HHmmss.json. */
+    fun historyFileName(stamp: String): String = "${fileBaseName()}_$stamp.json"
+
+    /**
+     * Suggested name for a local export / share: the configured name,
+     * with _anonymous inserted before .json for anonymous exports.
+     */
+    fun exportFileName(anonymous: Boolean): String =
+        if (anonymous) "${fileBaseName()}_anonymous.json" else currentFileName()
+
+    /**
+     * Normalize a user-typed file name, or null when it cannot be used:
+     * empty, "." / "..", or containing a path separator, one of
+     * : * ? " < > |, or a control character. A missing .json suffix
+     * is added.
+     */
+    fun normalizeFileName(raw: String): String? {
+        val name = raw.trim()
+        if (name.isEmpty() || name == "." || name == "..") return null
+        if (name.any { it in "/\\:*?\"<>|" || it < ' ' || it == '\u007F' }) return null
+        return if (name.endsWith(".json", ignoreCase = true)) name else "$name.json"
+    }
     // Like Legado and other WebDAV clients: the server field takes the
     // bare root (e.g. https://dav.jianguoyun.com/dav/), and the client
     // itself creates and uses a subfolder under it. The user never has
@@ -61,25 +101,27 @@ object WebDavBackup {
     }
 
     fun fileUrl(server: String): String {
-        return "${folderUrl(server)}/$FILE_NAME"
+        return "${folderUrl(server)}/${currentFileName()}"
     }
 
     // Uploads before the subfolder change went straight to the server
     // root (e.g. .../dav/rift_backup.json). Downloads still check there
-    // as a fallback so an old backup is not silently lost.
+    // as a fallback so an old backup is not silently lost. Those old
+    // uploads were always named FILE_NAME, so the legacy path keeps
+    // the fixed name even after the user renames the current file.
     private fun legacyFileUrl(server: String): String {
         val base = server.trim().trimEnd('/')
         return "$base/$FILE_NAME"
     }
 
     fun upload(server: String, username: String, password: String, content: String) {
-        uploadTo(server, username, password, FILE_NAME, content)
+        uploadTo(server, username, password, currentFileName(), content)
     }
 
     /**
-     * PUT to an arbitrary file name inside the Rift folder. The fixed
-     * file uses FILE_NAME; auto backup also writes timestamped history
-     * copies (rift_backup_yyyyMMdd_HHmmss.json) through this.
+     * PUT to an arbitrary file name inside the Rift folder. The main
+     * file uses currentFileName(); auto backup also writes timestamped
+     * history copies (<base>_yyyyMMdd_HHmmss.json) through this.
      */
     fun uploadTo(
         server: String, username: String, password: String,
@@ -133,7 +175,7 @@ object WebDavBackup {
                 throw IllegalStateException("WebDAV list failed: HTTP ${response.code}")
             }
             val body = response.body?.string().orEmpty()
-            val pattern = Regex("rift_backup_\\d{8}_\\d{6}\\.json")
+            val pattern = Regex(Regex.escape(fileBaseName()) + "_\\d{8}_\\d{6}\\.json")
             return pattern.findAll(body).map { it.value }.distinct().toList()
         }
     }

@@ -207,6 +207,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var webdavServer by configurationStore.string(Key.WEBDAV_SERVER) { WebDavBackup.DEFAULT_SERVER }
     var webdavUsername by configurationStore.string(Key.WEBDAV_USERNAME) { "" }
     var webdavPasswordEncrypted by configurationStore.string(Key.WEBDAV_PASSWORD) { "" }
+    // Backup file name (2026-12-09): local export, manual WebDAV
+    // upload and auto backup all use this name; default rift_backup.json.
+    var backupFileName by configurationStore.string(Key.BACKUP_FILE_NAME) { WebDavBackup.FILE_NAME }
 
     // Auto backup (2026-11-10): on by default; lastTime 0 = never ran.
     var autoBackupEnabled by configurationStore.boolean(Key.AUTO_BACKUP_ENABLED) { true }

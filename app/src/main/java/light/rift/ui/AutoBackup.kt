@@ -25,15 +25,16 @@ import java.util.concurrent.TimeUnit
  * - Debounce: every config change re-enqueues the same unique work with
  *   REPLACE, so the 5-minute clock restarts on each change and a burst
  *   of edits uploads once, not once per edit.
- * - Upload-only, fixed file name rift_backup.json, same content as a
- *   manual full backup (profiles + groups + rules + settings).
+ * - Upload-only, the configured file name (default rift_backup.json),
+ *   same content as a manual full backup (profiles + groups + rules
+ *   + settings).
  * - History: every auto upload also writes a timestamped copy and
  *   keeps the latest 5 on the server. Auto upload's biggest risks are
  *   overwriting a good backup and losing the old record on failure,
- *   so the history copy goes up FIRST and the fixed file second.
+ *   so the history copy goes up FIRST and the main file second.
  * - Failure is silent (no popup, no retry storm): the backup page
  *   shows the last auto-backup time and result, and the next config
- *   change re-schedules. A failed run never clobbers the fixed file:
+ *   change re-schedules. A failed run never clobbers the main file:
  *   the main PUT throws before any record of success.
  * - Only runs when WebDAV is configured; a missing account/password
  *   is a silent no-op, not an error.
@@ -78,12 +79,12 @@ class AutoBackupWorker(
                 return Result.success()
             }
             val content = BackupContent.build(true, true, true)
-            // History copy first (best effort), then the fixed file.
+            // History copy first (best effort), then the main file.
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             runCatching {
                 WebDavBackup.uploadTo(
                     server, username, password,
-                    "rift_backup_$stamp.json", content
+                    WebDavBackup.historyFileName(stamp), content
                 )
             }
             WebDavBackup.upload(server, username, password, content)

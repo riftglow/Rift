@@ -1256,9 +1256,14 @@ fun buildConfig(
                     }
 
                     -2L -> {
+                        // 屏蔽规则不带 disable_cache：它在下面会被改写成
+                        // action=reject，而 sing-box 1.15.0-alpha.17 起
+                        // RejectActionOptions 用 DisallowUnknownFields 解码，
+                        // reject 动作没有 disable_cache 字段，带了整份配置
+                        // 解码失败（165 回归，dns.rules[N].disable_cache）。
+                        // reject 本来也不查上游 DNS，无响应可缓存，去了无影响。
                         userDNSRuleList += makeDnsRuleObj().apply {
                             server = "dns-block"
-                            disable_cache = true
                         }
                     }
 

@@ -78,7 +78,10 @@ class GroupSettingsActivity(
     }
 
     fun ProxyGroup.serialize() {
-        name = DataStore.groupName.takeIf { it.isNotBlank() } ?: "My group"
+        // 未分组种子组：名字留空时显示“未分组”，不要兜底成 "My group"；
+        // 改回空名字即恢复显示“未分组”。
+        name = DataStore.groupName.takeIf { it.isNotBlank() }
+            ?: if (ungrouped) null else "My group"
         type = DataStore.groupType
         order = DataStore.groupOrder
         isSelector = DataStore.groupIsSelector

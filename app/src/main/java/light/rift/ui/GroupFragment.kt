@@ -226,12 +226,8 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
         suspend fun reload() {
             val groups = RiftDatabase.groupDao.allGroups().toMutableList()
-            // S-U1: the ungrouped group may not exist (fresh DB,
-            // damaged import) — a missing group used to crash here.
-            val ungrouped = groups.find { it.ungrouped }
-            if (groups.size > 1 && ungrouped != null &&
-                RiftDatabase.proxyDao.countByGroup(ungrouped.id) == 0L
-            ) groups.removeAll { it.ungrouped }
+            // 未分组种子组始终显示（即使 0 节点）：空时若藏起来就没有卡片，
+            // 铅笔改名入口就够不着；-30 已放出铅笔，这里不再按空隐藏。
             groupList.clear()
             groupList.addAll(groups)
             groupListView.post {

@@ -321,6 +321,7 @@
     <string name="connection_test">Connection test</string>
     <string name="connection_test_clear_results">Clear test results</string>
     <string name="connection_test_tcp_ping">TCPing</string>
+    <string name="connection_test_tcp_not_supported">该协议不支持 TCP 测速</string>
     <string name="connection_test_url_test">URL Test</string>
     <string name="connection_test_download_test">Download Test</string>
     <string name="download_test_url">Download test URL</string>

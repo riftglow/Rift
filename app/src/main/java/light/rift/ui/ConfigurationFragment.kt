@@ -1521,6 +1521,45 @@ class ConfigurationFragment @JvmOverloads constructor(
     @OptIn(DelicateCoroutinesApi::class)
     fun testSingleProfile(profile: ProxyEntity) {
         if (DataStore.runningTest) return
+        // Hy2/TUIC/WireGuard/MASQUE 是 UDP 协议，TCP 直连本来就连不上，
+        // canTCPing() 都是 false；批量与自动测速都按它过滤，只有单测漏了
+        // 守卫，失败会把“连接重置”写到卡片上一直留着误导选节点。
+        // 守卫放互斥锁之前：这条路不跑 TCP，不占测速互斥。
+        if (!profile.requireBean().canTCPing()) {
+            if (DataStore.serviceState.connected && DataStore.selectedProxy == profile.id) {
+                // 已连接的当前节点：走隧道内 URL 测速，与迷你栏“重测”
+                // 同一条路（MainActivity.urlTest → 服务 urlTest）。
+                val mainActivity = activity as? MainActivity ?: return
+                runOnDefaultDispatcher {
+                    profile.status = 0
+                    writeTestResult(profile)
+                    try {
+                        val elapsed = mainActivity.urlTest()
+                        profile.status = 1
+                        profile.ping = elapsed
+                        profile.error = ""
+                        writeTestResult(profile)
+                    } catch (e: Exception) {
+                        // 切换节点时核心关闭会被掐断，不是节点不通，不写失败。
+                        val message = e.readableMessage
+                        if (message.contains("use of closed network connection", ignoreCase = true) ||
+                            message.contains("not started", ignoreCase = true)
+                        ) return@runOnDefaultDispatcher
+                        profile.status = 2
+                        profile.error = message
+                        writeTestResult(profile)
+                    }
+                }
+            } else {
+                // 未连接：不写任何失败结果，只提示一声。
+                context?.let {
+                    Toast.makeText(
+                        it, R.string.connection_test_tcp_not_supported, Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return
+        }
         // -79 B-I3：单节点测速也参加跨进程互斥。原先它既不读互斥键、
         // 也不置 runningTest，和自动轮次 / 手动批量撞车时互相盖延迟。
         val testStartMs = System.currentTimeMillis()

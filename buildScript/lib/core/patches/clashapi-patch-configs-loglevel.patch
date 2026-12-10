@@ -1,8 +1,7 @@
 diff --git a/experimental/clashapi/configs.go b/experimental/clashapi/configs.go
-index 35a1d4bad..202556e9e 100644
 --- a/experimental/clashapi/configs.go
 +++ b/experimental/clashapi/configs.go
-@@ -13,7 +13,7 @@ func configRouter(server *Server, logFactory log.Factory) http.Handler {
+@@ -13,7 +13,7 @@
  	r := chi.NewRouter()
  	r.Get("/", getConfigs(server, logFactory))
  	r.Put("/", updateConfigs)
@@ -11,7 +10,7 @@ index 35a1d4bad..202556e9e 100644
  	return r
  }
  
-@@ -36,21 +36,25 @@ type configSchema struct {
+@@ -36,21 +36,30 @@
  func getConfigs(server *Server, logFactory log.Factory) func(w http.ResponseWriter, r *http.Request) {
  	return func(w http.ResponseWriter, r *http.Request) {
  		logLevel := logFactory.Level()
@@ -25,6 +24,11 @@ index 35a1d4bad..202556e9e 100644
 +			// 比 error 更安静的 fatal/panic 按 silent 显示，与 patchConfigs
 +			// 里 silent → LevelPanic 的映射对应，两边才能对上。
 +			logLevelStr = "silent"
++		} else if logLevelStr == "warn" {
++			// Rift patch (176): sing-box 内部叫 warn，yacd 的选项值是
++			// warning；报 warn 时 yacd 对不上选项、刷新后显示不出已选。
++			// 设置那路不用动，ParseLevel 本来就认 warn 与 warning。
++			logLevelStr = "warning"
  		}
  		render.JSON(w, r, &configSchema{
  			Mode:        server.clashMode.Mode(),
@@ -41,7 +45,7 @@ index 35a1d4bad..202556e9e 100644
  	return func(w http.ResponseWriter, r *http.Request) {
  		var newConfig configSchema
  		err := render.DecodeJSON(r.Body, &newConfig)
-@@ -62,6 +66,25 @@ func patchConfigs(server *Server) func(w http.ResponseWriter, r *http.Request) {
+@@ -62,6 +71,25 @@
  		if newConfig.Mode != "" {
  			server.clashMode.SetMode(newConfig.Mode)
  		}

@@ -12,9 +12,12 @@
   什么都不做），仪表板里改日志级别永远不生效。补丁把 `logFactory` 传进
   `patchConfigs`，解析 `LogLevel` 调 `SetLevel`（silent → LevelPanic，
   sing-box 里没有 silent 级）；`getConfigs` 里 fatal/panic 按 silent 显示，
-  两边对上。改完仪表板改级别不用重连、立即生效。
+  两边对上。改完仪表板改级别不用重连、立即生效。176 补：`getConfigs` 里
+  `warn` 报成 `warning`（sing-box 内部叫 warn，yacd 的选项值是 warning；
+  报 warn 时 yacd 对不上选项、刷新后显示不出已选；设置那路不用动，
+  `ParseLevel` 本来就认 warn 与 warning）。
 - 验证：175 实机验仪表板配置页改 Log Level（Info 等）后立即生效、刷新
-  仍显示新值。
+  仍显示新值。176 待验 Warning 选完刷新后仍显示已选。
 
 ## reality-client-version-183.patch
 

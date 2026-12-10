@@ -3173,7 +3173,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 popup.menu.findItem(R.id.action_item_delete)?.isEnabled = !started
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
-                        R.id.action_item_connect -> selectProfile(proxyEntity)
                         R.id.action_item_test -> (parentFragment as? ConfigurationFragment)
                             ?.testSingleProfile(proxyEntity)
                         R.id.action_item_set_primary -> {

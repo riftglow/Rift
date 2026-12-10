@@ -3,9 +3,6 @@
      测速只测这一个节点（不弹批量测速框）；二维码直接出码。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:id="@+id/action_item_connect"
-        android:title="@string/connect" />
-    <item
         android:id="@+id/action_item_test"
         android:title="@string/connection_test" />
     <item

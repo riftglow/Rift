@@ -176,6 +176,9 @@ class VpnService : BaseVpnService(),
                 // Allow Matsuri itself using VPN.
                 remove(packageName)
                 if (!bypass) add(packageName)
+                // 180 系统流量保护：存量绕过名单里可能已有 android（旧预设补集
+                // 自动划入），建 VPN 时兜底剔除，系统包流量回 TUN 受路由管辖。
+                if (bypass && DataStore.systemTrafficProtection) remove("android")
             }.forEach {
                 try {
                     if (bypass) {

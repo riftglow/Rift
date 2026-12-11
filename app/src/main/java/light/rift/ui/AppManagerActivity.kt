@@ -91,15 +91,25 @@ class AppManagerActivity : ThemedActivity() {
             item = app
             binding.itemicon.setImageDrawable(app.icon)
             binding.title.text = app.name
-            binding.desc.text = "${app.packageName} (${app.uid})"
-            binding.itemcheck.isChecked = isProxiedApp(app)
+            // 180：绕过模式 + 系统流量保护开启时，android 行明确标受保护、
+            // 开关置灰且恒未勾——它不会进直连名单，勾了不生效不如直接锁住。
+            val protected = isSystemTrafficProtected(app)
+            binding.desc.text = if (protected) {
+                "${app.packageName} (${app.uid}) · ${getString(R.string.system_traffic_protection)}"
+            } else {
+                "${app.packageName} (${app.uid})"
+            }
+            binding.itemcheck.isEnabled = !protected
+            binding.itemcheck.isChecked = !protected && isProxiedApp(app)
+            binding.root.alpha = if (protected) 0.72f else 1f
         }
 
         fun handlePayload(payloads: List<String>) {
-            if (payloads.contains(PAYLOAD_SELECTION)) binding.itemcheck.isChecked = isProxiedApp(item)
+            if (payloads.contains(PAYLOAD_SELECTION)) bind(item)
         }
 
         override fun onClick(v: View?) {
+            if (isSystemTrafficProtected(item)) return
             toggleProxied(item)
             refreshIndividual()
             appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
@@ -180,9 +190,16 @@ class AppManagerActivity : ThemedActivity() {
         if (isProxiedApp(app)) proxiedUids.delete(app.uid) else proxiedUids[app.uid] = true
     }
 
+    /**
+     * 180 系统流量保护：只管绕过模式下 android 系统包这一行。允许模式里
+     * 勾选 android 是把它纳入 TUN，不锁；保护关闭后绕过模式可手动勾直连。
+     */
+    private fun isSystemTrafficProtected(app: ProxiedApp): Boolean =
+        app.packageName == "android" && DataStore.bypass && DataStore.systemTrafficProtection
+
     /** Writes the current selection back to the stored package list. */
     private fun refreshIndividual() {
-        DataStore.individual = apps.filter { isProxiedApp(it) }
+        DataStore.individual = apps.filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
             .joinToString("\n") { it.packageName }
     }
 
@@ -194,6 +211,11 @@ class AppManagerActivity : ThemedActivity() {
         proxiedUids.clear()
         val installed = installedAppMap
         for (line in str.lineSequence()) {
+            // 存量绕过名单里的 android 在保护开启时不回填勾选态；下一次
+            // refreshIndividual 会把它从存值里清掉，建 VPN 时也有兜底剔除。
+            if (line == "android" && DataStore.bypass && DataStore.systemTrafficProtection) {
+                continue
+            }
             val app = (installed[line] ?: continue)
             val uid = app.applicationInfo?.uid ?: continue
             proxiedUids[uid] = true
@@ -274,7 +296,13 @@ class AppManagerActivity : ThemedActivity() {
 
                 R.id.appProxyModeBypass -> {
                     DataStore.bypass = true
+                    // 切到绕过后 android 行变受保护态；顺手把存值里的它清掉
+                    //（列表还没加载完时不能 refresh，会把已保存选择写空）。
+                    if (apps.isNotEmpty()) refreshIndividual()
                 }
+            }
+            if (appsAdapter.itemCount > 0) {
+                appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
             }
         }
         // Disabled until loadApps() finishes: tapping auto-select while `apps`
@@ -324,7 +352,10 @@ class AppManagerActivity : ThemedActivity() {
                     // row must flip against the state before the inversion.
                     val proxiedUidsOld = proxiedUids.clone()
                     for (app in apps) {
-                        if (proxiedUidsOld.contains(app.uid)) {
+                        // 反选也不能把受保护的 android 翻进直连名单。
+                        if (isSystemTrafficProtected(app)) {
+                            proxiedUids.delete(app.uid)
+                        } else if (proxiedUidsOld.contains(app.uid)) {
                             proxiedUids.delete(app.uid)
                         } else {
                             proxiedUids[app.uid] = true
@@ -538,7 +569,12 @@ class AppManagerActivity : ThemedActivity() {
             val proxyUids = installed.values
                 .filter { needProxyAppsList.contains(it.packageName) }
                 .mapNotNull { it.applicationInfo?.uid }
-                .toSet()
+                .toMutableSet()
+            // 180：系统流量保护开启时 android 不进补集直连表。按 uid 并入
+            // 代理侧，与同 uid 应用的既有安全方向一致；已勾上的也会被移出。
+            if (DataStore.systemTrafficProtection) {
+                installed["android"]?.applicationInfo?.uid?.let { proxyUids.add(it) }
+            }
             for (app in installed) {
                 val uid = app.value.applicationInfo?.uid ?: continue
                 if (proxyUids.contains(uid)) {

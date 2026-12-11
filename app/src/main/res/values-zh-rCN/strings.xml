@@ -72,6 +72,7 @@
     <string name="encryption">加密</string>
     <!-- feature category -->
     <string name="ipv6">IPv6 路由</string>
+    <string name="system_traffic_protection">系统流量保护</string>
     <string name="block_stun">拦截 WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">仅 VPN 模式生效：仅代理模式下应用流量不经过核心，拦不住 STUN。</string>
     <string name="metered">按流量计费</string>
@@ -452,6 +453,16 @@
     <string name="leak_status_unknown">未知</string>
     <string name="leak_summary">%1$d/%2$d 项通过，%3$d 项泄露</string>
     <string name="leak_summary_all_pass">全部通过，未发现泄露。</string>
+    <string name="leak_state_on">开</string>
+    <string name="leak_state_off">关</string>
+    <string name="leak_scope_global">范围：全局 VPN · 系统流量保护：%1$s</string>
+    <string name="leak_scope_per_app">范围：已覆盖应用 · 未覆盖应用不在检测内</string>
+    <string name="leak_scope_proxy_only">范围：仅 mixed 代理 · 系统流量未接管</string>
+    <string name="leak_scope_system_bypass_warning">警告：系统包在直连名单</string>
+    <string name="leak_private_dns_active">Private DNS：开 · 可能绕过 Rift DNS 策略</string>
+    <string name="leak_private_dns_active_server">Private DNS：开（%1$s）· 可能绕过 Rift DNS 策略</string>
+    <string name="leak_private_dns_off">Private DNS：关</string>
+    <string name="leak_private_dns_unknown">Private DNS：未知</string>
     <string name="leak_ipv6_test">IPv6 泄露检测</string>
     <string name="leak_egress_test">出口 IP</string>
     <string name="leak_ipv6_no_aaaa">未返回 IPv6 地址（AAAA 已拒绝）</string>

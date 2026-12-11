@@ -8,6 +8,11 @@
             app:key="proxyApps"
             app:title="@string/proxied_apps" />
         <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="systemTrafficProtection"
+            app:title="@string/system_traffic_protection" />
+        <SwitchPreference
             app:icon="@drawable/ic_baseline_legend_toggle_24"
             app:key="bypassLan"
             app:title="@string/route_opt_bypass_lan" />

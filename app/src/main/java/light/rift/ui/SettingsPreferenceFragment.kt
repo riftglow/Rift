@@ -119,6 +119,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         val appendHttpProxy = findPreference<SwitchPreference>(Key.APPEND_HTTP_PROXY)
 
         val showDirectSpeed = findPreference<SwitchPreference>(Key.SHOW_DIRECT_SPEED)
+        val systemTrafficProtection =
+            findPreference<SwitchPreference>(Key.SYSTEM_TRAFFIC_PROTECTION)
         val ipv6Mode = findPreference<Preference>(Key.IPV6_MODE)
         val blockStun = findPreference<SwitchPreference>(Key.BLOCK_STUN)
         // -79 C-S-1：STUN 拦截与 AAAA fake-ip 都只在 VPN（tun）模式生效——
@@ -283,6 +285,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         anytlsMinIdleSession?.onPreferenceChangeListener = reloadListener
 
         ipv6Mode?.onPreferenceChangeListener = reloadListener
+        // 分应用名单只在建 VPN 时读一次，拨动后提示重载（断开重连生效）。
+        systemTrafficProtection?.onPreferenceChangeListener = reloadListener
         blockStun?.onPreferenceChangeListener = reloadListener
         allowAccess?.onPreferenceChangeListener = reloadListener
 

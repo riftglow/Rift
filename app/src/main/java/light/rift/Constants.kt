@@ -82,6 +82,8 @@ object Key {
     const val PROXY_APPS = "proxyApps"
     const val BYPASS_MODE = "bypassMode"
     const val INDIVIDUAL = "individual"
+    // 系统流量保护（180）：绕过模式下不让 android 系统包被预设补集或存量名单划直连。
+    const val SYSTEM_TRAFFIC_PROTECTION = "systemTrafficProtection"
     const val METERED_NETWORK = "meteredNetwork"
 
     const val TRAFFIC_SNIFFING = "trafficSniffing"

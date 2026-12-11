@@ -320,6 +320,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var proxyApps by configurationStore.boolean(Key.PROXY_APPS)
     var bypass by configurationStore.boolean(Key.BYPASS_MODE) { true }
     var individual by configurationStore.string(Key.INDIVIDUAL)
+    // 180：默认保护 android 系统包；关闭后才允许手动把它勾进绕过直连名单。
+    var systemTrafficProtection by configurationStore.boolean(Key.SYSTEM_TRAFFIC_PROTECTION) { true }
     var showDirectSpeed by configurationStore.boolean(Key.SHOW_DIRECT_SPEED) { true }
 
     val persistAcrossReboot by configurationStore.boolean(Key.PERSIST_ACROSS_REBOOT) { false }

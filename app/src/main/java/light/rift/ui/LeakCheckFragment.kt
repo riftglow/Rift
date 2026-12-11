@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.graphics.Paint
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -11,7 +12,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import light.rift.Key
 import light.rift.R
+import light.rift.RiftApp
 import light.rift.core.utils.Socks5Tunnel
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutLeakCheckBinding
@@ -57,6 +60,13 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             binding.leakEgressIp.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.leakEgressIp.setOnClickListener { onEgressIpClicked() }
         binding.leakCheckStart.setOnClickListener { runChecks(binding) }
+        updateScopeStatus(binding)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从设置页切模式/拨保护开关回来时，范围行要跟着变。
+        view?.let { updateScopeStatus(LayoutLeakCheckBinding.bind(it)) }
     }
 
     /** 前三项的三个控件；出口 IP 卡是结构化展示，另走 renderEgressCard。 */
@@ -66,9 +76,79 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         Row(binding.leakIpv6Status, binding.leakIpv6Detail, binding.leakIpv6Hint),
     )
 
+    /**
+     * 180 结论范围 + Private DNS 状态：四卡测不到系统包/uid 1051，
+     * 范围行把结论边界说清；Private DNS 只提示、不判 FAIL、不拦截。
+     */
+    private fun updateScopeStatus(binding: LayoutLeakCheckBinding) {
+        val lines = mutableListOf<String>()
+        var warning = false
+        when {
+            DataStore.serviceMode == Key.MODE_PROXY ->
+                lines += getString(R.string.leak_scope_proxy_only)
+            !DataStore.proxyApps -> lines += getString(
+                R.string.leak_scope_global,
+                getString(
+                    if (DataStore.systemTrafficProtection) R.string.leak_state_on
+                    else R.string.leak_state_off
+                )
+            )
+            else -> lines += getString(R.string.leak_scope_per_app)
+        }
+        // 保护关闭且 android 还在绕过直连名单里：直接警告，不等四项 PASS。
+        if (DataStore.serviceMode == Key.MODE_VPN && DataStore.proxyApps && DataStore.bypass &&
+            !DataStore.systemTrafficProtection &&
+            DataStore.individual.lineSequence().any { it.trim() == "android" }
+        ) {
+            warning = true
+            lines += getString(R.string.leak_scope_system_bypass_warning)
+        }
+        binding.leakScope.text = lines.joinToString("\n")
+        binding.leakScope.setTextColor(
+            ContextCompat.getColor(
+                requireContext(),
+                if (warning) R.color.color_rift_danger
+                else android.R.color.darker_gray
+            )
+        )
+
+        val privateDns = privateDnsState()
+        binding.leakPrivateDns.text = when {
+            privateDns == null -> getString(R.string.leak_private_dns_unknown)
+            privateDns.first && !privateDns.second.isNullOrBlank() -> getString(
+                R.string.leak_private_dns_active_server, privateDns.second
+            )
+            privateDns.first -> getString(R.string.leak_private_dns_active)
+            else -> getString(R.string.leak_private_dns_off)
+        }
+        binding.leakPrivateDns.setTextColor(
+            ContextCompat.getColor(
+                requireContext(),
+                if (privateDns?.first == true) R.color.color_rift_accent
+                else android.R.color.darker_gray
+            )
+        )
+    }
+
+    /**
+     * 系统 Private DNS 状态：null = 读不到（API < 28、无活动网络或无
+     * LinkProperties）；否则 (是否开启, 服务器名)。isPrivateDnsActive 与
+     * privateDnsServerName 都是 API 28，低版本直接回退未知，不崩。
+     * 只读检测，不改任何流量路径。
+     */
+    private fun privateDnsState(): Pair<Boolean, String?>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            val network = RiftApp.connectivity.activeNetwork ?: return null
+            val linkProperties = RiftApp.connectivity.getLinkProperties(network) ?: return null
+            linkProperties.isPrivateDnsActive to linkProperties.privateDnsServerName
+        }.getOrNull()
+    }
+
     private fun runChecks(binding: LayoutLeakCheckBinding) {
         if (checking) return
         checking = true
+        updateScopeStatus(binding)
         setStartEnabled(binding, false)
         binding.leakSummary.isVisible = false
         // 四项先置“检测中…”。

@@ -119,6 +119,7 @@
     <string name="extra_headers">Extra Headers</string>
     <!-- feature category -->
     <string name="ipv6">IPv6 Route</string>
+    <string name="system_traffic_protection">System traffic protection</string>
     <string name="block_stun">Block WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">Only works in VPN mode. In proxy-only mode apps bypass the core, so STUN cannot be intercepted.</string>
     <string name="metered">Metered Hint</string>
@@ -499,6 +500,16 @@
     <string name="leak_status_unknown">Unknown</string>
     <string name="leak_summary">%1$d/%2$d passed, %3$d leaking</string>
     <string name="leak_summary_all_pass">All passed — no leak found.</string>
+    <string name="leak_state_on">On</string>
+    <string name="leak_state_off">Off</string>
+    <string name="leak_scope_global">Scope: global VPN · System traffic protection: %1$s</string>
+    <string name="leak_scope_per_app">Scope: covered apps · Uncovered apps not checked</string>
+    <string name="leak_scope_proxy_only">Scope: mixed proxy only · System traffic not covered</string>
+    <string name="leak_scope_system_bypass_warning">Warning: system package is on the direct list</string>
+    <string name="leak_private_dns_active">Private DNS: On · May bypass Rift DNS policy</string>
+    <string name="leak_private_dns_active_server">Private DNS: On (%1$s) · May bypass Rift DNS policy</string>
+    <string name="leak_private_dns_off">Private DNS: Off</string>
+    <string name="leak_private_dns_unknown">Private DNS: Unknown</string>
     <string name="leak_ipv6_test">IPv6 leak test</string>
     <string name="leak_egress_test">Egress IP</string>
     <string name="leak_ipv6_no_aaaa">No IPv6 address returned (AAAA rejected)</string>

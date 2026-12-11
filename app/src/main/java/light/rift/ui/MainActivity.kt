@@ -67,6 +67,7 @@ import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.parseProxies
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
 import kotlin.math.roundToInt
 
@@ -79,6 +80,13 @@ private const val DRAWER_GLASS_ALPHA = 0xBF
 class MainActivity : ThemedActivity(),
     RiftConnection.Callback,
     OnPreferenceDataStoreChangeListener {
+
+    companion object {
+        // 首启预设应用中（185）：转屏重建时不要再弹一次选择框，
+        // 更不能让重建后的“自己设置”与正在写入的预设竞态。
+        @Volatile
+        private var firstLaunchPresetApplying = false
+    }
 
     lateinit var binding: LayoutMainBinding
 
@@ -121,6 +129,13 @@ class MainActivity : ThemedActivity(),
 
         // 应用内更新的安装授权 launcher（0.2.29 -26）：必须在 onStart 前注册。
         AppUpdater.registerInstallLauncher(this)
+
+        // 首启预设判定（185）须在节点页建种子组、链接导入之前：
+        // 这时库里只有种子组/无节点才算全新；老用户在此静默盖章。
+        // 弹窗本身等界面建好后再出（见 onCreate 末尾），通知权限、
+        // 预览提示、更新检查都排到用户选择之后，不叠弹窗。
+        val showFirstLaunchPreset =
+            !firstLaunchPresetApplying && FirstLaunchPreset.shouldShow()
 
         binding = LayoutMainBinding.inflate(layoutInflater)
         binding.fab.initProgress(binding.fabProgress)
@@ -226,6 +241,45 @@ class MainActivity : ThemedActivity(),
 
         refreshNavMenu(DataStore.enableClashAPI)
 
+        if (showFirstLaunchPreset) {
+            showFirstLaunchPresetDialog { runStartupPrompts() }
+        } else {
+            runStartupPrompts()
+        }
+    }
+
+    /**
+     * 首启预设选择（185）：不可取消，必须二选一；选择前杀进程标记
+     * 未落盘，下次启动再弹。应用预设在后台算名单，四键与标记原子
+     * 落盘；跳过只落标记、零设置写入。
+     */
+    private fun showFirstLaunchPresetDialog(onDone: () -> Unit) {
+        RiftAlertDialogBuilder(this)
+            .setTitle(R.string.first_launch_preset_title)
+            .setMessage(R.string.first_launch_preset_message)
+            .setCancelable(false)
+            .setPositiveButton(R.string.first_launch_preset_apply) { _, _ ->
+                firstLaunchPresetApplying = true
+                runOnDefaultDispatcher {
+                    try {
+                        FirstLaunchPreset.applyRecommended()
+                    } finally {
+                        firstLaunchPresetApplying = false
+                    }
+                    runOnMainDispatcher {
+                        if (!isFinishing && !isDestroyed) onDone()
+                    }
+                }
+            }
+            .setNegativeButton(R.string.first_launch_preset_skip) { _, _ ->
+                FirstLaunchPreset.skip()
+                onDone()
+            }
+            .show()
+    }
+
+    /** 启动时提示串行：通知权限 → 预览版提示 → 每日更新检查。 */
+    private fun runStartupPrompts() {
         // sdk 33 notification
         if (Build.VERSION.SDK_INT >= 33) {
             val checkPermission =

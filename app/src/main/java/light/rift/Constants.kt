@@ -166,6 +166,9 @@ object Key {
     // 连后 DNS 自检（184）：默认开，通过沉默、明确异常才通知；
     // 只在连上时现读，不影响核心配置，改了下次连接生效。
     const val DNS_SELF_CHECK = "dnsSelfCheck"
+    // 首启地区预设（185）：用户应用预设或跳过后落盘，之后永不再弹；
+    // 老用户升级时静默盖章。只在全新安装首启出现一次。
+    const val FIRST_LAUNCH_PRESET_HANDLED = "firstLaunchPresetHandled"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

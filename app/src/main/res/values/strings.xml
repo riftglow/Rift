@@ -720,6 +720,10 @@
     <string name="mux_type">Mux protocol</string>
     <string name="auto_select_proxy_apps">Auto select proxy apps</string>
     <string name="proxy_preset_all">All common apps</string>
+    <string name="first_launch_preset_title">First-time setup</string>
+    <string name="first_launch_preset_message">Route common apps automatically and block WebRTC STUN.</string>
+    <string name="first_launch_preset_apply">Apply recommended preset</string>
+    <string name="first_launch_preset_skip">Set up myself</string>
     <string name="auto_select_adjusted">Adjusted %1$d apps</string>
     <string name="auto_select_no_change">Nothing to adjust</string>
     <string name="ech_config">ECH Config</string>

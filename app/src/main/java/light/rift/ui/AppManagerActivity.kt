@@ -31,16 +31,12 @@ import light.rift.ktx.RiftAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
 import light.rift.BuildConfig
-import light.rift.PROXY_APPS_FILE
-import light.rift.ProxyAppPresets
-import light.rift.parseProxyAppsFile
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutAppsBinding
 import light.rift.databinding.LayoutAppsItemBinding
 import light.rift.ktx.Logs
-import light.rift.ktx.app
 import light.rift.ktx.crossFadeFrom
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
@@ -50,9 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import light.rift.core.utils.NGUtil
 import kotlin.coroutines.coroutineContext
-import java.io.File
 
 class AppManagerActivity : ThemedActivity() {
     companion object {
@@ -426,7 +420,7 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     // -115 A6：分类快捷勾选 chip 行。数据源与自动选择弹窗同一份
-    // loadPresetFile()，排头“全部常用”= 全表并集，其余每分类一个 chip，
+    // PerAppPreset.load()，排头“全部常用”= 全表并集，其余每分类一个 chip，
     // 分类名直接取文件里的分类名。只建本机 ≥1 个已装应用的分类；
     // 预设文件为空（master 为空，与 selectProxyApp 的 return 条件一致）
     // 或应用列表还没加载出来（apps 为空）时整行隐藏。点 chip 直接走
@@ -441,7 +435,7 @@ class AppManagerActivity : ThemedActivity() {
             binding.presetChipScroll.visibility = View.GONE
             return
         }
-        val presets = loadPresetFile()
+        val presets = PerAppPreset.load()
         if (presets.master.isEmpty()) {
             binding.presetChipScroll.visibility = View.GONE
             return
@@ -489,7 +483,7 @@ class AppManagerActivity : ThemedActivity() {
         // 其他应用一概不碰，不再整批替换当前选择，所以也不再需要第二确认弹窗。
         // -91 起绕过模式套用是补集：直连表 = 全部已装应用 − 预设包名，
         // 预设应用移出直连表、不在预设里的勾进直连表（用户定）。
-        val presets = loadPresetFile()
+        val presets = PerAppPreset.load()
         if (presets.master.isEmpty()) return
         val entries = listOf(getString(R.string.proxy_preset_all) to presets.master) +
             presets.categories.map { (name, packages) -> name to packages.toSet() }
@@ -513,29 +507,6 @@ class AppManagerActivity : ThemedActivity() {
             }
             .setNegativeButton(R.string.no, null)
             .show()
-    }
-
-    // Preset file: the downloaded proxy-apps.txt (Assets screen, manual
-    // update) first; the bundled asset is the fallback when there is no
-    // download or it fails validation. The file only ever feeds this
-    // auto-select, which is additive-only (-89) — it never applies
-    // anything to the user's per-app settings on its own.
-    private fun loadPresetFile(): ProxyAppPresets {
-        try {
-            val dir = getExternalFilesDir(null) ?: filesDir
-            val file = File(dir, PROXY_APPS_FILE)
-            if (file.isFile && file.length() != 0L && file.length() <= 1024 * 1024) {
-                parseProxyAppsFile(file.readText())?.let { return it }
-            }
-        } catch (e: Exception) {
-            Logs.e(e)
-        }
-        return try {
-            parseProxyAppsFile(NGUtil.readTextFromAssets(app, PROXY_APPS_FILE))
-                ?: ProxyAppPresets(emptyList(), emptySet())
-        } catch (_: Exception) {
-            ProxyAppPresets(emptyList(), emptySet())
-        }
     }
 
     /**
@@ -565,26 +536,21 @@ class AppManagerActivity : ThemedActivity() {
         var changed = 0
         val installed = installedAppMap
         if (bypass) {
-            // 绕过模式：直连表 = 全部已装应用 − 预设包名。
-            val proxyUids = installed.values
-                .filter { needProxyAppsList.contains(it.packageName) }
-                .mapNotNull { it.applicationInfo?.uid }
-                .toMutableSet()
-            // 180：系统流量保护开启时 android 不进补集直连表。按 uid 并入
-            // 代理侧，与同 uid 应用的既有安全方向一致；已勾上的也会被移出。
-            if (DataStore.systemTrafficProtection) {
-                installed["android"]?.applicationInfo?.uid?.let { proxyUids.add(it) }
-            }
+            // 绕过模式：直连表 = 全部已装应用 − 预设包名。补集算法与
+            // 首启预设共用 PerAppPreset（含 180 系统流量保护：保护开启
+            // 时 android 不进直连表，已勾上的也会被移出）。
+            val directPackages =
+                PerAppPreset.bypassDirectPackages(installed, needProxyAppsList)
             for (app in installed) {
                 val uid = app.value.applicationInfo?.uid ?: continue
-                if (proxyUids.contains(uid)) {
-                    if (proxiedUids[uid]) {
-                        proxiedUids.delete(uid)
+                if (app.key in directPackages) {
+                    if (!proxiedUids[uid]) {
+                        proxiedUids[uid] = true
                         changed++
                     }
                 } else {
-                    if (!proxiedUids[uid]) {
-                        proxiedUids[uid] = true
+                    if (proxiedUids[uid]) {
+                        proxiedUids.delete(uid)
                         changed++
                     }
                 }

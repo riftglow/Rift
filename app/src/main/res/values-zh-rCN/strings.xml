@@ -670,6 +670,10 @@
     <string name="mux_type">Mux 协议</string>
     <string name="auto_select_proxy_apps">自动选择需要代理的应用</string>
     <string name="proxy_preset_all">全部常用</string>
+    <string name="first_launch_preset_title">首次设置</string>
+    <string name="first_launch_preset_message">常用应用自动分流，并拦截 WebRTC STUN。</string>
+    <string name="first_launch_preset_apply">应用推荐预设</string>
+    <string name="first_launch_preset_skip">自己设置</string>
     <string name="auto_select_adjusted">已调整 %1$d 个应用</string>
     <string name="auto_select_no_change">无需调整</string>
     <string name="ech_config">ECH 配置</string>

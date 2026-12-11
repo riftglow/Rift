@@ -87,6 +87,12 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
         fireChangeListener(key)
     }
 
+    /** 多键原子写入（185 首启预设）：Room 列表插入同一事务，要么全落盘要么全不落。 */
+    fun putAll(values: List<KeyValuePair>) {
+        kvPairDao.insertOrReplace(values)
+        values.forEach { fireChangeListener(it.key) }
+    }
+
     fun registerChangeListener(listener: OnPreferenceDataStoreChangeListener) {
         synchronized(listeners) {
             listeners.add(listener)

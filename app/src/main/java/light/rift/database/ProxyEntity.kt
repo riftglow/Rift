@@ -459,6 +459,10 @@ data class ProxyEntity(
         @Query("select * from proxy_entities")
         fun getAll(): List<ProxyEntity>
 
+        // 首启预设判定（185）：只数个数，不加载全部节点 blob。
+        @Query("SELECT COUNT(*) FROM proxy_entities")
+        fun countAll(): Long
+
         @Query("SELECT id FROM proxy_entities WHERE groupId = :groupId ORDER BY userOrder")
         fun getIdsByGroup(groupId: Long): List<Long>
 

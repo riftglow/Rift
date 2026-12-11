@@ -63,6 +63,7 @@
     <PreferenceCategory app:title="@string/settings_group_notification_usage">
         <SwitchPreference
             app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_stream_24"
             app:key="profileTrafficStatistics"
             app:title="@string/profile_traffic_statistics" />
         <SwitchPreference
@@ -72,6 +73,7 @@
             app:title="@string/show_direct_speed"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
+            app:icon="@drawable/ic_baseline_notifications_24"
             app:key="showGroupInNotification"
             app:title="@string/show_group_in_notification" />
         <SwitchPreference
@@ -81,33 +83,31 @@
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/subscriptions">
         <light.rift.core.ui.SimpleMenuPreference
-            app:defaultValue="1440"
-            app:entries="@array/subscription_default_update_delay_entries"
-            app:entryValues="@array/subscription_default_update_delay_values"
-            app:key="subscriptionDefaultAutoUpdateDelay"
-            app:title="@string/subscription_default_auto_update_delay"
-            app:useSimpleSummaryProvider="true" />
-        <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="0"
             app:entries="@array/subscription_fetch_mode_entries"
             app:entryValues="@array/subscription_fetch_mode_values"
+            app:icon="@drawable/ic_baseline_download_24"
             app:key="subscriptionFetchMode"
             app:title="@string/subscription_fetch_mode"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_fingerprint_24"
             app:key="subscriptionHwidEnabled"
             app:title="@string/subscription_hwid" />
         <SwitchPreference
             app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_cast_connected_24"
             app:key="subscriptionPipelineAutoTest"
             app:title="@string/subscription_pipeline_auto_test" />
         <SwitchPreference
             app:defaultValue="false"
+            app:icon="@drawable/baseline_delete_sweep_24"
             app:key="subscriptionPipelinePruneInvalid"
             app:title="@string/subscription_pipeline_prune_invalid" />
         <SwitchPreference
             app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_low_priority_24"
             app:key="subscriptionPipelineSortByDelay"
             app:title="@string/subscription_pipeline_sort_by_delay" />
     </PreferenceCategory>

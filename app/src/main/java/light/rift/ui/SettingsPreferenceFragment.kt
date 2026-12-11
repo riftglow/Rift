@@ -19,6 +19,7 @@ import light.rift.core.utils.Util
 import light.rift.database.DataStore
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.ktx.*
+import light.rift.ui.profile.ProfileSettingsActivity.PasswordSummaryProvider
 import light.rift.utils.Theme
 import light.rift.core.ui.*
 
@@ -114,6 +115,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         val mixedPort = findPreference<EditTextPreference>(Key.MIXED_PORT)
         val localProxyAuth = findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)
         val mixedInboundPass = findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)
+        // 183：列表摘要只显示掩码圆点，点行进编辑弹窗仍可查看/修改原文。
+        mixedInboundPass?.summaryProvider = PasswordSummaryProvider
         val serviceMode = findPreference<Preference>(Key.SERVICE_MODE)
         val allowAccess = findPreference<Preference>(Key.ALLOW_ACCESS)
         val appendHttpProxy = findPreference<SwitchPreference>(Key.APPEND_HTTP_PROXY)

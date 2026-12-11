@@ -462,10 +462,6 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 2026-11-07：与 group_preferences.xml 默认值 1440 及 SubscriptionBean
     // （autoUpdateDelay == null 时补 1440）对齐，此前代码默认 360 是错的。
 
-    // A2：新订阅默认更新间隔（分钟）。只在新建订阅时盖一次章，不改核心配置，
-    // 改了不用重载，故不接 reloadListener；每订阅的 autoUpdateDelay 存量值不动。
-    var subscriptionDefaultAutoUpdateDelay by configurationStore.stringToInt(Key.SUBSCRIPTION_DEFAULT_AUTO_UPDATE_DELAY) { 1440 }
-
     // 订阅更新连接方式三档（2026-12-02）：0 优先代理（默认）、1 仅代理、2 仅直连。
     // 更新时现读，改了不用重载，故不接 reloadListener；默认值须与
     // settings_general.xml 的 app:defaultValue="0" 一致。

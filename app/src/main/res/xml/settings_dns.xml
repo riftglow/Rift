@@ -13,6 +13,7 @@
             app:defaultValue="auto"
             app:entries="@array/dns_network_select"
             app:entryValues="@array/dns_network_select"
+            app:icon="@drawable/ic_baseline_compare_arrows_24"
             app:key="domain_strategy_for_remote"
             app:title="@string/domain_strategy_for_remote"
             app:useSimpleSummaryProvider="true" />
@@ -28,6 +29,7 @@
             app:defaultValue="auto"
             app:entries="@array/dns_network_select"
             app:entryValues="@array/dns_network_select"
+            app:icon="@drawable/ic_baseline_domain_24"
             app:key="domain_strategy_for_direct"
             app:title="@string/domain_strategy_for_direct"
             app:useSimpleSummaryProvider="true" />
@@ -35,6 +37,7 @@
             app:defaultValue="auto"
             app:entries="@array/dns_network_select"
             app:entryValues="@array/dns_network_select"
+            app:icon="@drawable/ic_hardware_router"
             app:key="domain_strategy_for_server"
             app:title="@string/domain_strategy_for_server"
             app:useSimpleSummaryProvider="true" />
@@ -59,6 +62,7 @@
             app:defaultValue=""
             app:entries="@array/dns_optimistic_timeout_entries"
             app:entryValues="@array/dns_optimistic_timeout_values"
+            app:icon="@drawable/ic_baseline_timelapse_24"
             app:key="dnsOptimisticTimeout"
             app:title="@string/dns_optimistic_timeout"
             app:useSimpleSummaryProvider="true" />

@@ -60,10 +60,11 @@ class GroupSettingsActivity(
         DataStore.frontProxyTmp = if (frontProxy >= 0) 3 else 0
         DataStore.landingProxyTmp = if (landingProxy >= 0) 3 else 0
 
-        // A2：新建分组时订阅间隔的初值取全局默认；已有订阅走存量值。
+        // 183：新建订阅的自动更新间隔固定为 1440 分钟（原全局默认值）；
+        // 已有订阅走存量值，仍可在分组设置里逐组修改。
         loadSubscriptionIntoCache(
             subscription ?: SubscriptionBean().applyDefaultValues()
-                .also { it.autoUpdateDelay = DataStore.subscriptionDefaultAutoUpdateDelay }
+                .also { it.autoUpdateDelay = 1440 }
         )
     }
 

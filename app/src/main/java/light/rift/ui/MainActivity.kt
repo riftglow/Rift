@@ -319,8 +319,8 @@ class MainActivity : ThemedActivity(),
             group = ProxyGroup(type = GroupType.SUBSCRIPTION)
             val subscription = SubscriptionBean()
             group.subscription = subscription
-            // A2：新建订阅的更新间隔取全局默认，不再写死 1440。
-            subscription.autoUpdateDelay = DataStore.subscriptionDefaultAutoUpdateDelay
+            // 183：新建订阅的自动更新间隔固定为 1440 分钟（原全局默认值）。
+            subscription.autoUpdateDelay = 1440
 
             // cleartext format
             subscription.link = url

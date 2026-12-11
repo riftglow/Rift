@@ -8,15 +8,17 @@
         app:useSimpleSummaryProvider="true" />
     <SwitchPreference
         app:defaultValue="true"
+        app:icon="@drawable/ic_baseline_vpn_key_24"
         app:key="localProxyAuth"
         app:title="@string/local_proxy_auth" />
     <EditTextPreference
         app:dependency="localProxyAuth"
+        app:icon="@drawable/ic_settings_password"
         app:key="mixedInboundPass"
-        app:title="@string/local_proxy_password"
-        app:useSimpleSummaryProvider="true" />
+        app:title="@string/local_proxy_password" />
     <SwitchPreference
         app:defaultValue="false"
+        app:icon="@drawable/ic_baseline_link_24"
         app:key="appendHttpProxy"
         app:title="@string/append_http_proxy" />
     <SwitchPreference

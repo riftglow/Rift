@@ -55,6 +55,13 @@
             app:key="blockDot"
             app:summary="@string/block_dot_summary"
             app:title="@string/block_dot" />
+        <!-- 连后 DNS 自检（184）：默认开，通过沉默、异常才通知；
+             不影响核心配置，设置页不接 reloadListener。 -->
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="dnsSelfCheck"
+            app:title="@string/dns_self_check" />
         <!-- 路由资源更新源只做显示、不可选：源只剩 Rift 自编译一个，没什么好选的（用户 2026-11-23 定）。 -->
         <Preference
             android:selectable="false"

@@ -523,6 +523,11 @@ class BaseService {
                     runOnDefaultDispatcher {
                         RuleAutoUpdater.checkOnConnected()
                     }
+                    // 连后 DNS 自检（184）：独立协程，不与规则更新串行
+                    // 等待；通过沉默，明确异常才通知（见 DnsSelfCheck）。
+                    runOnDefaultDispatcher {
+                        DnsSelfCheck.checkOnConnected()
+                    }
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
                 } catch (_: UnknownHostException) {
                     stopRunner(false, getString(R.string.invalid_server))

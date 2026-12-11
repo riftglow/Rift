@@ -163,6 +163,9 @@ object Key {
     // optional strict blocking supersedes the forced-proxy rule.
     const val FORCE_DOT_PROXY = "forceDotProxy"
     const val BLOCK_DOT = "blockDot"
+    // 连后 DNS 自检（184）：默认开，通过沉默、明确异常才通知；
+    // 只在连上时现读，不影响核心配置，改了下次连接生效。
+    const val DNS_SELF_CHECK = "dnsSelfCheck"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"
@@ -340,4 +343,7 @@ object Action {
     const val RESET_UPSTREAM_CONNECTIONS = "light.rift.RESET_UPSTREAM_CONNECTIONS"
     // 通知栏切分流（2026-11-12，0.2.21）：规则 → 全局 → 直连 → 规则。
     const val CYCLE_ROUTE_MODE = "light.rift.CYCLE_ROUTE_MODE"
+    // 连后 DNS 自检异常通知的跳转标记（184）：MainActivity 收到后
+    // 直达工具页的泄露检测标签。
+    const val OPEN_LEAK_CHECK = "light.rift.OPEN_LEAK_CHECK"
 }

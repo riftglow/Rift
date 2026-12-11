@@ -1466,7 +1466,8 @@ fun buildConfig(
 
         // WebRTC IPv6 泄漏兜底（2026-11-24）：AAAA 一律先走 fake-ip，再进用户 DNS 规则。
         // 否则国内域名 AAAA 先命中用户规则走 dns-direct 拿真 IPv6，直连出去就漏了。
-        // 只在 FakeDNS 开 + IPv6 开时有意义：IPv6 关时 AAAA 已被 ipv4_only 在客户端层回空。
+        // 只在 FakeDNS 开 + IPv6 开时生成；IPv6 关时 AAAA 由文末 predefined 规则
+        // 本地回空（184，见 force-bypass 后的插入处）。
         if (useFakeDns && ipv6Mode != IPv6Mode.DISABLE) {
             dns?.rules?.add(DNSRule_DefaultOptions().apply {
                 inbound = mutableListOf("tun-in")
@@ -1629,6 +1630,26 @@ fun buildConfig(
                 dns?.rules?.add(0, DNSRule_DefaultOptions().apply {
                     makeSingBoxRule(domainListDNSDirectForce.toHashSet().toList())
                     server = "dns-direct"
+                })
+            }
+            // AAAA 空应答（184，系统流量审计第 5 项闭环）：IPv6 关时 AAAA
+            // 一律本地回空，不进任何上游。此前注释称 ipv4_only 已在客户端层
+            // 回空——不成立：核心的策略拦截（dns/client.go beginExchange）
+            // 只认顶层 dns.strategy / DNS 规则动作 strategy，Rift 两处都
+            // 没写；各处 domain_strategy 只是拨号解析（解析服务器自己的
+            // 域名），不拦截客户端查询。结果直连域名、未命中域名、
+            // FakeDNS 关、非 tun-in 入站的 AAAA 一直拿真实 IPv6，而 TUN
+            // 无 v6 地址与路由，底层网络有 v6 就绕过隧道直连。
+            // predefined 字段集同上方 HTTPS/SVCB 规则：只有 action +
+            // query_type，带 disable_cache/server 会被 alpha.17 严格解码
+            // 拒掉（-85/165 教训）。不写 inbound，tun-in 与 mixed 都覆盖；
+            // FakeDNS 开/关共用一条；ENABLE/PREFER/ONLY 不生成，现有
+            // AAAA fake-ip 路径原样不动。插在 force-bypass 之后再 add(0)，
+            // 保证最终排 dns.rules 第一，压过 force-bypass 与用户直连规则。
+            if (ipv6Mode == IPv6Mode.DISABLE) {
+                dns?.rules?.add(0, DNSRule_DefaultOptions().apply {
+                    action = "predefined"
+                    query_type = mutableListOf("AAAA")
                 })
             }
         }

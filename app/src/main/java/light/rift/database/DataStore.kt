@@ -281,6 +281,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 严格拦截默认关，开启后拒绝 853 并 supersede 强制代理。
     var forceDotProxy by configurationStore.boolean(Key.FORCE_DOT_PROXY) { true }
     var blockDot by configurationStore.boolean(Key.BLOCK_DOT) { false }
+    // 连后 DNS 自检（184）：默认开（通过沉默不扰民）。连上时在 :bg
+    // 进程现读，不进核心配置，故设置页不接 reloadListener；与
+    // settings_route.xml 的 app:defaultValue="true" 一致。
+    var dnsSelfCheck by configurationStore.boolean(Key.DNS_SELF_CHECK) { true }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)

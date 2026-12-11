@@ -126,6 +126,10 @@
     <string name="force_dot_proxy_summary_blocked">Block DoT is on</string>
     <string name="block_dot">Block DoT</string>
     <string name="block_dot_summary">Strict Private DNS may lose connectivity</string>
+    <string name="dns_self_check">DNS check after connecting</string>
+    <string name="dns_self_check_summary_proxy_only">Only works in VPN mode</string>
+    <string name="dns_self_check_title">DNS check</string>
+    <string name="dns_self_check_message">DNS may be bypassing the tunnel — tap to open leak check</string>
     <string name="metered">Metered Hint</string>
     <string name="menu_route">Route</string>
     <string name="route_add">Create Route</string>

@@ -79,6 +79,10 @@
     <string name="force_dot_proxy_summary_blocked">拦截 DoT 已开启</string>
     <string name="block_dot">拦截 DoT</string>
     <string name="block_dot_summary">严格私有 DNS 可能断网</string>
+    <string name="dns_self_check">连接后 DNS 自检</string>
+    <string name="dns_self_check_summary_proxy_only">仅 VPN 模式生效</string>
+    <string name="dns_self_check_title">DNS 自检</string>
+    <string name="dns_self_check_message">DNS 疑似未走隧道，点开泄露检测确认</string>
     <string name="metered">按流量计费</string>
     <string name="menu_route">路由</string>
     <string name="proxied_apps">分应用代理</string>

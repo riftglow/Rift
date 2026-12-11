@@ -149,6 +149,19 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             blockStun?.isEnabled = true
             blockStun?.summary = null
         }
+        // 连后 DNS 自检（184）：只在 VPN 模式跑（仅代理模式系统 DNS
+        // 本来就直连，探针结果没有意义），同 blockStun 一样在仅代理
+        // 模式灰掉并说明，免得给人“已在自检”的错觉。不接
+        // reloadListener：开关不进核心配置，连上时现读，拨动后下次
+        // 连接生效，不需要重载当前连接。
+        val dnsSelfCheck = findPreference<SwitchPreference>(Key.DNS_SELF_CHECK)
+        if (DataStore.serviceMode == Key.MODE_PROXY) {
+            dnsSelfCheck?.isEnabled = false
+            dnsSelfCheck?.summary = getString(R.string.dns_self_check_summary_proxy_only)
+        } else {
+            dnsSelfCheck?.isEnabled = true
+            dnsSelfCheck?.summary = null
+        }
         val trafficSniffing = findPreference<Preference>(Key.TRAFFIC_SNIFFING)
 
         val bypassLan = findPreference<SwitchPreference>(Key.BYPASS_LAN)

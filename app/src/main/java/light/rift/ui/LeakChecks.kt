@@ -367,9 +367,10 @@ object LeakChecks {
     )
 
     /** IPv6 泄露检测：AAAA 解析 + 配置门控。
-     * ConfigBuilder 的门控（实测依据，不猜）：IPv6 关 → domain_strategy
-     * ipv4_only，AAAA 在客户端层回空；FakeDNS 开 + IPv6 开 → AAAA 先走
-     * fake-ip（fc00::/18）。Blocking：放后台线程调。 */
+     * ConfigBuilder 的门控：IPv6 关 → dns.rules 首条 predefined 规则
+     * 把 AAAA 本地回空（184；此前误以为 domain_strategy ipv4_only 会
+     * 回空，实际那只是拨号解析，AAAA 一直拿真实地址）；FakeDNS 开 +
+     * IPv6 开 → AAAA 先走 fake-ip（fc00::/18）。Blocking：放后台线程调。 */
     fun ipv6Item(): Item {
         if (!DataStore.serviceState.connected) {
             return Item(
@@ -389,7 +390,7 @@ object LeakChecks {
         }
         val real = v6addrs.filterNot(::isFakeIpv6)
         if (real.isEmpty()) {
-            // 无 AAAA（IPv6 关时 ipv4_only 回空），或全是 Fake-IP。
+            // 无 AAAA（IPv6 关时 predefined 规则回空），或全是 Fake-IP。
             val fake = v6addrs.filter(::isFakeIpv6)
             return if (fake.isEmpty()) {
                 Item(Status.PASS, app.getString(R.string.leak_ipv6_no_aaaa), null)
@@ -408,8 +409,9 @@ object LeakChecks {
             R.string.leak_ipv6_real,
             real.joinToString(", ") { it.hostAddress })
         return when {
-            // IPv6 关着还返回真实 AAAA：答案绕过了隧道 DNS（典型是仅代理模式
-            // 下系统 DNS 直连），ipv4_only 没拦住。
+            // IPv6 关着还返回真实 AAAA：predefined 回空规则没生效，说明
+            // 查询根本没进隧道 DNS（典型是仅代理模式下系统 DNS 直连，
+            // 或 Private DNS 走底层网络）。
             DataStore.ipv6Mode == IPv6Mode.DISABLE -> Item(
                 Status.FAIL, detail, app.getString(R.string.leak_hint_vpn_mode)
             )

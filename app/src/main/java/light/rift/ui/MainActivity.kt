@@ -32,6 +32,7 @@ import androidx.preference.PreferenceDataStore
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.snackbar.Snackbar
 import eightbitlab.com.blurview.BlurViewFacade
+import light.rift.Action
 import light.rift.BuildConfig
 import light.rift.GroupType
 import light.rift.Key
@@ -217,6 +218,11 @@ class MainActivity : ThemedActivity(),
         if (intent?.action == Intent.ACTION_VIEW) {
             onNewIntent(intent)
         }
+        // 连后 DNS 自检通知冷启动点进来（184）：直达泄露检测页。
+        // 只在首次创建时处理，Activity 重建（转屏/夜间切换）不重复跳。
+        if (savedInstanceState == null) {
+            handleOpenLeakCheck(intent)
+        }
 
         refreshNavMenu(DataStore.enableClashAPI)
 
@@ -264,6 +270,9 @@ class MainActivity : ThemedActivity(),
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
 
+        // 连后 DNS 自检通知热启动点进来（184）：直达泄露检测页。
+        if (handleOpenLeakCheck(intent)) return
+
         val uri = intent.data ?: return
 
         runOnDefaultDispatcher {
@@ -273,6 +282,16 @@ class MainActivity : ThemedActivity(),
                 importProfile(uri)
             }
         }
+    }
+
+    // 连后 DNS 自检异常通知（184）带 Action.OPEN_LEAK_CHECK 进来时，
+    // 打开工具页并落到泄露检测标签；处理完摘掉标记，免得重建时再跳。
+    private fun handleOpenLeakCheck(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(Action.OPEN_LEAK_CHECK, false) != true) return false
+        intent.removeExtra(Action.OPEN_LEAK_CHECK)
+        displayFragment(ToolsFragment.newInstance(ToolsFragment.TAB_LEAK_CHECK))
+        updateDrawerItemSelection(R.id.nav_tools)
+        return true
     }
 
     fun urlTest(): Int {

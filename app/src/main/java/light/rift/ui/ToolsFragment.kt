@@ -15,6 +15,17 @@ import light.rift.databinding.LayoutToolsBinding
  */
 class ToolsFragment : ToolbarFragment(R.layout.layout_tools) {
 
+    companion object {
+        // 泄露检测标签下标（184：连后 DNS 自检通知点开直达这一页）。
+        const val TAB_LEAK_CHECK = 1
+
+        private const val ARG_INITIAL_TAB = "initialTab"
+
+        fun newInstance(initialTab: Int = 0) = ToolsFragment().apply {
+            arguments = Bundle().apply { putInt(ARG_INITIAL_TAB, initialTab) }
+        }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         toolbar.setTitle(R.string.menu_tools)
@@ -27,6 +38,12 @@ class ToolsFragment : ToolbarFragment(R.layout.layout_tools) {
             tab.text = pages[position].name()
             tab.view.setOnLongClickListener { true }
         }.attach()
+
+        // 指定初始标签时直接落到那一页（不跑滑动动画）；越界值忽略。
+        val initialTab = arguments?.getInt(ARG_INITIAL_TAB, 0) ?: 0
+        if (initialTab in pages.indices && initialTab != 0) {
+            binding.toolsPager.setCurrentItem(initialTab, false)
+        }
     }
 
     /** Pager adapter over the fixed [pages] list. */

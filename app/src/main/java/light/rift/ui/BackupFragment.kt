@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcel
 import android.provider.OpenableColumns
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.format.DateUtils
@@ -13,7 +14,10 @@ import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
@@ -482,6 +486,19 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 true
             } else false
         }
+        // 备份密码（181，选项卡，文件名行下方）：未设 = 明文备份；
+        // 设了 = 完整备份全部加密（匿名档仍明文）。点行设置/修改/清除，
+        // 行尾只显示已设置/未设置，密码本身永不回显。
+        fun updatePassphraseRow() {
+            binding.backupPassphraseValue.text = getString(
+                if (BackupCrypto.hasPassphrase()) R.string.backup_passphrase_is_set
+                else R.string.backup_passphrase_not_set
+            )
+        }
+        updatePassphraseRow()
+        binding.backupPassphraseRow.setOnClickListener {
+            showPassphraseDialog { updatePassphraseRow() }
+        }
         binding.autoBackupSwitch.isChecked = DataStore.autoBackupEnabled
         binding.autoBackupSwitch.setOnCheckedChangeListener { _, checked ->
             DataStore.autoBackupEnabled = checked
@@ -537,11 +554,99 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
     // builds byte-identical files without a UI. Same sections, same order.
     // anonymous (plan item 5) is export/share only; WebDAV upload and
     // auto backup call this without it and always get the full backup.
+    // 181: a set backup passphrase encrypts the full backup here, so
+    // local export, share and manual WebDAV upload all write the
+    // envelope (auto backup does the same in AutoBackupWorker). The
+    // anonymous tier stays plain on purpose: it carries no credentials
+    // and exists to be shared — encrypting it would force the user to
+    // hand out the very passphrase that protects the real backups.
+    // No passphrase set = the plain JSON, unchanged. Callers all run
+    // this on a background dispatcher (key derivation is expensive).
     fun doBackup(
         profile: Boolean, rule: Boolean, setting: Boolean,
         anonymous: Boolean = false
     ): String {
-        return BackupContent.build(profile, rule, setting, anonymous)
+        val json = BackupContent.build(profile, rule, setting, anonymous)
+        return if (anonymous) json else BackupCrypto.encryptIfNeeded(json)
+    }
+
+    /**
+     * Set / change / clear the backup passphrase (181). The dialog
+     * always carries the forgot-passphrase warning; clearing asks
+     * once more. No current-passphrase check: the WebDAV password is
+     * shown in plain text on this same page, and a forgotten
+     * passphrase must never lock the user into encrypting every
+     * future backup with a passphrase they no longer know. Phone
+     * unlock is the gate, same as the rest of this page.
+     */
+    private fun showPassphraseDialog(onChanged: () -> Unit) {
+        if (!isAdded) return
+        val context = requireContext()
+        val newInput = EditText(context).apply {
+            hint = getString(R.string.backup_passphrase_new)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val confirmInput = EditText(context).apply {
+            hint = getString(R.string.backup_passphrase_confirm)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val warning = TextView(context).apply {
+            text = getString(R.string.backup_passphrase_warning)
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp2px(24), dp2px(4), dp2px(24), dp2px(4))
+            addView(warning)
+            addView(newInput)
+            addView(confirmInput)
+        }
+        val builder = RiftAlertDialogBuilder(context)
+            .setTitle(R.string.backup_passphrase_set_title)
+            .setView(container)
+            .setPositiveButton(R.string.confirm) { _, _ -> }
+            .setNegativeButton(android.R.string.cancel, null)
+        if (BackupCrypto.hasPassphrase()) {
+            builder.setNeutralButton(R.string.backup_passphrase_clear) { _, _ ->
+                RiftAlertDialogBuilder(context)
+                    .setTitle(R.string.confirm)
+                    .setMessage(R.string.backup_passphrase_clear_message)
+                    .setNegativeButton(R.string.no, null)
+                    .setPositiveButton(R.string.yes) { _, _ ->
+                        BackupCrypto.clearPassphrase()
+                        onChanged()
+                        snackbar(getString(R.string.backup_passphrase_cleared)).show()
+                    }
+                    .show()
+            }
+        }
+        val dialog = builder.create()
+        dialog.show()
+        // 校验不过不关对话框（同设置 DNS 的做法）：接管确定按钮，
+        // 空/不一致只提示，校验通过才存盘关框。
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val passphrase = newInput.text.toString()
+            when {
+                passphrase.isEmpty() ->
+                    snackbar(getString(R.string.backup_passphrase_empty)).show()
+                passphrase != confirmInput.text.toString() ->
+                    snackbar(getString(R.string.backup_passphrase_mismatch)).show()
+                else -> {
+                    try {
+                        BackupCrypto.setPassphrase(passphrase)
+                        dialog.dismiss()
+                        onChanged()
+                        snackbar(getString(R.string.backup_passphrase_saved)).show()
+                    } catch (e: Exception) {
+                        Logs.w(e)
+                        snackbar(e.readableMessage).show()
+                    }
+                }
+            }
+        }
     }
 
     // 生成备份文件并调系统分享。由 actionShare 与完整档确认框共用。
@@ -623,35 +728,62 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
 
-        suspend fun invalid() = onMainDispatcher {
-            if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
-        }
-
-        val content = try {
-            JSONObject((resolver.openInputStream(file) ?: run {
+        val text = try {
+            (resolver.openInputStream(file) ?: run {
                 onMainDispatcher {
                     if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
                 }
                 return
             }).use {
                 it.bufferedReader().readText()
-            })
+            }
         } catch (e: Exception) {
             Logs.w(e)
-            invalid()
+            onMainDispatcher {
+                if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
+            }
             return
         }
-        val version = content.optInt("version", 0)
-        if (version < 1 || version > BackupContent.BACKUP_VERSION) {
-            invalid()
-            return
-        }
-
-        showImportDialog(content)
+        importFromText(text)
     }
 
-    /** WebDAV download path: same import dialog as a local file, minus the .json name check. */
+    /** WebDAV download path: same import as a local file, minus the .json name check. */
     suspend fun importFromJsonText(text: String) {
+        importFromText(text)
+    }
+
+    /**
+     * Shared restore entry (181): an encrypted envelope is decrypted
+     * first — silently with the stored passphrase when it matches,
+     * otherwise by prompting — and only the decrypted JSON reaches
+     * the existing parse/version/dialog path. Plain backups take
+     * exactly the old path. A wrong passphrase imports nothing.
+     * Runs on the lifecycle Default dispatcher; dialogs hop to main.
+     */
+    private suspend fun importFromText(text: String) {
+        if (!BackupCrypto.isEncrypted(text)) {
+            parseAndShowImport(text)
+            return
+        }
+        val stored = BackupCrypto.storedPassphrase()
+        if (stored != null) {
+            val plain = try {
+                BackupCrypto.decrypt(text, stored)
+            } catch (e: Exception) {
+                Logs.w(e)
+                null
+            }
+            if (plain != null) {
+                parseAndShowImport(plain)
+                return
+            }
+        }
+        onMainDispatcher {
+            if (isAdded) showDecryptPrompt(text)
+        }
+    }
+
+    private suspend fun parseAndShowImport(text: String) {
         suspend fun invalid() = onMainDispatcher {
             if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
         }
@@ -668,6 +800,70 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
         showImportDialog(content)
+    }
+
+    /**
+     * Passphrase prompt for an encrypted backup. Confirm decrypts on
+     * the lifecycle dispatcher; a wrong passphrase keeps the dialog
+     * open for another try and imports nothing. Cancel aborts the
+     * restore before anything is written, including a cancel that
+     * lands while decryption is still running.
+     */
+    private fun showDecryptPrompt(encryptedText: String) {
+        if (!isAdded) return
+        val context = requireContext()
+        val input = EditText(context).apply {
+            hint = getString(R.string.backup_passphrase_title)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val message = TextView(context).apply {
+            text = getString(R.string.backup_encrypted_message)
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp2px(24), dp2px(4), dp2px(24), dp2px(4))
+            addView(message)
+            addView(input)
+        }
+        var cancelled = false
+        val dialog = RiftAlertDialogBuilder(context)
+            .setTitle(R.string.backup_encrypted_title)
+            .setView(container)
+            .setPositiveButton(R.string.backup_import) { _, _ -> }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> cancelled = true }
+            .create()
+        dialog.setOnCancelListener { cancelled = true }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener { button ->
+            val passphrase = input.text.toString()
+            if (passphrase.isEmpty()) {
+                snackbar(getString(R.string.backup_passphrase_empty)).show()
+                return@setOnClickListener
+            }
+            button.isEnabled = false
+            runOnLifecycleDispatcher {
+                val plain = try {
+                    BackupCrypto.decrypt(encryptedText, passphrase)
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    null
+                }
+                if (cancelled) return@runOnLifecycleDispatcher
+                if (plain == null) {
+                    onMainDispatcher {
+                        button.isEnabled = true
+                        if (isAdded) {
+                            snackbar(getString(R.string.backup_passphrase_wrong)).show()
+                        }
+                    }
+                } else {
+                    onMainDispatcher { dialog.dismiss() }
+                    parseAndShowImport(plain)
+                }
+            }
+        }
     }
 
     // Set by finishImport when a later transaction fails after an
@@ -884,7 +1080,13 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             settings = list
             // -114 A1：手改的备份里若带了别人的 HWID UUID 也丢掉——恢复后
             // 本机 UUID 由第一次开开关拉订阅时重新生成，不认外来的。
-            settings = settings?.filterNot { it.key == Key.SUBSCRIPTION_HWID_UUID }
+            // 181：备份密码同理丢掉（导出本就过滤，这里防手改备份）；
+            // 本机密码在下面写设置时单独保留，合并模式不动它、
+            // 覆盖模式 reset 后带回，恢复永远不静默清掉密码。
+            settings = settings?.filterNot {
+                it.key == Key.SUBSCRIPTION_HWID_UUID ||
+                    it.key == Key.BACKUP_PASSPHRASE
+            }
         }
         // A10: validate uniqueness before any write. Dao.insert has
         // no conflict strategy, so a duplicate id/key inside one
@@ -1088,6 +1290,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     PublicDatabase.kvPairDao.insertOrReplace(settingsToInsert)
                 }
             } else {
+                // 181：备份密码永不进备份，覆盖恢复 reset 全表时必须
+                // 把本机密码对带回来，否则恢复一次就静默清掉密码、
+                // 下一次自动备份变明文上云。合并模式不 reset 且导入
+                // 列表里没有这个键，本来就不会动它。
+                val passphrasePair = PublicDatabase.kvPairDao[Key.BACKUP_PASSPHRASE]
                 val settingsToInsert = if (shouldRestore) {
                     // The settings transaction resets the whole table
                     // first, so "keep current" cannot mean "leave the keys
@@ -1096,7 +1303,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     val currentPairs = listOfNotNull(
                         PublicDatabase.kvPairDao[Key.WEBDAV_SERVER],
                         PublicDatabase.kvPairDao[Key.WEBDAV_USERNAME],
-                        PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD]
+                        PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD],
+                        passphrasePair
                     )
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
@@ -1104,7 +1312,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                             it.key == Key.WEBDAV_PASSWORD
                     } + currentPairs
                 } else {
-                    settings
+                    settings + listOfNotNull(passphrasePair)
                 }
                 PublicDatabase.instance.runInTransaction {
                     PublicDatabase.kvPairDao.reset()

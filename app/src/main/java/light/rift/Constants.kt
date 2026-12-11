@@ -135,6 +135,10 @@ object Key {
     // Backup file name: local export, manual WebDAV upload and auto
     // backup all use this name.
     const val BACKUP_FILE_NAME = "backupFileName"
+    // Backup passphrase (181): only ever stored as AndroidKeyStore-
+    // encrypted ciphertext, never in plain text, and never inside a
+    // backup itself (filtered on export, dropped on import).
+    const val BACKUP_PASSPHRASE = "backupPassphraseEncrypted"
     // Last manual WebDAV upload (for the backup page "Backup now" row:
     // shows the most recent of this and the auto-backup time).
     const val WEBDAV_LAST_UPLOAD_TIME = "webdavLastUploadTime"

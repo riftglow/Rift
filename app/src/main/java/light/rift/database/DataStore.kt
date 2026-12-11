@@ -208,6 +208,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // Backup file name (2026-12-09): local export, manual WebDAV
     // upload and auto backup all use this name; default rift_backup.json.
     var backupFileName by configurationStore.string(Key.BACKUP_FILE_NAME) { WebDavBackup.FILE_NAME }
+    // Backup passphrase (181): empty = backups stay plain JSON. When
+    // set, only the AndroidKeyStore-encrypted ciphertext lives here
+    // (see BackupCrypto); the passphrase itself is never stored plain.
+    var backupPassphraseEncrypted by configurationStore.string(Key.BACKUP_PASSPHRASE) { "" }
 
     // Auto backup (2026-11-10): on by default; lastTime 0 = never ran.
     var autoBackupEnabled by configurationStore.boolean(Key.AUTO_BACKUP_ENABLED) { true }

@@ -60,7 +60,9 @@ object BackupContent {
         // 匿名档也必须去掉的密钥与手写配置：Clash API secret（32 位 hex）、
         // 本地代理密码（16 位 hex）、全局自定义配置（用户手写 JSON，理论上
         // 可含敏感内容）。只列 WebDAV 三键会把这三个原样留在匿名档里。
-        Key.CLASH_API_SECRET, Key.MIXED_INBOUND_PASS, Key.GLOBAL_CUSTOM_CONFIG
+        Key.CLASH_API_SECRET, Key.MIXED_INBOUND_PASS, Key.GLOBAL_CUSTOM_CONFIG,
+        // 备份密码的 Keystore 密文（181）：匿名档同样不能带。
+        Key.BACKUP_PASSPHRASE
     )
 
     fun Parcelable.toBase64Str(): String {
@@ -119,6 +121,11 @@ object BackupContent {
                         // 恢复别人的 UUID 会占掉对方的设备位、也把两台设备
                         // 算成同一台；开关本身照常备份。
                         .filterNot { it.key == Key.SUBSCRIPTION_HWID_UUID }
+                        // 181：备份密码（Keystore 密文）不进任何备份——
+                        // 明文备份里带它等于把解密材料和密文放一起，
+                        // 加密备份里带它也毫无意义（换设备解不开）。
+                        // 恢复时本机密码由 finishImport 单独保留。
+                        .filterNot { it.key == Key.BACKUP_PASSPHRASE }
                         .forEach {
                             put(it.toBase64Str())
                         }

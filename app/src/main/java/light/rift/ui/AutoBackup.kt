@@ -78,7 +78,13 @@ class AutoBackupWorker(
             if (username.isBlank() || password.isNullOrBlank()) {
                 return Result.success()
             }
-            val content = BackupContent.build(true, true, true)
+            // 181：设了备份密码就传加密版，没设传明文，与手动备份
+            // 同一条路（BackupCrypto.encryptIfNeeded）。密码设了却
+            // 读不出来时它会抛错，本轮记 failed 且不上传，绝不
+            // 静默降级成明文上云。
+            val content = BackupCrypto.encryptIfNeeded(
+                BackupContent.build(true, true, true)
+            )
             // History copy first (best effort), then the main file.
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             runCatching {

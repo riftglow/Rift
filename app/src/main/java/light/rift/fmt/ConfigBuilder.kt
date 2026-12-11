@@ -1310,6 +1310,31 @@ fun buildConfig(
             }
         }
 
+        // DoT 策略（182）：853 在域名用户规则/服务地图之前处理，避免解析器
+        // 域名或 IP 被国内直连等规则判直连、绕过 Rift 的 DNS 策略。默认强制
+        // 走主节点代理；严格拦截开启时改 reject，并 supersede 强制代理。
+        // 这里先于 domainRuleObjs 加入，后文再用 add(0) 把 53 劫持、sniff、
+        // STUN 与 Clash Global/Direct 依次插到它前面，最终顺序为 Clash 模式
+        // 在前、853 在后：Global 本就全代理，Direct 尊重用户全直连选择；
+        // Rule 模式下才由本规则决定。链式映射入站规则已先加入，也在本规则
+        // 之前，外部链成员的拨号仍走自己的 detour，不被 853 策略截走。
+        // routeMode==2（应用直连模式）不生成，与 STUN 拦截一致；仅代理模式
+        // 不排除——经 mixed 入站进核心的 853 同样适用。测速临时配置不加。
+        // 只管进核心的 853；系统 Private DNS（uid 1051）路径未实测、可能
+        // 不进 TUN，本规则不宣称能管住它（180 只有检测提示）。
+        if (!forTest && DataStore.routeMode != 2 &&
+            (DataStore.blockDot || DataStore.forceDotProxy)
+        ) {
+            route?.rules?.add(Rule_DefaultOptions().apply {
+                port = mutableListOf(853)
+                if (DataStore.blockDot) {
+                    action = "reject"
+                } else {
+                    outbound = TAG_PROXY
+                }
+            })
+        }
+
         // 分流容错（-140）：域名规则在前、resolve 在中、IP 规则在后。
         // resolve 只对没匹配到域名规则的连接做解析；分流域名规则先匹配走人，
         // 主节点死也不受牵连。geoip-cn 等 IP 规则仍靠 resolve 后的 IP 匹配。

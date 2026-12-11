@@ -277,6 +277,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var enableFakeDns by configurationStore.boolean(Key.ENABLE_FAKEDNS) { true }
     // Block WebRTC STUN (2026-11-24, default off per user: turn it on in Route Settings if needed).
     var blockStun by configurationStore.boolean(Key.BLOCK_STUN) { false }
+    // DoT 策略（182）：853 默认强制走代理，避免解析器被国内直连等规则带偏；
+    // 严格拦截默认关，开启后拒绝 853 并 supersede 强制代理。
+    var forceDotProxy by configurationStore.boolean(Key.FORCE_DOT_PROXY) { true }
+    var blockDot by configurationStore.boolean(Key.BLOCK_DOT) { false }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)

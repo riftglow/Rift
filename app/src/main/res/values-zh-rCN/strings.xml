@@ -75,6 +75,10 @@
     <string name="system_traffic_protection">系统流量保护</string>
     <string name="block_stun">拦截 WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">仅 VPN 模式生效：仅代理模式下应用流量不经过核心，拦不住 STUN。</string>
+    <string name="force_dot_proxy">DoT 强制代理</string>
+    <string name="force_dot_proxy_summary_blocked">拦截 DoT 已开启</string>
+    <string name="block_dot">拦截 DoT</string>
+    <string name="block_dot_summary">严格私有 DNS 可能断网</string>
     <string name="metered">按流量计费</string>
     <string name="menu_route">路由</string>
     <string name="proxied_apps">分应用代理</string>

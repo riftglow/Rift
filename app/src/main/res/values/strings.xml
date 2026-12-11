@@ -122,6 +122,10 @@
     <string name="system_traffic_protection">System traffic protection</string>
     <string name="block_stun">Block WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">Only works in VPN mode. In proxy-only mode apps bypass the core, so STUN cannot be intercepted.</string>
+    <string name="force_dot_proxy">Force DoT through proxy</string>
+    <string name="force_dot_proxy_summary_blocked">Block DoT is on</string>
+    <string name="block_dot">Block DoT</string>
+    <string name="block_dot_summary">Strict Private DNS may lose connectivity</string>
     <string name="metered">Metered Hint</string>
     <string name="menu_route">Route</string>
     <string name="route_add">Create Route</string>

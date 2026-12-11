@@ -159,6 +159,10 @@ object Key {
     const val ROUTE_MODE = "routeMode"
     // Block WebRTC STUN (UDP 3478/19302) so the real IP can't leak via STUN (2026-11-24).
     const val BLOCK_STUN = "blockStun"
+    // DoT policy (182): force port 853 through the proxy by default;
+    // optional strict blocking supersedes the forced-proxy rule.
+    const val FORCE_DOT_PROXY = "forceDotProxy"
+    const val BLOCK_DOT = "blockDot"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

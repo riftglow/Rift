@@ -123,6 +123,17 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             findPreference<SwitchPreference>(Key.SYSTEM_TRAFFIC_PROTECTION)
         val ipv6Mode = findPreference<Preference>(Key.IPV6_MODE)
         val blockStun = findPreference<SwitchPreference>(Key.BLOCK_STUN)
+        val forceDotProxy = findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)
+        val blockDot = findPreference<SwitchPreference>(Key.BLOCK_DOT)
+        // 182：拦截 DoT supersede 强制代理；拦截开启时置灰强制代理开关，
+        // 避免两个开关看起来同时生效。仅代理模式下 mixed 入站的 853 仍可管，
+        // 所以这里不像 STUN 那样按服务模式置灰。
+        fun syncDotSwitches(blocking: Boolean) {
+            forceDotProxy?.isEnabled = !blocking
+            forceDotProxy?.summary =
+                if (blocking) getString(R.string.force_dot_proxy_summary_blocked) else null
+        }
+        syncDotSwitches(blockDot?.isChecked == true)
         // -79 C-S-1：STUN 拦截与 AAAA fake-ip 都只在 VPN（tun）模式生效——
         // 仅代理模式下没有 tun 入站，应用的 STUN UDP 根本不进核心，开关开
         // 着也拦不住。灰掉开关并改摘要，免得给人“已受保护”的错觉。
@@ -288,6 +299,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         // 分应用名单只在建 VPN 时读一次，拨动后提示重载（断开重连生效）。
         systemTrafficProtection?.onPreferenceChangeListener = reloadListener
         blockStun?.onPreferenceChangeListener = reloadListener
+        forceDotProxy?.onPreferenceChangeListener = reloadListener
+        blockDot?.setOnPreferenceChangeListener { _, newValue ->
+            syncDotSwitches(newValue as Boolean)
+            needReload()
+            true
+        }
         allowAccess?.onPreferenceChangeListener = reloadListener
 
         acquireWakeLock?.onPreferenceChangeListener = reloadListener

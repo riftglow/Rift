@@ -700,6 +700,34 @@ class ConfigurationFragment @JvmOverloads constructor(
         val pingText = if (connected && ping > 0) "$ping ms" else ""
         if (statusPing.text.toString() != pingText) statusPing.text = pingText
         statusPing.visibility = if (pingText.isBlank()) View.GONE else View.VISIBLE
+        syncConnectedGroupDot(connected, displayId)
+    }
+
+    // 当前连接节点所属分组的标签旁常亮橘黄小点（2026-12-13 用户提出：
+    // 分组多时切到别组不知道出口节点在哪组）。每秒随状态卡刷新比对，
+    // 只在变化时写 tab 文本，避免闪烁。
+    private fun syncConnectedGroupDot(connected: Boolean, displayId: Long) {
+        if (!::tabLayout.isInitialized || !::adapter.isInitialized) return
+        val connectedGroupId = if (connected) {
+            ProfileManager.getProfile(displayId)?.groupId ?: -1L
+        } else {
+            -1L
+        }
+        for ((index, group) in adapter.groupList.withIndex()) {
+            val tab = tabLayout.getTabAt(index) ?: continue
+            val name = group.displayName()
+            val desired: CharSequence = if (group.id == connectedGroupId) {
+                SpannableStringBuilder(name).append(" ●").apply {
+                    setSpan(
+                        ForegroundColorSpan(requireContext().getColor(R.color.material_amber_800)),
+                        length - 1, length, SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+            } else {
+                name
+            }
+            if (tab.text?.toString() != desired.toString()) tab.text = desired
+        }
     }
 
     private fun fetchExitIpIfNeeded() {

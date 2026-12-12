@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.Process
 import android.util.SparseBooleanArray
 import android.view.KeyEvent
 import android.view.Menu
@@ -185,11 +186,13 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     /**
-     * 180 系统流量保护：只管绕过模式下 android 系统包这一行。允许模式里
-     * 勾选 android 是把它纳入 TUN，不锁；保护关闭后绕过模式可手动勾直连。
+     * 180 系统流量保护：绕过模式下锁住系统包行。188：VPN 按 uid 生效，
+     * android 与大量系统包同 uid 1000，只锁字面 android 一行，手动勾任一
+     * 同胞包都会把 uid 1000 整体划直连——按 uid 全锁。允许模式里勾选
+     * 系统包是把它纳入 TUN，不锁；保护关闭后绕过模式可手动勾直连。
      */
     private fun isSystemTrafficProtected(app: ProxiedApp): Boolean =
-        app.packageName == "android" && DataStore.bypass && DataStore.systemTrafficProtection
+        app.uid == Process.SYSTEM_UID && DataStore.bypass && DataStore.systemTrafficProtection
 
     /** Writes the current selection back to the stored package list. */
     private fun refreshIndividual() {
@@ -208,13 +211,14 @@ class AppManagerActivity : ThemedActivity() {
         proxiedUids.clear()
         val installed = installedAppMap
         for (line in str.lineSequence()) {
-            // 存量绕过名单里的 android 在保护开启时不回填勾选态；下一次
-            // refreshIndividual 会把它从存值里清掉，建 VPN 时也有兜底剔除。
-            if (line == "android" && DataStore.bypass && DataStore.systemTrafficProtection) {
-                continue
-            }
             val app = (installed[line] ?: continue)
             val uid = app.applicationInfo?.uid ?: continue
+            // 存量绕过名单里的系统包（uid 1000，188 按 uid 不只认 android）
+            // 在保护开启时不回填勾选态；下一次 refreshIndividual 会把它从
+            // 存值里清掉，建 VPN 时也有兜底剔除。
+            if (uid == Process.SYSTEM_UID && DataStore.bypass && DataStore.systemTrafficProtection) {
+                continue
+            }
             proxiedUids[uid] = true
         }
     }

@@ -215,15 +215,22 @@ object FirstLaunchPreset {
      */
     fun completePending(): ApplyResult {
         if (!isPending()) return ApplyResult.APPLIED
+        // 188 竞态防护：记下开始时的名单快照，写入前复查——补算期间
+        // 用户进分应用页手动接管（清 pending/改名单）或恢复备份改了
+        // 名单，补全必须放弃，绝不覆盖手动选择。
+        val individualSnapshot = DataStore.individual
         return try {
-            applyInternal(completing = true)
+            applyInternal(completing = true, individualSnapshot = individualSnapshot)
         } catch (e: Exception) {
             Logs.e("FirstLaunchPreset completePending failed", e)
             ApplyResult.FAILED
         }
     }
 
-    private fun applyInternal(completing: Boolean): ApplyResult {
+    private fun applyInternal(
+        completing: Boolean,
+        individualSnapshot: String? = null,
+    ): ApplyResult {
         // 186：不能只 awaitLoadSync 读授权前灌的旧缓存，必须重查；
         // 用户刚在系统设置授完权限回来时，靠这次 reload 拿到全表。
         PackageCache.reload()
@@ -255,6 +262,13 @@ object FirstLaunchPreset {
         // 时 LAN 两键与 managed 尚未落盘，由此补齐）。初始应用
         // （completing=false）六键全写 true。individual 始终写本次
         // 补算名单，pending/handled 按应用表完整性落盘。
+        // 188：补全写入前最后一刻复查接管竞态（见 completePending）。
+        if (completing &&
+            (!isPending() || DataStore.individual != individualSnapshot)
+        ) {
+            Logs.i("FirstLaunchPreset: completion superseded by manual takeover, skipped")
+            return ApplyResult.APPLIED
+        }
         val store = DataStore.configurationStore
         fun presetSwitch(key: String): KeyValuePair = KeyValuePair(key).put(
             if (completing) store.getBoolean(key) ?: true else true

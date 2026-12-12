@@ -1325,6 +1325,17 @@ fun buildConfig(
         if (!forTest && DataStore.routeMode != 2 &&
             (DataStore.blockDot || DataStore.forceDotProxy)
         ) {
+            // 188：局域网 DoT（路由器/本地解析器 :853）在核心绕过 LAN
+            // 开启时先放行直连——私网地址经主节点代理拨号必失败、还把
+            // 内网拓扑露给节点，规则尾部的 bypassLanInCore 排在 853
+            // 之后救不回来。LAN 绕过关时不放行，尊重用户选择。
+            if (DataStore.bypassLanInCore) {
+                route?.rules?.add(Rule_DefaultOptions().apply {
+                    port = mutableListOf(853)
+                    ip_is_private = true
+                    outbound = TAG_BYPASS
+                })
+            }
             route?.rules?.add(Rule_DefaultOptions().apply {
                 port = mutableListOf(853)
                 if (DataStore.blockDot) {

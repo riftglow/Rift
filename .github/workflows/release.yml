@@ -10,6 +10,11 @@ on:
         required: false
         default: "false"
         type: boolean
+      prune_older_releases:
+        description: "After publish, delete older formal releases+tags (backup-format breaks; list printed first)"
+        required: false
+        default: "false"
+        type: boolean
 jobs:
   libcore:
     name: Native Build (LibCore)
@@ -41,7 +46,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
-          # 1.25 系最后一个补丁（2026-08-19 发布；1.25 线已 EOL，升 1.26/1.27 另议）
+          # Go 1.26.11（注释与实际版本对齐，188 修正旧注释）
           go-version: '1.26.11'
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
@@ -111,9 +116,12 @@ jobs:
           echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
           # 正式签名用 keystore 不进仓：由仓库 secret KEYSTORE_BASE64（base64 后的 release.keystore）
           # 在构建时恢复到仓库根目录；secret 为空时跳过，构建行为与原来一致。
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          # 188：签名 secret 为空直接失败，不许静默编未签名包发布。
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "KEYSTORE_BASE64 secret is empty; refusing to build unsigned" >&2
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           chmod +x run gradlew && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run init action gradle
           ./gradlew app:assembleOssRelease
@@ -127,6 +135,15 @@ jobs:
       # 不再走 actions/upload-artifact：Actions 500MB 产物额度计数器卡住（2026-11-07 #24 在此步报
       # quota 已满而失败）。Release 页的包不占该额度，编完直接发版，与 preview.yml 同一做法。
       # publish 作业已并入本步（原 ghr 发版改为 gh release create，上传的仍是同一批 *.apk）。
+      # 188 签名 fail-closed：secret 缺失/密码行被删时 Gradle 会静默编出
+      # 未签名包照常发布。构建后 apksigner 验签，未签名直接失败不发布。
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then echo "apksigner not found" >&2; exit 1; fi
+          for apk in "$APK_DIR"/*arm64-v8a*.apk; do
+            "$APKSIGNER" verify --print-certs "$apk" || { echo "APK signature verification failed: $apk" >&2; exit 1; }
+          done
       - name: Publish formal release
         if: github.event.inputs.skip_publish != 'true'
         env:
@@ -135,6 +152,12 @@ jobs:
           # tag 已在作业开头的 Check tag matches VERSION_NAME 步校验过，
           # 这里只取用，不再重复校验。
           TAG="${{ github.event.inputs.tag }}"
+          # 188 staging 三段式（照搬 preview 已验证模式）：同 tag 重跑时
+          # 先把新包发到临时预发布确认落盘，再删旧正式版、建新正式版，
+          # 成功后清 staging。create 失败时新包还在 staging 可手动捞，
+          # 不会删了旧版又建不出新版、下载页无正式版。
+          STAGING_TAG="$TAG-tmp-$GITHUB_RUN_ID"
+          gh release create "$STAGING_TAG" --prerelease --title "$TAG (staging)" "$APK_DIR"/*.apk || { echo "Failed to create staging release $STAGING_TAG" >&2; exit 1; }
           # delete 失败要区分：release 不存在可继续，真失败必须停下报错；
           # --cleanup-tag 保证旧 tag 不留在旧提交上，否则同一 tag 重触发时
           # 新包会挂在旧 tag 下。
@@ -143,11 +166,38 @@ jobs:
               echo "No existing release $TAG; continuing."
             else
               printf '%s\n' "$DELETE_OUT" >&2
-              echo "Failed to delete existing release $TAG; aborting." >&2
+              echo "Failed to delete existing release $TAG; aborting (new APKs kept in staging $STAGING_TAG)." >&2
               exit 1
             fi
           fi
-          gh release create "$TAG" --title "$TAG" "$APK_DIR"/*.apk || { echo "Failed to create release $TAG" >&2; exit 1; }
+          if ! gh release create "$TAG" --title "$TAG" "$APK_DIR"/*.apk; then
+            echo "Failed to create release $TAG; new APKs kept in staging $STAGING_TAG" >&2
+            exit 1
+          fi
+          gh release delete "$STAGING_TAG" -y --cleanup-tag || echo "Warning: failed to clean up staging release $STAGING_TAG" >&2
+      # 188 删旧正式版 opt-in：备份格式不兼容时（如 v3）旧正式版必须
+      # 同步删发布+标签，靠记性补删不可靠。发布成功后才执行，先打印
+      # 待删清单；skip_publish 时只列清单不删（干跑核对）。默认关，
+      # 每次发布人工勾选，绝不全自动。
+      - name: Prune older formal releases (opt-in)
+        if: github.event.inputs.prune_older_releases == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          OLDER=$(gh release list --limit 200 --json tagName,isPrerelease -q '.[] | select(.isPrerelease | not) | .tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | awk -v cur="$TAG" '{print} ' | while read -r t; do
+            # 只删 semver 小于当前 tag 的
+            if [ "$(printf '%s\n%s\n' "$t" "$TAG" | sort -V | head -1)" = "$t" ] && [ "$t" != "$TAG" ]; then echo "$t"; fi
+          done)
+          echo "Older formal releases to prune: ${OLDER:-none}"
+          if [ "${{ github.event.inputs.skip_publish }}" = "true" ]; then
+            echo "skip_publish=true: dry run, nothing deleted."
+            exit 0
+          fi
+          for t in $OLDER; do
+            echo "Deleting older formal release $t"
+            gh release delete "$t" -y --cleanup-tag || { echo "Failed to delete $t" >&2; exit 1; }
+          done
       # G3（175）：staging 残留清理（与 preview.yml 同理）。release.yml 本身
       # 不建 staging 发布，这里是安全网：万一有 "$TAG-tmp-*" 残留（例如手动
       # 建的或其它流程留下的），作业结束时一并清掉。清理本身失败只警告，

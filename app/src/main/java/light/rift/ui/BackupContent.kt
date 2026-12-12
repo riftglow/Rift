@@ -60,6 +60,9 @@ object BackupContent {
     /** Settings keys dropped from an anonymous export. */
     private val SENSITIVE_SETTING_KEYS = setOf(
         Key.WEBDAV_SERVER, Key.WEBDAV_USERNAME, Key.WEBDAV_PASSWORD,
+        // 188：匿名档去掉分应用直连名单——预设后它≈全部非预设已装
+        // 应用，等于泄露已装应用清单。完整档保留（恢复要用）。
+        Key.INDIVIDUAL,
         // 匿名档也必须去掉的密钥与手写配置：Clash API secret（32 位 hex）、
         // 本地代理密码（16 位 hex）、全局自定义配置（用户手写 JSON，理论上
         // 可含敏感内容）。只列 WebDAV 三键会把这三个原样留在匿名档里。
@@ -129,6 +132,14 @@ object BackupContent {
                         // 加密备份里带它也毫无意义（换设备解不开）。
                         // 恢复时本机密码由 finishImport 单独保留。
                         .filterNot { it.key == Key.BACKUP_PASSPHRASE }
+                        // 188：首启预设标记是设备本地状态，不进任何备份
+                        // （同 HWID 先例）；导入侧也丢弃并统一盖章。
+                        .filterNot {
+                            it.key == Key.FIRST_LAUNCH_PRESET_HANDLED ||
+                                it.key == Key.FIRST_LAUNCH_PRESET_PENDING ||
+                                it.key == Key.FIRST_LAUNCH_PRESET_MANAGED ||
+                                it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED
+                        }
                         .forEach {
                             put(it.toBase64Str())
                         }

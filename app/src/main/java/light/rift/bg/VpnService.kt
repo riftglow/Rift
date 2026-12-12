@@ -9,6 +9,7 @@ import android.net.ProxyInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.Process
 import light.rift.*
 import light.rift.database.DataStore
 import light.rift.fmt.LOCALHOST
@@ -178,7 +179,25 @@ class VpnService : BaseVpnService(),
                 if (!bypass) add(packageName)
                 // 180 系统流量保护：存量绕过名单里可能已有 android（旧预设补集
                 // 自动划入），建 VPN 时兜底剔除，系统包流量回 TUN 受路由管辖。
-                if (bypass && DataStore.systemTrafficProtection) remove("android")
+                // 188：VPN 按 uid 生效，android 与大量系统包同 uid 1000，只剔
+                // 字面 android 挡不住同胞包——任一同胞包进绕过名单，uid 1000
+                // 整体绕 TUN。按 uid 全剔。
+                if (DataStore.systemTrafficProtection) {
+                    val systemPackages = packageManager
+                        .getInstalledPackages(0)
+                        .filter { it.applicationInfo?.uid == Process.SYSTEM_UID }
+                        .map { it.packageName }
+                    if (bypass) {
+                        removeAll(systemPackages.toSet())
+                        remove("android")
+                    } else {
+                        // 188：允许模式下保护开关此前是静默无-op——系统包
+                        // 不在允许名单就直连。保护开启时自动纳入 TUN，
+                        // 与绕过模式剔除同语义（系统流量受路由管辖）。
+                        addAll(systemPackages)
+                        add("android")
+                    }
+                }
             }.forEach {
                 try {
                     if (bypass) {

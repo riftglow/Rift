@@ -121,9 +121,16 @@
                 <data android:scheme="socks" />
                 <data android:scheme="socks4" />
                 <data android:scheme="socksa" />
-                <data android:scheme="sock5" />
+                <data android:scheme="socks5" />
                 <data android:scheme="vmess" />
+                <data android:scheme="vless" />
                 <data android:scheme="trojan" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="hy2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="anytls" />
+                <data android:scheme="snell" />
+                <data android:scheme="masque" />
 
             </intent-filter>
 

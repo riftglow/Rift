@@ -159,20 +159,32 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
                 val value = newValue as Boolean
                 if (value != dangerousValue) {
                     if (pref.key == Key.BLOCK_DOT) syncDotSwitches(false)
+                    // 188：手动拨预设开关即接管，清 managed（188 名单
+                    // 托管重算不得拨回手动值）。
+                    if (pref.key == Key.BLOCK_STUN) FirstLaunchPreset.onManualTakeover()
                     needReload()
                     true
                 } else {
-                    RiftAlertDialogBuilder(requireContext())
+                    // 188 防重入：确认框未关时连点不叠框（叠框时取消
+                    // 上层、确认下层危险值照样落盘）。
+                    if (dangerDialogShowing) return@setOnPreferenceChangeListener false
+                    dangerDialogShowing = true
+                    val dialog = RiftAlertDialogBuilder(requireContext())
                         .setTitle(R.string.confirm)
                         .setMessage(message)
                         .setNegativeButton(R.string.no, null)
                         .setPositiveButton(R.string.yes) { _, _ ->
                             (pref as SwitchPreference).isChecked = dangerousValue
+                            if (pref.key == Key.BLOCK_STUN) {
+                                FirstLaunchPreset.onManualTakeover()
+                            }
                             onConfirmed()
                             if (isAdded) needReload()
                         }
                         .create()
-                        .tryToShow()
+                    dialog.setOnDismissListener { dangerDialogShowing = false }
+                    dialog.tryToShow()
+                    if (!dialog.isShowing) dangerDialogShowing = false
                     false
                 }
             }
@@ -334,8 +346,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         appendHttpProxy?.onPreferenceChangeListener = reloadListener
         showDirectSpeed?.onPreferenceChangeListener = reloadListener
         trafficSniffing?.onPreferenceChangeListener = reloadListener
-        bypassLan?.onPreferenceChangeListener = reloadListener
-        bypassLanInCore?.onPreferenceChangeListener = reloadListener
+        // 188：手动拨局域网两开关即接管预设，清 managed。
+        val presetTakeoverListener = Preference.OnPreferenceChangeListener { _, _ ->
+            FirstLaunchPreset.onManualTakeover()
+            needReload()
+            true
+        }
+        bypassLan?.onPreferenceChangeListener = presetTakeoverListener
+        bypassLanInCore?.onPreferenceChangeListener = presetTakeoverListener
         mtu?.onPreferenceChangeListener = reloadListener
 
         enableFakeDns?.onPreferenceChangeListener = reloadListener
@@ -374,6 +392,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 不能出现存值已开、界面还显示关的陈旧状态。onResume 全量同步
     // 路由页开关，页面打开期间的外部写入经数据存储监听即时同步。
     private var syncingRouteSwitches = false
+    private var dangerDialogShowing = false
 
     private fun syncRouteSwitches() {
         if (syncingRouteSwitches || preferenceScreen == null) return

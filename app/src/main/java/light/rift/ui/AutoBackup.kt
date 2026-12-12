@@ -105,6 +105,9 @@ class AutoBackupWorker(
             }
             DataStore.autoBackupLastTime = System.currentTimeMillis()
             DataStore.autoBackupLastResult = "success"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 188：取消不是失败，不记 failed、不吞取消信号。
+            throw e
         } catch (e: Exception) {
             Logs.w(e)
             DataStore.autoBackupLastTime = System.currentTimeMillis()

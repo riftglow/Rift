@@ -1,5 +1,6 @@
 package light.rift.database.preference
 
+import light.rift.ktx.Logs
 import androidx.preference.PreferenceDataStore
 
 @Suppress("MemberVisibilityCanBePrivate", "unused")
@@ -122,6 +123,15 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
         val snapshot = synchronized(listeners) {
             listeners.toList()
         }
-        snapshot.forEach { it.onPreferenceDataStoreChanged(this, key) }
+        // 188：监听器逐个隔离异常——数据已落盘，某个监听器抛错不许
+        // 中断后续通知、更不许冒泡把已提交写入误报成失败（预设
+        // putAll 曾因此可能报 FAILED 而六键实际已生效）。
+        snapshot.forEach {
+            try {
+                it.onPreferenceDataStoreChanged(this, key)
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
+        }
     }
 }

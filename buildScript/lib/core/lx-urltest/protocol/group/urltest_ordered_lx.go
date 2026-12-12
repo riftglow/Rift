@@ -455,17 +455,21 @@ func (p *orderedPolicy) dialFailed(ctx context.Context, network string, destinat
 	if leafErr != nil {
 		return nil, false
 	}
-	leafCtx, cancel := context.WithTimeout(leafCtx, 5*time.Second) // lx: SPEC 168 — failover: cap the retry dial too, so a dead second candidate fails fast
-	defer cancel()
+	// 188: cap raised 5s -> 15s (slow chain handshakes on weak mobile
+	// links were judged dead), and cancel is bound to conn Close instead
+	// of firing on return — a QUIC/XHTTP stream may keep the dial ctx.
+	leafCtx, cancel, capTimer := orderedDialContext(leafCtx) // lx: SPEC 168 — failover: cap the retry dial too, so a dead second candidate fails fast
 	conn, dialErr := dialer.DialContext(leafCtx, network, destination)
+	capTimer.Stop()
 	if dialErr != nil {
+		cancel()
 		g.logger.Error("urltest failover: retry via ", next.Tag(), ": ", E.Cause(dialErr, "dial"))
 		return nil, false
 	}
 	if p.s != nil {
 		p.s.logger.InfoContext(ctx, "urltest failover: connection retried via ", next.Tag())
 	}
-	return conn, true
+	return &cancelConn{Conn: conn, cancel: cancel}, true
 }
 
 // below is the member after member in the list.
@@ -500,3 +504,40 @@ func (s *URLTest) warnOrderedUDP(group *URLTestGroup) {
 }
 
 // lx:end SPEC 168
+
+// 188: cancel-on-close wrappers for the failover dial cap. The timeout
+// ctx must not be cancelled the moment Dial/ListenPacket returns: QUIC
+// and XHTTP streams can retain the dial context for the life of the
+// connection, so an immediate cancel kills a healthy session. Cancel
+// fires when the connection closes (or the cap expires, whichever first).
+type cancelConn struct {
+	net.Conn
+	cancel context.CancelFunc
+}
+
+func (c *cancelConn) Close() error {
+	defer c.cancel()
+	return c.Conn.Close()
+}
+
+type cancelPacketConn struct {
+	net.PacketConn
+	cancel context.CancelFunc
+}
+
+func (c *cancelPacketConn) Close() error {
+	defer c.cancel()
+	return c.PacketConn.Close()
+}
+
+// orderedDialContext caps one failover candidate dial at 15s (188:
+// raised from 5s; slow chain handshakes on weak mobile links were
+// judged dead). It is WithCancel+AfterFunc, not WithTimeout: the timer
+// is stopped once the dial returns, so a healthy connection that
+// retains the dial ctx (QUIC/XHTTP streams) is not killed at the cap.
+// The caller cancels on dial error and binds cancel to conn Close on
+// success via cancelConn/cancelPacketConn.
+func orderedDialContext(ctx context.Context) (context.Context, context.CancelFunc, *time.Timer) {
+	ctx, cancel := context.WithCancel(ctx)
+	return ctx, cancel, time.AfterFunc(15*time.Second, cancel)
+}

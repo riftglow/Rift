@@ -71,6 +71,9 @@ object DnsSelfCheck {
     private var lastCheckAt = 0L
 
     @Volatile
+    private var lastCheckNode = 0L
+
+    @Volatile
     private var lastAlertAt = 0L
 
     // 会话代次：新一轮自检开始即递增，旧一轮在每个检查点发现
@@ -85,8 +88,13 @@ object DnsSelfCheck {
         if (!DataStore.dnsSelfCheck) return
         if (DataStore.serviceMode != Key.MODE_VPN) return
         val now = SystemClock.elapsedRealtime()
-        if (lastCheckAt != 0L && now - lastCheckAt < CHECK_DEBOUNCE_MS) return
+        // 188：60 秒节流只限同节点重连；切节点是 DNS 路径变化时刻，
+        // 不许被节流吞掉。
+        if (lastCheckAt != 0L && now - lastCheckAt < CHECK_DEBOUNCE_MS &&
+            DataStore.selectedProxy == lastCheckNode
+        ) return
         lastCheckAt = now
+        lastCheckNode = DataStore.selectedProxy
         val gen = generation.incrementAndGet()
 
         delay(INITIAL_DELAY_MS)
@@ -111,9 +119,11 @@ object DnsSelfCheck {
         notifySuspectedLeak()
     }
 
-    /** 本轮是否仍是当前会话：代次没被新一轮顶掉、且还连着。 */
+    /** 本轮是否仍是当前会话：代次没被新一轮顶掉、还连着、且开关/
+     * 模式没在检测途中被关掉或切走（188：通知前复查，关了就不发）。 */
     private fun stillCurrent(gen: Int): Boolean =
-        generation.get() == gen && DataStore.serviceState.connected
+        generation.get() == gen && DataStore.serviceState.connected &&
+            DataStore.dnsSelfCheck && DataStore.serviceMode == Key.MODE_VPN
 
     /**
      * 跑一次泄露页同款 DNS 探针并按 dnsItem 判状态。超时/异常

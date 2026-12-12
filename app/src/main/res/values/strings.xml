@@ -146,9 +146,9 @@
     <string name="route_proxy">Proxy</string>
     <string name="route_bypass">Bypass</string>
     <string name="route_block">Block</string>
-    <string name="route_profile_deleted">节点已删除</string>
-    <string name="route_group_deleted">分组已删除</string>
-    <string name="profile_deleted_rules_orphaned">已删除节点，%1$d 条规则的出口已失效</string>
+    <string name="route_profile_deleted">Profile deleted</string>
+    <string name="route_group_deleted">Group deleted</string>
+    <string name="profile_deleted_rules_orphaned">Profile deleted; %1$d rule(s) now point nowhere</string>
     <string name="profile_deleted_front_orphaned">Deleted node; the front proxy of %1$d node(s) is no longer valid</string>
     <string name="rule_transfer_title">%1$d rules point to the node to be deleted</string>
     <string name="rule_transfer_pick_target">Move to…</string>
@@ -334,7 +334,7 @@
     <string name="connection_test">Connection test</string>
     <string name="connection_test_clear_results">Clear test results</string>
     <string name="connection_test_tcp_ping">TCPing</string>
-    <string name="connection_test_tcp_not_supported">该协议不支持 TCP 测速</string>
+    <string name="connection_test_tcp_not_supported">TCP test not supported for this protocol</string>
     <string name="connection_test_url_test">URL Test</string>
     <string name="connection_test_download_test">Download Test</string>
     <string name="download_test_url">Download test URL</string>
@@ -536,6 +536,7 @@
     <string name="leak_hint_stun">Settings → Route Settings → turn on Block WebRTC STUN</string>
     <string name="leak_hint_stun_vpn">STUN block only works in VPN mode — switch to VPN mode</string>
     <string name="leak_hint_vpn_mode">Switch to VPN mode and check again</string>
+    <string name="leak_hint_private_dns">Check system Private DNS; it may bypass the tunnel</string>
     <string name="leak_hint_network">Check the network or whether the node is reachable</string>
     <string name="url_check_test">URL Check</string>
     <string name="url_check_test_summary">Trace a real request to www.youtube.com end to end (DNS → connection → TLS → HTTP) and show which step fails. Sends one tiny probe request, not the full page.</string>

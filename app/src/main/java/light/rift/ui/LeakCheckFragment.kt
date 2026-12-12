@@ -2,6 +2,7 @@ package light.rift.ui
 
 import android.graphics.Paint
 import android.os.Build
+import android.os.Process
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -95,10 +96,20 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             )
             else -> lines += getString(R.string.leak_scope_per_app)
         }
-        // 保护关闭且 android 还在绕过直连名单里：直接警告，不等四项 PASS。
+        // 保护关闭且系统包还在绕过直连名单里：直接警告，不等四项 PASS。
+        // 188：按 uid 1000 判（VPN 按 uid 生效，同胞包任一进名单即整体绕 TUN），
+        // 不只认字面 android。
         if (DataStore.serviceMode == Key.MODE_VPN && DataStore.proxyApps && DataStore.bypass &&
             !DataStore.systemTrafficProtection &&
-            DataStore.individual.lineSequence().any { it.trim() == "android" }
+            DataStore.individual.lineSequence().any { line ->
+                val pkg = line.trim()
+                pkg == "android" || try {
+                    requireContext().packageManager
+                        .getApplicationInfo(pkg, 0).uid == Process.SYSTEM_UID
+                } catch (_: Exception) {
+                    false
+                }
+            }
         ) {
             warning = true
             lines += getString(R.string.leak_scope_system_bypass_warning)

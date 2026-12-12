@@ -13,9 +13,11 @@ cd $DIR
 # used by the default rules (cn bypass + ads block); any other user code is
 # downloaded on demand from the routing-assets page, never bundled.
 #
-# Pull route (verified live 2026-10-31, must stay working):
-#   https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-<code>.srs
-#   https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-<code>.srs
+# Pull route (188: switched to Rift's own merged tables, same source as
+# the in-app rule update — previously SagerNet originals, which miss
+# domestic small sites the merged table covers; first connection after
+# fresh install/upgrade now uses the merged table immediately):
+#   https://raw.githubusercontent.com/riftglow/rift-rules/srs/<file>.srs
 # curl -f fails the script on any 404, and the size check below fails it on
 # any empty download, so a dead link or an empty file can never be bundled.
 download_srs() {
@@ -27,9 +29,9 @@ download_srs() {
   echo "bundled $2 ($(wc -c < "$2") bytes)"
 }
 
-download_srs https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs geoip-cn.srs
-download_srs https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs geosite-cn.srs
-download_srs https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs geosite-category-ads-all.srs
+download_srs https://raw.githubusercontent.com/riftglow/rift-rules/srs/geoip-cn.srs geoip-cn.srs
+download_srs https://raw.githubusercontent.com/riftglow/rift-rules/srs/geosite-cn.srs geosite-cn.srs
+download_srs https://raw.githubusercontent.com/riftglow/rift-rules/srs/geosite-category-ads-all.srs geosite-category-ads-all.srs
 
 # Per-file bundled version: "<date> <short-sha>", e.g. "2026-10-31 a1b2c3d".
 # Date = build date (also the upgrade-order key used at extraction time);
@@ -40,22 +42,24 @@ download_srs https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/ge
 # The short SHAs are recorded in srs.commits.txt for traceability
 # (the full SHAs live only in the rule-set branches themselves).
 branch_head_sha() {
-  curl -fsSL "https://api.github.com/repos/$1/commits?sha=rule-set&per_page=1" 2>/dev/null \
+  curl -fsSL "https://api.github.com/repos/riftglow/rift-rules/commits?sha=srs&per_page=1" 2>/dev/null \
     | grep '"sha":' | head -1 | sed -E 's/.*"([^"]+)".*/\1/' | cut -c1-7 || true
 }
 
+# Date stays the build date (extraction upgrade-order key: writing the
+# srs commit date would stop the merged table extracting over an older
+# bundled table stamped with a later build date). SHA is the rift-rules
+# srs branch HEAD, same for all three files, matching the in-app update
+# comparison so a fresh install does not re-download identical tables.
 SNAPSHOT_DATE=$(date -u +%F)
-GEOIP_SHA=$(branch_head_sha "SagerNet/sing-geoip")
-GEOSITE_SHA=$(branch_head_sha "SagerNet/sing-geosite")
-[ -n "$GEOIP_SHA" ] || GEOIP_SHA="unknown"
-[ -n "$GEOSITE_SHA" ] || GEOSITE_SHA="unknown"
+SRS_SHA=$(branch_head_sha)
+[ -n "$SRS_SHA" ] || SRS_SHA="unknown"
 
-echo -n "$SNAPSHOT_DATE $GEOIP_SHA" > geoip-cn.version.txt
-echo -n "$SNAPSHOT_DATE $GEOSITE_SHA" > geosite-cn.version.txt
-echo -n "$SNAPSHOT_DATE $GEOSITE_SHA" > geosite-category-ads-all.version.txt
+echo -n "$SNAPSHOT_DATE $SRS_SHA" > geoip-cn.version.txt
+echo -n "$SNAPSHOT_DATE $SRS_SHA" > geosite-cn.version.txt
+echo -n "$SNAPSHOT_DATE $SRS_SHA" > geosite-category-ads-all.version.txt
 {
   echo "snapshot: $SNAPSHOT_DATE"
-  echo "sing-geoip rule-set: $GEOIP_SHA"
-  echo "sing-geosite rule-set: $GEOSITE_SHA"
+  echo "rift-rules srs: $SRS_SHA"
 } > srs.commits.txt
-echo "bundled versions: geoip-cn=$SNAPSHOT_DATE $GEOIP_SHA, geosite-cn/geosite-category-ads-all=$SNAPSHOT_DATE $GEOSITE_SHA"
+echo "bundled versions: all=$SNAPSHOT_DATE $SRS_SHA (rift-rules srs)"

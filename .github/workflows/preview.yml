@@ -33,7 +33,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
-          # 1.25 系最后一个补丁（2026-08-19 发布；1.25 线已 EOL，升 1.26/1.27 另议）
+          # Go 1.26.11（注释与实际版本对齐，188 修正旧注释）
           go-version: '1.26.11'
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
@@ -93,9 +93,12 @@ jobs:
           echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
           # 正式签名用 keystore 不进仓：由仓库 secret KEYSTORE_BASE64（base64 后的 release.keystore）
           # 在构建时恢复到仓库根目录；secret 为空时跳过，构建行为与原来一致。
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          # 188：签名 secret 为空直接失败，不许静默编未签名包发布。
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "KEYSTORE_BASE64 secret is empty; refusing to build unsigned" >&2
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           chmod +x run gradlew && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run init action gradle
           ./gradlew app:assemblePreviewRelease
@@ -111,6 +114,15 @@ jobs:
       # 预览改发预发布：Release 页的包不占 Actions 500MB 额度，
       # 同一 PRE 号重复触发时先建新、再删旧，保证只有一个滚动预览，
       # 且 create 失败时旧发布（或临时发布里的新包）还在，不会丢预览。
+      # 188 签名 fail-closed：secret 缺失/密码行被删时 Gradle 会静默编出
+      # 未签名包照常发布。构建后 apksigner 验签，未签名直接失败不发布。
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then echo "apksigner not found" >&2; exit 1; fi
+          for apk in "$APK_DIR"/*arm64-v8a*.apk; do
+            "$APKSIGNER" verify --print-certs "$apk" || { echo "APK signature verification failed: $apk" >&2; exit 1; }
+          done
       - name: Publish preview pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,8 +162,9 @@ jobs:
         run: |
           TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' nb4a.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
           if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty; skipping staging cleanup." >&2; exit 0; fi
-          STAGING_TAGS=$(gh release list --limit 200 --json tagName -q '.[].tagName' 2>/dev/null | grep "^${TAG}-tmp-" || true)
-          if [ -z "$STAGING_TAGS" ]; then echo "No leftover staging releases for $TAG."; exit 0; fi
+          # 188：前缀放宽到所有含 -tmp- 的预发布，旧预览号的 staging 残留也清。
+          STAGING_TAGS=$(gh release list --limit 200 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName' 2>/dev/null | grep -F -- '-tmp-' || true)
+          if [ -z "$STAGING_TAGS" ]; then echo "No leftover staging releases."; exit 0; fi
           printf '%s\n' "$STAGING_TAGS" | while IFS= read -r staging; do
             [ -n "$staging" ] || continue
             echo "Deleting leftover staging release $staging"

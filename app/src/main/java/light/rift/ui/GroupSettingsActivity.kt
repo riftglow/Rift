@@ -300,6 +300,10 @@ class GroupSettingsActivity(
             // 旋转重建：editingUngrouped 不再走加载分支，从 bundle 恢复，
             // 否则未分组的删除菜单会复现（库层有底线防线删不掉，但菜单不该出现）。
             editingUngrouped = savedInstanceState.getBoolean(KEY_EDITING_UNGROUPED, false)
+            // 188：旋转重建也要重注册 dirty 监听（attachPreferenceFragment
+            // 只在首次创建走），否则旋转后改任何设置都不置 dirty，
+            // 保存直接退出、改动静默丢失。dirty 本身不重置，保留旋转前状态。
+            DataStore.profileCacheStore.registerChangeListener(this)
         }
 
     }

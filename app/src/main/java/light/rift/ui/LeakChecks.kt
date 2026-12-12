@@ -85,20 +85,33 @@ object LeakChecks {
     fun checkDns(): DnsOutcome {
         val connected = DataStore.serviceState.connected
         val fakeDnsOn = DataStore.enableFakeDns
-        // 优先取 IPv4：Fake-IP 只对 A 记录返回 198.18.x.x，AAAA 会干扰判定。
+        // 按 IPv6 模式取探针地址：ONLY 时 FakeDNS 只对 AAAA 发 fc00::/18、
+        // A 走真实解析，优先取 IPv4 必误报（188 修）；其余模式 A 有
+        // 198.18.x.x fake-ip，优先 IPv4。判定同理按模式认对应 fake 段。
+        val ipv6Only = DataStore.ipv6Mode == IPv6Mode.ONLY
         var resolvedIp: String? = null
+        var isFakeIp = false
         var resolveError: String? = null
         try {
             val addresses = InetAddress.getAllByName(DNS_HOST)
-            resolvedIp = addresses.firstOrNull { it is Inet4Address }?.hostAddress
-                ?: addresses.firstOrNull()?.hostAddress
+            val picked = if (ipv6Only) {
+                addresses.firstOrNull { it is Inet6Address }
+                    ?: addresses.firstOrNull()
+            } else {
+                addresses.firstOrNull { it is Inet4Address }
+                    ?: addresses.firstOrNull()
+            }
+            resolvedIp = picked?.hostAddress
+            isFakeIp = when (picked) {
+                is Inet6Address -> isFakeIpv6(picked)
+                is Inet4Address -> isFakeIpv4(picked.hostAddress ?: "")
+                else -> false
+            }
         } catch (e: Exception) {
             resolveError = e.readableMessage
         }
         return DnsOutcome(
-            resolvedIp, resolveError,
-            resolvedIp?.let(::isFakeIpv4) ?: false,
-            fakeDnsOn, connected
+            resolvedIp, resolveError, isFakeIp, fakeDnsOn, connected
         )
     }
 
@@ -413,7 +426,16 @@ object LeakChecks {
             // 查询根本没进隧道 DNS（典型是仅代理模式下系统 DNS 直连，
             // 或 Private DNS 走底层网络）。
             DataStore.ipv6Mode == IPv6Mode.DISABLE -> Item(
-                Status.FAIL, detail, app.getString(R.string.leak_hint_vpn_mode)
+                Status.FAIL, detail,
+                // 188：已在 VPN 模式还指「切 VPN 模式」是错方向，真因
+                // 多半 Private DNS/系统解析绕过隧道。
+                app.getString(
+                    if (DataStore.serviceMode == Key.MODE_VPN) {
+                        R.string.leak_hint_private_dns
+                    } else {
+                        R.string.leak_hint_vpn_mode
+                    }
+                )
             )
             DataStore.serviceMode != Key.MODE_VPN -> Item(
                 Status.WARN, detail, app.getString(R.string.leak_hint_vpn_mode)

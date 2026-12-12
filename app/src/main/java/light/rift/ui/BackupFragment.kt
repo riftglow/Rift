@@ -178,12 +178,22 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
         binding.actionExport.setOnClickListener {
             runOnDefaultDispatcher {
-                content = doBackup(
-                    binding.backupConfigurations.isChecked,
-                    binding.backupRules.isChecked,
-                    binding.backupSettings.isChecked,
-                    exportAnonymous
-                )
+                // 188：备份密码读不出来时 encryptIfNeeded 抛错防静默降级，
+                // 这里必须接住提示，不能崩（与手动 WebDAV 上传同等处理）。
+                try {
+                    content = doBackup(
+                        binding.backupConfigurations.isChecked,
+                        binding.backupRules.isChecked,
+                        binding.backupSettings.isChecked,
+                        exportAnonymous
+                    )
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    onMainDispatcher {
+                        if (isAdded) snackbar(e.readableMessage).show()
+                    }
+                    return@runOnDefaultDispatcher
+                }
                 onMainDispatcher {
                     startFilesForResult(
                         exportSettings,
@@ -617,6 +627,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     .setNegativeButton(R.string.no, null)
                     .setPositiveButton(R.string.yes) { _, _ ->
                         BackupCrypto.clearPassphrase()
+                        // 188：清/换密码后调度自动备份，让云端主文件尽快
+                        // 跟上新状态（历史副本仍是旧状态，随轮转挤掉）。
+                        AutoBackup.schedule()
                         onChanged()
                         snackbar(getString(R.string.backup_passphrase_cleared)).show()
                     }
@@ -637,6 +650,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 else -> {
                     try {
                         BackupCrypto.setPassphrase(passphrase)
+                        // 188：设/换密码后调度自动备份，云端明文/旧密码
+                        // 主文件尽快换成新密码加密（历史副本随轮转挤掉）。
+                        AutoBackup.schedule()
                         dialog.dismiss()
                         onChanged()
                         snackbar(getString(R.string.backup_passphrase_saved)).show()
@@ -655,12 +671,21 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         exportAnonymous: Boolean
     ) {
         runOnDefaultDispatcher {
-            content = doBackup(
-                backupConfigurations,
-                backupRules,
-                backupSettings,
-                exportAnonymous
-            )
+            // 188：同导出，密码读不出来抛错要接住，不能崩。
+            try {
+                content = doBackup(
+                    backupConfigurations,
+                    backupRules,
+                    backupSettings,
+                    exportAnonymous
+                )
+            } catch (e: Exception) {
+                Logs.w(e)
+                onMainDispatcher {
+                    if (isAdded) snackbar(e.readableMessage).show()
+                }
+                return@runOnDefaultDispatcher
+            }
             app.cacheDir.mkdirs()
             val cacheFile = File(
                 app.cacheDir, WebDavBackup.exportFileName(exportAnonymous)
@@ -1085,7 +1110,15 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             // 覆盖模式 reset 后带回，恢复永远不静默清掉密码。
             settings = settings?.filterNot {
                 it.key == Key.SUBSCRIPTION_HWID_UUID ||
-                    it.key == Key.BACKUP_PASSPHRASE
+                    it.key == Key.BACKUP_PASSPHRASE ||
+                    // 188：首启预设标记是设备本地状态，不跨机——源机
+                    // pending/prompted 带过来会让新机授权引导永不弹、
+                    // 补全覆盖恢复的名单。导入一律丢弃，写完设置后
+                    // 统一落 handled=true（恢复过配置就不是全新安装）。
+                    it.key == Key.FIRST_LAUNCH_PRESET_HANDLED ||
+                    it.key == Key.FIRST_LAUNCH_PRESET_PENDING ||
+                    it.key == Key.FIRST_LAUNCH_PRESET_MANAGED ||
+                    it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED
             }
         }
         // A10: validate uniqueness before any write. Dao.insert has
@@ -1320,6 +1353,26 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
             }
             // 2026-11-22 -59: 读缓存已删，直接读库，不用再清缓存。
+            // 188：预设标记不进备份（见上过滤），恢复设置后统一盖章，
+            // pending/managed/prompted 清零，补全流程不再覆盖恢复名单。
+            DataStore.firstLaunchPresetHandled = true
+            DataStore.firstLaunchPresetPending = false
+            DataStore.firstLaunchPresetManaged = false
+            DataStore.firstLaunchPresetPermissionPrompted = false
+        }
+        // 188：导入分组的订阅校验头清掉——过滤正则/订阅内容可能已变，
+        // 旧 ETag 命中 304 会跳过解析，新正则长期不生效。
+        groups?.forEach { group ->
+            DataStore.setSubEtag(group.id, "")
+            DataStore.setSubLastModified(group.id, "")
+        }
+        // 188：恢复后无有效选中时自动选第一个节点（同 187 导入自动
+        // 选中语义，不覆盖有效选中）。
+        if (profiles != null && profiles.isNotEmpty()) {
+            val selected = DataStore.selectedProxy
+            val valid = selected != 0L &&
+                RiftDatabase.proxyDao.getAll().any { it.id == selected }
+            if (!valid) DataStore.selectedProxy = profiles.first().id
         }
         return webdavKept
     }

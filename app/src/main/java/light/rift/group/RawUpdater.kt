@@ -33,6 +33,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import org.yaml.snakeyaml.TypeDescription
 import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
 import org.yaml.snakeyaml.error.YAMLException
 import java.io.StringReader
 import androidx.core.net.toUri
@@ -202,14 +203,35 @@ object RawUpdater : GroupUpdater() {
         // 不让更新失败——手滑写错正则不许清空订阅。
         val excludePattern = subscription.excludeRegex.trim()
         if (excludePattern.isNotEmpty()) {
+            // 188 ReDoS 防护：java.util.regex 回溯无上限，(.+)+$ 类模式对
+            // 不匹配的长节点名可满核死循环且协程取消无效。限模式长 +
+            // 全程 deadline（CharSequence 包装查时抛错）+ 捕获
+            // StackOverflowError，超时/溢出同非法正则处理：无过滤+日志。
             val regex = try {
+                if (excludePattern.length > 512) {
+                    error("pattern too long (${excludePattern.length} > 512)")
+                }
                 Regex(excludePattern)
             } catch (e: Exception) {
                 Logs.w("Invalid subscription exclude regex, ignored: ${e.readableMessage}")
                 null
             }
             if (regex != null) {
-                val kept = proxies.filterNot { regex.containsMatchIn(it.displayName()) }
+                val deadline = System.nanoTime() + 2_000_000_000L
+                val kept = try {
+                    proxies.filterNot {
+                        regex.containsMatchIn(
+                            DeadlineCharSequence(it.displayName().take(256), deadline)
+                        )
+                    }
+                } catch (e: Exception) {
+                    Logs.w("Subscription exclude regex aborted, ignored: ${e.readableMessage}")
+                    null
+                } catch (e: StackOverflowError) {
+                    Logs.w("Subscription exclude regex stack overflow, ignored")
+                    null
+                }
+                if (kept != null) {
                 if (kept.isEmpty()) {
                     Logs.w(
                         "Subscription exclude regex matched all ${proxies.size} " +
@@ -229,6 +251,7 @@ object RawUpdater : GroupUpdater() {
                         lastFrontLinks = lastFrontLinks.filter { it.bean in keptSet }
                     }
                     proxies = kept
+                }
                 }
             }
         }
@@ -397,6 +420,18 @@ object RawUpdater : GroupUpdater() {
         Logs.d("Inserted profiles: ${toAdd.size}")
         Logs.d("Updated profiles: ${toUpdate.size}")
 
+        // 188：订阅入库后无有效选中时自动选本组第一个（187 自动选中
+        // 只挂单节点导入，首启导订阅后仍无选中连不上）。有效选中不覆盖。
+        run {
+            val selected = DataStore.selectedProxy
+            val valid = selected != 0L &&
+                RiftDatabase.proxyDao.getAll().any { it.id == selected }
+            if (!valid) {
+                RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
+                    .firstOrNull()?.let { DataStore.selectedProxy = it.id }
+            }
+        }
+
         // ShadowTLS Tier 2：订阅解析时记下的前置链接（Clash dialer-proxy /
         // sing-box detour / ss:// shadow-tls 插件），入库后按名解析成 id；
         // 解析不到的并进跳过清单，不静默丢。名字在 nameMap 里唯一，入库后
@@ -460,7 +495,7 @@ object RawUpdater : GroupUpdater() {
     private fun looksLikeClashYaml(text: String): Boolean {
         if (!text.contains("proxies:")) return false
         return runCatching {
-            Yaml().loadAs(text, Map::class.java)?.get("proxies") is List<*>
+            Yaml(SafeConstructor()).loadAs(text, Map::class.java)?.get("proxies") is List<*>
         }.getOrDefault(false)
     }
 
@@ -488,7 +523,7 @@ object RawUpdater : GroupUpdater() {
 
             try {
 
-                val yaml = Yaml().apply {
+                val yaml = Yaml(SafeConstructor()).apply {
                     addTypeDescription(TypeDescription(String::class.java, "str"))
                 }.loadAs(text, Map::class.java)
 
@@ -1292,4 +1327,23 @@ object RawUpdater : GroupUpdater() {
         return proxies.validateAndInit(skipped)
     }
 
+
+    /** 188：给正则匹配套 deadline。java.util.regex 逐字 charAt 读输入，
+     * 每 1024 次访问查一次时钟，超时抛错中断回溯。 */
+    private class DeadlineCharSequence(
+        private val text: String,
+        private val deadlineNanos: Long,
+    ) : CharSequence {
+        private var accesses = 0
+        override val length: Int get() = text.length
+        override fun get(index: Int): Char {
+            if (++accesses and 1023 == 0 && System.nanoTime() > deadlineNanos) {
+                throw IllegalStateException("regex deadline exceeded")
+            }
+            return text[index]
+        }
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            DeadlineCharSequence(text.substring(startIndex, endIndex), deadlineNanos)
+        override fun toString(): String = text
+    }
 }

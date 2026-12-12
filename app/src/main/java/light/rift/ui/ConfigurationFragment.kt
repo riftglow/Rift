@@ -2289,10 +2289,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
 
                 override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                    syncSubscriptionCard()
                     syncEmptyState()
                 }
 
                 override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) {
+                    // 订阅卡节点数实时跟随增删（2026-12-13 用户录屏指出）。
+                    syncSubscriptionCard()
                     syncEmptyState()
                 }
             })

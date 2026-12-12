@@ -75,21 +75,46 @@ object PerAppPreset {
 }
 
 /**
- * 首启地区预设（185）：只在全新安装第一次启动出现一次，可跳过，
- * 绝不覆盖已有设置，老用户升级永不触发。
+ * 首启地区预设（185，186 修应用失效）：只在全新安装第一次启动出现
+ * 一次，可跳过，绝不覆盖已有设置，老用户升级永不触发。
  *
  * 触发判定三重条件，缺一不可：
- * 1. 首启标记未落盘（选择应用/跳过后立即落盘，之后永不再弹；
- *    选择前杀进程标记仍缺失，下次启动再弹）；
+ * 1. 首启标记未落盘且不在待补全状态；
  * 2. 库里无节点、无非种子分组（只有“未分组”种子组算全新）；
  * 3. 预设要写的四个键（proxyApps/bypassMode/individual/blockStun）
  *    一个都没存过——存过任何一个都说明用户已手动设置过。
  * 标记缺失但已有数据（老用户升级）时静默盖章、不弹、不写任何设置。
+ *
+ * 186 根因：185 在全新安装未授「获取应用列表」权限时读到空的应用
+ * 表，applyRecommended 写库前直接 return false，调用方又丢弃返回值
+ * 静默失败；之后用户摸分应用页/导节点触发老用户判定静默盖章，
+ * 永久失去重试。修法：应用前强制 reload 应用表并验完整性；表不
+ * 完整时先落三键+可见名单（未见应用不在直连名单、默认走代理，
+ * 安全侧）并置 pending、handled 保持 false，引导授权后补算全名单
+ * 才盖章；失败一律留痕且不盖章，下次启动可重试。
  */
 object FirstLaunchPreset {
 
+    enum class ApplyResult {
+        /** 四键+全名单已落盘，handled 已盖章。 */
+        APPLIED,
+
+        /** 三键+可见名单已落盘，名单待授权后补全，handled 未盖章。 */
+        NEEDS_APP_LIST_PERMISSION,
+
+        /** 未写任何键、未盖章，可重试。 */
+        FAILED,
+    }
+
+    // 应用表完整性下限：正常手机可联网应用远多于此；未授应用列表
+    // 权限时 HyperOS 返回空表或仅少量系统包，低于下限按不完整处理。
+    private const val MIN_INSTALLED_FOR_COMPLETE = 20
+
     fun shouldShow(): Boolean {
         if (DataStore.firstLaunchPresetHandled) return false
+        // 待补全状态由 MainActivity 走补全流程，不再弹首次选择，
+        // 也不能被下面的老用户判定静默盖章（186 误杀重试的根源）。
+        if (DataStore.firstLaunchPresetPending) return false
         return try {
             val hasProfiles = RiftDatabase.proxyDao.countAll() > 0
             val hasRealGroup = RiftDatabase.groupDao.allGroups().any { !it.ungrouped }
@@ -114,36 +139,87 @@ object FirstLaunchPreset {
         }
     }
 
+    /** 是否处于待补全（已选预设、名单待授权补算）。 */
+    fun isPending(): Boolean =
+        !DataStore.firstLaunchPresetHandled && DataStore.firstLaunchPresetPending
+
     /** 跳过“自己设置”：只落标记，四个预设键一个都不写，全走现默认。 */
     fun skip() {
-        DataStore.firstLaunchPresetHandled = true
+        DataStore.configurationStore.putAll(
+            listOf(
+                KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(false),
+                KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(true),
+            )
+        )
     }
 
     /**
-     * 应用推荐预设。只写与现默认不同的四项 + 首启标记：
-     * proxyApps=true、bypassMode=true（绕过模式，与手动套用同语义）、
-     * individual=全部常用补集直连名单、blockStun=true。
-     * 其余（规则模式、FakeDNS、DNS 分流、系统流量保护、DoT 强制
-     * 代理、连后自检、规则自动更新）本就是默认开/默认态，不写。
-     * 名单先算完再写；四键与标记同一事务原子落盘，应用中途被杀
-     * 要么全未写（下次再弹）要么全写完（永不再弹），不留半套预设。
-     * 返回 false 表示预设文件/已装列表不可用，未写任何键、未盖章。
+     * 用户手动接管分应用名单（AppManager 改名单/模式）时调用：
+     * 待补全作废并盖章，之后补全流程绝不覆盖手动选择。
      */
-    fun applyRecommended(): Boolean = try {
-        applyRecommendedInternal()
-    } catch (e: Exception) {
-        Logs.e(e)
-        false
+    fun onManualTakeover() {
+        if (!isPending()) return
+        Logs.i("FirstLaunchPreset: manual takeover, pending preset cancelled")
+        skip()
     }
 
-    private fun applyRecommendedInternal(): Boolean {
-        PackageCache.awaitLoadSync()
+    /** 放弃补全名单：保留已落的三键+可见名单，盖章永不再提示。 */
+    fun abandonPending() {
+        Logs.i("FirstLaunchPreset: pending completion abandoned by user")
+        skip()
+    }
+
+    /**
+     * 应用推荐预设。只写与现默认不同的四项：
+     * proxyApps=true、bypassMode=true（绕过模式，与手动套用同语义）、
+     * individual=全部常用补集直连名单、blockStun=true。
+     * 应用表完整时四键+handled 同一事务原子落盘；不完整（未授应用
+     * 列表权限）时三键+可见名单+pending 同一事务落盘、handled 不
+     * 盖章，返回 NEEDS_APP_LIST_PERMISSION 由调用方引导授权补全。
+     */
+    fun applyRecommended(): ApplyResult = try {
+        applyInternal(completing = false)
+    } catch (e: Exception) {
+        Logs.e("FirstLaunchPreset apply failed", e)
+        ApplyResult.FAILED
+    }
+
+    /**
+     * 待补全状态下补算全名单：表完整才覆盖 individual 并盖章；
+     * 仍不完整则什么都不写（保留可见名单），返回 NEEDS_...；
+     * 已不在待补全状态时视为已完成。
+     */
+    fun completePending(): ApplyResult {
+        if (!isPending()) return ApplyResult.APPLIED
+        return try {
+            applyInternal(completing = true)
+        } catch (e: Exception) {
+            Logs.e("FirstLaunchPreset completePending failed", e)
+            ApplyResult.FAILED
+        }
+    }
+
+    private fun applyInternal(completing: Boolean): ApplyResult {
+        // 186：不能只 awaitLoadSync 读授权前灌的旧缓存，必须重查；
+        // 用户刚在系统设置授完权限回来时，靠这次 reload 拿到全表。
+        PackageCache.reload()
         val presets = PerAppPreset.load()
-        if (presets.master.isEmpty()) return false
+        if (presets.master.isEmpty()) {
+            Logs.e("FirstLaunchPreset: preset master list empty, nothing written")
+            return ApplyResult.FAILED
+        }
         val installed = PackageCache.installedPackages.toMutableMap().apply {
             remove(BuildConfig.APPLICATION_ID)
         }
-        if (installed.isEmpty()) return false
+        val complete = "android" in installed &&
+            installed.size >= MIN_INSTALLED_FOR_COMPLETE
+        if (completing && !complete) {
+            Logs.w(
+                "FirstLaunchPreset: app list still incomplete " +
+                    "(installed=${installed.size}), pending kept"
+            )
+            return ApplyResult.NEEDS_APP_LIST_PERMISSION
+        }
         val direct = PerAppPreset.bypassDirectPackages(installed, presets.master)
         // 与手动套用 refreshIndividual 的写入顺序对齐：按应用名排序。
         val individual = direct
@@ -155,9 +231,18 @@ object FirstLaunchPreset {
                 KeyValuePair(Key.BYPASS_MODE).put(true),
                 KeyValuePair(Key.INDIVIDUAL).put(individual),
                 KeyValuePair(Key.BLOCK_STUN).put(true),
-                KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(true),
+                KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(!complete),
+                KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(complete),
             )
         )
-        return true
+        Logs.i(
+            "FirstLaunchPreset: applied (installed=${installed.size}, " +
+                "direct=${direct.size}, complete=$complete)"
+        )
+        return if (complete) {
+            ApplyResult.APPLIED
+        } else {
+            ApplyResult.NEEDS_APP_LIST_PERMISSION
+        }
     }
 }

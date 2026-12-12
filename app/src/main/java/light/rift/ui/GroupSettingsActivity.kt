@@ -72,6 +72,7 @@ class GroupSettingsActivity(
         DataStore.subscriptionLink = subscription.link
         DataStore.subscriptionForceResolve = subscription.forceResolve
         DataStore.subscriptionDeduplication = subscription.deduplication
+        DataStore.subscriptionExcludeRegex = subscription.excludeRegex
         DataStore.subscriptionUpdateWhenConnectedOnly = subscription.updateWhenConnectedOnly
         DataStore.subscriptionUserAgent = subscription.customUserAgent
         DataStore.subscriptionAutoUpdate = subscription.autoUpdate
@@ -102,10 +103,12 @@ class GroupSettingsActivity(
 
         if (type == GroupType.SUBSCRIPTION) {
             val oldLink = subscription?.link
+            val oldExcludeRegex = subscription?.excludeRegex
             subscription = (subscription ?: SubscriptionBean().applyDefaultValues()).apply {
                 link = DataStore.subscriptionLink
                 forceResolve = DataStore.subscriptionForceResolve
                 deduplication = DataStore.subscriptionDeduplication
+                excludeRegex = DataStore.subscriptionExcludeRegex
                 updateWhenConnectedOnly = DataStore.subscriptionUpdateWhenConnectedOnly
                 customUserAgent = DataStore.subscriptionUserAgent
                 autoUpdate = DataStore.subscriptionAutoUpdate
@@ -113,6 +116,14 @@ class GroupSettingsActivity(
             }
             // -100：订阅链接换了，旧 URL 的校验头对新 URL 无效，清掉，免得下次更新带错头。
             if (id != 0L && oldLink != null && oldLink != subscription?.link) {
+                DataStore.setSubEtag(id, "")
+                DataStore.setSubLastModified(id, "")
+            }
+            // 186：过滤正则变了也要清校验头，否则服务端 304 时
+            // 更新直接跳过解析，新正则永远不生效。
+            if (id != 0L && oldExcludeRegex != null &&
+                oldExcludeRegex != subscription?.excludeRegex
+            ) {
                 DataStore.setSubEtag(id, "")
                 DataStore.setSubLastModified(id, "")
             }
@@ -190,6 +201,22 @@ class GroupSettingsActivity(
             subscriptionAutoUpdateDelay.isEnabled = (newValue as Boolean)
             true
         }
+        // 186 过滤正则：非法正则拒绝保存并提示；更新层另有兜底
+        // （视为无过滤），双层都不让它清空订阅。
+        findPreference<EditTextPreference>(Key.SUBSCRIPTION_EXCLUDE_REGEX)
+            ?.setOnPreferenceChangeListener { _, newValue ->
+                val pattern = (newValue as String).trim()
+                val valid = pattern.isEmpty() ||
+                    runCatching { Regex(pattern) }.isSuccess
+                if (!valid) {
+                    Toast.makeText(
+                        this@GroupSettingsActivity,
+                        R.string.subscription_exclude_regex_invalid,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                valid
+            }
     }
 
     class UnsavedChangesDialogFragment : AlertDialogFragment<Empty, Empty>() {

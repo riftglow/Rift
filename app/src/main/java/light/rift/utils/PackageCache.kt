@@ -24,12 +24,18 @@ object PackageCache {
     // called from init (suspend)
     fun register() {
         if (registerd.getAndSet(true)) return
-        reload()
-        app.listenForPackageChanges(false) {
+        try {
             reload()
-            labelMap.clear()
+            app.listenForPackageChanges(false) {
+                reload()
+                labelMap.clear()
+            }
+        } finally {
+            // 186：reload 抛错也必须解锁，否则 awaitLoadSync 永久挂死、
+            // 首启预设后台应用永不返回。失败时表可能未初始化，
+            // 调用方 reload 重查会再次抛错并走失败路径，不静默。
+            loaded.unlock()
         }
-        loaded.unlock()
     }
 
     /** 查出装机应用全表：权限、Provider、meta-data 都要，后面几处都要用。 */
@@ -61,6 +67,7 @@ object PackageCache {
     }
 
     @SuppressLint("InlinedApi")
+    @Synchronized
     fun reload() {
         val rawPackageInfo = queryInstalledPackages()
 

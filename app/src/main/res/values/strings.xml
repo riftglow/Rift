@@ -126,6 +126,10 @@
     <string name="force_dot_proxy_summary_blocked">Block DoT is on</string>
     <string name="block_dot">Block DoT</string>
     <string name="block_dot_summary">Strict Private DNS may lose connectivity</string>
+    <string name="danger_system_traffic_protection_off">With protection off, the android system package can be put on the bypass list and its traffic will skip the tunnel, exposing your real IP. Turn it off anyway?</string>
+    <string name="danger_block_dot_on">All DoT (port 853) will be rejected. Strict Private DNS may lose connectivity entirely. Turn it on anyway?</string>
+    <string name="danger_force_dot_proxy_off">DoT (port 853) will follow routing rules again and may go direct, bypassing the DNS policy. Turn it off anyway?</string>
+    <string name="danger_block_stun_off">WebRTC STUN will no longer be blocked and may reveal your real IP. Turn it off anyway?</string>
     <string name="dns_self_check">DNS check after connecting</string>
     <string name="dns_self_check_summary_proxy_only">Only works in VPN mode</string>
     <string name="dns_self_check_title">DNS check</string>
@@ -371,6 +375,9 @@
     <string name="force_resolve_sum">Resolve all domain names to IP addresses when updating. Host
         and SNI will be automatically appended if possible</string>
     <string name="deduplication_sum">Remove duplicate configurations when updating</string>
+    <string name="subscription_exclude_regex">Exclude by regex</string>
+    <string name="subscription_exclude_regex_sum">Exclude profiles whose name matches this regex when updating. Leave empty to keep all.</string>
+    <string name="subscription_exclude_regex_invalid">Invalid regex</string>
     <string name="update_settings">Update Settings</string>
     <string name="auto_update">Auto Update</string>
     <string name="auto_update_delay">Auto Update Delay (In minutes)</string>
@@ -724,6 +731,13 @@
     <string name="first_launch_preset_message">Route common apps automatically and block WebRTC STUN.</string>
     <string name="first_launch_preset_apply">Apply recommended preset</string>
     <string name="first_launch_preset_skip">Set up myself</string>
+    <string name="first_launch_preset_applying">Applying preset…</string>
+    <string name="first_launch_preset_permission_message">Per-app routing and STUN blocking are on. Grant the app-list permission to finish the common-apps split.</string>
+    <string name="first_launch_preset_grant">Grant permission</string>
+    <string name="first_launch_preset_later">Later</string>
+    <string name="first_launch_preset_abandon">Don\'t ask again</string>
+    <string name="first_launch_preset_failed_message">Failed to apply the preset. Nothing was changed.</string>
+    <string name="first_launch_preset_retry">Retry</string>
     <string name="auto_select_adjusted">Adjusted %1$d apps</string>
     <string name="auto_select_no_change">Nothing to adjust</string>
     <string name="ech_config">ECH Config</string>

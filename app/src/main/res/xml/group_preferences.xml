@@ -72,6 +72,13 @@
             app:summary="@string/deduplication_sum"
             app:title="@string/deduplication" />
 
+        <EditTextPreference
+            app:dialogMessage="@string/subscription_exclude_regex_sum"
+            app:icon="@drawable/ic_baseline_manage_search_24"
+            app:key="subscriptionExcludeRegex"
+            app:title="@string/subscription_exclude_regex"
+            app:useSimpleSummaryProvider="true" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

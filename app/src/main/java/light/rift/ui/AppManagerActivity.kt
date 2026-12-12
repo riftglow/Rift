@@ -193,6 +193,9 @@ class AppManagerActivity : ThemedActivity() {
 
     /** Writes the current selection back to the stored package list. */
     private fun refreshIndividual() {
+        // 186：用户手动改名单即接管，首启预设待补全作废，
+        // 之后补全流程绝不覆盖手动选择。
+        FirstLaunchPreset.onManualTakeover()
         DataStore.individual = apps.filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
             .joinToString("\n") { it.packageName }
     }
@@ -278,6 +281,7 @@ class AppManagerActivity : ThemedActivity() {
 
         binding.bypassGroup.check(if (DataStore.bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
         binding.bypassGroup.setOnCheckedChangeListener { _, checkedId ->
+            FirstLaunchPreset.onManualTakeover()
             when (checkedId) {
                 R.id.appProxyModeDisable -> {
                     DataStore.proxyApps = false
@@ -368,6 +372,7 @@ class AppManagerActivity : ThemedActivity() {
             R.id.action_clear_selections -> {
                 runOnDefaultDispatcher {
                     proxiedUids.clear()
+                    FirstLaunchPreset.onManualTakeover()
                     DataStore.individual = ""
                     apps = sortApps(apps)
                     onMainDispatcher {
@@ -399,6 +404,7 @@ class AppManagerActivity : ThemedActivity() {
                             0, i
                         ) to proxiedAppString.substring(i + 1)
                         binding.bypassGroup.check(if (enabled.toBoolean()) R.id.appProxyModeBypass else R.id.appProxyModeOn)
+                        FirstLaunchPreset.onManualTakeover()
                         DataStore.individual = apps
                         Snackbar.make(
                             binding.list, R.string.action_import_msg, Snackbar.LENGTH_LONG

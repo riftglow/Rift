@@ -86,7 +86,17 @@ class MainActivity : ThemedActivity(),
         // 更不能让重建后的“自己设置”与正在写入的预设竞态。
         @Volatile
         private var firstLaunchPresetApplying = false
+
+        // 首启预设等授权返回（186）：去系统设置授应用列表权限后，
+        // onResume 自动补算名单，不让用户再找入口。
+        @Volatile
+        private var firstLaunchPresetAwaitingPermission = false
+
+        @Volatile
+        private var firstLaunchPresetLastSilentAttemptMs = 0L
     }
+
+    private var startupPromptsDone = false
 
     lateinit var binding: LayoutMainBinding
 
@@ -136,6 +146,10 @@ class MainActivity : ThemedActivity(),
         // 预览提示、更新检查都排到用户选择之后，不叠弹窗。
         val showFirstLaunchPreset =
             !firstLaunchPresetApplying && FirstLaunchPreset.shouldShow()
+        // 186：上次选了预设但名单待授权补全，这次启动先补算，
+        // 补不完再弹授权引导；绝不能被老用户判定静默盖章。
+        val pendingFirstLaunchPreset =
+            !firstLaunchPresetApplying && FirstLaunchPreset.isPending()
 
         binding = LayoutMainBinding.inflate(layoutInflater)
         binding.fab.initProgress(binding.fabProgress)
@@ -241,17 +255,20 @@ class MainActivity : ThemedActivity(),
 
         refreshNavMenu(DataStore.enableClashAPI)
 
-        if (showFirstLaunchPreset) {
-            showFirstLaunchPresetDialog { runStartupPrompts() }
-        } else {
-            runStartupPrompts()
+        when {
+            showFirstLaunchPreset ->
+                showFirstLaunchPresetDialog { runStartupPromptsOnce() }
+            pendingFirstLaunchPreset ->
+                runFirstLaunchPresetApply(completing = true) { runStartupPromptsOnce() }
+            else -> runStartupPromptsOnce()
         }
     }
 
     /**
-     * 首启预设选择（185）：不可取消，必须二选一；选择前杀进程标记
-     * 未落盘，下次启动再弹。应用预设在后台算名单，四键与标记原子
-     * 落盘；跳过只落标记、零设置写入。
+     * 首启预设选择（185，186 修静默失败）：不可取消，必须二选一；
+     * 选择前杀进程标记未落盘，下次启动再弹。应用过程有进度弹窗，
+     * 结果必须接住：成功才算完成；名单待授权弹引导；失败弹重试。
+     * 绝不重演 185「点了预设、后台失败、界面毫无提示」。
      */
     private fun showFirstLaunchPresetDialog(onDone: () -> Unit) {
         RiftAlertDialogBuilder(this)
@@ -259,23 +276,94 @@ class MainActivity : ThemedActivity(),
             .setMessage(R.string.first_launch_preset_message)
             .setCancelable(false)
             .setPositiveButton(R.string.first_launch_preset_apply) { _, _ ->
-                firstLaunchPresetApplying = true
-                runOnDefaultDispatcher {
-                    try {
-                        FirstLaunchPreset.applyRecommended()
-                    } finally {
-                        firstLaunchPresetApplying = false
-                    }
-                    runOnMainDispatcher {
-                        if (!isFinishing && !isDestroyed) onDone()
-                    }
-                }
+                runFirstLaunchPresetApply(completing = false, onDone)
             }
             .setNegativeButton(R.string.first_launch_preset_skip) { _, _ ->
                 FirstLaunchPreset.skip()
                 onDone()
             }
             .show()
+    }
+
+    private fun runFirstLaunchPresetApply(completing: Boolean, onDone: () -> Unit) {
+        if (firstLaunchPresetApplying) return
+        firstLaunchPresetApplying = true
+        val progress = RiftAlertDialogBuilder(this)
+            .setTitle(R.string.first_launch_preset_title)
+            .setMessage(R.string.first_launch_preset_applying)
+            .setCancelable(false)
+            .create()
+        progress.show()
+        runOnDefaultDispatcher {
+            val result = if (completing) {
+                FirstLaunchPreset.completePending()
+            } else {
+                FirstLaunchPreset.applyRecommended()
+            }
+            firstLaunchPresetApplying = false
+            runOnMainDispatcher {
+                runCatching { progress.dismiss() }
+                if (isFinishing || isDestroyed) return@runOnMainDispatcher
+                when (result) {
+                    FirstLaunchPreset.ApplyResult.APPLIED -> onDone()
+                    FirstLaunchPreset.ApplyResult.NEEDS_APP_LIST_PERMISSION ->
+                        showFirstLaunchPresetPermissionDialog(onDone)
+                    FirstLaunchPreset.ApplyResult.FAILED ->
+                        showFirstLaunchPresetFailedDialog(completing, onDone)
+                }
+            }
+        }
+    }
+
+    /** 名单待授权补全（186）：三键已生效，只差全名单。 */
+    private fun showFirstLaunchPresetPermissionDialog(onDone: () -> Unit) {
+        RiftAlertDialogBuilder(this)
+            .setTitle(R.string.first_launch_preset_title)
+            .setMessage(R.string.first_launch_preset_permission_message)
+            .setCancelable(false)
+            .setPositiveButton(R.string.first_launch_preset_grant) { _, _ ->
+                firstLaunchPresetAwaitingPermission = true
+                val intent = Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                ).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                runCatching { startActivity(intent) }.onFailure {
+                    firstLaunchPresetAwaitingPermission = false
+                    onDone()
+                }
+            }
+            .setNegativeButton(R.string.first_launch_preset_later) { _, _ -> onDone() }
+            .setNeutralButton(R.string.first_launch_preset_abandon) { _, _ ->
+                FirstLaunchPreset.abandonPending()
+                onDone()
+            }
+            .show()
+    }
+
+    /** 应用失败（186）：未盖章，可重试；不许静默当成功。 */
+    private fun showFirstLaunchPresetFailedDialog(completing: Boolean, onDone: () -> Unit) {
+        RiftAlertDialogBuilder(this)
+            .setTitle(R.string.first_launch_preset_title)
+            .setMessage(R.string.first_launch_preset_failed_message)
+            .setCancelable(false)
+            .setPositiveButton(R.string.first_launch_preset_retry) { _, _ ->
+                runFirstLaunchPresetApply(completing, onDone)
+            }
+            .setNegativeButton(
+                if (completing) R.string.first_launch_preset_later
+                else R.string.first_launch_preset_skip
+            ) { _, _ ->
+                if (!completing) FirstLaunchPreset.skip()
+                onDone()
+            }
+            .show()
+    }
+
+    private fun runStartupPromptsOnce() {
+        if (startupPromptsDone) return
+        startupPromptsDone = true
+        runStartupPrompts()
     }
 
     /** 启动时提示串行：通知权限 → 预览版提示 → 每日更新检查。 */
@@ -309,6 +397,27 @@ class MainActivity : ThemedActivity(),
         // 从安装授权设置回来时再认一次：用户开了权限按返回键时 launcher
         // 回调是 RESULT_CANCELED，待安装的包靠这里补装。
         AppUpdater.retryPendingInstall(this)
+        // 首启预设授权返回（186）：从系统设置回来自动补算名单；
+        // 仍未授权会再弹引导，可选稍后/不再提示，不死循环强迫。
+        if (firstLaunchPresetAwaitingPermission) {
+            firstLaunchPresetAwaitingPermission = false
+            runFirstLaunchPresetApply(completing = true) { runStartupPromptsOnce() }
+        } else if (!firstLaunchPresetApplying && FirstLaunchPreset.isPending() &&
+            System.currentTimeMillis() - firstLaunchPresetLastSilentAttemptMs > 30_000
+        ) {
+            firstLaunchPresetLastSilentAttemptMs = System.currentTimeMillis()
+            // 从分应用页等处回来时静默试补全（186）：用户可能已在
+            // 那边授了权限；补得完就盖章，补不完不弹窗打扰，
+            // 下次冷启动再走引导。手动改过名单时 pending 已作废。
+            firstLaunchPresetApplying = true
+            runOnDefaultDispatcher {
+                try {
+                    FirstLaunchPreset.completePending()
+                } finally {
+                    firstLaunchPresetApplying = false
+                }
+            }
+        }
     }
 
     fun refreshNavMenu(clashApi: Boolean) {

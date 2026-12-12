@@ -51,8 +51,11 @@ object BackupContent {
      * 备份 JSON 顶层 version：RULE 载荷升 v2（服务地图 family）时顶层一起升
      * （-108 G7），旧版读到高于此值的顶层 version 时在解析前先报错
      * （BackupFragment.startImport / importFromJsonText）。
+     * v3（186）：SubscriptionBean 末尾追加 excludeRegex，旧版读新备份
+     * 会把该字符串当作分组后续字段错位解析，故顶层升版明确拒绝；
+     * 新版读旧备份（v<=2）不受影响，过滤正则补默认空串。
      */
-    const val BACKUP_VERSION = 2
+    const val BACKUP_VERSION = 3
 
     /** Settings keys dropped from an anonymous export. */
     private val SENSITIVE_SETTING_KEYS = setOf(
@@ -223,6 +226,7 @@ object BackupContent {
             type = sub.type
             forceResolve = sub.forceResolve
             deduplication = sub.deduplication
+            excludeRegex = sub.excludeRegex
             updateWhenConnectedOnly = sub.updateWhenConnectedOnly
             customUserAgent = sub.customUserAgent
             autoUpdate = sub.autoUpdate

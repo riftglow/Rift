@@ -169,6 +169,9 @@ object Key {
     // 首启地区预设（185）：用户应用预设或跳过后落盘，之后永不再弹；
     // 老用户升级时静默盖章。只在全新安装首启出现一次。
     const val FIRST_LAUNCH_PRESET_HANDLED = "firstLaunchPresetHandled"
+    // 首启预设待补全（186）：已应用三键+可见名单，但应用列表权限未授、
+    // 名单可能不完整；授权后补算全名单才盖 handled 章。
+    const val FIRST_LAUNCH_PRESET_PENDING = "firstLaunchPresetPending"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"
@@ -281,6 +284,7 @@ object Key {
     const val SUBSCRIPTION_LINK = "subscriptionLink"
     const val SUBSCRIPTION_FORCE_RESOLVE = "subscriptionForceResolve"
     const val SUBSCRIPTION_DEDUPLICATION = "subscriptionDeduplication"
+    const val SUBSCRIPTION_EXCLUDE_REGEX = "subscriptionExcludeRegex"
     const val SUBSCRIPTION_UPDATE = "subscriptionUpdate"
     const val SUBSCRIPTION_UPDATE_WHEN_CONNECTED_ONLY = "subscriptionUpdateWhenConnectedOnly"
     const val SUBSCRIPTION_USER_AGENT = "subscriptionUserAgent"

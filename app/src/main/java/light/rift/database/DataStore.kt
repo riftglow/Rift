@@ -288,6 +288,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 首启地区预设（185）：默认 false = 还没处理过。应用预设/跳过后
     // 置 true 永不再弹；老用户升级由 FirstLaunchPreset 静默盖章。
     var firstLaunchPresetHandled by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_HANDLED) { false }
+    // 首启预设待补全（186）：名单因应用列表权限未授而不完整时为 true，
+    // handled 保持 false，授权后补算全名单才完成；用户手动接管名单时清除。
+    var firstLaunchPresetPending by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_PENDING) { false }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)
@@ -462,6 +465,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var subscriptionLink by profileCacheStore.string(Key.SUBSCRIPTION_LINK)
     var subscriptionForceResolve by profileCacheStore.boolean(Key.SUBSCRIPTION_FORCE_RESOLVE)
     var subscriptionDeduplication by profileCacheStore.boolean(Key.SUBSCRIPTION_DEDUPLICATION)
+    var subscriptionExcludeRegex by profileCacheStore.string(Key.SUBSCRIPTION_EXCLUDE_REGEX)
     var subscriptionUpdateWhenConnectedOnly by profileCacheStore.boolean(Key.SUBSCRIPTION_UPDATE_WHEN_CONNECTED_ONLY)
     var subscriptionUserAgent by profileCacheStore.string(Key.SUBSCRIPTION_USER_AGENT)
     var subscriptionAutoUpdate by profileCacheStore.boolean(Key.SUBSCRIPTION_AUTO_UPDATE)

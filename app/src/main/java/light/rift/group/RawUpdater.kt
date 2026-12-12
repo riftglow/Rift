@@ -196,6 +196,43 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
+        // 186 订阅过滤正则：在同名去重之前按原始节点名排除，
+        // 两条取数分支（HTTP/本地文件）都在此汇合，一处覆盖。
+        // 非法正则视为无过滤、过滤结果为空保留全部，都只记日志
+        // 不让更新失败——手滑写错正则不许清空订阅。
+        val excludePattern = subscription.excludeRegex.trim()
+        if (excludePattern.isNotEmpty()) {
+            val regex = try {
+                Regex(excludePattern)
+            } catch (e: Exception) {
+                Logs.w("Invalid subscription exclude regex, ignored: ${e.readableMessage}")
+                null
+            }
+            if (regex != null) {
+                val kept = proxies.filterNot { regex.containsMatchIn(it.displayName()) }
+                if (kept.isEmpty()) {
+                    Logs.w(
+                        "Subscription exclude regex matched all ${proxies.size} " +
+                            "profiles, keeping all"
+                    )
+                } else {
+                    if (kept.size != proxies.size) {
+                        Logs.i(
+                            "Subscription exclude regex removed " +
+                                "${proxies.size - kept.size} profiles"
+                        )
+                        // 源节点被过滤的前置链接一并剔除，免得每轮更新
+                        // 都在 diff 里报 node not imported。
+                        val keptSet = java.util.Collections.newSetFromMap(
+                            java.util.IdentityHashMap<AbstractBean, Boolean>()
+                        ).apply { addAll(kept) }
+                        lastFrontLinks = lastFrontLinks.filter { it.bean in keptSet }
+                    }
+                    proxies = kept
+                }
+            }
+        }
+
         val proxiesMap = LinkedHashMap<String, AbstractBean>()
         for (proxy in proxies) {
             var index = 0

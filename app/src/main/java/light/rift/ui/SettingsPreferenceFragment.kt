@@ -18,12 +18,14 @@ import light.rift.bg.AutoSpeedTest
 import light.rift.core.utils.Util
 import light.rift.database.DataStore
 import light.rift.database.preference.EditTextPreferenceModifiers
+import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.ktx.*
 import light.rift.ui.profile.ProfileSettingsActivity.PasswordSummaryProvider
 import light.rift.utils.Theme
 import light.rift.core.ui.*
 
-class SettingsPreferenceFragment : PreferenceFragmentCompat() {
+class SettingsPreferenceFragment : PreferenceFragmentCompat(),
+    OnPreferenceDataStoreChangeListener {
 
     // 设置分类（2026-11-11 -7）：长设置页拆成 7 个子页，每类一个 XML。
     // 子页只加载自己的 XML，所以下面所有 findPreference 都判空——某类页里
@@ -40,6 +42,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
     companion object {
         private const val ARG_CATEGORY = "category"
+
+        private val ROUTE_SWITCH_KEYS = setOf(
+            Key.PROXY_APPS, Key.SYSTEM_TRAFFIC_PROTECTION,
+            Key.BYPASS_LAN, Key.BYPASS_LAN_IN_CORE,
+            Key.BLOCK_STUN, Key.FORCE_DOT_PROXY,
+            Key.BLOCK_DOT, Key.DNS_SELF_CHECK,
+        )
 
         fun newInstance(category: Category) = SettingsPreferenceFragment().apply {
             arguments = Bundle().apply { putString(ARG_CATEGORY, category.name) }
@@ -137,6 +146,37 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
                 if (blocking) getString(R.string.force_dot_proxy_summary_blocked) else null
         }
         syncDotSwitches(blockDot?.isChecked == true)
+        // 186 危险选项警告：拨向危险值时先拦截（返回 false 不落盘、
+        // 开关自动保持原位），确认后才落值+重载提示；取消无事发生。
+        // 安全方向保持原 reloadListener 语义。只选四个防泄漏开关，
+        // 宁少勿滥，警告疲劳比没警告更糟。
+        fun SwitchPreference?.confirmDangerous(
+            dangerousValue: Boolean,
+            @StringRes message: Int,
+            onConfirmed: () -> Unit = {},
+        ) {
+            this?.setOnPreferenceChangeListener { pref, newValue ->
+                val value = newValue as Boolean
+                if (value != dangerousValue) {
+                    if (pref.key == Key.BLOCK_DOT) syncDotSwitches(false)
+                    needReload()
+                    true
+                } else {
+                    RiftAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.confirm)
+                        .setMessage(message)
+                        .setNegativeButton(R.string.no, null)
+                        .setPositiveButton(R.string.yes) { _, _ ->
+                            (pref as SwitchPreference).isChecked = dangerousValue
+                            onConfirmed()
+                            if (isAdded) needReload()
+                        }
+                        .create()
+                        .tryToShow()
+                    false
+                }
+            }
+        }
         // -79 C-S-1：STUN 拦截与 AAAA fake-ip 都只在 VPN（tun）模式生效——
         // 仅代理模式下没有 tun 入站，应用的 STUN UDP 根本不进核心，开关开
         // 着也拦不住。灰掉开关并改摘要，免得给人“已受保护”的错觉。
@@ -313,13 +353,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
         ipv6Mode?.onPreferenceChangeListener = reloadListener
         // 分应用名单只在建 VPN 时读一次，拨动后提示重载（断开重连生效）。
-        systemTrafficProtection?.onPreferenceChangeListener = reloadListener
-        blockStun?.onPreferenceChangeListener = reloadListener
-        forceDotProxy?.onPreferenceChangeListener = reloadListener
-        blockDot?.setOnPreferenceChangeListener { _, newValue ->
-            syncDotSwitches(newValue as Boolean)
-            needReload()
-            true
+        // 186：四个防泄漏开关拨向危险值先确认（见 confirmDangerous）。
+        systemTrafficProtection.confirmDangerous(
+            false, R.string.danger_system_traffic_protection_off
+        )
+        blockStun.confirmDangerous(false, R.string.danger_block_stun_off)
+        forceDotProxy.confirmDangerous(false, R.string.danger_force_dot_proxy_off)
+        blockDot.confirmDangerous(true, R.string.danger_block_dot_on) {
+            syncDotSwitches(true)
         }
         allowAccess?.onPreferenceChangeListener = reloadListener
 
@@ -329,15 +370,62 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         }
     }
 
+    // 186：外部写入（首启预设后台落盘等）后设置页开关 UI 必须跟上，
+    // 不能出现存值已开、界面还显示关的陈旧状态。onResume 全量同步
+    // 路由页开关，页面打开期间的外部写入经数据存储监听即时同步。
+    private var syncingRouteSwitches = false
+
+    private fun syncRouteSwitches() {
+        if (syncingRouteSwitches || preferenceScreen == null) return
+        syncingRouteSwitches = true
+        try {
+            val store = DataStore.configurationStore
+            fun sync(key: String, default: Boolean) {
+                findPreference<SwitchPreference>(key)?.let {
+                    val value = store.getBoolean(key) ?: default
+                    if (it.isChecked != value) it.isChecked = value
+                }
+            }
+            sync(Key.PROXY_APPS, false)
+            sync(Key.SYSTEM_TRAFFIC_PROTECTION, true)
+            sync(Key.BYPASS_LAN, false)
+            sync(Key.BYPASS_LAN_IN_CORE, false)
+            sync(Key.BLOCK_STUN, false)
+            sync(Key.FORCE_DOT_PROXY, true)
+            sync(Key.BLOCK_DOT, false)
+            sync(Key.DNS_SELF_CHECK, true)
+            val blocking = findPreference<SwitchPreference>(Key.BLOCK_DOT)?.isChecked == true
+            findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)?.let {
+                it.isEnabled = !blocking
+                it.summary = if (blocking) {
+                    getString(R.string.force_dot_proxy_summary_blocked)
+                } else {
+                    null
+                }
+            }
+        } finally {
+            syncingRouteSwitches = false
+        }
+    }
+
+    override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
+        if (key !in ROUTE_SWITCH_KEYS) return
+        view?.post { if (isAdded) syncRouteSwitches() }
+    }
+
     override fun onResume() {
         super.onResume()
+        DataStore.configurationStore.registerChangeListener(this)
+        syncRouteSwitches()
 
-        if (::isProxyApps.isInitialized) {
-            isProxyApps.isChecked = DataStore.proxyApps
-        }
         if (::globalCustomConfig.isInitialized) {
             globalCustomConfig.notifyChanged()
         }
+    }
+
+    override fun onPause() {
+        DataStore.configurationStore.unregisterChangeListener(this)
+        super.onPause()
     }
 
 }

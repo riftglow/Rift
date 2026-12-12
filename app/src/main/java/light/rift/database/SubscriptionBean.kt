@@ -11,6 +11,8 @@ class SubscriptionBean : Serializable() {
     var token: String = ""
     var forceResolve: Boolean = false
     var deduplication: Boolean = false
+    // 186：订阅过滤正则，更新时排除名称匹配的节点；空 = 不过滤。
+    var excludeRegex: String = ""
     var updateWhenConnectedOnly: Boolean = false
     var customUserAgent: String = ""
     var autoUpdate: Boolean = false
@@ -34,7 +36,9 @@ class SubscriptionBean : Serializable() {
     var subscriptionUserinfo: String = ""
 
     override fun serializeToBuffer(output: ByteBufferOutput) {
-        output.writeInt(2)
+        // v3（186）：末尾追加 excludeRegex。只能追加末尾，中间插入
+        // 会错位后面所有字段；旧备份 v<=2 读侧补默认空串。
+        output.writeInt(3)
 
         output.writeInt(type!!)
 
@@ -60,10 +64,13 @@ class SubscriptionBean : Serializable() {
         for (protocol in protocols) {
             output.writeString(protocol)
         }
+        // v3（186）：过滤正则追加在末尾。
+        output.writeString(excludeRegex)
     }
 
     fun serializeForShare(output: ByteBufferOutput) {
-        output.writeInt(0)
+        // 分享 v1（186）：末尾追加 excludeRegex；旧版读新分享忽略尾部。
+        output.writeInt(1)
 
         output.writeInt(type!!)
 
@@ -73,6 +80,7 @@ class SubscriptionBean : Serializable() {
         output.writeBoolean(deduplication!!)
         output.writeBoolean(updateWhenConnectedOnly!!)
         output.writeString(customUserAgent)
+        output.writeString(excludeRegex)
     }
 
     override fun deserializeFromBuffer(input: ByteBufferInput) {
@@ -110,6 +118,8 @@ class SubscriptionBean : Serializable() {
             expiryDate = 0
             protocols = ArrayList()
         }
+        // v3（186）：旧数据无此段，补默认空串 = 不过滤。
+        excludeRegex = if (version >= 3) input.readString() ?: "" else ""
     }
 
     fun deserializeFromShare(input: ByteBufferInput) {
@@ -121,6 +131,7 @@ class SubscriptionBean : Serializable() {
         deduplication = input.readBoolean()
         updateWhenConnectedOnly = input.readBoolean()
         customUserAgent = input.readString()
+        excludeRegex = if (version >= 1) input.readString() ?: "" else ""
     }
 
     override fun initializeDefaultValues() {
@@ -129,6 +140,7 @@ class SubscriptionBean : Serializable() {
         if (token == null) token = ""
         if (forceResolve == null) forceResolve = false
         if (deduplication == null) deduplication = false
+        if (excludeRegex == null) excludeRegex = ""
         if (updateWhenConnectedOnly == null) updateWhenConnectedOnly = false
         if (customUserAgent == null) customUserAgent = ""
         if (autoUpdate == null) autoUpdate = false

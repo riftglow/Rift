@@ -79,6 +79,10 @@
     <string name="force_dot_proxy_summary_blocked">拦截 DoT 已开启</string>
     <string name="block_dot">拦截 DoT</string>
     <string name="block_dot_summary">严格私有 DNS 可能断网</string>
+    <string name="danger_system_traffic_protection_off">关闭后，android 系统包可被勾进绕过直连名单，其流量不进隧道、会露真实 IP。仍要关闭吗？</string>
+    <string name="danger_block_dot_on">所有 DoT（853 端口）将被拒绝，严格私有 DNS 可能直接断网。仍要开启吗？</string>
+    <string name="danger_force_dot_proxy_off">DoT（853 端口）将改走路由规则，可能被判直连、绕过 DNS 策略。仍要关闭吗？</string>
+    <string name="danger_block_stun_off">WebRTC STUN 将不再拦截，可能探到真实 IP。仍要关闭吗？</string>
     <string name="dns_self_check">连接后 DNS 自检</string>
     <string name="dns_self_check_summary_proxy_only">仅 VPN 模式生效</string>
     <string name="dns_self_check_title">DNS 自检</string>
@@ -326,6 +330,9 @@
     <string name="force_resolve">强制解析</string>
     <string name="force_resolve_sum">更新时解析所有域名到 IP 地址. 如果可能, 主机与服务器名称指示值将被自动覆盖</string>
     <string name="deduplication_sum">更新时移除重复配置</string>
+    <string name="subscription_exclude_regex">过滤正则</string>
+    <string name="subscription_exclude_regex_sum">更新时排除名称匹配此正则的节点，留空不排除。</string>
+    <string name="subscription_exclude_regex_invalid">正则无效</string>
     <string name="update_settings">更新设置</string>
     <string name="auto_update">自动更新</string>
     <string name="auto_update_delay">自动更新间隔 (分)</string>
@@ -674,6 +681,13 @@
     <string name="first_launch_preset_message">常用应用自动分流，并拦截 WebRTC STUN。</string>
     <string name="first_launch_preset_apply">应用推荐预设</string>
     <string name="first_launch_preset_skip">自己设置</string>
+    <string name="first_launch_preset_applying">正在应用预设…</string>
+    <string name="first_launch_preset_permission_message">分应用代理与 STUN 拦截已开启。授予「获取应用列表」权限，才能补全常用应用分流名单。</string>
+    <string name="first_launch_preset_grant">去授权</string>
+    <string name="first_launch_preset_later">稍后</string>
+    <string name="first_launch_preset_abandon">不再提示</string>
+    <string name="first_launch_preset_failed_message">预设应用失败，未做任何更改。</string>
+    <string name="first_launch_preset_retry">重试</string>
     <string name="auto_select_adjusted">已调整 %1$d 个应用</string>
     <string name="auto_select_no_change">无需调整</string>
     <string name="ech_config">ECH 配置</string>

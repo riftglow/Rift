@@ -6,7 +6,8 @@
      点“编辑”才展开服务器/账号/密码字段。
      本地卡：图标 + 本地备份 / 导出成本机文件，或从文件导回；
      备份到文件 >（点开是勾选 + 导出/分享）、从文件恢复 >（直接选文件导入）。
-     选项卡：图标 + 选项；自动备份开关 + 一行说明；保留策略；最近备份两条。
+     选项卡：图标 + 选项 + 摘要一行（自动备份开/关 · 备份密码状态），
+     点卡头展开自动备份开关、文件名、备份密码、保留策略、最近备份。
      恢复策略（覆盖/合并）不在选项卡，改到导入对话框里选（恢复时才 relevant）。
      卡片样式来自全局 Widget.Rift.CardView；页面底色跟随主题
      windowBackground（白天暖灰 #EDEAE3、夜间 #121212）。 -->
@@ -487,8 +488,10 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 选项：自动备份开关 + 一行说明；保留策略；最近备份两条。
-             常驻显示，不折叠。恢复策略（覆盖/合并）不在此卡，
+        <!-- 选项：默认收起，卡头副标题一行摘要（自动备份开/关 ·
+             备份密码已设置/未设置），点卡头展开自动备份开关、文件名、
+             备份密码、保留策略、最近备份。与远程/本地两卡同模式，
+             收起状态不记忆。恢复策略（覆盖/合并）不在此卡，
              改到导入对话框里选（恢复时才 relevant）。
              预留位置（d）：以后备份相关新开关直接进这张卡，不另起页面。 -->
         <com.google.android.material.card.MaterialCardView
@@ -501,10 +504,14 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- 卡头：图标 + 标题。 -->
+                <!-- 卡头：图标 + 标题/摘要 + 箭头，点卡头展开/收起。 -->
                 <LinearLayout
+                    android:id="@+id/options_header"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -519,15 +526,45 @@
                         android:tint="@color/color_rift_accent"
                         android:contentDescription="@string/backup_options_title" />
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/backup_options_title"
-                        android:textAppearance="?attr/textAppearanceSubtitle1"
-                        android:textStyle="bold" />
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/backup_options_title"
+                            android:textAppearance="?attr/textAppearanceSubtitle1"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/options_summary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="?android:textColorTertiary"
+                            android:textSize="13sp" />
+
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/options_chevron"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="›"
+                        android:textColor="?android:textColorTertiary"
+                        android:textSize="18sp" />
 
                 </LinearLayout>
+
+                <!-- 细节（点卡头才展开）：自动备份、文件名、密码、保留策略、最近备份。 -->
+                <LinearLayout
+                    android:id="@+id/options_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                 <!-- 自动备份：标题 + 一行说明 + 开关。 -->
                 <LinearLayout
@@ -695,6 +732,8 @@
                     android:textColor="?android:textColorTertiary"
                     android:textSize="13sp"
                     android:visibility="gone" />
+
+                </LinearLayout>
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

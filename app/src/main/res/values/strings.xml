@@ -617,6 +617,9 @@
     <string name="webdav_not_configured">Not configured</string>
     <string name="webdav_decrypt_failed">Password decrypt failed, re-enter password</string>
     <string name="backup_options_title">Options</string>
+    <string name="backup_options_summary">Auto backup %1$s · Passphrase %2$s</string>
+    <string name="backup_options_on">on</string>
+    <string name="backup_options_off">off</string>
     <string name="backup_remote_title">Remote backup</string>
     <string name="backup_remote_subtitle">WebDAV · Nutstore</string>
     <string name="backup_local_title">Local backup</string>

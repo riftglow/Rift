@@ -456,11 +456,34 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             }
         }
 
-        // ---- Options card（设计图）：自动备份开关 + 一行说明；保留策略；
-        // 最近备份两条（自动一条、手动一条）。恢复策略（覆盖/合并）
-        // 不在此卡，改到导入对话框里选（恢复时才 relevant）。----
+        // ---- Options card：默认收起，卡头副标题一行摘要（自动备份
+        // 开/关 · 备份密码已设置/未设置），点卡头展开开关、文件名、
+        // 备份密码、保留策略、最近备份。与远程/本地两卡同模式：
+        // 细节容器 gone、点入口切换，收起状态不记忆。恢复策略
+        // （覆盖/合并）不在此卡，改到导入对话框里选。----
         // updateRecentBackups 定义在前面（updateWebdavLastBackup 之前），
         // 这里直接调。
+        binding.optionsContent.isVisible = false
+        binding.optionsHeader.setOnClickListener {
+            binding.optionsContent.isVisible = !binding.optionsContent.isVisible
+            binding.optionsChevron.rotation =
+                if (binding.optionsContent.isVisible) 90f else 0f
+        }
+        // 摘要行随自动备份开关与备份密码状态实时更新（开关监听与
+        // updatePassphraseRow 里各调一次，初始化由后者带出）。
+        fun updateOptionsSummary() {
+            binding.optionsSummary.text = getString(
+                R.string.backup_options_summary,
+                getString(
+                    if (DataStore.autoBackupEnabled) R.string.backup_options_on
+                    else R.string.backup_options_off
+                ),
+                getString(
+                    if (BackupCrypto.hasPassphrase()) R.string.backup_passphrase_is_set
+                    else R.string.backup_passphrase_not_set
+                )
+            )
+        }
         // 备份文件名（选项卡）：本地导出、手动上传与自动备份共用。
         // 失焦或按完成时校验并存盘；非法名字弹提示、恢复旧值。
         fun saveBackupFileName() {
@@ -505,6 +528,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 if (BackupCrypto.hasPassphrase()) R.string.backup_passphrase_is_set
                 else R.string.backup_passphrase_not_set
             )
+            updateOptionsSummary()
         }
         updatePassphraseRow()
         binding.backupPassphraseRow.setOnClickListener {
@@ -514,6 +538,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         binding.autoBackupSwitch.setOnCheckedChangeListener { _, checked ->
             DataStore.autoBackupEnabled = checked
             if (!checked) AutoBackup.cancel()
+            updateOptionsSummary()
         }
         updateRecentBackups()
     }

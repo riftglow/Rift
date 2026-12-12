@@ -566,6 +566,9 @@
     <string name="webdav_not_configured">未配置</string>
     <string name="webdav_decrypt_failed">密码解密失败，请重新输入密码</string>
     <string name="backup_options_title">选项</string>
+    <string name="backup_options_summary">自动备份%1$s · 备份密码%2$s</string>
+    <string name="backup_options_on">开</string>
+    <string name="backup_options_off">关</string>
     <string name="backup_remote_title">远程备份</string>
     <string name="backup_remote_subtitle">WebDAV · 坚果云</string>
     <string name="backup_local_title">本地备份</string>

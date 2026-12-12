@@ -728,11 +728,11 @@
     <string name="auto_select_proxy_apps">Auto select proxy apps</string>
     <string name="proxy_preset_all">All common apps</string>
     <string name="first_launch_preset_title">First-time setup</string>
-    <string name="first_launch_preset_message">Route common apps automatically and block WebRTC STUN.</string>
+    <string name="first_launch_preset_message">Common overseas apps use the proxy; other apps and your LAN go direct. WebRTC STUN is blocked.</string>
     <string name="first_launch_preset_apply">Apply recommended preset</string>
     <string name="first_launch_preset_skip">Set up myself</string>
     <string name="first_launch_preset_applying">Applying preset…</string>
-    <string name="first_launch_preset_permission_message">Per-app routing and STUN blocking are on. Grant the app-list permission to finish the common-apps split.</string>
+    <string name="first_launch_preset_permission_message">The preset is on. Allow app-list access in Settings to complete the common-apps split.</string>
     <string name="first_launch_preset_grant">Grant permission</string>
     <string name="first_launch_preset_later">Later</string>
     <string name="first_launch_preset_abandon">Don\'t ask again</string>

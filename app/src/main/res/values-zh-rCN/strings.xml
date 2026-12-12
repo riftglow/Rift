@@ -678,11 +678,11 @@
     <string name="auto_select_proxy_apps">自动选择需要代理的应用</string>
     <string name="proxy_preset_all">全部常用</string>
     <string name="first_launch_preset_title">首次设置</string>
-    <string name="first_launch_preset_message">常用应用自动分流，并拦截 WebRTC STUN。</string>
+    <string name="first_launch_preset_message">常用国外应用走代理，其余应用与局域网直连，并拦截 WebRTC STUN。</string>
     <string name="first_launch_preset_apply">应用推荐预设</string>
     <string name="first_launch_preset_skip">自己设置</string>
     <string name="first_launch_preset_applying">正在应用预设…</string>
-    <string name="first_launch_preset_permission_message">分应用代理与 STUN 拦截已开启。授予「获取应用列表」权限，才能补全常用应用分流名单。</string>
+    <string name="first_launch_preset_permission_message">预设已开启。在权限中打开「获取应用列表」，才能补全常用应用分流名单。</string>
     <string name="first_launch_preset_grant">去授权</string>
     <string name="first_launch_preset_later">稍后</string>
     <string name="first_launch_preset_abandon">不再提示</string>

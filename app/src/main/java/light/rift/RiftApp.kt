@@ -19,12 +19,14 @@ import androidx.core.content.getSystemService
 import go.Seq
 import light.rift.bg.RiftConnection
 import light.rift.database.DataStore
+import light.rift.database.ProfileManager
 import light.rift.ktx.Logs
 import light.rift.ktx.isOss
 import light.rift.ktx.isPreview
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ui.MainActivity
 import light.rift.utils.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 import libcore.Libcore
@@ -88,6 +90,19 @@ class RiftApp : Application(),
             }
 
             updateNotificationChannels()
+
+            // 187：种子规则启动期先种（仅主进程，bg 不重复种），不等
+            // 打开分流页才有默认规则。ensureSeedRules 内部有锁，与
+            // 分流页 getRules 并发也不会种两套；失败只记日志不崩启动，
+            // 之后打开分流页 getRules 还会再补种。放在网络监听与通知
+            // 渠道之后，不拖慢它们。
+            try {
+                ProfileManager.ensureSeedRules()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
         }
     }
 

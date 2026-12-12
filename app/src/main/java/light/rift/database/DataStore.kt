@@ -291,6 +291,13 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 首启预设待补全（186）：名单因应用列表权限未授而不完整时为 true，
     // handled 保持 false，授权后补算全名单才完成；用户手动接管名单时清除。
     var firstLaunchPresetPending by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_PENDING) { false }
+    // 首启预设托管中（187）：默认 false。应用预设（完整或待补全）时
+    // 置 true，表示预设设置仍由首启预设托管；用户跳过、放弃补全或
+    // 手动改名单/模式接管时清 false，之后不再按预设托管处理。
+    var firstLaunchPresetManaged by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_MANAGED) { false }
+    // 首启预设权限已提示（187）：默认 false = 还没提示过「获取应用
+    // 列表」权限；提示过后置 true，避免重复弹窗打扰。
+    var firstLaunchPresetPermissionPrompted by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED) { false }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)

@@ -169,9 +169,15 @@ object Key {
     // 首启地区预设（185）：用户应用预设或跳过后落盘，之后永不再弹；
     // 老用户升级时静默盖章。只在全新安装首启出现一次。
     const val FIRST_LAUNCH_PRESET_HANDLED = "firstLaunchPresetHandled"
-    // 首启预设待补全（186）：已应用三键+可见名单，但应用列表权限未授、
+    // 首启预设待补全（186）：已应用五开关+可见名单，但应用列表权限未授、
     // 名单可能不完整；授权后补算全名单才盖 handled 章。
     const val FIRST_LAUNCH_PRESET_PENDING = "firstLaunchPresetPending"
+    // 首启预设托管中（187）：当前预设设置仍是首启预设所写、未经用户
+    // 手动接管；应用预设时置 true，跳过/放弃补全/手动改名单时清 false。
+    const val FIRST_LAUNCH_PRESET_MANAGED = "firstLaunchPresetManaged"
+    // 首启预设权限已提示（187）：已向用户提示过「获取应用列表」权限，
+    // 避免重复弹窗；默认 false，提示过后置 true。
+    const val FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED = "firstLaunchPresetPermissionPrompted"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

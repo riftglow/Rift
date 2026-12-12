@@ -81,25 +81,32 @@ object PerAppPreset {
  * 触发判定三重条件，缺一不可：
  * 1. 首启标记未落盘且不在待补全状态；
  * 2. 库里无节点、无非种子分组（只有“未分组”种子组算全新）；
- * 3. 预设要写的四个键（proxyApps/bypassMode/individual/blockStun）
- *    一个都没存过——存过任何一个都说明用户已手动设置过。
+ * 3. 预设要写的六个键（proxyApps/bypassMode/individual/blockStun/
+ *    bypassLan/bypassLanInCore）一个都没存过——存过任何一个都说明
+ *    用户已手动设置过。
  * 标记缺失但已有数据（老用户升级）时静默盖章、不弹、不写任何设置。
  *
  * 186 根因：185 在全新安装未授「获取应用列表」权限时读到空的应用
  * 表，applyRecommended 写库前直接 return false，调用方又丢弃返回值
  * 静默失败；之后用户摸分应用页/导节点触发老用户判定静默盖章，
  * 永久失去重试。修法：应用前强制 reload 应用表并验完整性；表不
- * 完整时先落三键+可见名单（未见应用不在直连名单、默认走代理，
+ * 完整时先落五开关+可见名单（未见应用不在直连名单、默认走代理，
  * 安全侧）并置 pending、handled 保持 false，引导授权后补算全名单
  * 才盖章；失败一律留痕且不盖章，下次启动可重试。
+ *
+ * 187：预设六键新增 bypassLan/bypassLanInCore（只在应用预设时写
+ * true，不改两键的默认值/XML）；完整与待补全都置 managed=true
+ * 标记托管中，跳过/放弃/手动接管清 managed。补全时五个开关若
+ * 已存则保留现值（用户 pending 期间手动关掉的不拨回），缺键才
+ * 补 true（186 旧 pending 升级时 LAN 两键与 managed 由此补齐）。
  */
 object FirstLaunchPreset {
 
     enum class ApplyResult {
-        /** 四键+全名单已落盘，handled 已盖章。 */
+        /** 六键（五开关+全名单）已落盘，handled 已盖章。 */
         APPLIED,
 
-        /** 三键+可见名单已落盘，名单待授权后补全，handled 未盖章。 */
+        /** 五开关+可见名单已落盘，名单待授权后补全，handled 未盖章。 */
         NEEDS_APP_LIST_PERMISSION,
 
         /** 未写任何键、未盖章，可重试。 */
@@ -123,7 +130,9 @@ object FirstLaunchPreset {
                 store.getBoolean(Key.PROXY_APPS) != null ||
                     store.getBoolean(Key.BYPASS_MODE) != null ||
                     store.getString(Key.INDIVIDUAL) != null ||
-                    store.getBoolean(Key.BLOCK_STUN) != null
+                    store.getBoolean(Key.BLOCK_STUN) != null ||
+                    store.getBoolean(Key.BYPASS_LAN) != null ||
+                    store.getBoolean(Key.BYPASS_LAN_IN_CORE) != null
             if (hasProfiles || hasRealGroup || hasPresetSettings) {
                 // 老用户升级：静默盖章，永不触发，也不碰任何现有设置。
                 DataStore.firstLaunchPresetHandled = true
@@ -143,39 +152,52 @@ object FirstLaunchPreset {
     fun isPending(): Boolean =
         !DataStore.firstLaunchPresetHandled && DataStore.firstLaunchPresetPending
 
-    /** 跳过“自己设置”：只落标记，四个预设键一个都不写，全走现默认。 */
+    /**
+     * 跳过“自己设置”：只落标记（pending=false、handled=true、
+     * managed=false），六个预设键一个都不写，全走现默认。
+     */
     fun skip() {
         DataStore.configurationStore.putAll(
             listOf(
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(false),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(true),
+                KeyValuePair(Key.FIRST_LAUNCH_PRESET_MANAGED).put(false),
             )
         )
     }
 
     /**
      * 用户手动接管分应用名单（AppManager 改名单/模式）时调用：
-     * 待补全作废并盖章，之后补全流程绝不覆盖手动选择。
+     * 待补全时作废补全并盖章、清 managed，之后补全流程绝不覆盖
+     * 手动选择；非待补全但仍托管中（完整预设已应用）时只清
+     * managed，不动 handled/pending 等状态；两者皆否（老用户、
+     * 已跳过等）直接 no-op，绝不误改其状态。
      */
     fun onManualTakeover() {
-        if (!isPending()) return
-        Logs.i("FirstLaunchPreset: manual takeover, pending preset cancelled")
-        skip()
+        if (isPending()) {
+            Logs.i("FirstLaunchPreset: manual takeover, pending preset cancelled")
+            skip()
+        } else if (DataStore.firstLaunchPresetManaged) {
+            Logs.i("FirstLaunchPreset: manual takeover, preset no longer managed")
+            DataStore.firstLaunchPresetManaged = false
+        }
     }
 
-    /** 放弃补全名单：保留已落的三键+可见名单，盖章永不再提示。 */
+    /** 放弃补全名单：保留已落的五开关+可见名单，盖章并清 managed，永不再提示。 */
     fun abandonPending() {
         Logs.i("FirstLaunchPreset: pending completion abandoned by user")
         skip()
     }
 
     /**
-     * 应用推荐预设。只写与现默认不同的四项：
+     * 应用推荐预设。初始应用六键全写：
      * proxyApps=true、bypassMode=true（绕过模式，与手动套用同语义）、
-     * individual=全部常用补集直连名单、blockStun=true。
-     * 应用表完整时四键+handled 同一事务原子落盘；不完整（未授应用
-     * 列表权限）时三键+可见名单+pending 同一事务落盘、handled 不
-     * 盖章，返回 NEEDS_APP_LIST_PERMISSION 由调用方引导授权补全。
+     * individual=全部常用补集直连名单、blockStun=true、
+     * bypassLan=true、bypassLanInCore=true。
+     * 应用表完整时六键+handled+managed 同一事务原子落盘；不完整
+     * （未授应用列表权限）时五开关+可见名单+pending+managed 同一
+     * 事务落盘、handled 不盖章，返回 NEEDS_APP_LIST_PERMISSION
+     * 由调用方引导授权补全。
      */
     fun applyRecommended(): ApplyResult = try {
         applyInternal(completing = false)
@@ -186,6 +208,8 @@ object FirstLaunchPreset {
 
     /**
      * 待补全状态下补算全名单：表完整才覆盖 individual 并盖章；
+     * 五个开关已存的保留现值（pending 期间手动关掉的不拨回）、
+     * 缺键才补 true，managed 同理（186 旧 pending 升级补标记）；
      * 仍不完整则什么都不写（保留可见名单），返回 NEEDS_...；
      * 已不在待补全状态时视为已完成。
      */
@@ -225,14 +249,27 @@ object FirstLaunchPreset {
         val individual = direct
             .sortedWith(compareBy({ PackageCache.loadLabel(it) }, { it }))
             .joinToString("\n")
-        DataStore.configurationStore.putAll(
+        // 187：补全（completing）时五个开关与 managed 若键已存在，
+        // 原值回写、绝不拨回——用户 pending 期间手动关掉的 LAN/
+        // STUN 等保持关闭；键不存在才补 true（186 旧 pending 升级
+        // 时 LAN 两键与 managed 尚未落盘，由此补齐）。初始应用
+        // （completing=false）六键全写 true。individual 始终写本次
+        // 补算名单，pending/handled 按应用表完整性落盘。
+        val store = DataStore.configurationStore
+        fun presetSwitch(key: String): KeyValuePair = KeyValuePair(key).put(
+            if (completing) store.getBoolean(key) ?: true else true
+        )
+        store.putAll(
             listOf(
-                KeyValuePair(Key.PROXY_APPS).put(true),
-                KeyValuePair(Key.BYPASS_MODE).put(true),
+                presetSwitch(Key.PROXY_APPS),
+                presetSwitch(Key.BYPASS_MODE),
                 KeyValuePair(Key.INDIVIDUAL).put(individual),
-                KeyValuePair(Key.BLOCK_STUN).put(true),
+                presetSwitch(Key.BLOCK_STUN),
+                presetSwitch(Key.BYPASS_LAN),
+                presetSwitch(Key.BYPASS_LAN_IN_CORE),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(!complete),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(complete),
+                presetSwitch(Key.FIRST_LAUNCH_PRESET_MANAGED),
             )
         )
         Logs.i(

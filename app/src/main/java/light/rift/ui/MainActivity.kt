@@ -21,8 +21,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.IdRes
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -142,12 +142,14 @@ class MainActivity : ThemedActivity(),
 
         // 首启预设判定（185）须在节点页建种子组、链接导入之前：
         // 这时库里只有种子组/无节点才算全新；老用户在此静默盖章。
-        // 弹窗本身等界面建好后再出（见 onCreate 末尾），通知权限、
-        // 预览提示、更新检查都排到用户选择之后，不叠弹窗。
+        // 弹窗本身等界面建好后再出（见 onCreate 末尾），预览提示、
+        // 更新检查都排到用户选择之后，不叠弹窗；通知权限不在启动时
+        // 要，延后到首次点连接（187，见 connectWithNotificationPermission）。
         val showFirstLaunchPreset =
             !firstLaunchPresetApplying && FirstLaunchPreset.shouldShow()
         // 186：上次选了预设但名单待授权补全，这次启动先补算，
-        // 补不完再弹授权引导；绝不能被老用户判定静默盖章。
+        // 补不完且从未主动提示过才弹授权引导（187 只弹一次）；
+        // 绝不能被老用户判定静默盖章。
         val pendingFirstLaunchPreset =
             !firstLaunchPresetApplying && FirstLaunchPreset.isPending()
 
@@ -222,9 +224,8 @@ class MainActivity : ThemedActivity(),
         }
 
         binding.fab.setOnClickListener {
-            if (DataStore.serviceState.canStop) RiftApp.stopService() else connect.launch(
-                null
-            )
+            if (DataStore.serviceState.canStop) RiftApp.stopService()
+            else connectWithNotificationPermission()
         }
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
         // 点底栏节点名回到节点列表（-134：筛选行/跨分组取消后，跳分组+
@@ -315,8 +316,20 @@ class MainActivity : ThemedActivity(),
         }
     }
 
-    /** 名单待授权补全（186）：三键已生效，只差全名单。 */
+    /**
+     * 名单待授权补全（186）：五开关已生效，只差全名单。
+     * 授权引导只主动弹一次（187）：弹前先查标记，已提示过（点过
+     * 稍后/去授权/不再提示，或弹窗期间进程被杀）一律静默 onDone，
+     * 冷启动 completing 与 onResume 从系统设置返回补算不完整都不
+     * 再二次弹；未提示过则先落标记再弹，保证只出这一次。
+     * 「不再提示」的 abandonPending 语义不变，仍作废 pending。
+     */
     private fun showFirstLaunchPresetPermissionDialog(onDone: () -> Unit) {
+        if (DataStore.firstLaunchPresetPermissionPrompted) {
+            onDone()
+            return
+        }
+        DataStore.firstLaunchPresetPermissionPrompted = true
         RiftAlertDialogBuilder(this)
             .setTitle(R.string.first_launch_preset_title)
             .setMessage(R.string.first_launch_preset_permission_message)
@@ -366,20 +379,12 @@ class MainActivity : ThemedActivity(),
         runStartupPrompts()
     }
 
-    /** 启动时提示串行：通知权限 → 预览版提示 → 每日更新检查。 */
+    /**
+     * 启动时提示串行：预览版提示 → 每日更新检查。
+     * 通知权限不在启动时要（187）：首启弹窗已经够多，延后到首次
+     * 点连接时再请求（见 connectWithNotificationPermission）。
+     */
     private fun runStartupPrompts() {
-        // sdk 33 notification
-        if (Build.VERSION.SDK_INT >= 33) {
-            val checkPermission =
-                ContextCompat.checkSelfPermission(this@MainActivity, POST_NOTIFICATIONS)
-            if (checkPermission != PackageManager.PERMISSION_GRANTED) {
-                //动态申请
-                ActivityCompat.requestPermissions(
-                    this@MainActivity, arrayOf(POST_NOTIFICATIONS), 0
-                )
-            }
-        }
-
         if (isPreview) {
             RiftAlertDialogBuilder(this)
                 .setTitle(BuildConfig.PRE_VERSION_NAME)
@@ -398,7 +403,8 @@ class MainActivity : ThemedActivity(),
         // 回调是 RESULT_CANCELED，待安装的包靠这里补装。
         AppUpdater.retryPendingInstall(this)
         // 首启预设授权返回（186）：从系统设置回来自动补算名单；
-        // 仍未授权会再弹引导，可选稍后/不再提示，不死循环强迫。
+        // 仍未授权也不再弹引导（187 标记已落，补算走
+        // showFirstLaunchPresetPermissionDialog 时静默 onDone）。
         if (firstLaunchPresetAwaitingPermission) {
             firstLaunchPresetAwaitingPermission = false
             runFirstLaunchPresetApply(completing = true) { runStartupPromptsOnce() }
@@ -408,7 +414,8 @@ class MainActivity : ThemedActivity(),
             firstLaunchPresetLastSilentAttemptMs = System.currentTimeMillis()
             // 从分应用页等处回来时静默试补全（186）：用户可能已在
             // 那边授了权限；补得完就盖章，补不完不弹窗打扰，
-            // 下次冷启动再走引导。手动改过名单时 pending 已作废。
+            // 引导只在从未主动提示过时于下次冷启动出一次（187）。
+            // 手动改过名单时 pending 已作废。
             firstLaunchPresetApplying = true
             runOnDefaultDispatcher {
                 try {
@@ -974,6 +981,35 @@ class MainActivity : ThemedActivity(),
 
     private val connect = registerForActivityResult(VpnRequestActivity.StartService()) {
         if (it) snackbar(R.string.vpn_permission_denied).show()
+    }
+
+    // 通知权限延后到首次点连接（187）：与 connect 同为属性初始化
+    // 注册（构造期、onStart 前，满足 registerForActivityResult 时机），
+    // 两 launcher 并存互不干扰。回调无论同意/拒绝都继续连接，
+    // 通知权限弹窗先落定、VPN 系统授权随后才出，不叠弹窗。
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        connect.launch(null)
+    }
+
+    /**
+     * FAB 连接入口（187）：SDK 33+ 且通知权限未授予、且从未被拒过
+     * （rationale=false）时先请求通知权限，回调里再 connect；
+     * 已授予、SDK<33、或已拒绝过一次（rationale=true）直接连接，
+     * 不每次点连接都反复弹。永久拒绝时 rationale 同为 false，
+     * 会走请求分支，但系统即时回调拒绝、无可见弹窗，随即连接。
+     */
+    private fun connectWithNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED &&
+            !shouldShowRequestPermissionRationale(POST_NOTIFICATIONS)
+        ) {
+            notificationPermission.launch(POST_NOTIFICATIONS)
+        } else {
+            connect.launch(null)
+        }
     }
 
     // 批三第 16 项：主页状态卡的数据源。速度/节点名/出口 IP 由这里转发给当前

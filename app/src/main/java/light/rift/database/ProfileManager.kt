@@ -18,6 +18,8 @@ import java.io.IOException
 import java.sql.SQLException
 import java.util.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 object ProfileManager {
@@ -38,6 +40,14 @@ object ProfileManager {
 
     private val listeners = ArrayList<Listener>()
     private val ruleListeners = ArrayList<RuleListener>()
+
+    // 187：种子规则的检查 + 创建全过程串行化。启动期（RiftApp）与打开
+    // 分流页（getRules）可能同时调 ensureSeedRules，没有这把锁两边都会
+    // 看到空表、各一种一套。锁内 createRule 会通知 RuleListener，现有
+    // 监听器（RouteFragment.RuleAdapter.onAdd）只刷列表 + needReload，
+    // 不回调 getRules/ensureSeedRules，AutoBackup.schedule 也不回调，
+    // 不会自死锁（Mutex 不可重入，以后加监听器别在 onAdd 里调这两者）。
+    private val seedRulesMutex = Mutex()
 
     suspend fun iterator(what: suspend Listener.() -> Unit) {
         synchronized(listeners) {
@@ -103,6 +113,14 @@ object ProfileManager {
             userOrder = RiftDatabase.proxyDao.nextOrder(groupId) ?: 1
         }
         profile.id = RiftDatabase.proxyDao.addProxy(profile)
+        // 187：还没有选中节点时自动选中刚创建的这个（首启导入/新建后
+        // 不用再手动点选才能连）。已有选中永不覆盖；批量创建时只有
+        // 第一个进来时 selectedProxy 为 0，自然只有它被选中。放在
+        // onAdd 通知之前：监听器读 selectedProxy 时看到的已是新值，
+        // 与列表里刚出现的节点一致。
+        if (DataStore.selectedProxy == 0L) {
+            DataStore.selectedProxy = profile.id
+        }
         iterator { onAdd(profile) }
         AutoBackup.schedule()
         return profile
@@ -429,56 +447,68 @@ object ProfileManager {
         AutoBackup.schedule()
     }
 
-    suspend fun getRules(): List<RuleEntity> {
-        if (RiftDatabase.rulesDao.allRules().isEmpty() && !DataStore.rulesFirstCreate) {
-            DataStore.rulesFirstCreate = true
-            createRule(
-                RuleEntity(
-                    name = app.getString(R.string.route_opt_block_quic),
-                    port = "443",
-                    network = "udp",
-                    outbound = -2
-                )
-            )
-            createRule(
-                RuleEntity(
-                    name = app.getString(R.string.route_opt_block_ads),
-                    domains = "geosite:category-ads-all",
-                    outbound = -2
-                )
-            )
-            val fuckedCountry = mutableListOf("cn:中国")
-            if (Locale.getDefault().country != Locale.CHINA.country) {
-                // 非中文用户
-                fuckedCountry += "ir:Iran"
-                fuckedCountry += "ru:Russia"
-            }
-            for (c in fuckedCountry) {
-                val country = c.substringBefore(":")
-                val displayCountry = c.substringAfter(":")
-                //
-                if (country == "cn") createRule(
+    // 187：种子规则从 getRules 抽出，启动期（RiftApp 主进程）先种，
+    // 不等用户打开分流页才有默认规则；getRules 仍先调它兜底。语义
+    // 不变：规则表空且 !rulesFirstCreate 才种并置 true，用户删光后
+    // flag 仍为 true，不复活（路由页“重置”显式置 false 才重种）。
+    // 检查 + 创建全过程持 seedRulesMutex：并发调用后到者等锁，进锁
+    // 后重查（表已非空 / flag 已置 true）直接跳过，不重复种两套。
+    suspend fun ensureSeedRules() {
+        seedRulesMutex.withLock {
+            if (RiftDatabase.rulesDao.allRules().isEmpty() && !DataStore.rulesFirstCreate) {
+                DataStore.rulesFirstCreate = true
+                createRule(
                     RuleEntity(
-                        name = app.getString(R.string.route_play_store, displayCountry),
-                        domains = "googleapis.cn",
-                    ), false
+                        name = app.getString(R.string.route_opt_block_quic),
+                        port = "443",
+                        network = "udp",
+                        outbound = -2
+                    )
                 )
                 createRule(
                     RuleEntity(
-                        name = app.getString(R.string.route_bypass_domain, displayCountry),
-                        domains = "geosite:$country",
-                        outbound = -1
-                    ), false
+                        name = app.getString(R.string.route_opt_block_ads),
+                        domains = "geosite:category-ads-all",
+                        outbound = -2
+                    )
                 )
-                createRule(
-                    RuleEntity(
-                        name = app.getString(R.string.route_bypass_ip, displayCountry),
-                        ip = "geoip:$country",
-                        outbound = -1
-                    ), false
-                )
+                val fuckedCountry = mutableListOf("cn:中国")
+                if (Locale.getDefault().country != Locale.CHINA.country) {
+                    // 非中文用户
+                    fuckedCountry += "ir:Iran"
+                    fuckedCountry += "ru:Russia"
+                }
+                for (c in fuckedCountry) {
+                    val country = c.substringBefore(":")
+                    val displayCountry = c.substringAfter(":")
+                    //
+                    if (country == "cn") createRule(
+                        RuleEntity(
+                            name = app.getString(R.string.route_play_store, displayCountry),
+                            domains = "googleapis.cn",
+                        ), false
+                    )
+                    createRule(
+                        RuleEntity(
+                            name = app.getString(R.string.route_bypass_domain, displayCountry),
+                            domains = "geosite:$country",
+                            outbound = -1
+                        ), false
+                    )
+                    createRule(
+                        RuleEntity(
+                            name = app.getString(R.string.route_bypass_ip, displayCountry),
+                            ip = "geoip:$country",
+                            outbound = -1
+                        ), false
+                    )
+                }
             }
         }
+    }
+
+    suspend fun getRules(): List<RuleEntity> {
+        ensureSeedRules()
         // 服务地图：列表只显示自定义规则，全家桶规则（family 非空）不
         // 在这里出现；种子检查上面仍看全表，用户只剩全家桶规则时不重建默认规则。
         return RiftDatabase.rulesDao.customRules()

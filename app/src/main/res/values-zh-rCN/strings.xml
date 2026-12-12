@@ -125,6 +125,7 @@
     <string name="action_import_file">从文件中导入</string>
     <string name="action_export_msg">导出成功!</string>
     <string name="copy_share_links">复制分享链接</string>
+    <string name="delete_selected">删除所选</string>
     <string name="copy_share_links_ok">已复制 %1$d 条分享链接</string>
     <string name="copy_share_links_failed">复制失败</string>
     <string name="action_export_err">导出失败.</string>

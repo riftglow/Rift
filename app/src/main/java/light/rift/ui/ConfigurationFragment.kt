@@ -254,6 +254,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         // -117 A14②：多选复制分享链接，只在多选且有选中节点时可见。
         toolbar.menu.findItem(R.id.action_copy_share_links)?.isVisible =
             adapter.selectionMode && adapter.selectedIds.isNotEmpty()
+        toolbar.menu.findItem(R.id.action_delete_selected)?.isVisible =
+            adapter.selectionMode && adapter.selectedIds.isNotEmpty()
         val canTest = !adapter.selectionMode || adapter.selectedIds.isNotEmpty()
         toolbar.menu.findItem(R.id.action_connection_tcp_ping)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_url_test)?.isEnabled = canTest
@@ -1125,6 +1127,40 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             R.id.action_copy_share_links -> {
                 copySelectedShareLinks()
+            }
+
+            R.id.action_delete_selected -> {
+                val adapter = getCurrentGroupFragment()?.adapter
+                if (adapter != null && adapter.selectionMode && adapter.selectedIds.isNotEmpty()) {
+                    val selectedIds = adapter.selectedIds.toSet()
+                    runOnDefaultDispatcher {
+                        val profiles = RiftDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
+                            .filter { it.id in selectedIds }
+                        if (profiles.isNotEmpty()) {
+                            onMainDispatcher {
+                                RiftAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
+                                    .setMessage(
+                                        getString(R.string.delete_confirm_prompt) + "\n" +
+                                                profiles.mapIndexedNotNull { index, proxyEntity ->
+                                                    if (index < 20) {
+                                                        proxyEntity.displayName()
+                                                    } else if (index == 20) {
+                                                        "......"
+                                                    } else {
+                                                        null
+                                                    }
+                                                }.joinToString("\n")
+                                    )
+                                    .setPositiveButton(R.string.yes) { _, _ ->
+                                        adapter.exitSelectionMode()
+                                        deleteProfilesBulk(profiles)
+                                    }
+                                    .setNegativeButton(R.string.no, null)
+                                    .show()
+                            }
+                        }
+                    }
+                }
             }
 
             R.id.action_connection_tcp_ping -> {

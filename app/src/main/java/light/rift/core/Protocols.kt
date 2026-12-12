@@ -16,15 +16,12 @@ object Protocols {
         val bean: AbstractBean, val type: String
     ) {
 
-        fun hash(): String {
-            if (bean is ConfigBean) {
-                return bean.config
-            }
-            return bean.serverAddress + bean.serverPort + type
-        }
-
+        // Full bean equality (serialized without name), not just
+        // address+port+type: airports front many distinct nodes behind one
+        // entry host:port, differing by credential/SNI/path — the old key
+        // marked them all duplicates (2026-12-13, 花海云删重复全列表).
         override fun hashCode(): Int {
-            return hash().toByteArray().contentHashCode()
+            return bean.hashCode() * 31 + type.hashCode()
         }
 
         override fun equals(other: Any?): Boolean {
@@ -33,7 +30,7 @@ object Protocols {
 
             other as Deduplication
 
-            return hash() == other.hash()
+            return type == other.type && bean == other.bean
         }
 
     }

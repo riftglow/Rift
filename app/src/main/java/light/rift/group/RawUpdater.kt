@@ -31,10 +31,16 @@ import org.ini4j.Ini
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import org.yaml.snakeyaml.TypeDescription
 import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.AbstractConstruct
+import org.yaml.snakeyaml.constructor.Construct
 import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.error.MarkedYAMLException
 import org.yaml.snakeyaml.error.YAMLException
+import org.yaml.snakeyaml.nodes.MappingNode
+import org.yaml.snakeyaml.nodes.Node
+import org.yaml.snakeyaml.nodes.ScalarNode
+import org.yaml.snakeyaml.nodes.SequenceNode
 import java.io.StringReader
 import androidx.core.net.toUri
 
@@ -146,6 +152,14 @@ object RawUpdater : GroupUpdater() {
                         body = Util.getStringBox(response.contentString)
                         userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
                         disposition = Util.getStringBox(response.getHeader("content-disposition"))
+                        // 190 诊断日志：抓取元信息（状态/类型/长度），
+                        // 不记链接与正文，导出脱敏免疫。
+                        Logs.d(
+                            "subfetch status=$statusCode len=${body.length} " +
+                                "ctype=${Util.getStringBox(response.getHeader("Content-Type")).take(64)} " +
+                                "userinfo=${userinfo.isNotBlank()} " +
+                                "disposition=${disposition.isNotBlank()}"
+                        )
                         // 200 才记下校验头（不立即存；无头记空串，落盘时清掉旧值）。
                         if (statusCode == 200L) {
                             newEtag = Util.getStringBox(response.getHeader("ETag"))
@@ -492,10 +506,66 @@ object RawUpdater : GroupUpdater() {
      * used to enter the Clash branch and fail the whole update with
      * "no_proxies_found_in_file" instead of falling through to link parsing.
      */
+    /**
+     * 190：188 把 Yaml() 换 SafeConstructor 防反序列化，但 SafeConstructor
+     * 拒绝一切非标准标签——部分面板下发 `password: !<str> 123456` 这类
+     * 本地标签强制数字密码为字符串（旧代码的 TypeDescription("str")
+     * 正是为它留的），整份 Clash YAML 在判定步被静默吞掉、落穿到
+     * 明文扫描，只捡到裸 URL 伪造一个信息节点。
+     * 修法：本地标签（非 tag:yaml.org,2002: 前缀）降级构造——标量取
+     * 原文、映射/序列按普通 Map/List 构造，只产出标准类型；标准命名
+     * 空间下的未知后缀（!!javax... 类名形）仍走 SafeConstructor 的
+     * undefined 拒绝，攻击面不增。
+     */
+    private class ClashSafeConstructor : SafeConstructor() {
+        private inner class DegradeConstruct : AbstractConstruct() {
+            override fun construct(node: Node): Any = when (node) {
+                is ScalarNode -> node.value
+                is MappingNode -> {
+                    flattenMapping(node)
+                    constructMapping(node)
+                }
+                is SequenceNode -> constructSequence(node)
+                else -> throw YAMLException("unsupported YAML node: ${node.nodeId}")
+            }
+        }
+
+        private val degrade = DegradeConstruct()
+
+        override fun getConstructor(node: Node): Construct {
+            return if (node.tag.value.startsWith("tag:yaml.org,2002:")) {
+                super.getConstructor(node)
+            } else {
+                degrade
+            }
+        }
+    }
+
+    /** YAML 异常只记 problem + 行列，绝不记 snippet（可能含密码行原文）。 */
+    private fun yamlProblem(e: Throwable): String {
+        return if (e is MarkedYAMLException) {
+            val mark = e.problemMark
+            "${e.javaClass.simpleName}: ${e.problem}" +
+                if (mark != null) " at line ${mark.line + 1}, column ${mark.column + 1}" else ""
+        } else {
+            "${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull()?.take(160)}"
+        }
+    }
+
     private fun looksLikeClashYaml(text: String): Boolean {
         if (!text.contains("proxies:")) return false
+        // 190：判定改走 Node 树（compose 不构造对象），构造拒绝不再
+        // 误杀判定；失败留痕，不再静默吞——本次故障若有这行日志
+        // 一眼定案。
         return runCatching {
-            Yaml(SafeConstructor()).loadAs(text, Map::class.java)?.get("proxies") is List<*>
+            val node = Yaml(ClashSafeConstructor()).compose(StringReader(text))
+                as? MappingNode ?: return@runCatching false
+            node.value.any {
+                (it.keyNode as? ScalarNode)?.value == "proxies" &&
+                    it.valueNode is SequenceNode
+            }
+        }.onFailure {
+            Logs.w("Clash YAML probe failed: ${yamlProblem(it)}")
         }.getOrDefault(false)
     }
 
@@ -504,8 +574,40 @@ object RawUpdater : GroupUpdater() {
         return runCatching { Ini(StringReader(text))["Interface"] != null }.getOrDefault(false)
     }
 
+    /**
+     * 190 诊断日志：订阅解析入口打一行形状指纹，事后能区分服务端回
+     * HTML / YAML 被拒 / base64 坏。只记长度、行数、白名单标记与首行
+     * 字符类（字母 a、数字 9、空白 _、安全标点原样、其余 ?），不记
+     * 任何原文——base64 原文与节点凭据导出脱敏拦不住，源头不进日志。
+     */
+    private fun logParseShape(text: String) {
+        val firstLine = text.lineSequence().firstOrNull { it.isNotBlank() } ?: ""
+        val shape = firstLine.take(32).map { c ->
+            when {
+                c.isLetter() -> 'a'
+                c.isDigit() -> '9'
+                c.isWhitespace() -> '_'
+                c in "{}[]<>:,-_/#!\"'=" -> c
+                else -> '?'
+            }
+        }.joinToString("")
+        val lower = text.take(4096).lowercase()
+        Logs.d(
+            "subparse len=${text.length} lines=${text.count { it == '\n' } + 1} " +
+                "headLen=${firstLine.length} shape=$shape " +
+                "markers{proxies:${text.contains("proxies:")}," +
+                "wg:${text.contains("[Interface]")}," +
+                "html:${lower.contains("<!doctype") || lower.contains("<html")}," +
+                "json:${firstLine.trimStart().startsWith("{") || firstLine.trimStart().startsWith("[")}}"
+        )
+    }
+
     @Suppress("UNCHECKED_CAST")
-    private suspend fun parseRawInternal(text: String, fileName: String = ""): List<AbstractBean>? {
+    private suspend fun parseRawInternal(rawText: String, fileName: String = ""): List<AbstractBean>? {
+
+        // 190：入口归一化 BOM（带 BOM 的 base64/JSON 此前整段落空）。
+        val text = rawText.removePrefix("\uFEFF")
+        logParseShape(text)
 
         lastSkipped = emptyList()
         lastFrontLinks = emptyList()
@@ -523,9 +625,7 @@ object RawUpdater : GroupUpdater() {
 
             try {
 
-                val yaml = Yaml(SafeConstructor()).apply {
-                    addTypeDescription(TypeDescription(String::class.java, "str"))
-                }.loadAs(text, Map::class.java)
+                val yaml = Yaml(ClashSafeConstructor()).loadAs(text, Map::class.java)
 
                 val globalClientFingerprint = yaml["global-client-fingerprint"]?.toString() ?: ""
 
@@ -1093,9 +1193,10 @@ object RawUpdater : GroupUpdater() {
                 expandShadowTlsFronts(proxies, frontLinks, skipped)
                 lastFrontLinks = frontLinks
                 lastSkipped = skipped.take(20)
+                Logs.d("subparse branch=clash ok=${proxies.size} skipped=${skipped.size}")
                 return proxies
             } catch (e: YAMLException) {
-                Logs.w(e)
+                Logs.w("subparse branch=clash fail: ${yamlProblem(e)}")
             }
         } else if (looksLikeWireGuardConf(text)) {
             // wireguard
@@ -1126,29 +1227,51 @@ object RawUpdater : GroupUpdater() {
             val parsed = parseJSON(json, skipped, frontLinks)
             lastFrontLinks = frontLinks
             lastSkipped = skipped.take(20)
+            Logs.d("subparse branch=json ok=${parsed.size}")
             return parsed
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Logs.d("subparse branch=json fail: ${e.javaClass.simpleName}")
         }
 
         try {
             val result = parseProxies(text.decodeBase64UrlSafe())
             lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
+            Logs.d("subparse branch=base64 ok=${result.profiles.size}")
             return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: Exception) {
-            Logs.w(e)
+            Logs.w("subparse branch=base64 fail: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
         }
 
         try {
             val result = parseProxies(text)
             lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
+            // 190 堵落穿伪造：正文是结构化文档（Clash YAML / HTML 页）
+            // 却只从明文扫描捡到 http(s) 裸 URL 时，那是官网链接之类
+            // 的假节点，宁可报解析失败也不入库。本次故障正是此形态。
+            val lowerHead = text.take(4096).lowercase()
+            val structured = text.contains("proxies:") ||
+                lowerHead.contains("<!doctype") || lowerHead.contains("<html")
+            if (structured && text.length > 512 &&
+                result.profiles.isNotEmpty() &&
+                result.profiles.all { it is HttpBean }
+            ) {
+                Logs.w(
+                    "subparse branch=plain rejected: structured document " +
+                        "fell through to ${result.profiles.size} http token(s)"
+                )
+                return null
+            }
+            Logs.d("subparse branch=plain ok=${result.profiles.size}")
             return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
         } catch (e: SubscriptionFoundException) {
             throw e
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Logs.w("subparse branch=plain fail: ${e.javaClass.simpleName}")
         }
 
+        Logs.w("subparse all branches failed len=${text.length}")
         return null
     }
 

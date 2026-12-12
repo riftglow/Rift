@@ -342,12 +342,21 @@ class GroupSettingsActivity(
                 finish()
                 return
             }
+            // 191 审计 C⑭：出站模式在 serialize() 里落盘，先记旧值，
+            // 保存后比对——连接中改 failover/balancer 此前不提示重连、
+            // 静默不生效（-144 起主分组模式已生效，不再是「仅规则引用」）。
+            val oldMode = DataStore.groupOutboundMode(entity.id)
             // the subscription user info belongs to the old link; if the link changed,
             // drop it so stale info never leaks into a different subscription
             if (!keepsSameSubscription(entity)) {
                 entity.subscription?.subscriptionUserinfo = ""
             }
             GroupManager.updateGroup(entity.apply { serialize() })
+            if (DataStore.groupOutboundMode(entity.id) != oldMode &&
+                DataStore.serviceState.started
+            ) {
+                RiftApp.reloadService()
+            }
         }
 
         finish()

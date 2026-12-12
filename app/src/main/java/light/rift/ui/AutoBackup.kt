@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import light.rift.database.DataStore
 import light.rift.ktx.Logs
 import light.rift.ktx.app
@@ -42,14 +43,26 @@ import java.util.concurrent.TimeUnit
 object AutoBackup {
 
     const val WORK_NAME = "rift_auto_backup"
+
+    // 191: force 刷新用独立唯一工作名。共用 WORK_NAME 时，关自动
+    // 备份的 cancel() 会把已排队的强制刷新一起杀掉，云端主文件
+    // 继续留着旧明文/旧密码。独立名后 cancel() 只取消普通自动
+    // 备份；普通 schedule 的 REPLACE 也顶不掉待跑的 force。代价：
+    // 自动备份开着时设密码，force 与普通两份都可能各传一次，
+    // 内容同为完整档、历史同走轮转，无害。
+    const val WORK_NAME_FORCE = "rift_auto_backup_force"
+    const val KEY_FORCE = "force"
     const val HISTORY_KEEP = 5
 
     fun schedule(force: Boolean = false) {
         // force: passphrase set/cleared must refresh the cloud main file
         // even for manual-backup users (188), else old plaintext stays.
+        // 191: force 必须经 inputData 传进 worker——只在入队侧放行
+        // 没用，worker 入口还会再查开关直接 success，等于静默 no-op。
         if (!force && !DataStore.autoBackupEnabled) return
         val request = OneTimeWorkRequestBuilder<AutoBackupWorker>()
             .setInitialDelay(5, TimeUnit.MINUTES)
+            .setInputData(workDataOf(KEY_FORCE to force))
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -57,11 +70,14 @@ object AutoBackup {
             )
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(
-            WORK_NAME, ExistingWorkPolicy.REPLACE, request
+            if (force) WORK_NAME_FORCE else WORK_NAME,
+            ExistingWorkPolicy.REPLACE, request
         )
     }
 
     fun cancel() {
+        // 只取消普通自动备份；已排队的 force 刷新（设/清密码后
+        // 换云端主文件）不随关开关取消，见 WORK_NAME_FORCE。
         WorkManager.getInstance(app).cancelUniqueWork(WORK_NAME)
     }
 }
@@ -72,7 +88,10 @@ class AutoBackupWorker(
 
     override suspend fun doWork(): Result {
         try {
-            if (!DataStore.autoBackupEnabled) return Result.success()
+            // 191: force（设/清备份密码后的云端刷新）跳过开关门，
+            // 关自动备份的用户也要把云端主文件换成新状态。
+            val force = inputData.getBoolean(AutoBackup.KEY_FORCE, false)
+            if (!force && !DataStore.autoBackupEnabled) return Result.success()
             val server = DataStore.webdavServer
             val username = DataStore.webdavUsername
             val password =

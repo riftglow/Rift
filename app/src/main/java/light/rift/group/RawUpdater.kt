@@ -61,6 +61,26 @@ object RawUpdater : GroupUpdater() {
     var lastFrontLinks: List<FrontLink> = emptyList()
         private set
 
+    // 191 审计 B⑧：全零结果时给用户看的原因提示（如服务端回了 HTML
+    // 登录页）。与 lastSkipped 同路子：parseRaw 记账，doUpdate 拼进
+    // error 弹窗；没有可说的具体原因时为 null。
+    var lastFailureHint: String? = null
+        private set
+
+    /**
+     * 全零结果的报错文案：通用「未找到节点」后带上具体原因——HTML
+     * 判定提示优先，其次 skipped 首条+总数。原因只剩日志、弹窗只有
+     * 通用句时用户无从自救（191 审计 B⑧）。
+     */
+    private fun noProxiesMessage(baseRes: Int): String {
+        val base = app.getString(baseRes)
+        lastFailureHint?.let { return "$base\n$it" }
+        val first = lastSkipped.firstOrNull() ?: return base
+        return base + "\n" + app.getString(
+            R.string.no_proxies_skipped_reason, first, lastSkipped.size
+        )
+    }
+
     @SuppressLint("Recycle")
     override suspend fun doUpdate(
         proxyGroup: ProxyGroup,
@@ -80,8 +100,14 @@ object RawUpdater : GroupUpdater() {
             val contentText = app.contentResolver.openInputStream(link.toUri())
                 ?.use { it.bufferedReader().readText() }
 
-            proxies = contentText?.let { parseRaw(contentText) }
-                ?: error(app.getString(R.string.no_proxies_found_in_subscription))
+            // contentText 为 null 是文件读不出，没跑过解析，不能拿上次的
+            // skipped/hint 拼原因（191 B⑧ 的记账只对本次解析有效）。
+            proxies = if (contentText == null) {
+                error(app.getString(R.string.no_proxies_found_in_subscription))
+            } else {
+                parseRaw(contentText, inSubscription = true)
+                    ?: error(noProxiesMessage(R.string.no_proxies_found_in_subscription))
+            }
         } else {
 
             // S-B3: the libcore HTTP client now carries a 30s default
@@ -139,8 +165,14 @@ object RawUpdater : GroupUpdater() {
                             setURL(subscription.link)
                             setUserAgent(ua)
                             // -100 订阅条件请求：带上上次存的校验头；304 时跳过解析。
-                            DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
-                            DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
+                            // 191 审计 B⑥：手动更新（byUser）不带校验头。手删节点后
+                            // 点更新若得 304 报「无变化」，节点永远回不来、用户无自救
+                            // 路径；手动点更新就是要全量对账，整份重拉走 diff 即可，
+                            // 部分删节点也能恢复。自动更新仍带校验头省流量。
+                            if (!byUser) {
+                                DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
+                                DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
+                            }
                             // -114 A1：HWID 订阅设备绑定（Remna.st 规范，x-hwid 头，
                             // 随安装生成的 UUID）。开关默认关；只在开着时发，UUID
                             // 第一次发时才生成落盘；备份不带此 ID。
@@ -191,8 +223,8 @@ object RawUpdater : GroupUpdater() {
                     )
                     return
                 }
-                proxies = parseRaw(body)
-                    ?: error(app.getString(R.string.no_proxies_found))
+                proxies = parseRaw(body, inSubscription = true)
+                    ?: error(noProxiesMessage(R.string.no_proxies_found))
 
                 subscription.subscriptionUserinfo = userinfo
 
@@ -288,7 +320,7 @@ object RawUpdater : GroupUpdater() {
         // 空订阅当更新失败处理：解析出空列表（订阅返回空、纯 WireGuard 订阅被滤空等）
         // 不得走到后面的删除逻辑，否则一次更新会删光该组全部节点且无确认。
         if (proxies.isEmpty()) {
-            error(app.getString(R.string.no_proxies_found))
+            error(noProxiesMessage(R.string.no_proxies_found))
         }
 
         if (subscription.forceResolve) forceResolve(proxies, proxyGroup.id)
@@ -488,13 +520,23 @@ object RawUpdater : GroupUpdater() {
      * them out centrally, at the one entry point every import path
      * shares, and log how many were skipped.
      */
-    suspend fun parseRaw(text: String, fileName: String = ""): List<AbstractBean>? {
-        val result = parseRawInternal(text, fileName) ?: return null
+    suspend fun parseRaw(
+        text: String,
+        fileName: String = "",
+        inSubscription: Boolean = false,
+    ): List<AbstractBean>? {
+        val result = parseRawInternal(text, fileName, inSubscription) ?: return null
         val skipped = result.count { it is WireGuardBean }
         if (skipped > 0) {
             Logs.w("Skipped $skipped WireGuard profiles: unsupported in sing-box 1.15 core")
         }
-        return result.filterNot { it is WireGuardBean }
+        val filtered = result.filterNot { it is WireGuardBean }
+        // 191 B⑧：纯 WireGuard 订阅滤完为空、且分支没记 skipped 时，
+        // 补一条原因，全零报错弹窗能说清为什么没节点。
+        if (filtered.isEmpty() && skipped > 0 && lastSkipped.isEmpty()) {
+            lastSkipped = listOf("WireGuard ×$skipped (type: wireguard)")
+        }
+        return filtered
     }
 
     /**
@@ -516,8 +558,35 @@ object RawUpdater : GroupUpdater() {
      * 原文、映射/序列按普通 Map/List 构造，只产出标准类型；标准命名
      * 空间下的未知后缀（!!javax... 类名形）仍走 SafeConstructor 的
      * undefined 拒绝，攻击面不增。
+     *
+     * 191 追加（190 真机日志实锤）：Java/SnakeYAML 后端的面板给映射加
+     * `!!java.util.Map` 显式标签（tag:yaml.org,2002:java.util.Map），
+     * 上面的规则正好把它拒了，正经 Clash YAML 整份解析失败。修法：
+     * 白名单良性集合/标量包装标签，同样降级构造（只产 Map/List/
+     * String，绝不按类名实例化）；白名单外任意类名标签（javax 等）
+     * 继续拒绝，CVE-2022-1471 面不重开。标量包装一并白名单：同一
+     * 面板转储可能给 name/port 等标量也打 !!java.lang.String 之类
+     * 标签，降级取原文字符串，下游 as String / toString().toInt()
+     * 都接得住。
      */
     private class ClashSafeConstructor : SafeConstructor() {
+
+        companion object {
+            private const val YAML_NS = "tag:yaml.org,2002:"
+            private val BENIGN_JAVA_TAGS = setOf(
+                // 集合：降级按普通 Map/List 构造
+                "java.util.Map", "java.util.HashMap", "java.util.LinkedHashMap",
+                "java.util.TreeMap", "java.util.Hashtable",
+                "java.util.List", "java.util.ArrayList", "java.util.LinkedList",
+                "java.util.Collection", "java.util.Set", "java.util.HashSet",
+                "java.util.LinkedHashSet", "java.util.TreeSet",
+                // 标量包装：降级取原文字符串
+                "java.lang.String", "java.lang.Integer", "java.lang.Long",
+                "java.lang.Boolean", "java.lang.Double", "java.lang.Float",
+                "java.lang.Short", "java.lang.Byte", "java.lang.Character",
+                "java.math.BigInteger", "java.math.BigDecimal",
+            ).map { YAML_NS + it }.toSet()
+        }
         private inner class DegradeConstruct : AbstractConstruct() {
             override fun construct(node: Node): Any = when (node) {
                 is ScalarNode -> node.value
@@ -533,10 +602,11 @@ object RawUpdater : GroupUpdater() {
         private val degrade = DegradeConstruct()
 
         override fun getConstructor(node: Node): Construct {
-            return if (node.tag.value.startsWith("tag:yaml.org,2002:")) {
-                super.getConstructor(node)
-            } else {
+            val tag = node.tag.value
+            return if (tag in BENIGN_JAVA_TAGS || !tag.startsWith(YAML_NS)) {
                 degrade
+            } else {
+                super.getConstructor(node)
             }
         }
     }
@@ -603,7 +673,11 @@ object RawUpdater : GroupUpdater() {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private suspend fun parseRawInternal(rawText: String, fileName: String = ""): List<AbstractBean>? {
+    private suspend fun parseRawInternal(
+        rawText: String,
+        fileName: String = "",
+        inSubscription: Boolean = false,
+    ): List<AbstractBean>? {
 
         // 190：入口归一化 BOM（带 BOM 的 base64/JSON 此前整段落空）。
         val text = rawText.removePrefix("\uFEFF")
@@ -611,6 +685,16 @@ object RawUpdater : GroupUpdater() {
 
         lastSkipped = emptyList()
         lastFrontLinks = emptyList()
+        // 191 B⑧：正文是 HTML 页（登录页/过期页）时预记提示，全零
+        // 报错带上它；解析成功时 doUpdate 不读，无副作用。
+        val lowerHead = text.take(4096).lowercase()
+        lastFailureHint = if (lowerHead.contains("<!doctype") ||
+            lowerHead.contains("<html")
+        ) {
+            app.getString(R.string.no_proxies_html_hint)
+        } else {
+            null
+        }
         val proxies = mutableListOf<AbstractBean>()
         // Batch 2 item 6: unsupported entries collected here, reported
         // by doUpdate instead of being imported silently as broken nodes.
@@ -1234,7 +1318,7 @@ object RawUpdater : GroupUpdater() {
         }
 
         try {
-            val result = parseProxies(text.decodeBase64UrlSafe())
+            val result = parseProxies(text.decodeBase64UrlSafe(), inSubscription)
             lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
             Logs.d("subparse branch=base64 ok=${result.profiles.size}")
@@ -1244,13 +1328,12 @@ object RawUpdater : GroupUpdater() {
         }
 
         try {
-            val result = parseProxies(text)
+            val result = parseProxies(text, inSubscription)
             lastFrontLinks = result.links
             lastSkipped = (skipped + result.skipped).take(20)
             // 190 堵落穿伪造：正文是结构化文档（Clash YAML / HTML 页）
             // 却只从明文扫描捡到 http(s) 裸 URL 时，那是官网链接之类
             // 的假节点，宁可报解析失败也不入库。本次故障正是此形态。
-            val lowerHead = text.take(4096).lowercase()
             val structured = text.contains("proxies:") ||
                 lowerHead.contains("<!doctype") || lowerHead.contains("<html")
             if (structured && text.length > 512 &&
@@ -1355,11 +1438,16 @@ object RawUpdater : GroupUpdater() {
 
                 json.has("outbounds") -> {
                     val beans = ArrayList<AbstractBean>()
+                    // 191 B⑧：direct/block 等非节点出站正常订阅里都有，
+                    // 不能逐条记 skipped 污染成功弹窗；只计数，全零时
+                    // 补一条汇总原因（见下方 valid 为空处）。
+                    var nonNodeOutbounds = 0
                     for (entry in json.getJSONArray("outbounds").filterIsInstance<JSONObject>()) {
                         val ty = entry.getStr("type")
                         if (ty.isNullOrBlank() ||
                             ty == "dns" || ty == "block" || ty == "direct" || ty == "selector" || ty == "urltest"
                         ) {
+                            nonNodeOutbounds++
                             continue
                         }
                         val tag = entry.getStr("tag") ?: ""
@@ -1423,6 +1511,12 @@ object RawUpdater : GroupUpdater() {
                     }
                     val valid = beans.validateAndInit(skipped).toMutableList()
                     expandShadowTlsFronts(valid, links, skipped)
+                    if (valid.isEmpty() && nonNodeOutbounds > 0 && skipped.isEmpty()) {
+                        skipped.add(
+                            "outbounds ×$nonNodeOutbounds " +
+                                "(direct/block/selector only, no proxy node)"
+                        )
+                    }
                     return valid
                 }
 

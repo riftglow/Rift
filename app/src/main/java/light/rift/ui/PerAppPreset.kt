@@ -107,6 +107,9 @@ object PerAppPreset {
  * 再重算；应用表不完整时保留旧名单快照、绝不写空/残名单；
  * 连接中跳过、下次冷启动再试；重算只写 individual 一个键，
  * 不动 proxyApps/bypassMode/blockStun/LAN 两键及任何标记。
+ * 191 接管分级：名单/模式接管取消 pending，开关接管只清
+ * managed、pending 照常补全并保留开关现值；托管重算恒排除
+ * uid1000，关系统流量保护不静默划直连、只解锁手动勾选。
  */
 object FirstLaunchPreset {
 
@@ -195,6 +198,23 @@ object FirstLaunchPreset {
      */
     fun onManualTakeover() {
         synchronized(takeoverLock) { onManualTakeoverLocked() }
+    }
+
+    /**
+     * 191 接管分级：用户手动拨预设相关开关（STUN/LAN 两键）时调用。
+     * 与名单/模式接管不同，开关接管只清 managed、绝不取消 pending
+     * ——187 定补全保留手动开关现值，pending 期间拨开关是明确的手动
+     * 决定，补全照常补算名单且不拨回开关；但名单从此不再托管重算
+     * （补全写 managed 时保留已清的 false，见 writePresetKeys）。
+     * 非托管（老用户、已跳过等）直接 no-op，不误写标记。
+     */
+    fun onPresetSwitchTakeover() {
+        synchronized(takeoverLock) {
+            if (DataStore.firstLaunchPresetManaged) {
+                Logs.i("FirstLaunchPreset: preset switch takeover, preset no longer managed")
+                DataStore.firstLaunchPresetManaged = false
+            }
+        }
     }
 
     private fun onManualTakeoverLocked() {
@@ -294,7 +314,15 @@ object FirstLaunchPreset {
                 )
                 return
             }
-            val direct = PerAppPreset.bypassDirectPackages(installed, presets.master)
+            // 191：托管重算是静默自动行为，恒按系统流量保护开启算，
+            // uid1000 永不被自动划直连——用户关保护只同意了「可手动
+            // 勾」（危险警告原文），没同意冷启动静默把系统包划直连。
+            // 手动勾选走 refreshIndividual 接管清 managed，不受此限。
+            // 不变量落在重算处，关保护经任何路径（开关/恢复/未来新增
+            // 入口）都绕不过；也不因拨保护开关就杀托管。
+            val direct = PerAppPreset.bypassDirectPackages(
+                installed, presets.master, systemTrafficProtection = true
+            )
             if (direct.isEmpty()) {
                 Logs.w("FirstLaunchPreset: managed refresh direct list empty, old list kept")
                 return
@@ -363,7 +391,13 @@ object FirstLaunchPreset {
             )
             return ApplyResult.NEEDS_APP_LIST_PERMISSION
         }
-        val direct = PerAppPreset.bypassDirectPackages(installed, presets.master)
+        // 191 A④ 一致性：自动算名单（首启套用/pending 补全/托管重算）
+        // 恒排除 uid1000，系统包进直连只能手动勾——关保护的危险警告
+        // 同意的是「可手动勾」，不是自动划。手动勾选走 refreshIndividual
+        // 接管，不受此影响。
+        val direct = PerAppPreset.bypassDirectPackages(
+            installed, presets.master, systemTrafficProtection = true
+        )
         // 与手动套用 refreshIndividual 的写入顺序对齐：按应用名排序。
         val individual = direct
             .sortedWith(compareBy({ PackageCache.loadLabel(it) }, { it }))

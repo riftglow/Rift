@@ -366,6 +366,8 @@
     <string name="profile_import">导入配置</string>
     <string name="profile_import_message">确认要导入配置 %s？</string>
     <string name="no_proxies_found_in_subscription">未在此订阅内找到服务器配置</string>
+    <string name="no_proxies_skipped_reason">共跳过 %2$d 条，如：%1$s</string>
+    <string name="no_proxies_html_hint">服务器返回的是网页（HTML）而非订阅内容，链接可能已过期或需要登录</string>
     <string name="action_export">导出</string>
     <string name="clear_profiles_message">您确定要清空该分组吗\?</string>
     <string name="remote_dns">远程 DNS</string>
@@ -387,7 +389,7 @@
     <string name="group_order_by_name">以名称</string>
     <string name="group_order_by_delay">以延时</string>
     <string name="group_outbound_mode">分组出站模式</string>
-    <string name="group_outbound_mode_summary">仅对路由规则引用本分组时生效</string>
+    <string name="group_outbound_mode_summary">主分组与路由规则引用时均生效；连接中修改会自动重载生效</string>
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
     <string name="group_outbound_mode_failover">自动故障切换</string>
@@ -433,6 +435,7 @@
     <string name="dns_leak_fake_ip_on">Fake-IP 已生效</string>
     <string name="dns_leak_fake_ip_off">未走 Fake-IP</string>
     <string name="dns_leak_resolve_failed">解析 %1$s 失败：%2$s</string>
+    <string name="dns_leak_no_ipv6_result">%1$s 未返回 IPv6 地址，无法判断 DNS 是否泄露</string>
     <string name="dns_leak_egress">出口 IP：%1$s</string>
     <string name="dns_leak_conclusion_safe">DNS 走 VPN 的 Fake-IP，未发现泄露。</string>
     <string name="dns_leak_conclusion_maybe">DNS 未走 Fake-IP，可能泄露到本地解析，请检查 DNS 设置。</string>

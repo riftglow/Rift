@@ -59,7 +59,8 @@ object LeakChecks {
         val sourceLine: String?,
     )
 
-    private const val DNS_HOST = "www.google.com"
+    // DnsSelfCheck 报警前要拿同一域名核路由出口，故不 private。
+    const val DNS_HOST = "www.google.com"
 
     // Fake-IP 网段：A 记录 198.18.0.0/15（VpnService 的 FAKEDNS_VLAN4_CLIENT），
     // AAAA 记录 fc00::/18（ConfigBuilder 的 dns-fake inet6_range）。
@@ -80,6 +81,9 @@ object LeakChecks {
         val isFakeIp: Boolean,
         val fakeDnsOn: Boolean,
         val connected: Boolean,
+        // IPv6 ONLY 模式下解析没拿到任何 IPv6 地址：判不了，UNKNOWN，
+        // 不能拿 IPv4 真实地址硬判 FAIL（191 审计 A⑤ 顺带项）。
+        val noIpv6Result: Boolean = false,
     )
 
     fun checkDns(): DnsOutcome {
@@ -92,11 +96,14 @@ object LeakChecks {
         var resolvedIp: String? = null
         var isFakeIp = false
         var resolveError: String? = null
+        var noIpv6Result = false
         try {
             val addresses = InetAddress.getAllByName(DNS_HOST)
             val picked = if (ipv6Only) {
+                // ONLY 时 A 记录本就走真实解析，拿 IPv4 判 FAIL 是误报；
+                // 无 IPv6 结果就如实记下，dnsItem 判 UNKNOWN。
                 addresses.firstOrNull { it is Inet6Address }
-                    ?: addresses.firstOrNull()
+                    .also { if (it == null) noIpv6Result = true }
             } else {
                 addresses.firstOrNull { it is Inet4Address }
                     ?: addresses.firstOrNull()
@@ -111,7 +118,7 @@ object LeakChecks {
             resolveError = e.readableMessage
         }
         return DnsOutcome(
-            resolvedIp, resolveError, isFakeIp, fakeDnsOn, connected
+            resolvedIp, resolveError, isFakeIp, fakeDnsOn, connected, noIpv6Result
         )
     }
 
@@ -128,6 +135,11 @@ object LeakChecks {
                 Status.WARN,
                 app.getString(R.string.dns_leak_conclusion_no_fakedns),
                 hintFakeDns
+            )
+            outcome.noIpv6Result -> Item(
+                Status.UNKNOWN,
+                app.getString(R.string.dns_leak_no_ipv6_result, DNS_HOST),
+                app.getString(R.string.leak_hint_network)
             )
             outcome.resolvedIp == null -> Item(
                 Status.UNKNOWN,

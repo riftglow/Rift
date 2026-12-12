@@ -159,9 +159,11 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
                 val value = newValue as Boolean
                 if (value != dangerousValue) {
                     if (pref.key == Key.BLOCK_DOT) syncDotSwitches(false)
-                    // 188：手动拨预设开关即接管，清 managed（188 名单
-                    // 托管重算不得拨回手动值）。
-                    if (pref.key == Key.BLOCK_STUN) FirstLaunchPreset.onManualTakeover()
+                    // 191：手动拨预设开关只清 managed、不取消 pending
+                    // （补全保留手动开关现值，见 onPresetSwitchTakeover）。
+                    if (pref.key == Key.BLOCK_STUN) {
+                        FirstLaunchPreset.onPresetSwitchTakeover()
+                    }
                     needReload()
                     true
                 } else {
@@ -176,7 +178,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
                         .setPositiveButton(R.string.yes) { _, _ ->
                             (pref as SwitchPreference).isChecked = dangerousValue
                             if (pref.key == Key.BLOCK_STUN) {
-                                FirstLaunchPreset.onManualTakeover()
+                                FirstLaunchPreset.onPresetSwitchTakeover()
                             }
                             onConfirmed()
                             if (isAdded) needReload()
@@ -277,9 +279,11 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         findPreference<SwitchPreference>(Key.PROXY_APPS)?.let {
             isProxyApps = it
             it.setOnPreferenceChangeListener { _, newValue ->
-                // 189：手动拨分应用开关即接管预设，清 managed，
-                // 之后托管名单永不静默重算（补齐此前缺的这一处）。
-                FirstLaunchPreset.onManualTakeover()
+                // 191：这里不接管——拨开关只是进分应用页看一眼，
+                // 页面还会把 proxyApps 强制拨回 true，「关」根本落
+                // 不了地，唯一效果是误杀托管/取消 pending。真正的
+                // 接管都在页面内：Disable chip、模式切换、名单编辑
+                // 各自已接管，进门本身不是手动决定。
                 startActivity(Intent(activity, AppManagerActivity::class.java))
                 if (newValue as Boolean) DataStore.dirty = true
                 newValue
@@ -349,14 +353,15 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         appendHttpProxy?.onPreferenceChangeListener = reloadListener
         showDirectSpeed?.onPreferenceChangeListener = reloadListener
         trafficSniffing?.onPreferenceChangeListener = reloadListener
-        // 188：手动拨局域网两开关即接管预设，清 managed。
-        val presetTakeoverListener = Preference.OnPreferenceChangeListener { _, _ ->
-            FirstLaunchPreset.onManualTakeover()
+        // 191：手动拨局域网两开关只清 managed、不取消 pending
+        // （补全保留手动开关现值，见 onPresetSwitchTakeover）。
+        val presetSwitchTakeoverListener = Preference.OnPreferenceChangeListener { _, _ ->
+            FirstLaunchPreset.onPresetSwitchTakeover()
             needReload()
             true
         }
-        bypassLan?.onPreferenceChangeListener = presetTakeoverListener
-        bypassLanInCore?.onPreferenceChangeListener = presetTakeoverListener
+        bypassLan?.onPreferenceChangeListener = presetSwitchTakeoverListener
+        bypassLanInCore?.onPreferenceChangeListener = presetSwitchTakeoverListener
         mtu?.onPreferenceChangeListener = reloadListener
 
         enableFakeDns?.onPreferenceChangeListener = reloadListener

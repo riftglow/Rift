@@ -118,6 +118,11 @@ class AppManagerActivity : ThemedActivity() {
 
         suspend fun reload() {
             PackageCache.reload()
+            // 191：勾选态回填挪到应用表重查之后、排序之前（sortApps
+            // 按勾选态排）。此前 onCreate 同步回填，进程被杀后任务
+            // 恢复直达本页时 PackageCache 异步 register 可能还没灌
+            // 完表，读未初始化 lateinit 直接崩。
+            initProxiedUids()
             apps = sortApps(installedAppMap.mapNotNull { (packageName, packageInfo) ->
                 coroutineContext[Job]!!.ensureActive()
                 packageInfo.applicationInfo?.let { ProxiedApp(packageManager, it, packageName) }
@@ -208,8 +213,17 @@ class AppManagerActivity : ThemedActivity() {
     }
 
     private fun initProxiedUids(str: String = DataStore.individual) {
+        // 191：剪贴板导入在加载完成前也能走到这里，表未灌完时先等
+        // register 落地再读，绝不读未初始化 lateinit（reload 路径
+        // 刚重查过表，这里直接返回）。
+        PackageCache.awaitLoadSync()
+        // register 本身抛错时表仍可能未初始化：宁可勾选态陈旧
+        // （已存名单不动），也不能崩；失败留日志不静默。
+        val installed = runCatching { installedAppMap }.getOrElse {
+            Logs.e(it)
+            return
+        }
         proxiedUids.clear()
-        val installed = installedAppMap
         for (line in str.lineSequence()) {
             val app = (installed[line] ?: continue)
             val uid = app.applicationInfo?.uid ?: continue
@@ -257,7 +271,7 @@ class AppManagerActivity : ThemedActivity() {
 
         setupToolbar()
         setupProxyMode()
-        initProxiedUids()
+        // 191：initProxiedUids 不在这里同步跑，见 AppsAdapter.reload。
         setupAppList()
         setupSearch()
 
@@ -349,6 +363,9 @@ class AppManagerActivity : ThemedActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_invert_selections -> {
+                // 191：名单为空（加载未完/未授权占位页）时反选会把
+                // 空集写进 individual 并清托管，已存名单被静默清空。
+                if (apps.isEmpty()) return true
                 runOnDefaultDispatcher {
                     // Snapshot first: several apps can share one uid, and every
                     // row must flip against the state before the inversion.
@@ -374,6 +391,8 @@ class AppManagerActivity : ThemedActivity() {
             }
 
             R.id.action_clear_selections -> {
+                // 191：同反选——看不见名单时不许盲清已存名单/托管。
+                if (apps.isEmpty()) return true
                 runOnDefaultDispatcher {
                     proxiedUids.clear()
                     FirstLaunchPreset.onManualTakeover()

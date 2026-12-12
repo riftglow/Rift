@@ -121,6 +121,12 @@ class VpnService : BaseVpnService(),
             // https://issuetracker.google.com/issues/149636790
             if (ipv6Mode != IPv6Mode.DISABLE) {
                 builder.addRoute("2000::", 3)
+                // 191 审计 C⑬：FakeIP v6 段 fc00::/18（ConfigBuilder
+                // dns-fake inet6_range）不在 2000::/3 内，不补这条
+                // AAAA 拿到的 Fake-IP 根本不进 TUN，与 v4 的
+                // FAKEDNS_VLAN4_CLIENT/15 对称。非 bypassLan 时
+                // ::/0 已覆盖，不重复加。
+                builder.addRoute("fc00::", 18)
             }
         } else {
             builder.addRoute("0.0.0.0", 0)

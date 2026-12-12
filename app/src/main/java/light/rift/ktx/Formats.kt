@@ -318,7 +318,14 @@ fun expandShadowTlsFronts(
     }
 }
 
-suspend fun parseProxies(text: String): ParseResult {
+/**
+ * [inSubscription]：正文已经是订阅内容（订阅更新抓回来的）时为 true。
+ * 此时正文里一条带路径的 http(s) 信息链接（官网/续费页）只是跳过记账，
+ * 不能抛 SubscriptionFoundException 把整份订阅打失败、弹窗只剩类名
+ * （191 审计 B⑦）。剪贴板粘贴订阅链接等非订阅语境保持 false：单条
+ * http 链接仍抛异常，由调用方弹「导入订阅」确认。
+ */
+suspend fun parseProxies(text: String, inSubscription: Boolean = false): ParseResult {
     val spaceSplitLinks = text.split('\n').flatMap { it.trim().split(' ') }
     val lineSplitLinks = text.split('\n').map { it.trim() }
 
@@ -360,6 +367,10 @@ suspend fun parseProxies(text: String): ParseResult {
             link.matches("(http|https)://.*".toRegex()) ->
                 tryParse("http", ::parseHttp) { error ->
                     Logs.w(error)
+                    if (inSubscription) {
+                        skipped.add("${linkHint(link)} (not an http proxy link)")
+                        return@tryParse
+                    }
                     val clashUrl = HttpUrl.Builder()
                         .scheme("https")
                         .host("install-config")

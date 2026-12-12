@@ -404,12 +404,13 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 return@setOnClickListener
             }
             val (server, username, password) = saved
-            val backupProfile = binding.backupConfigurations.isChecked
-            val backupRule = binding.backupRules.isChecked
-            val backupSetting = binding.backupSettings.isChecked
             runOnDefaultDispatcher {
                 try {
-                    val backup = doBackup(backupProfile, backupRule, backupSetting)
+                    // 191: WebDAV 永远完整档（与自动备份同口径）。
+                    // 本地导出的三勾选只影响本地文件/分享，绝不能
+                    // 带上云——取消勾选后点立即备份会把云端主文件
+                    // 覆盖成部分备份，且手动上传不写历史、无从恢复。
+                    val backup = doBackup(true, true, true)
                     WebDavBackup.upload(server, username, password, backup)
                     DataStore.webdavLastUploadTime = System.currentTimeMillis()
                     DataStore.webdavLastUploadResult = "success"

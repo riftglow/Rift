@@ -317,7 +317,11 @@ class BaseService {
                 Logs.w(e)
                 return false
             }
-            if (tmpBox.lastSelectorGroupId == data.proxy?.lastSelectorGroupId) {
+            // 191 C⑭：分组出站模式变了也不能走快捷路径——只切节点
+            // 不重建出站，failover/balancer 静默不生效。
+            if (tmpBox.lastSelectorGroupId == data.proxy?.lastSelectorGroupId &&
+                tmpBox.lastGroupOutboundModes == data.proxy?.lastGroupOutboundModes
+            ) {
                 return true
             }
             return false

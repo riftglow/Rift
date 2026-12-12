@@ -305,6 +305,8 @@
     <string name="no_proxies_found_in_subscription">No proxies found in the subscription</string>
     <string name="no_proxies_found_in_file">No proxies found in the file</string>
     <string name="no_proxies_found_in_clipboard">No proxies found in the clipboard</string>
+    <string name="no_proxies_skipped_reason">Skipped %2$d entr(y/ies), e.g. %1$s</string>
+    <string name="no_proxies_html_hint">The server returned a web page (HTML) instead of subscription content — the link may have expired or need login</string>
     <string name="deduplication">Deduplication</string>
     <string name="ignore_battery_optimizations">Ignore battery optimizations</string>
     <string name="ignore_battery_optimizations_sum">Remove some restrictions</string>
@@ -430,7 +432,7 @@
     <string name="group_order_by_name">By Name</string>
     <string name="group_order_by_delay">By Delay</string>
     <string name="group_outbound_mode">Group outbound mode</string>
-    <string name="group_outbound_mode_summary">Only applies when a routing rule references this group</string>
+    <string name="group_outbound_mode_summary">Applies as the main group and in routing rules; changing it while connected reloads the service</string>
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>
     <string name="group_outbound_mode_failover">Auto failover</string>
@@ -480,6 +482,7 @@
     <string name="dns_leak_fake_ip_on">Fake-IP active</string>
     <string name="dns_leak_fake_ip_off">not Fake-IP</string>
     <string name="dns_leak_resolve_failed">Failed to resolve %1$s: %2$s</string>
+    <string name="dns_leak_no_ipv6_result">No IPv6 address returned for %1$s, cannot tell whether DNS leaks</string>
     <string name="dns_leak_egress">Egress IP: %1$s</string>
     <string name="dns_leak_conclusion_safe">DNS goes through the VPN Fake-IP, no leak found.</string>
     <string name="dns_leak_conclusion_maybe">DNS did not go through Fake-IP, it may leak to local resolution. Check DNS settings.</string>

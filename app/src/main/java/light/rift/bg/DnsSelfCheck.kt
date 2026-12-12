@@ -15,9 +15,13 @@ import light.rift.Key
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.database.DataStore
+import light.rift.fmt.TAG_BYPASS
+import light.rift.fmt.TAG_DIRECT
 import light.rift.ktx.Logs
 import light.rift.ui.LeakChecks
 import light.rift.ui.MainActivity
+import org.json.JSONObject
+import libcore.Libcore
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -30,7 +34,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * FakeDNS 开、解析成功却拿到真实 IP 而非 Fake-IP）才发一条静默
  * 通知，点开直达泄露检测页。其余一律沉默——FakeDNS 关（WARN，
  * 本就判不了）、解析失败/超时（UNKNOWN，网络未就绪不算异常）、
- * 检测途中已断开，都不提示，避免误报噪音。出口 IP 不查：主页
+ * 检测途中已断开，都不提示，避免误报噪音。探针域名被规则判直连
+ * （服务地图/用户规则把 Google 判直连）时报警前 routeMatch 核出
+ * 直连出口也沉默——那是合法配置，探针拿真实 IP 是预期结果。出口 IP 不查：主页
  * 连上时已查一次供状态卡用，这里再查只是多耗配额；出口国家与
  * 节点标注不一致更是常态，绝不做告警。
  *
@@ -59,6 +65,9 @@ object DnsSelfCheck {
     // 单次探针上限：系统解析阻塞调用，超时只放弃等待（线程等
     // 解析器自己返回），按 UNKNOWN 沉默处理。
     private const val PROBE_TIMEOUT_MS = 8_000L
+
+    // routeMatch 内部解析最多 8 秒，12 秒兜底（与泄露页同值）。
+    private const val ROUTE_MATCH_TIMEOUT_MS = 12_000L
 
     // 节流：同一连接会话只检一次（Connected 只触发一次）；短时间
     // 反复断开重连/切节点全量重建时，60 秒内只检一轮；异常通知
@@ -108,6 +117,16 @@ object DnsSelfCheck {
             return
         }
         if (!stillCurrent(gen)) return
+        // 191 审计 A⑤：探针域名写死 www.google.com，服务地图/用户规则
+        // 把 Google 判直连是合法配置——直连规则的 DNS 镜像走 dns-direct，
+        // 探针必然拿到真实 IP、必然 FAIL。报警前先核路由出口，判直连
+        // 就沉默，不拿合法配置吓用户。核不出来（超时/核心未跑）按原
+        // 行为报警，不因核查失败吞掉真异常。
+        if (probeHostRoutedDirect()) {
+            Logs.i("DnsSelfCheck: probe host routed direct by rule, stay silent")
+            return
+        }
+        if (!stillCurrent(gen)) return
 
         val alertNow = SystemClock.elapsedRealtime()
         if (lastAlertAt != 0L && alertNow - lastAlertAt < ALERT_THROTTLE_MS) {
@@ -141,6 +160,26 @@ object DnsSelfCheck {
                 "fakeDnsOn=${outcome.fakeDnsOn}"
         )
         return status
+    }
+
+    /**
+     * routeMatch 离线复算探针域名实际走哪个出口（与泄露页 fetchStunOutbound
+     * 同一条路；这里在 :bg 进程，box 传 null 由 Go 侧取 mainInstance，
+     * launch 时 setAsMain 已登记）。出口是 direct/bypass 才算判直连；
+     * 超时/异常/解析不出 tag 一律 false，报警路径照旧。
+     */
+    private suspend fun probeHostRoutedDirect(): Boolean {
+        val jsonStr = withTimeoutOrNull(ROUTE_MATCH_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    Libcore.routeMatch(null, LeakChecks.DNS_HOST, 443)
+                }.getOrNull()
+            }
+        } ?: return false
+        val tag = runCatching {
+            JSONObject(jsonStr).optString("outbound")
+        }.getOrNull()
+        return tag == TAG_DIRECT || tag == TAG_BYPASS
     }
 
     // 静默通知（不响铃，照 RuleAutoUpdater 的做法）：异常可能发生

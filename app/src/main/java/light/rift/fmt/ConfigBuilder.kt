@@ -596,7 +596,13 @@ fun buildConfig(
             // 上面这条仍成立）；1=全局：跳过全部用户规则，final=主代理；
             // 2=直连：跳过全部用户规则，final=直连。全局/直连下规则不
             // 生成，DNS 规则也随之为空，FakeDNS 兜底。
-            when (DataStore.routeMode) {
+            // 191 审计 C⑫：测速实例（forTest）final 恒主代理——此前
+            // routeMode=2 时 final=direct，节点测速存的是直连延迟。
+            // forTest 本就不带用户规则（extraRules 为空），恒 proxy 与
+            // 规则/全局模式下测速语义一致，不破坏其它 forTest 语义。
+            if (forTest) {
+                final_ = TAG_PROXY
+            } else when (DataStore.routeMode) {
                 1 -> final_ = TAG_PROXY
                 2 -> final_ = TAG_DIRECT
             }

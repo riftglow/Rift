@@ -99,6 +99,14 @@ object PerAppPreset {
  * 标记托管中，跳过/放弃/手动接管清 managed。补全时五个开关若
  * 已存则保留现值（用户 pending 期间手动关掉的不拨回），缺键才
  * 补 true（186 旧 pending 升级时 LAN 两键与 managed 由此补齐）。
+ *
+ * 189 名单托管静默重算：预设仍托管中（managed=true 且已盖章、
+ * 非 pending）时，每次冷启动按当前已装应用静默重算直连名单，
+ * 新装的国内应用自动进直连、卸载的自动移出，不弹窗、不打扰。
+ * 用户一旦手动接管（改名单/模式/相关开关，清 managed），永不
+ * 再重算；应用表不完整时保留旧名单快照、绝不写空/残名单；
+ * 连接中跳过、下次冷启动再试；重算只写 individual 一个键，
+ * 不动 proxyApps/bypassMode/blockStun/LAN 两键及任何标记。
  */
 object FirstLaunchPreset {
 
@@ -120,6 +128,14 @@ object FirstLaunchPreset {
     // 应用表完整性下限：正常手机可联网应用远多于此；未授应用列表
     // 权限时 HyperOS 返回空表或仅少量系统包，低于下限按不完整处理。
     private const val MIN_INSTALLED_FOR_COMPLETE = 20
+
+    /**
+     * 应用表完整性判定（186 起，189 托管重算复用同一标准，避免
+     * 两处漂移）：含 android 系统包且可联网应用数达下限才算完整；
+     * [installed] 应已剔除 Rift 自身包名。
+     */
+    private fun isInstalledComplete(installed: Map<String, PackageInfo>): Boolean =
+        "android" in installed && installed.size >= MIN_INSTALLED_FOR_COMPLETE
 
     fun shouldShow(): Boolean {
         if (DataStore.firstLaunchPresetHandled) return false
@@ -235,6 +251,95 @@ object FirstLaunchPreset {
         }
     }
 
+    /**
+     * 189 名单托管静默重算：冷启动时（MainActivity else 分支异步
+     * 触发）按当前已装应用重算托管中的直连名单，新装国内应用
+     * 自动进直连、卸载的自动移出。语义红线：
+     * - 只在托管中（managed=true、handled=true、非 pending）跑；
+     *   手动接管清 managed 后永不重算，pending 走补全流程不走这里。
+     * - 连接中（serviceState.canStop）跳过，下次冷启动再试，绝不
+     *   在运行中改名单。
+     * - 应用表不完整（未授应用列表权限等）保留旧名单快照，不弹窗、
+     *   不写残名单；重算结果为空绝不写入。
+     * - 只写 individual 一个键，不动 proxyApps/bypassMode/
+     *   blockStun/LAN 两键及任何标记；失败保留旧名单。
+     * - 写入与手动接管同锁串行，锁内复查（同 completePending 的
+     *   快照模式）：重算期间用户接管/改名单/连上，接管胜出放弃。
+     */
+    fun refreshManagedList() {
+        try {
+            if (!DataStore.firstLaunchPresetManaged ||
+                !DataStore.firstLaunchPresetHandled ||
+                DataStore.firstLaunchPresetPending
+            ) return
+            if (DataStore.serviceState.canStop) {
+                Logs.i("FirstLaunchPreset: managed refresh skipped while connected")
+                return
+            }
+            val individualSnapshot = DataStore.individual
+            // 与 applyInternal 一致：重查应用表，不读授权前灌的旧缓存。
+            PackageCache.reload()
+            val presets = PerAppPreset.load()
+            if (presets.master.isEmpty()) {
+                Logs.e("FirstLaunchPreset: managed refresh preset master empty, old list kept")
+                return
+            }
+            val installed = PackageCache.installedPackages.toMutableMap().apply {
+                remove(BuildConfig.APPLICATION_ID)
+            }
+            if (!isInstalledComplete(installed)) {
+                Logs.w(
+                    "FirstLaunchPreset: managed refresh app list incomplete " +
+                        "(installed=${installed.size}), old list kept"
+                )
+                return
+            }
+            val direct = PerAppPreset.bypassDirectPackages(installed, presets.master)
+            if (direct.isEmpty()) {
+                Logs.w("FirstLaunchPreset: managed refresh direct list empty, old list kept")
+                return
+            }
+            // 与 applyInternal 一致：按应用名排序后 joinToString("\n")。
+            val individual = direct
+                .sortedWith(compareBy({ PackageCache.loadLabel(it) }, { it }))
+                .joinToString("\n")
+            val oldPackages = individualSnapshot.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (individual == individualSnapshot) {
+                Logs.i(
+                    "FirstLaunchPreset: managed refresh unchanged " +
+                        "(direct=${direct.size})"
+                )
+                return
+            }
+            synchronized(takeoverLock) {
+                if (!DataStore.firstLaunchPresetManaged ||
+                    DataStore.firstLaunchPresetPending ||
+                    DataStore.individual != individualSnapshot ||
+                    DataStore.serviceState.canStop
+                ) {
+                    Logs.i(
+                        "FirstLaunchPreset: managed refresh superseded " +
+                            "by manual takeover or connection, skipped"
+                    )
+                    return
+                }
+                // 只写 individual 一个键，其余预设键与标记一概不动。
+                DataStore.individual = individual
+            }
+            Logs.i(
+                "FirstLaunchPreset: managed refresh applied " +
+                    "(old=${oldPackages.size}, new=${direct.size}, " +
+                    "added=${(direct - oldPackages).size}, " +
+                    "removed=${(oldPackages - direct).size})"
+            )
+        } catch (e: Exception) {
+            Logs.e("FirstLaunchPreset managed refresh failed, old list kept", e)
+        }
+    }
+
     private fun applyInternal(
         completing: Boolean,
         individualSnapshot: String? = null,
@@ -250,8 +355,7 @@ object FirstLaunchPreset {
         val installed = PackageCache.installedPackages.toMutableMap().apply {
             remove(BuildConfig.APPLICATION_ID)
         }
-        val complete = "android" in installed &&
-            installed.size >= MIN_INSTALLED_FOR_COMPLETE
+        val complete = isInstalledComplete(installed)
         if (completing && !complete) {
             Logs.w(
                 "FirstLaunchPreset: app list still incomplete " +

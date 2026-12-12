@@ -37,7 +37,7 @@
             android:summary="@string/tun_implementation_sing_tun"
             android:title="@string/tun_implementation" />
         <light.rift.core.ui.MTUPreference
-            app:defaultValue="9000"
+            app:defaultValue="1400"
             app:entries="@array/mtu_select"
             app:entryValues="@array/mtu_select"
             app:icon="@drawable/baseline_public_24"

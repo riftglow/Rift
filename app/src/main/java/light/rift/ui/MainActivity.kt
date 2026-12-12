@@ -95,6 +95,12 @@ class MainActivity : ThemedActivity(),
 
         @Volatile
         private var firstLaunchPresetLastSilentAttemptMs = 0L
+
+        // 189 名单托管静默重算本进程已触发过：Activity 重建（转屏/
+        // 夜间切换）不重复跑；进程冷启动标记自然重置，下次冷启动
+        // 再重算（连接中跳过的也靠下次冷启动重试）。
+        @Volatile
+        private var managedListRefreshTriggered = false
     }
 
     private var startupPromptsDone = false
@@ -262,8 +268,27 @@ class MainActivity : ThemedActivity(),
                 showFirstLaunchPresetDialog { runStartupPromptsOnce() }
             pendingFirstLaunchPreset ->
                 runFirstLaunchPresetApply(completing = true) { runStartupPromptsOnce() }
-            else -> runStartupPromptsOnce()
+            else -> {
+                runStartupPromptsOnce()
+                // 189：非首启弹窗、非 pending 的冷启动，异步静默
+                // 重算托管名单（新装国内应用自动进直连）；不挡首帧，
+                // 不影响上面的启动提示。托管/完整性/连接判定都在
+                // refreshManagedList 内，非托管直接返回。
+                runManagedListRefreshOnce()
+            }
         }
+    }
+
+    /**
+     * 189 名单托管静默重算触发：本进程只跑一次（防转屏/夜间切换
+     * 重建重复跑），后台线程执行不挡首帧；首启预设应用中不触发
+     * （名单正由应用/补全流程写，重算只会竞态）。连接中、表不
+     * 完整、非托管等跳过判定在 refreshManagedList 内。
+     */
+    private fun runManagedListRefreshOnce() {
+        if (firstLaunchPresetApplying || managedListRefreshTriggered) return
+        managedListRefreshTriggered = true
+        runOnDefaultDispatcher { FirstLaunchPreset.refreshManagedList() }
     }
 
     /**

@@ -277,6 +277,9 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         findPreference<SwitchPreference>(Key.PROXY_APPS)?.let {
             isProxyApps = it
             it.setOnPreferenceChangeListener { _, newValue ->
+                // 189：手动拨分应用开关即接管预设，清 managed，
+                // 之后托管名单永不静默重算（补齐此前缺的这一处）。
+                FirstLaunchPreset.onManualTakeover()
                 startActivity(Intent(activity, AppManagerActivity::class.java))
                 if (newValue as Boolean) DataStore.dirty = true
                 newValue

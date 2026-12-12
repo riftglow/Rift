@@ -2709,8 +2709,12 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             override suspend fun onRemoved(groupId: Long, profileId: Long) {
                 if (groupId != proxyGroup.id) return
-                val index = configurationIdList.indexOf(profileId)
                 configurationListView.post {
+                    // Index must be resolved here, not before post: deleting
+                    // several profiles queues several posts, and each removal
+                    // shifts the indices the later ones captured (crash
+                    // 2026-12-13: index 78 == length 78).
+                    val index = configurationIdList.indexOf(profileId)
                     configurationList.remove(profileId)
                     if (index >= 0) {
                         configurationIdList.removeAt(index)

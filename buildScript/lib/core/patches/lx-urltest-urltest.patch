@@ -105,7 +105,7 @@
  	default:
  		return nil, E.Extend(N.ErrUnknownNetwork, network)
  	}
-@@ -189,35 +204,81 @@
+@@ -189,35 +204,67 @@
  	if outbound == nil {
  		return nil, E.New("missing supported outbound")
  	}
@@ -114,25 +114,18 @@
 +	if err != nil {
 +		return nil, err
 +	}
-+	var dialCancel context.CancelFunc // 188: cap 5s->15s, timer stopped after dial, cancel bound to conn Close
-+	var capTimer *time.Timer
++	var finishDial func(bool) // 188: cap 5s->10s stop-on-success; XHTTP binds dial ctx into its stream
 +	if s.ordered { // lx: SPEC 168 — failover: a dial that hangs never reaches the retry; cap each candidate dial
-+		dialCtx, dialCancel, capTimer = orderedDialContext(dialCtx)
++		dialCtx, finishDial = orderedDialContext(dialCtx)
 +	}
 +	conn, err := outbound.DialContext(dialCtx, network, destination) // lx: SPEC 138 — dialCtx
-+	if capTimer != nil {
-+		capTimer.Stop()
++	if finishDial != nil {
++		finishDial(err == nil)
 +	}
  	if err == nil {
-+		if dialCancel != nil {
-+			conn = &cancelConn{Conn: conn, cancel: dialCancel}
-+		}
 +		conn = s.dialedLx(ctx, network, outbound, conn, picked) // lx: SPEC 054 — proof of life; SPEC 138 — round_robin watches for the first byte
  		return s.group.interruptGroup.NewConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
  	}
-+	if dialCancel != nil {
-+		dialCancel()
-+	}
  	s.logger.ErrorContext(ctx, err)
  	if !E.IsClosedOrCanceled(err) {
 -		s.group.history.DeleteURLTestHistory(RealTag(outbound, N.NetworkName(network)))
@@ -162,25 +155,18 @@
 +	if err != nil {
 +		return nil, err
 +	}
-+	var dialCancel context.CancelFunc // 188: cap 5s->15s, timer stopped after open, cancel bound to conn Close
-+	var capTimer *time.Timer
++	var finishDial func(bool) // 188: cap 5s->10s stop-on-success, same as DialContext
 +	if s.ordered { // lx: SPEC 168 — failover: a dial that hangs never reaches the retry; cap each candidate dial
-+		dialCtx, dialCancel, capTimer = orderedDialContext(dialCtx)
++		dialCtx, finishDial = orderedDialContext(dialCtx)
 +	}
 +	conn, err := outbound.ListenPacket(dialCtx, destination) // lx: SPEC 138 — dialCtx
-+	if capTimer != nil {
-+		capTimer.Stop()
++	if finishDial != nil {
++		finishDial(err == nil)
 +	}
  	if err == nil {
-+		if dialCancel != nil {
-+			conn = &cancelPacketConn{PacketConn: conn, cancel: dialCancel}
-+		}
 +		conn = s.rrWatchPacket(ctx, outbound, conn, picked) // lx: SPEC 138 — round_robin watches for the first packet
  		return s.group.interruptGroup.NewPacketConn(conn, interrupt.IsExternalConnectionFromContext(ctx)), nil
  	}
-+	if dialCancel != nil {
-+		dialCancel()
-+	}
  	s.logger.ErrorContext(ctx, err)
  	if !E.IsClosedOrCanceled(err) {
 -		s.group.history.DeleteURLTestHistory(RealTag(outbound, N.NetworkUDP))

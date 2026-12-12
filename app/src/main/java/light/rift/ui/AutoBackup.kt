@@ -44,8 +44,10 @@ object AutoBackup {
     const val WORK_NAME = "rift_auto_backup"
     const val HISTORY_KEEP = 5
 
-    fun schedule() {
-        if (!DataStore.autoBackupEnabled) return
+    fun schedule(force: Boolean = false) {
+        // force: passphrase set/cleared must refresh the cloud main file
+        // even for manual-backup users (188), else old plaintext stays.
+        if (!force && !DataStore.autoBackupEnabled) return
         val request = OneTimeWorkRequestBuilder<AutoBackupWorker>()
             .setInitialDelay(5, TimeUnit.MINUTES)
             .setConstraints(

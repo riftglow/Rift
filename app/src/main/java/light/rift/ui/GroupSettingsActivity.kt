@@ -207,7 +207,8 @@ class GroupSettingsActivity(
             ?.setOnPreferenceChangeListener { _, newValue ->
                 val pattern = (newValue as String).trim()
                 val valid = pattern.isEmpty() ||
-                    runCatching { Regex(pattern) }.isSuccess
+                    (pattern.length <= 512 &&
+                        runCatching { Regex(pattern) }.isSuccess)
                 if (!valid) {
                     Toast.makeText(
                         this@GroupSettingsActivity,

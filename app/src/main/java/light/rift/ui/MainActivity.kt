@@ -57,6 +57,7 @@ import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.group.GroupInterfaceAdapter
 import light.rift.group.GroupUpdater
+import light.rift.ktx.Logs
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.alert
 import light.rift.ktx.getColorAttr
@@ -296,12 +297,18 @@ class MainActivity : ThemedActivity(),
             .create()
         progress.show()
         runOnDefaultDispatcher {
-            val result = if (completing) {
-                FirstLaunchPreset.completePending()
-            } else {
-                FirstLaunchPreset.applyRecommended()
+            val result = try {
+                if (completing) {
+                    FirstLaunchPreset.completePending()
+                } else {
+                    FirstLaunchPreset.applyRecommended()
+                }
+            } catch (e: Throwable) {
+                Logs.w(e)
+                FirstLaunchPreset.ApplyResult.FAILED
+            } finally {
+                firstLaunchPresetApplying = false
             }
-            firstLaunchPresetApplying = false
             runOnMainDispatcher {
                 runCatching { progress.dismiss() }
                 if (isFinishing || isDestroyed) return@runOnMainDispatcher

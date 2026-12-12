@@ -629,7 +629,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         BackupCrypto.clearPassphrase()
                         // 188：清/换密码后调度自动备份，让云端主文件尽快
                         // 跟上新状态（历史副本仍是旧状态，随轮转挤掉）。
-                        AutoBackup.schedule()
+                        AutoBackup.schedule(force = true)
                         onChanged()
                         snackbar(getString(R.string.backup_passphrase_cleared)).show()
                     }
@@ -645,6 +645,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             when {
                 passphrase.isEmpty() ->
                     snackbar(getString(R.string.backup_passphrase_empty)).show()
+                passphrase.length < 8 || passphrase.isBlank() ->
+                    snackbar(getString(R.string.backup_passphrase_too_short)).show()
                 passphrase != confirmInput.text.toString() ->
                     snackbar(getString(R.string.backup_passphrase_mismatch)).show()
                 else -> {
@@ -652,7 +654,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         BackupCrypto.setPassphrase(passphrase)
                         // 188：设/换密码后调度自动备份，云端明文/旧密码
                         // 主文件尽快换成新密码加密（历史副本随轮转挤掉）。
-                        AutoBackup.schedule()
+                        AutoBackup.schedule(force = true)
                         dialog.dismiss()
                         onChanged()
                         snackbar(getString(R.string.backup_passphrase_saved)).show()
@@ -786,6 +788,12 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
      * Runs on the lifecycle Default dispatcher; dialogs hop to main.
      */
     private suspend fun importFromText(text: String) {
+        if (text.length > 64 * 1024 * 1024) {
+            onMainDispatcher {
+                if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
+            }
+            return
+        }
         if (!BackupCrypto.isEncrypted(text)) {
             parseAndShowImport(text)
             return
@@ -884,6 +892,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         }
                     }
                 } else {
+                    if (cancelled) return@runOnLifecycleDispatcher
                     onMainDispatcher { dialog.dismiss() }
                     parseAndShowImport(plain)
                 }

@@ -102,6 +102,10 @@ object PerAppPreset {
  */
 object FirstLaunchPreset {
 
+    // 188: serializes pending completion against manual takeover so a
+    // silent completion cannot overwrite a list the user just edited.
+    private val takeoverLock = Any()
+
     enum class ApplyResult {
         /** 六键（五开关+全名单）已落盘，handled 已盖章。 */
         APPLIED,
@@ -174,6 +178,10 @@ object FirstLaunchPreset {
      * 已跳过等）直接 no-op，绝不误改其状态。
      */
     fun onManualTakeover() {
+        synchronized(takeoverLock) { onManualTakeoverLocked() }
+    }
+
+    private fun onManualTakeoverLocked() {
         if (isPending()) {
             Logs.i("FirstLaunchPreset: manual takeover, pending preset cancelled")
             skip()
@@ -262,13 +270,27 @@ object FirstLaunchPreset {
         // 时 LAN 两键与 managed 尚未落盘，由此补齐）。初始应用
         // （completing=false）六键全写 true。individual 始终写本次
         // 补算名单，pending/handled 按应用表完整性落盘。
-        // 188：补全写入前最后一刻复查接管竞态（见 completePending）。
-        if (completing &&
-            (!isPending() || DataStore.individual != individualSnapshot)
-        ) {
-            Logs.i("FirstLaunchPreset: completion superseded by manual takeover, skipped")
-            return ApplyResult.APPLIED
+        // 188：补全写入与手动接管同锁串行，锁内复查（见 completePending）。
+        if (completing) {
+            synchronized(takeoverLock) {
+                if (!isPending() || DataStore.individual != individualSnapshot) {
+                    Logs.i("FirstLaunchPreset: completion superseded by manual takeover, skipped")
+                    return ApplyResult.APPLIED
+                }
+                writePresetKeys(completing, individual, complete)
+            }
+        } else {
+            writePresetKeys(completing, individual, complete)
         }
+        Logs.i(
+            "FirstLaunchPreset: applied (installed=${installed.size}, " +
+                "direct=${direct.size}, complete=$complete)"
+        )
+        return if (complete) ApplyResult.APPLIED
+        else ApplyResult.NEEDS_APP_LIST_PERMISSION
+    }
+
+    private fun writePresetKeys(completing: Boolean, individual: String, complete: Boolean) {
         val store = DataStore.configurationStore
         fun presetSwitch(key: String): KeyValuePair = KeyValuePair(key).put(
             if (completing) store.getBoolean(key) ?: true else true
@@ -286,14 +308,5 @@ object FirstLaunchPreset {
                 presetSwitch(Key.FIRST_LAUNCH_PRESET_MANAGED),
             )
         )
-        Logs.i(
-            "FirstLaunchPreset: applied (installed=${installed.size}, " +
-                "direct=${direct.size}, complete=$complete)"
-        )
-        return if (complete) {
-            ApplyResult.APPLIED
-        } else {
-            ApplyResult.NEEDS_APP_LIST_PERMISSION
-        }
     }
 }

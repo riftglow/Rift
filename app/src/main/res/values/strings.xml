@@ -122,13 +122,13 @@
     <string name="system_traffic_protection">System traffic protection</string>
     <string name="block_stun">Block WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">Only works in VPN mode. In proxy-only mode apps bypass the core, so STUN cannot be intercepted.</string>
-    <string name="force_dot_proxy">Force DoT through proxy</string>
+    <string name="force_dot_proxy">Force DoT/DoQ (853) through proxy</string>
     <string name="force_dot_proxy_summary_blocked">Block DoT is on</string>
-    <string name="block_dot">Block DoT</string>
+    <string name="block_dot">Block DoT/DoQ (853)</string>
     <string name="block_dot_summary">Strict Private DNS may lose connectivity</string>
     <string name="danger_system_traffic_protection_off">With protection off, the android system package can be put on the bypass list and its traffic will skip the tunnel, exposing your real IP. Turn it off anyway?</string>
-    <string name="danger_block_dot_on">All DoT (port 853) will be rejected. Strict Private DNS may lose connectivity entirely. Turn it on anyway?</string>
-    <string name="danger_force_dot_proxy_off">DoT (port 853) will follow routing rules again and may go direct, bypassing the DNS policy. Turn it off anyway?</string>
+    <string name="danger_block_dot_on">All DoT/DoQ (port 853) will be rejected. Strict Private DNS may lose connectivity entirely. Turn it on anyway?</string>
+    <string name="danger_force_dot_proxy_off">DoT/DoQ (port 853) will follow routing rules again and may go direct, bypassing the DNS policy. Turn it off anyway?</string>
     <string name="danger_block_stun_off">WebRTC STUN will no longer be blocked and may reveal your real IP. Turn it off anyway?</string>
     <string name="dns_self_check">DNS check after connecting</string>
     <string name="dns_self_check_summary_proxy_only">Only works in VPN mode</string>
@@ -658,6 +658,7 @@
     <string name="backup_passphrase_confirm">Confirm passphrase</string>
     <string name="backup_passphrase_warning">Backups will be encrypted with this passphrase. If you forget it, encrypted backups cannot be restored.</string>
     <string name="backup_passphrase_empty">Passphrase cannot be empty</string>
+    <string name="backup_passphrase_too_short">Passphrase must be at least 8 characters</string>
     <string name="backup_passphrase_mismatch">Passphrases do not match</string>
     <string name="backup_passphrase_clear">Clear passphrase</string>
     <string name="backup_passphrase_clear_message">New backups will no longer be encrypted. Existing encrypted backups still need the original passphrase to restore.</string>

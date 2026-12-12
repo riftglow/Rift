@@ -75,9 +75,9 @@
     <string name="system_traffic_protection">系统流量保护</string>
     <string name="block_stun">拦截 WebRTC STUN</string>
     <string name="block_stun_summary_proxy_only">仅 VPN 模式生效：仅代理模式下应用流量不经过核心，拦不住 STUN。</string>
-    <string name="force_dot_proxy">DoT 强制代理</string>
+    <string name="force_dot_proxy">DoT/DoQ 强制代理（853）</string>
     <string name="force_dot_proxy_summary_blocked">拦截 DoT 已开启</string>
-    <string name="block_dot">拦截 DoT</string>
+    <string name="block_dot">拦截 DoT/DoQ（853）</string>
     <string name="block_dot_summary">严格私有 DNS 可能断网</string>
     <string name="danger_system_traffic_protection_off">关闭后，android 系统包可被勾进绕过直连名单，其流量不进隧道、会露真实 IP。仍要关闭吗？</string>
     <string name="danger_block_dot_on">所有 DoT（853 端口）将被拒绝，严格私有 DNS 可能直接断网。仍要开启吗？</string>
@@ -607,6 +607,7 @@
     <string name="backup_passphrase_confirm">确认密码</string>
     <string name="backup_passphrase_warning">备份将用此密码加密。忘记密码将无法恢复加密备份，请妥善保管。</string>
     <string name="backup_passphrase_empty">密码不能为空</string>
+    <string name="backup_passphrase_too_short">密码至少 8 位</string>
     <string name="backup_passphrase_mismatch">两次输入的密码不一致</string>
     <string name="backup_passphrase_clear">清除密码</string>
     <string name="backup_passphrase_clear_message">清除后新备份将不再加密，已加密的旧备份仍需原密码恢复。</string>

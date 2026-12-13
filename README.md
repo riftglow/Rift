@@ -30,9 +30,9 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 | --- | --- |
 | ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务地图](docs/screenshots/service-map.png?v=2) |
 
-| 实时连接 | 泄露检测 |
+| 抽屉菜单 | 泄露检测 |
 | --- | --- |
-| ![Rift 实时连接](docs/screenshots/live-connections.png?v=2) | ![Rift 泄露检测](docs/screenshots/leak-check.png?v=2) |
+| ![Rift 抽屉菜单](docs/screenshots/drawer.png?v=2) | ![Rift 泄露检测](docs/screenshots/leak-check.png?v=2) |
 
 ---
 

@@ -137,6 +137,49 @@ mkdir -p common/lxtrace
 cp "$LX_DIR"/common/lxtrace/doc.go "$LX_DIR"/common/lxtrace/trace_stub.go \
   "$LX_DIR"/common/lxtrace/findings_stub.go "$LX_DIR"/common/lxtrace/endat_stub.go common/lxtrace/
 echo ">> lx urltest graft files copied"
+
+# 审核 #26 打后断言：补丁打上（git apply 成功）≠语义对——上游
+# 重构后补丁可能打在失效位置、或 hook 点被上游改名后补丁仍
+# 能打但不再被调用。逐项 grep 关键符号，缺一即构建失败，
+# 不许静默编出半失效核心。升核心时断言红了先查语义、再改断言。
+assert_grep() {
+  if ! grep -qF "$1" "$2"; then
+    echo "!! Patch assertion failed: '$1' not found in $2" >&2
+    exit 1
+  fi
+}
+assert_grep 'hello.SessionId[2] = 3' common/tls/reality_client.go
+assert_grep 'logFactory.SetLevel(level)' experimental/clashapi/configs.go
+assert_grep 'logLevelStr = "warning"' experimental/clashapi/configs.go
+assert_grep 'initLx' protocol/group/urltest.go
+assert_grep 'pickLx' protocol/group/urltest.go
+assert_grep 'json:"balancer,omitempty"' option/group.go
+assert_grep 'URLTestModeBalancer' constant/proxy.go
+assert_grep 'ActualOutboundLx' adapter/inbound.go
+# #7 四条缝生产方：
+assert_grep 'ctx = WithMeasureLx(ctx)' common/urltest/urltest.go
+assert_grep 'h.lxDestinationRefused(' protocol/socks/outbound.go
+assert_grep 'lxDestinationRefused(h.Tag(), err)' protocol/http/outbound.go
+assert_grep 'd.recordCarrierLx(ctx, dialer)' common/dialer/detour.go
+assert_grep 'MustRegister[adapter.ReachabilityReporter]' box.go
+assert_grep 'MustRegister[adapter.ReachabilityInvalidator]' box.go
+# 审核 #27 build tags：libcore/build.sh 的四个上游 tag 若被
+# 上游改名，相关功能会静默变 stub。断言 tag 仍出现在上游
+# go:build 行里（with_gvisor/with_conntrack 是 sing-tun 依赖
+# 的 tag，不在 sing-box 树内，不在此查）。
+for tag in with_quic with_wireguard with_utls with_clash_api; do
+  if ! grep -rq "go:build.*$tag" --include='*.go' include transport common; then
+    echo "!! Patch assertion failed: build tag $tag not found upstream" >&2
+    exit 1
+  fi
+done
+# graft 文件数：group 的 *_lx.go 少于 25 个说明拷贝不全。
+LX_GROUP_FILES=$(ls protocol/group/*_lx.go | wc -l)
+if [ "$LX_GROUP_FILES" -lt 25 ]; then
+  echo "!! Patch assertion failed: only $LX_GROUP_FILES protocol/group/*_lx.go files" >&2
+  exit 1
+fi
+echo ">> Patch assertions passed"
 popd
 
 popd

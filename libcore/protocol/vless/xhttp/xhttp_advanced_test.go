@@ -379,10 +379,11 @@ func TestXmuxManagerCleanup(t *testing.T) {
 		t.Fatalf("expected valid client2")
 	}
 
-	// Close the manager
-	if err := mgr.Close(); err != nil {
-		t.Fatalf("manager close failed: %v", err)
-	}
+	// 审核 #26：XmuxManager 早已没有 Close（现 API 是 Reset，
+	// 只关空闲连接），测试一直编不过、从未被 CI 跑过。释放
+	// client2 的占用后 Reset 应关掉池里全部连接。
+	client2.OpenUsage.Add(-1)
+	mgr.Reset()
 
 	// All created connections should be closed
 	for _, c := range createdConns {

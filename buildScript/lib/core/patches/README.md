@@ -76,11 +76,62 @@ lx urltest 嫁接的消费方在 graft 文件里，生产方原在 lx 的上游
   只做一次 `BuildHandshakeState()`，没有任何对 group/share 做
   `common.Filter` 的代码，旧补丁在 alpha.15 上也已打不上。
 
+## 升核心复核清单（alpha.18+，审核 #8/#26/#27/#28）
+
+嫁接风险全在「编得过、悄悄失效」。每次升 SINGBOX_VERSION
+逐项过，CI 的 gotest 作业（get_source 打后断言 + go.mod
+对齐 + go test）是第一道，清单是它查不到的部分：
+
+1. **十个补丁**：能打上（get_source 失败即停）+ 打后 grep
+   断言全过（`get_source.sh` 尾部）。断言红先查语义再改断言。
+   REALITY 版本号查上游是否已 ≥1.8.3（是则删补丁）；
+   clashapi 查上游是否已实现 LogLevel（是则删补丁）。
+2. **lx 四补丁 + 四 seam 补丁**：hook 点与新版
+   `protocol/group/urltest.go` 对得上；`mode`/`balancer`/
+   `tolerance: false` 三键当回归项真机验。seam 生产方四处
+   （urltest 测量标记、socks/http 目的地拒绝、detour 载体、
+   box 探针门控注册）断言已覆盖，语义靠真机：balancer 组
+   站点拒绝不误杀、测速不触发自愈。
+3. **XHTTP 复制 outbound**（`libcore/protocol/vless/`）：
+   与上游 `protocol/vless/outbound.go` 逐段 diff——options
+   字段集有断言（`TestVLESSOptionsFieldParity`），但拨号/
+   多路复用/TLS 逻辑漂移只有 diff 看得出，上游新 option
+   的**行为**（不只是字段）要同步。`isRealityConfig` 已改
+   类型断言，上游改名编译期断；若上游给 REALITY 加包装层，
+   断言会静默判 false，diff 时留意 `common/tls/client.go`
+   的返回形态。
+4. **registry 手工枚举**（`libcore/box_include.go`）：与
+   上游 `include/registry.go` 及 `include/*_stub.go` 对照——
+   上游新协议/新 endpoint 不会自动进 Rift（188 漏 MASQUE
+   先例），要么注册、要么明确不做。注册集合有精确断言
+   （`TestRegistryTypeSets`），VLESS 覆盖有断言
+   （`TestVLESSRegisteredByGraft`）。
+5. **build tags**（`libcore/build.sh`）：与上游
+   `release/DEFAULT_BUILD_TAGS` 对照；四个上游 tag
+   （quic/wireguard/utls/clash_api）存在性有 get_source
+   断言。`with_gvisor`/`with_conntrack` 是 sing-tun 依赖的
+   tag，升 sing-tun 时查。仪表板靠 libcore 空导入
+   `experimental/clashapi` 注册构造器，不靠 tag，不会因
+   tag 改名消失（alpha.17 实查）。
+6. **go.mod 对齐**：`check_go_mod_alignment.py` 查共同依赖
+   版本一致（CI 已跑）。libcore 独有 pin（x/mobile、
+   ulikunitz/xz）与 Go 版本号（go.mod + preview.yml +
+   release.yml 三处）手动对。
+7. **vendored Xray**（`libcore/protocol/vless/internal/xray/`）：
+   来源版本**未知**——2026-11-16 初始公开提交即带入，仓内
+   无版本记录、文件无版本头（2026-12-13 实查）。只作 XHTTP
+   的 buf/pipe/uuid 等基础设施，不跟上游同步；改它前先想清
+   无溯源风险。XHTTP 本体嫁接自 starifly 的分叉（见记忆），
+   同样无钉版记录，靠真机回归。
+8. **真机回归**：REALITY 节点、XHTTP（链式）、failover/
+   balancer 组、MASQUE、仪表板改日志级别、测速——升核心
+   后逐个点一次，沉默不算验过。
+
 ## 维护规则
 
 - 每次升 SINGBOX_VERSION 都要确认补丁能打上、且上游是否已把版本号
-  跟进到 ≥1.8.3（version-183）。
+  跟进到 ≥1.8.3（version-183）；并过上面复核清单。
 - 上游修了（补丁打不上或已无必要）就删 `.patch` 文件与
   `get_source.sh` 里的打补丁段，不要留死代码。
 - 补丁打不上时构建会直接失败（`set -e` + `git apply`），不会静默
-  编出未打补丁的包。
+  编出未打补丁的包；打上但语义漂移由打后断言与 go test 拦。

@@ -44,15 +44,27 @@
   tag the whole package is a no-op stub, so the insertions compile in
   any build.”）
 
-## 上游漂移适配（唯一一处改 lx 文件）
+## 上游漂移适配（改过 lx 文件的清单）
 
-`urltest_balance_lx.go` 的 sticky-hash `process` 分量：lx（基线
-1.14.6）用 `ConnectionOwner.AndroidPackageNames` /
-`ProcessPath`，上游 alpha.15 已改名 `PackageNames` /
-`ProcessPaths`（[]string）。已按 alpha.15 字段名改写（`PackageNames[0]`
-优先，`ProcessPaths[0]` 其次），语义不变。只影响 D1 balancer 的
-sticky-hash，D2 failover 不走这条路。alpha.17 仍是这两个字段名，
-无需再改。
+原「唯一一处」已过期（审核 #28，2026-12-13 更正）。现共四处：
+
+1. `urltest_balance_lx.go` 的 sticky-hash `process` 分量：lx
+   （基线 1.14.6）用 `ConnectionOwner.AndroidPackageNames` /
+   `ProcessPath`，上游 alpha.15 已改名 `PackageNames` /
+   `ProcessPaths`（[]string）。已按 alpha.15 字段名改写
+   （`PackageNames[0]` 优先，`ProcessPaths[0]` 其次），语义
+   不变。只影响 D1 balancer 的 sticky-hash，D2 failover 不走
+   这条路。alpha.17 仍是这两个字段名，无需再改。
+2. `protocol/masque/dials_destination_lx.go`：lx 挂在
+   Outbound 上，上游 MASQUE 已拆 endpoint，改挂
+   `ClientEndpoint`（审核 #7）。
+3. `common/dialer/carrier_lx.go`：省掉 lx 原版剥 sniff-guard
+   attempt 的一半，Rift 未嫁接 sniff guard（审核 #7）。
+4. `route/reachability_stub_lx.go`：非 lx 文件，Rift 自写
+   stub（恒可达），替代 lx 只在 idle-suspend 构建里有的
+   真实可达性走查（审核 #7）。
+
+其余 graft 文件原样拷自 lx，未改一行。
 
 ## alpha.17 重合（2026-12-09）
 

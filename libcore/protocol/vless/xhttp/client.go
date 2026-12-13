@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	gotls "crypto/tls"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -480,10 +479,12 @@ func getBaseRequestURL(options *V2RayXHTTPBaseOptions, dest M.Socksaddr, tlsConf
 }
 
 func isRealityConfig(tlsConfig tls.Config) bool {
-	if tlsConfig == nil {
-		return false
-	}
-	return strings.Contains(fmt.Sprintf("%T", tlsConfig), ".RealityClientConfig")
+	// 审核 #8：类型断言代替字符串判类型——上游改名/换包装时
+	// 编译期就断，不再静默判 false 把 REALITY 降到错误版本。
+	// tls.NewClient 对 reality 直接返回 *RealityClientConfig
+	// （common/tls/client.go），无中间包装。
+	_, isReality := tlsConfig.(*tls.RealityClientConfig)
+	return isReality
 }
 
 func createHTTPClient(dest M.Socksaddr, dialer N.Dialer, options *V2RayXHTTPBaseOptions, tlsConfig tls.Config) DialerClient {

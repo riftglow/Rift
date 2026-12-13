@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,42 @@ import (
 )
 
 var errFailConnectSocks5 = errors.New("fail connect socks5")
+
+// 审核 #11：url.Error 把完整 URL（订阅 token 常在 query/path 里）
+// 带进错误串，失败弹窗截图求助即泄露。错误离开本包前把 URL 剥到
+// scheme://host，路径与 query 一律不留。errors.Is/As 语义靠
+// url.Error 的 Unwrap 保留（errFailConnectSocks5 判断不受影响）。
+func redactURLError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		redacted := *urlErr
+		if u, parseErr := url.Parse(urlErr.URL); parseErr == nil && u.Host != "" {
+			redacted.URL = u.Scheme + "://" + u.Host
+		} else {
+			redacted.URL = "<redacted>"
+		}
+		return &redacted
+	}
+	return err
+}
+
+// SetURL 解析失败时 url.Parse 的错误串同样回显原始链接，整串替换。
+func redactParseError(err error, link string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if link != "" {
+		msg = strings.ReplaceAll(msg, link, "<redacted>")
+		if u, parseErr := url.Parse(link); parseErr == nil && u.RawQuery != "" {
+			msg = strings.ReplaceAll(msg, u.RawQuery, "<redacted>")
+		}
+	}
+	return errors.New(msg)
+}
 
 type HTTPClient interface {
 	RestrictedTLS()
@@ -239,7 +276,7 @@ func (r *httpRequest) AllowInsecure() {
 func (r *httpRequest) SetURL(link string) (err error) {
 	r.request.URL, err = url.Parse(link)
 	if err != nil {
-		return
+		return redactParseError(err, link)
 	}
 	if r.request.URL.User != nil {
 		user := r.request.URL.User.Username()
@@ -280,13 +317,13 @@ func (r *httpRequest) Execute() (resp HTTPResponse, err error) {
 	}
 	response, err := r.h1h2Client.Do(&r.request)
 	if err != nil {
-		log.Println("http execute via socks5 failed:", err)
+		log.Println("http execute via socks5 failed:", redactURLError(err))
 		// trySocks5 && tryH3Direct
 		if r.tryH3Direct && errors.Is(err, errFailConnectSocks5) {
 			log.Println("http execute: socks5 unavailable, falling back to H3 direct")
 			return r.doH3Direct()
 		}
-		return nil, err
+		return nil, redactURLError(err)
 	}
 	httpResp := &httpResponse{Response: response}
 	if response.StatusCode >= 400 {
@@ -423,6 +460,7 @@ func (r *httpRequest) doH3Direct() (HTTPResponse, error) {
 			// 执行HTTP请求
 			rsp, err := f()
 			if rsp == nil || err != nil {
+				err = redactURLError(err)
 				log.Println("h3 direct request", t, "failed:", err)
 				mu.Lock()
 				finalErr = errors.Join(finalErr, fmt.Errorf("%s: %w", t, err))

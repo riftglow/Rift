@@ -5,6 +5,16 @@
     android:orientation="vertical"
     android:padding="16dp">
 
+    <!-- 审核 #12：匿名备份恢复警告，默认藏，导入侧见 anonymous 标记才露。 -->
+    <TextView
+        android:id="@+id/backup_anonymous_warning"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:text="@string/backup_anonymous_warning"
+        android:textColor="@color/material_red_accent_200"
+        android:visibility="gone" />
+
     <!-- 恢复范围（2026-11-10，规划第 2 项）：先二选一，再由勾选微调。
          仅恢复配置 = 节点、分组与规则，不动应用设置；恢复全部数据 = 再加设置。
          没有设置段可排时（备份里无 settings），这组隐藏，勾选框本身就够了。 -->

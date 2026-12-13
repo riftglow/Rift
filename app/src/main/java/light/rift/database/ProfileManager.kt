@@ -341,6 +341,46 @@ object ProfileManager {
         }
     }
 
+    // 审核 #2：删节点后悬空的引用不止前置——链式成员被删会静默缩链、
+    // 分组前后置被删会静默丢链。删前统一计数（被删节点之间互指不算，
+    // 指它的本身也被删了），删后逐类 Toast 明示，不静默。指针本身
+    // 不改，用户手设的配置不动。须在后台线程调用（全表数）。
+    class OrphanedRefs(val fronts: Int, val chains: Int, val groups: Int)
+
+    fun countOrphanedRefs(deletingIds: Set<Long>): OrphanedRefs {
+        if (deletingIds.isEmpty()) return OrphanedRefs(0, 0, 0)
+        val survivors = RiftDatabase.proxyDao.getAll().filter { it.id !in deletingIds }
+        val fronts = survivors.count { it.frontProxyId in deletingIds }
+        val chains = survivors.count { entity ->
+            entity.chainBean?.proxies?.any { it in deletingIds } == true
+        }
+        val groups = RiftDatabase.groupDao.allGroups().count {
+            it.frontProxy in deletingIds || it.landingProxy in deletingIds
+        }
+        return OrphanedRefs(fronts, chains, groups)
+    }
+
+    fun toastOrphanedRefs(refs: OrphanedRefs) {
+        toastOrphanedFronts(refs.fronts)
+        if (refs.chains <= 0 && refs.groups <= 0) return
+        Handler(Looper.getMainLooper()).post {
+            if (refs.chains > 0) {
+                Toast.makeText(
+                    app,
+                    app.getString(R.string.profile_deleted_chain_orphaned, refs.chains),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            if (refs.groups > 0) {
+                Toast.makeText(
+                    app,
+                    app.getString(R.string.profile_deleted_group_orphaned, refs.groups),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     suspend fun deleteProfile(groupId: Long, profileId: Long) {
         // 2026-11-14，0.2.24 -19，L-28：删节点与随后的 count/rearrange
         // 包进同一事务，进程在两步之间被杀不再留下半重排的 userOrder。
@@ -349,12 +389,12 @@ object ProfileManager {
         // 构建期已有跳过 + Toast），只在删完后明示有多少条规则失去了出口。
         var deleted = false
         var orphanedRules = 0
-        var orphanedFronts = 0
+        var orphanedRefs = OrphanedRefs(0, 0, 0)
         RiftDatabase.instance.runInTransaction {
             orphanedRules = RiftDatabase.rulesDao.countByOutbound(profileId)
-            // I6：同事务里数引用该节点作前置的节点——指针本身不改
-            // （用户手设的配置不动），只在删完后明示有多少个节点失去了前置。
-            orphanedFronts = countFrontReferrers(profileId)
+            // I6 + 审核 #2：同事务里数引用该节点的前置/链式/分组前后置
+            // ——指针本身不改（用户手设的配置不动），只在删完后明示。
+            orphanedRefs = countOrphanedRefs(setOf(profileId))
             if (RiftDatabase.proxyDao.deleteById(profileId) != 0) {
                 deleted = true
                 if (RiftDatabase.proxyDao.countByGroup(groupId) > 1) {
@@ -364,7 +404,7 @@ object ProfileManager {
         }
         if (!deleted) return
         toastOrphanedRules(orphanedRules)
-        toastOrphanedFronts(orphanedFronts)
+        toastOrphanedRefs(orphanedRefs)
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
         }

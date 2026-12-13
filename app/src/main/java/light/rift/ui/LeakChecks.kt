@@ -122,6 +122,42 @@ object LeakChecks {
         )
     }
 
+    /**
+     * 统一页 DNS 项（带路由核查）：探针判 FAIL 时先 routeMatch 核
+     * 探针域名出口——服务地图/用户规则把 Google 判直连是合法配置，
+     * 直连规则的 DNS 镜像走 dns-direct，探针拿真实 IP 是预期结果，
+     * 不报 FAIL（与 DnsSelfCheck 报警前核查同一判定，审核 #14）。
+     * 核不出来按原 FAIL 显示，不因核查失败吞掉真异常。
+     */
+    suspend fun dnsItemChecked(activity: MainActivity): Item {
+        val outcome = withContext(Dispatchers.IO) { checkDns() }
+        val item = dnsItem(outcome)
+        if (item.status != Status.FAIL) return item
+        return if (fetchDnsHostRoutedDirect(activity)) {
+            Item(
+                Status.WARN,
+                app.getString(R.string.dns_leak_routed_direct, DNS_HOST, outcome.resolvedIp),
+                null
+            )
+        } else {
+            item
+        }
+    }
+
+    /** routeMatch 核探针域名是否判直连（fetchStunOutbound 同一条路）。 */
+    private suspend fun fetchDnsHostRoutedDirect(activity: MainActivity): Boolean {
+        if (!DataStore.serviceState.connected) return false
+        val jsonStr = withTimeoutOrNull(STUN_ROUTE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runCatching { activity.routeMatch(DNS_HOST, 443) }.getOrNull()
+            }
+        } ?: return false
+        val tag = runCatching {
+            JSONObject(jsonStr).optString("outbound")
+        }.getOrNull()
+        return tag == TAG_DIRECT || tag == TAG_BYPASS
+    }
+
     /** 统一页的 DNS 项：按 DnsOutcome 判状态。 */
     fun dnsItem(outcome: DnsOutcome): Item {
         val hintFakeDns = app.getString(R.string.leak_hint_fakedns)

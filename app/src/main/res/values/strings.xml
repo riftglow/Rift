@@ -150,6 +150,10 @@
     <string name="route_group_deleted">Group deleted</string>
     <string name="profile_deleted_rules_orphaned">Profile deleted; %1$d rule(s) now point nowhere</string>
     <string name="profile_deleted_front_orphaned">Deleted node; the front proxy of %1$d node(s) is no longer valid</string>
+    <string name="profile_deleted_chain_orphaned">Deleted node; %1$d chain(s) lost a member</string>
+    <string name="profile_deleted_group_orphaned">Deleted node; the front/landing proxy of %1$d group(s) is no longer valid</string>
+    <string name="bulk_delete_running_excluded">The following node(s) are currently running and will not be deleted:\n%1$s\n\nDelete the other %2$d node(s)?</string>
+    <string name="bulk_delete_running_only">The following node(s) are currently running and cannot be deleted:\n%1$s</string>
     <string name="rule_transfer_title">%1$d rules point to the node to be deleted</string>
     <string name="rule_transfer_pick_target">Move to…</string>
     <string name="rule_transfer_target_title">Move to</string>
@@ -412,6 +416,8 @@
     <string name="home_subscription_update">Update</string>
     <string name="subscription_expire">Expire: %s</string>
     <string name="subscription_import">Import subscription</string>
+    <string name="subscription_import_invalid_url">Only http/https subscription links can be imported from a deep link.</string>
+    <string name="import_real_host">Server: %1$s</string>
     <string name="subscription_import_message">Confirm you want to import subscription %s? If you
         are coming from an untrusted source, doing this may result in your IP and this behavior
         being leaked.</string>
@@ -484,6 +490,7 @@
     <string name="dns_leak_fake_ip_off">not Fake-IP</string>
     <string name="dns_leak_resolve_failed">Failed to resolve %1$s: %2$s</string>
     <string name="dns_leak_no_ipv6_result">No IPv6 address returned for %1$s, cannot tell whether DNS leaks</string>
+    <string name="dns_leak_routed_direct">%1$s is routed direct by your rules, so a real IP (%2$s) is expected; this probe cannot tell whether tunnel DNS leaks.</string>
     <string name="dns_leak_egress">Egress IP: %1$s</string>
     <string name="dns_leak_conclusion_safe">DNS goes through the VPN Fake-IP, no leak found.</string>
     <string name="dns_leak_conclusion_maybe">DNS did not go through Fake-IP, it may leak to local resolution. Check DNS settings.</string>
@@ -605,6 +612,7 @@
     <string name="invalid_backup_file">Invalid backup file</string>
     <string name="backup_import">Import</string>
     <string name="backup_import_summary">Importing follows the restore strategy in the Options card: overwrite clears first, merge keeps existing data.</string>
+    <string name="backup_anonymous_warning">This is an anonymous backup: node credentials, subscription links and app lists have been stripped. Restoring overwrites your current configuration with blank values and the nodes will not connect as-is.</string>
     <string name="backup_importing">Importing…</string>
     <string name="webdav_title">WebDAV backup</string>
     <string name="webdav_server">WebDAV server</string>

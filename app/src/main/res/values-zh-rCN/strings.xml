@@ -276,6 +276,10 @@
     <string name="route_asset_skipped_custom">已跳过 %1$d 个自定义文件</string>
     <string name="route_skipped_rules_missing_srs">已跳过 %1$d 条规则（缺少规则集），请到资源页更新</string>
     <string name="profile_deleted_front_orphaned">已删除节点，%1$d 个节点的前置已失效</string>
+    <string name="profile_deleted_chain_orphaned">已删除节点，%1$d 条链式节点少了一个成员</string>
+    <string name="profile_deleted_group_orphaned">已删除节点，%1$d 个分组的前置/落地已失效</string>
+    <string name="bulk_delete_running_excluded">以下节点正在运行，不会删除：\n%1$s\n\n其余 %2$d 个节点继续删除？</string>
+    <string name="bulk_delete_running_only">以下节点正在运行，不能删除：\n%1$s</string>
     <string name="rule_transfer_title">%1$d 条规则指向待删除的节点</string>
     <string name="rule_transfer_pick_target">转移到…</string>
     <string name="rule_transfer_target_title">转移到</string>
@@ -363,6 +367,8 @@
     <string name="subscription_traffic">已用 %s / 剩余 %s</string>
     <string name="home_subscription_update">更新</string>
     <string name="subscription_import">导入订阅</string>
+    <string name="subscription_import_invalid_url">深链只放行 http/https 订阅链接。</string>
+    <string name="import_real_host">服务器：%1$s</string>
     <string name="subscription_import_message">确认要导入订阅 %s？如果来源不可信, 您的 IP 和行为将被泄露.</string>
     <string name="profile_import">导入配置</string>
     <string name="profile_import_message">确认要导入配置 %s？</string>
@@ -437,6 +443,7 @@
     <string name="dns_leak_fake_ip_off">未走 Fake-IP</string>
     <string name="dns_leak_resolve_failed">解析 %1$s 失败：%2$s</string>
     <string name="dns_leak_no_ipv6_result">%1$s 未返回 IPv6 地址，无法判断 DNS 是否泄露</string>
+    <string name="dns_leak_routed_direct">%1$s 被你的规则判为直连，返回真实 IP（%2$s）是预期结果；此探针无法判断隧道 DNS 是否泄露。</string>
     <string name="dns_leak_egress">出口 IP：%1$s</string>
     <string name="dns_leak_conclusion_safe">DNS 走 VPN 的 Fake-IP，未发现泄露。</string>
     <string name="dns_leak_conclusion_maybe">DNS 未走 Fake-IP，可能泄露到本地解析，请检查 DNS 设置。</string>
@@ -554,6 +561,7 @@
     <string name="nat_stun_server_hint">Stun 服务器</string>
     <string name="invalid_backup_file">无效的备份文件</string>
     <string name="backup_import_summary">导入按“选项”卡里的恢复策略走：覆盖先清空，兼容保留已有内容。</string>
+    <string name="backup_anonymous_warning">这是匿名备份：节点凭据、订阅链接、应用名单等已被抹除。恢复会用空值覆盖现有配置，节点将无法直接连接。</string>
     <string name="backup_importing">正导入…</string>
     <string name="webdav_title">WebDAV 备份</string>
     <string name="webdav_server">WebDAV 服务器地址</string>

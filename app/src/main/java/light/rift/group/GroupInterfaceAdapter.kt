@@ -107,8 +107,18 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
             // 仍用 setMessage 单文本，不改成列表。
             val linkExpired = message.contains("403")
                     || message.contains("Forbidden", ignoreCase = true)
+            // 审核 #11：弹窗文案兜底剥 URL——Go 侧已剥到 scheme://host，
+            // 这里再防其它路径把完整订阅链接（token 在 query/path）
+            // 带进弹窗，截图求助不泄露。
+            val scrubbed = message.replace(
+                Regex("""https?://[^\s"'）)]+""")
+            ) { match ->
+                val uri = android.net.Uri.parse(match.value)
+                if (uri.host.isNullOrBlank()) "<redacted>"
+                else "${uri.scheme}://${uri.host}"
+            }
             val base = if (linkExpired) context.getString(R.string.subscription_link_expired)
-            else message
+            else scrubbed
             val advice = context.getString(
                     if (linkExpired) R.string.subscription_link_expired_hint
                     else R.string.subscription_update_failed_hint

@@ -195,7 +195,9 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                         json to (SystemClock.elapsedRealtime() - start)
                     }
                     val dnsDeferred = async(Dispatchers.IO) {
-                        LeakChecks.dnsItem(LeakChecks.checkDns())
+                        // 审核 #14：FAIL 前 routeMatch 核探针域名是否
+                        // 被规则判直连，合法直连不误报。
+                        LeakChecks.dnsItemChecked(activity)
                     }
                     val ipv6Deferred = async(Dispatchers.IO) { LeakChecks.ipv6Item() }
                     val probeDeferred = async(Dispatchers.IO) { LeakChecks.probeWebrtc() }

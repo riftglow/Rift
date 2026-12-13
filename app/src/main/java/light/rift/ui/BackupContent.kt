@@ -42,8 +42,10 @@ import org.json.JSONObject
  * private keys/tokens, subscription links/tokens, and the WebDAV
  * account. Server addresses, ports and protocol options are kept,
  * so the file is still useful for diagnosis. An "anonymous": true
- * marker is written at the top level; import ignores it (an
- * anonymous file restores nodes with blank credentials).
+ * marker is written at the top level; import warns on it before
+ * restoring (审核 #12: blank credentials would overwrite real
+ * ones). 脱敏一律白名单：设置键、订阅字段只放行已知安全的，
+ * 规则抹 packages/config，bean 抹凭据类字段（审核 #3）。
  */
 object BackupContent {
 
@@ -57,19 +59,53 @@ object BackupContent {
      */
     const val BACKUP_VERSION = 3
 
-    /** Settings keys dropped from an anonymous export. */
-    private val SENSITIVE_SETTING_KEYS = setOf(
-        Key.WEBDAV_SERVER, Key.WEBDAV_USERNAME, Key.WEBDAV_PASSWORD,
-        // 188：匿名档去掉分应用直连名单——预设后它≈全部非预设已装
-        // 应用，等于泄露已装应用清单。完整档保留（恢复要用）。
-        Key.INDIVIDUAL,
-        // 匿名档也必须去掉的密钥与手写配置：Clash API secret（32 位 hex）、
-        // 本地代理密码（16 位 hex）、全局自定义配置（用户手写 JSON，理论上
-        // 可含敏感内容）。只列 WebDAV 三键会把这三个原样留在匿名档里。
-        Key.CLASH_API_SECRET, Key.MIXED_INBOUND_PASS, Key.GLOBAL_CUSTOM_CONFIG,
-        // 备份密码的 Keystore 密文（181）：匿名档同样不能带。
-        Key.BACKUP_PASSPHRASE
+    /**
+     * 审核 #3：匿名档设置段改白名单（原黑名单漏整段：动态键
+     * nodeEgressCountry_/subLastMissing_/subEtag_ 等、流量桶、
+     * 节点国旗缓存全外发）。只放行无敏感内容的开关/枚举/数值键；
+     * 新键默认不进匿名档，与 sanitizeGroup 同一安全方向。不在表里
+     * 的一律丢：WebDAV 账号、Clash secret、本地代理密码、全局
+     * 自定义配置、分应用名单（≈已装应用清单）、DNS/测速 URL
+     * （可带 token）、备份密码密文、HWID、各类时间戳与 id。
+     * 动态键只放行 groupOutboundMode_<组id>（模式字符串，诊断
+     * failover 要用），其余动态键全丢。
+     */
+    private val ANONYMOUS_SETTING_KEYS = setOf(
+        Key.PERSIST_ACROSS_REBOOT, Key.APP_EXPERT, Key.APP_THEME,
+        Key.NIGHT_THEME, Key.SERVICE_MODE,
+        Key.ENABLE_DNS_ROUTING, Key.ENABLE_FAKEDNS, Key.IPV6_MODE,
+        Key.BYPASS_MODE, Key.SYSTEM_TRAFFIC_PROTECTION, Key.METERED_NETWORK,
+        Key.TRAFFIC_SNIFFING, Key.RESOLVE_DESTINATION,
+        Key.BYPASS_LAN, Key.BYPASS_LAN_IN_CORE,
+        Key.MIXED_PORT, Key.MIXED_PORT_AUTO, Key.ALLOW_ACCESS,
+        Key.LOCAL_PROXY_AUTH, Key.SPEED_INTERVAL, Key.SHOW_DIRECT_SPEED,
+        Key.APPEND_HTTP_PROXY,
+        Key.AUTO_SPEED_TEST_ENABLED, Key.AUTO_SPEED_TEST_INTERVAL,
+        Key.AUTO_SPEED_TEST_WIFI_ONLY, Key.AUTO_SPEED_TEST_MODE,
+        Key.NETWORK_CHANGE_RESET_CONNECTIONS, Key.WAKE_RESET_CONNECTIONS,
+        Key.AUTO_BACKUP_ENABLED, Key.RULE_AUTO_UPDATE,
+        Key.RESTORE_STRATEGY, Key.ROUTE_MODE,
+        Key.BLOCK_STUN, Key.FORCE_DOT_PROXY, Key.BLOCK_DOT, Key.DNS_SELF_CHECK,
+        Key.RULES_PROVIDER, Key.LOG_LEVEL, Key.LOG_BUF_SIZE, Key.MTU,
+        Key.ALWAYS_SHOW_ADDRESS, Key.GLOBAL_ALLOW_INSECURE,
+        Key.HY2_BBR_PROFILE, Key.HY2_DISABLE_CHROME_PARROT,
+        Key.HY2_HOP_INTERVAL_MAX, Key.HY2_BRUTAL_DEBUG,
+        Key.ANYTLS_IDLE_CHECK_INTERVAL, Key.ANYTLS_IDLE_TIMEOUT,
+        Key.ANYTLS_MIN_IDLE_SESSION,
+        Key.DNS_OPTIMISTIC_ENABLED, Key.DNS_OPTIMISTIC_TIMEOUT,
+        Key.ACQUIRE_WAKE_LOCK, Key.SHOW_BOTTOM_BAR, Key.GLASS_EFFECT,
+        Key.ALLOW_INSECURE_ON_REQUEST, Key.TUN_IMPLEMENTATION,
+        Key.PROFILE_TRAFFIC_STATISTICS, Key.APP_TLS_VERSION,
+        Key.ENABLE_CLASH_API, Key.SUBSCRIPTION_HWID_ENABLED,
+        Key.SUBSCRIPTION_FETCH_MODE,
+        Key.SUBSCRIPTION_PIPELINE_AUTO_TEST,
+        Key.SUBSCRIPTION_PIPELINE_PRUNE_INVALID,
+        Key.SUBSCRIPTION_PIPELINE_SORT_BY_DELAY,
+        "showGroupInNotification",
     )
+
+    private fun isAnonymousSettingKey(key: String): Boolean =
+        key in ANONYMOUS_SETTING_KEYS || key.startsWith("groupOutboundMode_")
 
     fun Parcelable.toBase64Str(): String {
         val parcel = Parcel.obtain()
@@ -115,14 +151,17 @@ object BackupContent {
             if (rule) {
                 put("rules", JSONArray().apply {
                     RiftDatabase.rulesDao.allRules().forEach {
-                        put(it.toBase64StrVersioned())
+                        put(
+                            (if (anonymous) sanitizeRule(it) else it)
+                                .toBase64StrVersioned()
+                        )
                     }
                 })
             }
             if (setting) {
                 put("settings", JSONArray().apply {
                     PublicDatabase.kvPairDao.all()
-                        .filterNot { anonymous && it.key in SENSITIVE_SETTING_KEYS }
+                        .filter { !anonymous || isAnonymousSettingKey(it.key) }
                         // -114 A1：HWID UUID 不进备份——每台设备各用各的 UUID，
                         // 恢复别人的 UUID 会占掉对方的设备位、也把两台设备
                         // 算成同一台；开关本身照常备份。
@@ -158,11 +197,26 @@ object BackupContent {
         val copy = entity.copy()
         copy.uuid = ""
         copy.error = null
+        // 审核 #3：按节点 DNS 与用量/测速统计不外发。
+        copy.dnsServer = ""
+        copy.tx = 0
+        copy.rx = 0
+        copy.status = 0
+        copy.ping = 0
+        copy.downloadSpeed = 0
         val bean = copy.requireBean().clone()
         sanitizeBean(bean)
         copy.putBean(bean)
         return copy
     }
+
+    /**
+     * 审核 #3：规则段脱敏。packages 是分应用名单（≈已装应用清单，
+     * 与 INDIVIDUAL 同理），config 是手写 JSON（可含任何内容），
+     * 两者整段抹掉；域名/IP/端口等匹配条件保留供诊断。
+     */
+    private fun sanitizeRule(rule: RuleEntity): RuleEntity =
+        rule.copy(packages = emptySet(), config = "")
 
     /**
      * Blank credential fields on a bean clone. Non-credential fields
@@ -175,10 +229,21 @@ object BackupContent {
     private fun sanitizeBean(bean: AbstractBean) {
         bean.customOutboundJson = ""
         bean.customConfigJson = ""
-        if (bean is StandardV2RayBean) bean.uuid = ""
+        if (bean is StandardV2RayBean) {
+            bean.uuid = ""
+            // 审核 #3：REALITY shortId 是握手凭据的一部分；
+            // xhttpExtra 是手写 JSON，headers 里可带 Authorization，
+            // 整段抹掉（与 custom JSON 同理）。
+            bean.realityShortId = ""
+            bean.xhttpExtra = ""
+        }
         when (bean) {
             is TrojanBean -> bean.password = ""
-            is ShadowsocksBean -> bean.password = ""
+            is ShadowsocksBean -> {
+                bean.password = ""
+                // 插件串「名;参数」，参数可带密码，只留插件名。
+                bean.plugin = bean.plugin.substringBefore(";")
+            }
             is SOCKSBean -> {
                 bean.username = ""
                 bean.password = ""
@@ -196,10 +261,14 @@ object BackupContent {
                 bean.password = ""
                 bean.privateKey = ""
                 bean.privateKeyPassphrase = ""
+                bean.publicKey = ""
             }
             is WireGuardBean -> {
                 bean.privateKey = ""
                 bean.peerPreSharedKey = ""
+                // 隧道内地址与 reserved 客户端标识不外发。
+                bean.localAddress = ""
+                bean.reserved = ""
             }
             is TuicBean -> {
                 bean.token = ""
@@ -217,6 +286,7 @@ object BackupContent {
                 bean.userKey = ""
             }
             is MasqueBean -> {
+                bean.username = ""
                 bean.password = ""
             }
             is ConfigBean -> bean.config = ""

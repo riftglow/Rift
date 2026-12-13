@@ -562,8 +562,23 @@ class MainActivity : ThemedActivity(),
             }
         }
 
-        val name = group.name.takeIf { !it.isNullOrBlank() } ?: group.subscription?.link
-        ?: group.subscription?.token
+        // 审核 #10：深链订阅只放行 http/https——content/file 等
+        // scheme 不许借深链读本地文件或走别的抓取路径。url 参数与
+        // Kryo 组内 link 两条路都查。
+        val link = group.subscription?.link.orEmpty()
+        val linkUri = Uri.parse(link)
+        if (link.isNotBlank() && linkUri.scheme != "http" && linkUri.scheme != "https") {
+            onMainDispatcher {
+                alert(getString(R.string.subscription_import_invalid_url)).show()
+            }
+            return
+        }
+
+        // name 缺省时只拿 host 充数，不拿完整链接/token 进确认框。
+        val name = group.name.takeIf { !it.isNullOrBlank() }
+            ?: linkUri.host?.takeIf { it.isNotBlank() }
+            ?: group.subscription?.token?.takeIf { it.isNotBlank() }
+                ?.let { "Subscription" }
         if (name.isNullOrBlank()) return
 
         group.name = group.name.takeIf { !it.isNullOrBlank() }
@@ -573,8 +588,17 @@ class MainActivity : ThemedActivity(),
 
             displayFragmentWithId(R.id.nav_group)
 
+            // 审核 #10：确认框必显真实 host，name 可伪装藏主机；
+            // 只显 host 不显完整链接，token 不进弹窗截图。
+            val host = linkUri.host ?: linkUri.authority.orEmpty()
+            val message = getString(R.string.subscription_import_message, name) +
+                if (host.isNotBlank()) {
+                    "\n" + getString(R.string.import_real_host, host)
+                } else {
+                    ""
+                }
             RiftAlertDialogBuilder(this@MainActivity).setTitle(R.string.subscription_import)
-                .setMessage(getString(R.string.subscription_import_message, name))
+                .setMessage(message)
                 .setPositiveButton(R.string.yes) { _, _ ->
                     runOnDefaultDispatcher {
                         finishImportSubscription(group)
@@ -603,8 +627,15 @@ class MainActivity : ThemedActivity(),
         }
 
         onMainDispatcher {
+            // 审核 #10：确认框必显真实 server:port，节点名可伪装。
             RiftAlertDialogBuilder(this@MainActivity).setTitle(R.string.profile_import)
-                .setMessage(getString(R.string.profile_import_message, profile.displayName()))
+                .setMessage(
+                    getString(R.string.profile_import_message, profile.displayName()) +
+                        "\n" + getString(
+                            R.string.import_real_host,
+                            "${profile.serverAddress}:${profile.serverPort}"
+                        )
+                )
                 .setPositiveButton(R.string.yes) { _, _ ->
                     runOnDefaultDispatcher {
                         finishImportProfile(profile)

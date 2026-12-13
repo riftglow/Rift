@@ -937,6 +937,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             // A9: no dialog, no requireContext(), on a dead page.
             if (!isAdded) return@onMainDispatcher
             val import = LayoutImportBinding.inflate(layoutInflater)
+            // 审核 #12：匿名备份恢复前明示——凭据/订阅链接/名单已被
+            // 抹除，覆盖恢复会用空值顶掉现有配置，节点连不上。
+            import.backupAnonymousWarning.isVisible =
+                content.optBoolean("anonymous", false)
             if (!content.has("profiles")) {
                 import.backupConfigurations.isVisible = false
             }

@@ -106,14 +106,15 @@ class AutoBackupWorker(
             val content = BackupCrypto.encryptIfNeeded(
                 BackupContent.build(true, true, true)
             )
-            // History copy first (best effort), then the main file.
+            // History copy first, then the main file. 审核 #6：历史
+            // 副本上传失败不再吞掉——抛错记 failed 且不覆盖主文件，
+            // 否则主文件被新内容顶掉、历史又没留，旧备份无处可退，
+            // 还记 success 骗人。清理旧历史仍是 best effort。
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            runCatching {
-                WebDavBackup.uploadTo(
-                    server, username, password,
-                    WebDavBackup.historyFileName(stamp), content
-                )
-            }
+            WebDavBackup.uploadTo(
+                server, username, password,
+                WebDavBackup.historyFileName(stamp), content
+            )
             WebDavBackup.upload(server, username, password, content)
             // Prune history to the latest 5, best effort only.
             runCatching {

@@ -1209,8 +1209,43 @@ class ConfigurationFragment @JvmOverloads constructor(
     /** -115 A9：三个批量删除动作（删不可用/删慢节点/删重复）共用：查引用
      * 待删节点的规则，有规则先弹一次转移窗（一个目标管全部列出的规则），
      * 确认后再 UI 删除、后台删节点改规则；没规则走老路不变。批量删除
-     * 没有 undo，直接在同一个后台任务里先改规则、再删节点。 */
+     * 没有 undo，直接在同一个后台任务里先改规则、再删节点。
+     * 审核 #1：含运行中节点时先明示并排除——单删对运行中节点是置灰
+     * 禁删的，批量删不能绕过：删掉运行中节点服务不停、界面出口与
+     * 实际不一致。failover 组实际成员也算运行中。 */
     private fun deleteProfilesBulk(profiles: List<ProxyEntity>) {
+        val runningIds = if (DataStore.serviceState.started) {
+            setOf(DataStore.currentProfile, failoverDisplayNodeId(activity)) - 0L
+        } else {
+            emptySet()
+        }
+        val running = profiles.filter { it.id in runningIds }
+        if (running.isNotEmpty()) {
+            val rest = profiles.filter { it.id !in runningIds }
+            val names = running.joinToString("\n") { it.displayName() }
+            val builder = RiftAlertDialogBuilder(requireContext())
+                .setTitle(R.string.confirm)
+                .setMessage(
+                    if (rest.isEmpty()) {
+                        getString(R.string.bulk_delete_running_only, names)
+                    } else {
+                        getString(R.string.bulk_delete_running_excluded, names, rest.size)
+                    }
+                )
+            if (rest.isEmpty()) {
+                builder.setPositiveButton(android.R.string.ok, null)
+            } else {
+                builder.setPositiveButton(R.string.yes) { _, _ ->
+                    deleteProfilesBulkChecked(rest)
+                }.setNegativeButton(R.string.no, null)
+            }
+            builder.show()
+            return
+        }
+        deleteProfilesBulkChecked(profiles)
+    }
+
+    private fun deleteProfilesBulkChecked(profiles: List<ProxyEntity>) {
         runOnDefaultDispatcher {
             val rules = ProfileManager.rulesReferencingProfiles(profiles.map { it.id })
             onMainDispatcher {
@@ -1233,19 +1268,33 @@ class ConfigurationFragment @JvmOverloads constructor(
         profiles: List<ProxyEntity>,
         transfers: Map<Long, Long>,
     ) {
+        // 审核 #18：configurationList 无条件移除——筛选中被删节点不在
+        // 可视 id 表里，只在 index>=0 时移除会残留，改查询词可「复活」
+        // 并被选中。被筛掉的没有 notifyItemRemoved，订阅卡计数靠
+        // 末尾一次 notifyDataSetChanged 刷新。
+        var needRefresh = false
         for (profile in profiles) {
             adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
+                val wasListed = configurationList.remove(profile.id) != null
                 val index = configurationIdList.indexOf(profile.id)
                 if (index >= 0) {
                     configurationIdList.removeAt(index)
-                    configurationList.remove(profile.id)
                     notifyItemRemoved(index)
+                } else if (wasListed) {
+                    needRefresh = true
                 }
             }
+        }
+        if (needRefresh) {
+            adapter.groupFragments[DataStore.selectedGroup]?.adapter
+                ?.notifyDataSetChanged()
         }
         runOnDefaultDispatcher {
             var orphanedRules = 0
             val deletingIds = profiles.map { it.id }.toSet()
+            // 审核 #2：删前数前置/链式/分组前后置引用，删后明示，
+            // 与单删同一套计数，不静默悬空。
+            val orphanedRefs = ProfileManager.countOrphanedRefs(deletingIds)
             for (profile in profiles) {
                 // -115 A9：先改规则、再删节点：已转移的规则不计入悬空数。
                 transfers[profile.id]?.let { target ->
@@ -1253,7 +1302,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 orphanedRules += ProfileManager.deleteProfile2(profile.groupId, profile.id)
             }
+            // 审核 #18：广播 onRemoved（deleteProfile2 不通知）——未分组
+            // 删空时标签靠 GroupPagerAdapter.onRemoved 收起，不广播会残留。
+            for (profile in profiles) {
+                ProfileManager.iterator { this.onRemoved(profile.groupId, profile.id) }
+            }
             ProfileManager.toastOrphanedRules(orphanedRules)
+            ProfileManager.toastOrphanedRefs(orphanedRefs)
         }
     }
 
@@ -1953,7 +2008,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     newGroupList = ArrayList(RiftDatabase.groupDao.allGroups())
                 }
                 newGroupList.find { it.ungrouped }?.let {
-                    if (RiftDatabase.proxyDao.countByGroup(it.id) == 0L) {
+                    // 审核 #35：种子组改过名（如「自建节点」）后即使为空
+                    // 也常驻显示；未改名且为空才隐藏。
+                    if (it.name.isNullOrBlank() &&
+                        RiftDatabase.proxyDao.countByGroup(it.id) == 0L
+                    ) {
                         newGroupList.remove(it)
                     }
                 }
@@ -2042,10 +2101,20 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         override suspend fun groupUpdated(group: ProxyGroup) {
-            val index = groupList.indexOfFirst { it.id == group.id }
-            if (index == -1) return
+            if (groupList.none { it.id == group.id }) {
+                // 审核 #35 副作用：空种子组改名后不在列表里，触发 reload
+                // 让标签立刻出现，不等下次重载。
+                if (group.ungrouped && !group.name.isNullOrBlank()) reload()
+                return
+            }
 
             tabLayout.post {
+                // 审核 #17：新名回写 groupList——小点刷新按 groupList
+                // 旧名拼 tab 文本，不回写改名会被打回旧名。index 在
+                // post 里重算，免得排队期间列表变动错位。
+                val index = groupList.indexOfFirst { it.id == group.id }
+                if (index == -1) return@post
+                groupList[index] = group
                 tabLayout.getTabAt(index)?.text = group.displayName()
             }
         }
@@ -2065,7 +2134,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         override suspend fun onRemoved(groupId: Long, profileId: Long) {
             val group = groupList.find { it.id == groupId } ?: return
-            if (group.ungrouped && RiftDatabase.proxyDao.countByGroup(groupId) == 0L) {
+            // 审核 #35 副作用：改过名的种子组删空也常驻，不必 reload。
+            if (group.ungrouped && group.name.isNullOrBlank() &&
+                RiftDatabase.proxyDao.countByGroup(groupId) == 0L
+            ) {
                 reload()
             }
         }
@@ -2646,6 +2718,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             fun remove(pos: Int) {
                 if (pos < 0) return
+                // 审核 #16：configurationList 同步移除——订阅卡计数读
+                // 它的 size，只移可视表删后计数永久 +1。undo 时
+                // undo() 会把实体加回，不受影响。
+                configurationList.remove(configurationIdList[pos])
                 configurationIdList.removeAt(pos)
                 notifyItemRemoved(pos)
             }
@@ -2670,15 +2746,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 汇总后一次 Toast（G25）：deleteProfile 每删一个就弹一次
                     // 悬空规则 Toast，N 个节点叠 N 条。deleteProfile2 只删库，
                     // 不重排、不发 onRemoved 通知，这两步调用方在这里补齐。
-                    // I6：批量删节点也要汇总前置悬空数后一次 Toast。先数后删：
-                    // countFrontReferrers 按删除目标逐个计，被删节点之间互指
-                    // 的不算悬空（指它的节点本身也被删了），须减掉这部分。
+                    // I6 + 审核 #2：批量删节点也要汇总前置/链式/分组前后置
+                    // 悬空数后一次 Toast。先数后删，被删节点之间互指不算。
                     val deletedIds = profiles.map { it.id }.toSet()
-                    var orphanedFronts = 0
-                    for (entity in profiles) {
-                        orphanedFronts += ProfileManager.countFrontReferrers(entity.id)
-                    }
-                    orphanedFronts -= profiles.count { it.frontProxyId in deletedIds }
+                    val orphanedRefs = ProfileManager.countOrphanedRefs(deletedIds)
                     var orphanedRules = 0
                     val groupIds = mutableSetOf<Long>()
                     for (entity in profiles) {
@@ -2699,7 +2770,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         ProfileManager.iterator { this.onRemoved(entity.groupId, entity.id) }
                     }
                     ProfileManager.toastOrphanedRules(orphanedRules)
-                    ProfileManager.toastOrphanedFronts(orphanedFronts)
+                    ProfileManager.toastOrphanedRefs(orphanedRefs)
                 }
             }
 

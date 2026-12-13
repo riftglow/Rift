@@ -1641,6 +1641,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             DataStore.firstLaunchPresetPending = false
             DataStore.firstLaunchPresetManaged = false
             DataStore.firstLaunchPresetPermissionPrompted = false
+            // 审核 #29：旧备份带回 mtu=1500 且无迁移标记时立即迁，
+            // 不等下次启动；已迁过的备份带标记、手动 1500 不动。
+            DataStore.migrateMtu1500To1400()
         }
         // 188：导入分组的订阅校验头清掉——过滤正则/订阅内容可能已变，
         // 旧 ETag 命中 304 会跳过解析，新正则长期不生效。

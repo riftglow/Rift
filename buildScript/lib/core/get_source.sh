@@ -93,7 +93,12 @@ echo ">> Patch applied"
 # lxtrace 只取 stub（Rift 构建不设 with_lx_command tag）。
 # 缺失任何一个 patch 或源文件都必须让构建失败（与 REALITY 补丁同理）。
 LX_DIR="$REPO_ROOT/buildScript/lib/core/lx-urltest"
-for patch in lx-urltest-option-group lx-urltest-urltest lx-urltest-constant-proxy lx-urltest-adapter-inbound; do
+# 审核 #7 四条缝的补丁与原四补丁同批打（顺序无关，文件不重叠）：
+# lx-seam-measure（common/urltest/urltest.go 标测量上下文）、
+# lx-seam-destination（socks/http 出口包目的地拒绝）、
+# lx-seam-carrier（common/dialer/detour.go 记录载体）、
+# lx-seam-reachability（box.go 注册探针门控 stub）。
+for patch in lx-urltest-option-group lx-urltest-urltest lx-urltest-constant-proxy lx-urltest-adapter-inbound lx-seam-measure lx-seam-destination lx-seam-carrier lx-seam-reachability; do
   if [ ! -f "$PATCH_DIR/$patch.patch" ]; then
     echo "!! Missing required patch: $PATCH_DIR/$patch.patch" >&2
     exit 1
@@ -105,9 +110,14 @@ echo ">> lx urltest patches applied"
 # 先清掉上次残留的 graft 文件（checkout --force 不清 untracked 文件，
 # lx 文件删减后旧文件会滞留），再按上游目录结构拷入。
 rm -f protocol/group/*_lx.go option/urltest_tolerance_lx.go \
-  common/urltest/history_lx.go common/urltest/measure_lx.go adapter/*_lx.go
+  common/urltest/history_lx.go common/urltest/measure_lx.go adapter/*_lx.go \
+  protocol/socks/destination_refused_lx.go \
+  protocol/http/destination_refused_lx.go \
+  protocol/masque/dials_destination_lx.go \
+  common/dialer/carrier_lx.go route/reachability_stub_lx.go
 rm -rf common/lxtrace
-for f in protocol/group option common/urltest common/lxtrace adapter; do
+for f in protocol/group option common/urltest common/lxtrace adapter \
+  protocol/socks protocol/http protocol/masque common/dialer route; do
   if [ ! -d "$LX_DIR/$f" ]; then
     echo "!! Missing lx graft dir: $LX_DIR/$f" >&2
     exit 1
@@ -117,6 +127,12 @@ cp "$LX_DIR"/protocol/group/*_lx.go protocol/group/
 cp "$LX_DIR"/option/urltest_tolerance_lx.go option/
 cp "$LX_DIR"/common/urltest/history_lx.go "$LX_DIR"/common/urltest/measure_lx.go common/urltest/
 cp "$LX_DIR"/adapter/*_lx.go adapter/
+# 审核 #7 缝文件（逐个点名拷贝，缺失即 cp 失败、构建停）：
+cp "$LX_DIR"/protocol/socks/destination_refused_lx.go protocol/socks/
+cp "$LX_DIR"/protocol/http/destination_refused_lx.go protocol/http/
+cp "$LX_DIR"/protocol/masque/dials_destination_lx.go protocol/masque/
+cp "$LX_DIR"/common/dialer/carrier_lx.go common/dialer/
+cp "$LX_DIR"/route/reachability_stub_lx.go route/
 mkdir -p common/lxtrace
 cp "$LX_DIR"/common/lxtrace/doc.go "$LX_DIR"/common/lxtrace/trace_stub.go \
   "$LX_DIR"/common/lxtrace/findings_stub.go "$LX_DIR"/common/lxtrace/endat_stub.go common/lxtrace/

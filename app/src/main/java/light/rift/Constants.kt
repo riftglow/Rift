@@ -186,6 +186,9 @@ object Key {
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"
     const val MTU = "mtu"
+    // 审核 #29：MTU 存值 1500→1400 一次性迁移标记，迁过置 true
+    // 永不重跑（之后用户手动选回 1500 不受影响）。
+    const val MTU_MIGRATED_1400 = "mtuMigrated1400"
     const val ALWAYS_SHOW_ADDRESS = "alwaysShowAddress"
 
     // Protocol Settings

@@ -258,6 +258,22 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     var mtu by configurationStore.stringToInt(Key.MTU) { 1400 }
 
+    // 审核 #29 一次性迁移标记：默认 false = 还没迁过。
+    var mtuMigrated1400 by configurationStore.boolean(Key.MTU_MIGRATED_1400) { false }
+
+    /**
+     * 审核 #29：旧默认 1500 已落盘的老用户（含手动选过 1500 的，
+     * 用户拍板一并改）一次性改 1400；9000 等其他值不动，新装
+     * 默认本就是 1400。标记防重复：迁后手动选回 1500 不再被改。
+     * 先写值再盖标记，中途崩溃下次启动重跑仍收敛。启动期
+     * （RiftApp）与备份恢复后各调一次，幂等。
+     */
+    fun migrateMtu1500To1400() {
+        if (mtuMigrated1400) return
+        if (mtu == 1500) mtu = 1400
+        mtuMigrated1400 = true
+    }
+
     var bypassLan by configurationStore.boolean(Key.BYPASS_LAN)
     var bypassLanInCore by configurationStore.boolean(Key.BYPASS_LAN_IN_CORE)
 

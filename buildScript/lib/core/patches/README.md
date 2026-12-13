@@ -3,7 +3,8 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（共六个 .patch 文件：一个 REALITY + 四个 lx-urltest + 一个 clashapi loglevel）。
+一起构成 Rift 的核心改动（共十个 .patch 文件：一个 REALITY + 四个
+lx-urltest + 四个 lx-seam + 一个 clashapi loglevel）。
 
 ## clashapi-patch-configs-loglevel.patch
 
@@ -31,6 +32,41 @@
   影响。
 - 验证：待用户实机测 Hinet 家宽节点（VLESS+XHTTP+Reality，服务端
   Xray-core 最新版，minclientver 1.8.3）。
+
+## lx-seam-*.patch（审核 #7 四条缝，2026-12-13 补）
+
+lx urltest 嫁接的消费方在 graft 文件里，生产方原在 lx 的上游
+文件里、此前没搬，四条缝静默半失效。现按 lx HEAD `59d3436`
+的调用点补齐（新文件在 `../lx-urltest/` 对应目录）：
+
+- `lx-seam-measure.patch`：`common/urltest/urltest.go` 的
+  `urlTest` 拨号前 `ctx = WithMeasureLx(ctx)`。测量（外层组
+  检查、Clash API 测速）穿过 round_robin 组时不触发自愈
+  （不 watch/不 retry/不检查），测到的是节点原样。
+- `lx-seam-destination.patch`：`protocol/socks/outbound.go`
+  两条拨号路、`protocol/http/outbound.go` 的 TCP CONNECT
+  出口包一层目的地拒绝标记（`DestinationRefusedLx`，判罚
+  逻辑在新文件 `destination_refused_lx.go`，原样拷自 lx）：
+  SOCKS 回复码 2–6（及 SOCKS4 的 91）、HTTP CONNECT 状态
+  403/502/503/504 算目的地拒绝，不判罚节点、只怀疑站点。
+  MASQUE 的 `DialsDestinationLx` 在新文件
+  `protocol/masque/dials_destination_lx.go`（挂 ClientEndpoint；
+  siteOnOpenLx 本就把 endpoint 算直拨，此为语义写明）。
+- `lx-seam-carrier.patch`：`common/dialer/detour.go` 两条路
+  拨号前 `recordCarrierLx` 记录载体（SPEC 060）。Rift 未嫁接
+  sniff guard，记录文件 `common/dialer/carrier_lx.go` 省掉
+  lx 原版剥 attempt 的一半；目前无 CarrierRecord 消费者，
+  行为无变化，先补齐生产方。
+- `lx-seam-reachability.patch`：`box.go` 注册
+  `ReachabilityReporter`/`ReachabilityInvalidator`，实现是
+  `route/reachability_stub_lx.go` 的 stub（恒可达）。lx 的
+  真实可达性走查只在其 idle-suspend 构建里编译，Rift 没搬
+  idle-suspend，门控按 lx 无 tag 构建的语义恒不生效；为省
+  探针搬走查判错会冻结 failover 状态，风险大于收益，不搬。
+
+- 验证：本地以 alpha.17 检出实测十补丁全打上、graft 文件
+  拷入后 `go build`/`go test`（见 CI gotest 作业）；真机验
+  balancer 组下站点拒绝不误杀节点、测速不触发自愈重试。
 
 ## 已删的补丁
 

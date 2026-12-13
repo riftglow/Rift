@@ -1,0 +1,12 @@
+diff --git a/common/urltest/urltest.go b/common/urltest/urltest.go
+index 46461fe..f38cf4d 100644
+--- a/common/urltest/urltest.go
++++ b/common/urltest/urltest.go
+@@ -127,6 +127,7 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
+ 	}
+ 
+ 	start := time.Now()
++	ctx = WithMeasureLx(ctx) // lx: SPEC 138 测量不触发 round_robin 自愈
+ 	instance, err := detour.DialContext(ctx, "tcp", M.ParseSocksaddrHostPortStr(hostname, port))
+ 	if err != nil {
+ 		return

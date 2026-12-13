@@ -24,6 +24,18 @@
   - `group_lx.go`：`GroupNow`（组当前指向的节点）。
   - `chain_lx.go`、`carrier_lx.go`：`ResolveChainLeaf`（组拨号的
     链叶解析，SPEC 073）与载体记录（SPEC 060）。
+- 缝文件（审核 #7，2026-12-13 补）：消费方在上面的 graft
+  文件里，生产方在 lx 的上游文件里，此前没搬、静默半失效。
+  现补四个 seam 补丁（`../patches/lx-seam-*.patch`）＋五个
+  新文件：`protocol/socks/destination_refused_lx.go`、
+  `protocol/http/destination_refused_lx.go`（原样拷自 lx）、
+  `protocol/masque/dials_destination_lx.go`（改挂
+  ClientEndpoint）、`common/dialer/carrier_lx.go`（省掉
+  sniff-guard 一半，Rift 未嫁接）、
+  `route/reachability_stub_lx.go`（探针门控 stub，恒可达；
+  真实走查只在 lx idle-suspend 构建里有，不搬，理由见
+  patches/README）。measure 标记无新文件，补丁直接在
+  `common/urltest/urltest.go` 调用已有的 `WithMeasureLx`。
 - `common/lxtrace/`：只取 `doc.go` 与 `*_stub.go`（`!with_lx_command`
   的 no-op 实现）。Rift 构建不设 `with_lx_command` tag，所以
   `trace_lx.go` / `findings_lx.go` / `endat_lx.go` 不取；group 文件
@@ -76,6 +88,11 @@ adapter 接口未变，也无需改动。
   一个字段（SPEC 138 连接实际节点记录；上游 Router 不填它，
   `RecordPickLx` 对 nil 字段是 no-op）。**不带** lx 的
   `PreMatchQueueLx`（auto_redirect 用，urltest 不用）。
+
+另四个 `lx-seam-*.patch`（审核 #7）改
+`common/urltest/urltest.go`、`protocol/socks/outbound.go`、
+`protocol/http/outbound.go`、`common/dialer/detour.go`、
+`box.go` 五个上游文件，见上「缝文件」与 patches/README。
 
 ## 长期成本
 

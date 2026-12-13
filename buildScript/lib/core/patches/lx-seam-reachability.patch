@@ -1,0 +1,13 @@
+diff --git a/box.go b/box.go
+index 7d77557..e4000f4 100644
+--- a/box.go
++++ b/box.go
+@@ -236,6 +236,8 @@ func New(options Options) (*Box, error) {
+ 	httpClientService := adapter.LifecycleService(httpClientManager)
+ 	router := route.NewRouter(ctx, logFactory, routeOptions, dnsOptions)
+ 	service.MustRegister[adapter.Router](ctx, router)
++	service.MustRegister[adapter.ReachabilityInvalidator](ctx, router) // lx: SPEC 020 探针门控
++	service.MustRegister[adapter.ReachabilityReporter](ctx, router)    // lx: SPEC 020 探针门控
+ 	err = router.Initialize(routeOptions.Rules, routeOptions.RuleSet)
+ 	if err != nil {
+ 		return nil, E.Cause(err, "initialize router")

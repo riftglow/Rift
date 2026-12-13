@@ -1,0 +1,30 @@
+diff --git a/protocol/http/outbound.go b/protocol/http/outbound.go
+index 4c95cf6..92b7c06 100644
+--- a/protocol/http/outbound.go
++++ b/protocol/http/outbound.go
+@@ -91,7 +91,8 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination
+ 	switch N.NetworkName(network) {
+ 	case N.NetworkTCP:
+ 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
+-		return h.client.DialContext(ctx, network, destination)
++		conn, err := h.client.DialContext(ctx, network, destination)
++		return conn, lxDestinationRefused(h.Tag(), err) // lx: SPEC 138 目的地拒绝判罚
+ 	case N.NetworkUDP:
+ 		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
+ 		packetConn, err := h.client.ListenPacket(ctx, destination)
+diff --git a/protocol/socks/outbound.go b/protocol/socks/outbound.go
+index 344c798..aedbe2c 100644
+--- a/protocol/socks/outbound.go
++++ b/protocol/socks/outbound.go
+@@ -88,9 +88,9 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		return N.DialSerial(ctx, h.client, network, destination, destinationAddresses)
++		return h.lxDestinationRefused(N.DialSerial(ctx, h.client, network, destination, destinationAddresses)) // lx: SPEC 138 目的地拒绝判罚
+ 	}
+-	return h.client.DialContext(ctx, network, destination)
++	return h.lxDestinationRefused(h.client.DialContext(ctx, network, destination)) // lx: SPEC 138 目的地拒绝判罚
+ }
+ 
+ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {

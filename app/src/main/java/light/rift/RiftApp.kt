@@ -112,6 +112,14 @@ class RiftApp : Application(),
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler)
 
         if (isMainProcess || isBgProcess) {
+            // 审核 #29：MTU 1500→1400 一次性迁移，赶在任何读
+            // DataStore.mtu（建配置/VPN）之前；失败只记日志、
+            // 不盖标记，下次启动重试，不拖崩启动。
+            try {
+                DataStore.migrateMtu1500To1400()
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
             initLibcore()
         }
 

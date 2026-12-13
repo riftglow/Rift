@@ -12,17 +12,36 @@ object Protocols {
 
     // Deduplication
 
+    /**
+     * 去重键。bean 全字段比对（序列化不含 name），不是只比
+     * 地址+端口+类型：机场常把许多不同节点挂在同一入口 host:port
+     * 后，靠凭据/SNI/路径区分，旧键把它们全判重复（2026-12-13，
+     * 花海云删重复全列表）。
+     *
+     * 审核 #9：实体层 frontProxyId/dnsServer 不在 bean 里，必须
+     * 单独入键——仅前置或按节点 DNS 不同的两个节点不是重复，
+     * 删重复不许删掉其中一个。[frontKey] 是前置的统一标识：已入库
+     * 节点用 "id:<frontProxyId>"，未入库的导入批次用
+     * "name:<前置名>"（dialer-proxy/detour 按名记账），无前置为空串。
+     * 两边标识体系不同（id vs name）时判不重复，方向安全：宁可多留
+     * 一个，也不误删带前置的节点。
+     *
+     * 审核 #20：键字节构造时算一次缓存，hashCode 预计算；equals
+     * 只比字节，不再每次比较都重新 Kryo 序列化两边 bean。
+     */
     class Deduplication(
-        val bean: AbstractBean, val type: String
+        val bean: AbstractBean,
+        val type: String,
+        val frontKey: String = "",
+        val dnsServer: String = "",
     ) {
 
-        // Full bean equality (serialized without name), not just
-        // address+port+type: airports front many distinct nodes behind one
-        // entry host:port, differing by credential/SNI/path — the old key
-        // marked them all duplicates (2026-12-13, 花海云删重复全列表).
-        override fun hashCode(): Int {
-            return bean.hashCode() * 31 + type.hashCode()
-        }
+        private val keyBytes: ByteArray = bean.dedupKeyBytes()
+        private val precomputedHash: Int =
+            ((keyBytes.contentHashCode() * 31 + type.hashCode()) * 31 +
+                frontKey.hashCode()) * 31 + dnsServer.hashCode()
+
+        override fun hashCode(): Int = precomputedHash
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -30,7 +49,9 @@ object Protocols {
 
             other as Deduplication
 
-            return type == other.type && bean == other.bean
+            return type == other.type && frontKey == other.frontKey &&
+                dnsServer == other.dnsServer &&
+                keyBytes.contentEquals(other.keyBytes)
         }
 
     }

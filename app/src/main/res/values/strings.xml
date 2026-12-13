@@ -642,6 +642,11 @@
     <string name="auto_backup_never">Last auto backup: never</string>
     <string name="auto_backup_last_success">Last auto backup: %1$s · OK</string>
     <string name="auto_backup_last_failed">Last auto backup: %1$s · failed</string>
+    <string name="auto_backup_skipped_no_webdav">Last auto backup: skipped, WebDAV not configured</string>
+    <string name="backup_export_busy">A backup export/share is already in progress, please wait.</string>
+    <string name="backup_version_too_new">This backup is from a newer version of Rift (version %1$d). Update Rift first, then import again.</string>
+    <string name="backup_import_refs_cleaned">Cleaned %1$d reference(s) pointing at missing profiles/groups (front proxy, chain, group front/landing, selection).</string>
+    <string name="backup_import_merge_skipped">Merge skipped %1$d existing record(s) (profiles %2$d, groups %3$d, rules %4$d); the copies already on this device were kept.</string>
     <string name="restore_strategy_title">Restore strategy</string>
     <string name="restore_strategy_overwrite">Overwrite (clear existing data first)</string>
     <string name="restore_strategy_merge">Merge (keep existing, add what is missing)</string>

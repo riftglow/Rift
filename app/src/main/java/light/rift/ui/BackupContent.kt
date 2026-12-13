@@ -177,7 +177,9 @@ object BackupContent {
                             it.key == Key.FIRST_LAUNCH_PRESET_HANDLED ||
                                 it.key == Key.FIRST_LAUNCH_PRESET_PENDING ||
                                 it.key == Key.FIRST_LAUNCH_PRESET_MANAGED ||
-                                it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED
+                                it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED ||
+                                // 审核 #25：防抖首排时间是本机记账，不跨机。
+                                it.key == Key.AUTO_BACKUP_FIRST_PENDING
                         }
                         .forEach {
                             put(it.toBase64Str())

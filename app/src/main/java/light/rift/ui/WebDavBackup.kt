@@ -100,8 +100,33 @@ object WebDavBackup {
         return if (base.endsWith("/$SUBFOLDER")) base else "$base/$SUBFOLDER"
     }
 
+    /**
+     * 文件名作 URL 路径段的百分号编码（审核 #34）：normalizeFileName
+     * 允许空格、#、%、中文等字符，直接拼 URL 时 # 会被当 fragment
+     * 截断、% 构成非法转义、空格让 OkHttp 报错。只放行 RFC 3986
+     * unreserved，其余 UTF-8 逐字节 %XX。不能用 URLEncoder——它把
+     * 空格编成 +，路径段里 + 是字面加号不是空格。
+     */
+    fun encodePathSegment(name: String): String {
+        val sb = StringBuilder()
+        for (byte in name.toByteArray(Charsets.UTF_8)) {
+            val c = byte.toInt().toChar()
+            if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' ||
+                c == '-' || c == '.' || c == '_' || c == '~'
+            ) {
+                sb.append(c)
+            } else {
+                sb.append('%')
+                sb.append(
+                    (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
+                )
+            }
+        }
+        return sb.toString()
+    }
+
     fun fileUrl(server: String): String {
-        return "${folderUrl(server)}/${currentFileName()}"
+        return "${folderUrl(server)}/${encodePathSegment(currentFileName())}"
     }
 
     // Uploads before the subfolder change went straight to the server
@@ -131,7 +156,7 @@ object WebDavBackup {
         require(password.isNotBlank()) { "WebDAV password is empty" }
         ensureFolder(server, username, password)
         val request = Request.Builder()
-            .url("${folderUrl(server)}/$fileName")
+            .url("${folderUrl(server)}/${encodePathSegment(fileName)}")
             .header("Authorization", Credentials.basic(username, password))
             .put(content.toByteArray(Charsets.UTF_8).toRequestBody("application/json".toMediaType()))
             .build()
@@ -175,14 +200,24 @@ object WebDavBackup {
                 throw IllegalStateException("WebDAV list failed: HTTP ${response.code}")
             }
             val body = response.body?.string().orEmpty()
+            // 审核 #34：href 里文件名是百分号编码形态（我们上传时
+            // 编的），先解码再按原名匹配，否则中文/空格文件名的
+            // 历史副本列不出来、轮转清理失效。URLDecoder 把 + 解
+            // 成空格：我们编的 + 是 %2B 能正确还原，服务器若把
+            // 空格回成 + 也正好对上。
+            val decoded = try {
+                java.net.URLDecoder.decode(body, "UTF-8")
+            } catch (_: Exception) {
+                body
+            }
             val pattern = Regex(Regex.escape(fileBaseName()) + "_\\d{8}_\\d{6}\\.json")
-            return pattern.findAll(body).map { it.value }.distinct().toList()
+            return pattern.findAll(decoded).map { it.value }.distinct().toList()
         }
     }
 
     fun deleteFile(server: String, username: String, password: String, fileName: String) {
         val request = Request.Builder()
-            .url("${folderUrl(server)}/$fileName")
+            .url("${folderUrl(server)}/${encodePathSegment(fileName)}")
             .header("Authorization", Credentials.basic(username, password))
             .delete()
             .build()

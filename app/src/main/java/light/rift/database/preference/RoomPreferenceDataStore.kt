@@ -84,15 +84,25 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
         putOrRemove(key, values) { k, v -> write(k, KeyValuePair(k).put(v)) }
 
     fun remove(key: String) {
+        // 审核 #21：键本不存在时删除不是变更，不触发监听（设置
+        // 监听会据此排自动备份，无变化不该排）。
+        val existed = read(key) != null
         kvPairDao.delete(key)
-        fireChangeListener(key)
+        if (existed) fireChangeListener(key)
     }
 
     /** 多键原子写入（185 首启预设）：Room 列表插入同一事务，要么全落盘要么全不落。 */
     fun putAll(values: List<KeyValuePair>) {
+        val changed = values.filter { !sameValue(read(it.key), it) }
         kvPairDao.insertOrReplace(values)
-        values.forEach { fireChangeListener(it.key) }
+        changed.forEach { fireChangeListener(it.key) }
     }
+
+    // 同值判定：类型与字节都相同才算没变。审核 #21 后设置监听
+    // 会排自动备份，设置页打开时框架落默认值、同值重写不能误触发。
+    private fun sameValue(old: KeyValuePair?, new: KeyValuePair): Boolean =
+        old != null && old.valueType == new.valueType &&
+            old.value.contentEquals(new.value)
 
     fun registerChangeListener(listener: OnPreferenceDataStoreChangeListener) {
         synchronized(listeners) {
@@ -109,8 +119,9 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
     private fun read(key: String): KeyValuePair? = kvPairDao[key]
 
     private fun write(key: String, pair: KeyValuePair) {
+        val changed = !sameValue(read(key), pair)
         kvPairDao.put(pair)
-        fireChangeListener(key)
+        if (changed) fireChangeListener(key)
     }
 
     private fun <T> putOrRemove(key: String, value: T?, put: (String, T) -> Unit) {

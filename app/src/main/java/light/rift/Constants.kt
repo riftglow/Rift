@@ -149,6 +149,10 @@ object Key {
     const val AUTO_BACKUP_ENABLED = "autoBackupEnabled"
     const val AUTO_BACKUP_LAST_TIME = "autoBackupLastTime"
     const val AUTO_BACKUP_LAST_RESULT = "autoBackupLastResult"
+    // 审核 #25：防抖饿死防护——本轮自动备份第一次排队的时间，
+    // 持续改动只重置 5 分钟防抖、总等待封顶 30 分钟。纯本地
+    // 记账，不进备份（BackupContent 过滤）、不触发设置备份监听。
+    const val AUTO_BACKUP_FIRST_PENDING = "autoBackupFirstPendingTime"
     // Rule auto-update (2026-12-07): daily check, download only when the
     // branch SHA changed; lastCheck 0 = never checked.
     const val RULE_AUTO_UPDATE = "ruleAutoUpdate"

@@ -20,6 +20,7 @@ import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.core.proxy.anytls.parseAnytls
+import light.rift.core.proxy.config.ConfigBean
 import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.utils.JavaUtil.gson
 import light.rift.core.utils.Util
@@ -128,6 +129,24 @@ sealed class FrontTarget {
 
 data class FrontLink(val bean: AbstractBean, val target: FrontTarget)
 
+/**
+ * 去重键用的前置标识（审核 #9）：未入库批次里前置只能按名标识
+ * （ByName 是订阅里写的名字，Sibling 是同批兄弟节点的名字）。
+ * 已入库节点用 "id:<frontProxyId>"，两体系不互通、判不重复，
+ * 方向安全。按 bean 身份（identity）建表，bean 的 equals 是
+ * 全字段比对，不能拿来当 map 键区分同批的两个相同节点。
+ */
+fun frontKeyByBean(links: List<FrontLink>): java.util.IdentityHashMap<AbstractBean, String> {
+    val map = java.util.IdentityHashMap<AbstractBean, String>()
+    for (link in links) {
+        map[link.bean] = when (val target = link.target) {
+            is FrontTarget.ByName -> "name:${target.name}"
+            is FrontTarget.Sibling -> "name:${target.bean.displayName()}"
+        }
+    }
+    return map
+}
+
 private val VALID_TRANSPORTS = setOf("tcp", "ws", "http", "quic", "grpc", "httpupgrade", "xhttp", "h2")
 private val VALID_SECURITY = setOf("", "tls", "reality", "none")
 private val VALID_XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
@@ -152,8 +171,45 @@ val VALID_UTLS_FINGERPRINTS = setOf(
  * Whitelists are the values buildSingBoxOutboundStreamSettings and
  * the parsers actually emit; normalizeXhttpMode defines the xhttp modes.
  */
+/**
+ * sing-box JSON 出站（ConfigBean type=1）的 type 白名单（审核 #15）：
+ * 与 libcore/box_include.go 的 outbound registry 对齐，剔除
+ * direct/block/dns/selector/urltest（非节点出站，parseJSON 已单独
+ * 跳过）与 wireguard（1.15 只有报错 stub，进组整组起不来）。
+ * 升核心时 registry 增删类型，这里同步。
+ */
+private val VALID_CONFIG_OUTBOUND_TYPES = setOf(
+    "socks", "http", "shadowsocks", "vmess", "trojan", "tor", "ssh",
+    "shadowtls", "vless", "anytls", "hysteria", "tuic", "hysteria2",
+    "snell"
+)
+
 fun validateBean(bean: AbstractBean): String? {
-    // Raw sing-box JSON (ConfigBean) and chain nodes carry no server/port.
+    // 审核 #15：ConfigBean 以前零校验，坏条目（未知 type、缺
+    // server/port）进组后整组连不上且不点名。导入期按白名单验，
+    // 坏条目进 skipped 点名拒绝，其余节点照常导入。
+    if (bean is ConfigBean) {
+        val json = try {
+            JSONObject(bean.config)
+        } catch (e: Exception) {
+            return "invalid sing-box JSON"
+        }
+        // type=0 是整份 sing-box 配置（手动编辑入口），只验 JSON
+        // 本身可解析；字段级校验交给核心启动报错，不在此误杀。
+        if (bean.type == 0) return null
+        val type = json.optString("type")
+        if (type !in VALID_CONFIG_OUTBOUND_TYPES) {
+            return "unsupported sing-box outbound type: ${type.ifBlank { "(missing)" }}"
+        }
+        // tor 出站没有 server/server_port，其余节点型出站都必须有。
+        if (type != "tor") {
+            if (json.optString("server").isBlank()) return "empty server"
+            val port = json.optInt("server_port", 0)
+            if (port !in 1..65535) return "invalid port"
+        }
+        return null
+    }
+    // Chain nodes carry no server/port.
     if (bean is InternalBean) return null
     if (bean.serverAddress.isBlank()) return "empty server"
     if (bean is HysteriaBean) {

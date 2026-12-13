@@ -144,6 +144,22 @@ abstract class AbstractBean : Serializable() {
         }
     }
 
+    /**
+     * 去重键字节（审核 #20）：与 equals/hashCode 同一口径（序列化
+     * 不含 name），但只算一次供调用方缓存。旧去重每比一次就把两边
+     * bean 各 Kryo 序列化一遍，大订阅多重复时是百万级序列化。
+     * 注意 serializeWithoutName 是实例开关，本方法与 equals 一样
+     * 不是线程安全的，调用方须在单线程里逐个算（去重本就如此）。
+     */
+    fun dedupKeyBytes(): ByteArray {
+        try {
+            serializeWithoutName = true
+            return KryoConverters.serialize(this)
+        } finally {
+            serializeWithoutName = false
+        }
+    }
+
     override fun toString(): String {
         return javaClass.simpleName + " " + JavaUtil.gson.toJson(this)
     }

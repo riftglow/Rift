@@ -157,6 +157,12 @@ data class ProxyEntity(
 
     override fun deserializeFromBuffer(input: ByteBufferInput) {
         val version = input.readInt()
+        // 审核 #4：载荷版本高于本版认识的上限时明确报错（需升级），
+        // 不按旧布局错位解析出半成品节点。顶层备份 version 是第一道
+        // 锁，这里是节点载荷自己的第二道。
+        if (version > 2) {
+            error("节点数据版本 $version 高于本版支持的 2，请先升级 Rift 再导入")
+        }
 
         id = input.readLong()
         groupId = input.readLong()
@@ -198,7 +204,13 @@ data class ProxyEntity(
             TYPE_MASQUE -> masqueBean = KryoConverters.masqueDeserialize(byteArray)
             TYPE_CHAIN -> chainBean = KryoConverters.chainDeserialize(byteArray)
             TYPE_CONFIG -> configBean = KryoConverters.configDeserialize(byteArray)
+            // 审核 #4：未知 type（退役号或新版新增协议）不再留 bean=null
+            // 的僵尸节点进库，预解析期就明确报错、整份备份不写库。
+            else -> error("未知节点类型 $type，备份可能来自更新版本的 Rift，请先升级")
         }
+        // 已知 type 但载荷为空时 xxxDeserialize 返回 null，同样在此
+        // 点名报错，不把 bean=null 的节点放进库里等连接时才炸。
+        requireBean()
     }
 
     fun displayType(): String = when (type) {
@@ -241,7 +253,9 @@ data class ProxyEntity(
             TYPE_CHAIN -> chainBean
             TYPE_CONFIG -> configBean
             else -> error("Undefined type $type")
-        } ?: error("Null ${displayType()} profile")
+            // 不调 displayType() 拼消息：bean 为 null 时它自己先 NPE，
+            // 把真正的病因盖掉（审核 #4）。
+        } ?: error("节点数据为空（type=$type），该节点已损坏，请删除后重新导入")
     }
 
     fun haveLink(): Boolean {

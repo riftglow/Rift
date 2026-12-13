@@ -29,6 +29,7 @@ import light.rift.RiftApp
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutAppListBinding
 import light.rift.databinding.LayoutAppsItemBinding
+import light.rift.core.utils.normalizeLineList
 import light.rift.ktx.crossFadeFrom
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
@@ -310,7 +311,9 @@ class AppListActivity : ThemedActivity() {
                 if (!proxiedAppString.isNullOrEmpty()) {
                     val i = proxiedAppString.indexOf('\n')
                     try {
-                        val apps = if (i < 0) "" else proxiedAppString.substring(i + 1)
+                        // 审核 #32：CRLF 名单归一化，包名不带 \r 存盘。
+                        val apps = if (i < 0) "" else
+                            proxiedAppString.substring(i + 1).normalizeLineList()
                         DataStore.routePackages = apps
                         Snackbar.make(
                             binding.list, R.string.action_import_msg, Snackbar.LENGTH_LONG

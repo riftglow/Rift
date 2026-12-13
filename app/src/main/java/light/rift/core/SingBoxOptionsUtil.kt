@@ -128,12 +128,15 @@ fun generateRuleSet(ruleSetString: List<String>, ruleSet: MutableList<RuleSet>) 
                 return@forEach
             }
             val path = ruleSetPath(tag)
-            if (!File(path).isFile) {
-                Logs.w("generateRuleSet: skipping rule-set '$tag', missing file $path; update it from the routing-assets page")
+            // 审核 #13：损坏的 .srs 与缺失同等对待，不下发定义——
+            // 坏文件进配置核心启动即砖。ConfigBuilder 已先按完好性
+            // 跳过引用规则，这里是第二道防线。
+            if (!RuleSetAssets.isValidSrsFile(File(path))) {
+                Logs.w("generateRuleSet: skipping rule-set '$tag', missing/damaged file $path; update it from the routing-assets page")
                 try {
                     Toast.makeText(
                         RiftApp.application,
-                        "Rule-set $tag is missing its .srs file; update it from the routing-assets page",
+                        "Rule-set $tag is missing/damaged; update it from the routing-assets page",
                         Toast.LENGTH_LONG
                     ).show()
                 } catch (_: Throwable) {

@@ -13,6 +13,7 @@ import light.rift.bg.VpnService
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.database.preference.PublicDatabase
 import light.rift.database.preference.RoomPreferenceDataStore
+import light.rift.ui.AutoBackup
 import light.rift.ui.WebDavBackup
 import light.rift.ktx.boolean
 import light.rift.ktx.int
@@ -217,6 +218,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var autoBackupEnabled by configurationStore.boolean(Key.AUTO_BACKUP_ENABLED) { true }
     var autoBackupLastTime by configurationStore.long(Key.AUTO_BACKUP_LAST_TIME) { 0L }
     var autoBackupLastResult by configurationStore.string(Key.AUTO_BACKUP_LAST_RESULT) { "" }
+    // 审核 #25：本轮防抖第一次排队时间（0 = 无待跑备份），见 AutoBackup。
+    var autoBackupFirstPendingTime by configurationStore.long(
+        Key.AUTO_BACKUP_FIRST_PENDING
+    ) { 0L }
     // Rule auto-update (2026-12-07): on by default; lastCheck 0 = never checked.
     var ruleAutoUpdate by configurationStore.boolean(Key.RULE_AUTO_UPDATE) { true }
     var ruleAutoUpdateLastCheck by configurationStore.long(Key.RULE_AUTO_UPDATE_LAST_CHECK) { 0L }
@@ -522,6 +527,44 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 服务地图（2026-12-02）：分流页服务地图段是否展开，默认收起。
     var serviceMapExpanded by configurationStore.boolean("serviceMapExpanded")
 
+    // 审核 #21：设置变更触发自动备份。以前 AutoBackup.schedule
+    // 只挂在节点/分组/规则变更上，改设置（DNS、分应用、路由模式
+    // 等）云端 settings 无限期过期。configurationStore 是全部
+    // 设置的唯一写入面（设置页 Preference、DataStore 委托、动态
+    // 键都走它），在此注册监听一处覆盖；防抖复用
+    // AutoBackup.schedule 的 5 分钟 REPLACE，连续改只传一次。
+    // 排除运行时记账键：它们要么不进备份（HWID/预设标记/备份
+    // 密码），要么是备份自身的结果记录（触发会自激循环：上传
+    // 成功写 lastTime → 再排一轮 → 再上传……），要么高频变化
+    // 且只是缓存（出口国家、订阅校验头、流量桶、测速互斥）。
+    // profileCacheStore（编辑页临时键）不注册，不在此列。
+    private val autoBackupExcludedKeys = setOf(
+        Key.AUTO_BACKUP_LAST_TIME, Key.AUTO_BACKUP_LAST_RESULT,
+        Key.AUTO_BACKUP_FIRST_PENDING,
+        Key.WEBDAV_LAST_UPLOAD_TIME, Key.WEBDAV_LAST_UPLOAD_RESULT,
+        Key.BACKUP_PASSPHRASE, Key.SUBSCRIPTION_HWID_UUID,
+        Key.FIRST_LAUNCH_PRESET_HANDLED, Key.FIRST_LAUNCH_PRESET_PENDING,
+        Key.FIRST_LAUNCH_PRESET_MANAGED,
+        Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED,
+        Key.PROFILE_CURRENT, Key.LAST_UPDATE_CHECK,
+        Key.PENDING_UPDATE_VERSION, Key.RULE_AUTO_UPDATE_LAST_CHECK,
+        "trafficDailyJson", "trafficClearEpoch", "sparklineHistoryJson",
+        "nodeFlagJson", "serviceMapExpanded", "autoSpeedTestRun",
+    )
+
+    private val autoBackupExcludedPrefixes = listOf(
+        "nodeEgressCountry_", "subEtag_", "subLastModified_",
+        "subLastMissing_", "subReminder",
+    )
+
+    init {
+        configurationStore.registerChangeListener(this)
+    }
+
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
+        if (store !== configurationStore) return
+        if (key in autoBackupExcludedKeys) return
+        if (autoBackupExcludedPrefixes.any { key.startsWith(it) }) return
+        AutoBackup.schedule()
     }
 }

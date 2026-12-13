@@ -74,6 +74,11 @@ data class ProxyGroup(
             subscription.deserializeFromShare(input)
         } else {
             val version = input.readInt()
+            // 审核 #4：同 ProxyEntity，载荷版本超上限明确报错需升级，
+            // 不错位解析。export 分享格式版本恒 0，不在此列。
+            if (version > 1) {
+                error("分组数据版本 $version 高于本版支持的 1，请先升级 Rift 再导入")
+            }
 
             id = input.readLong()
             userOrder = input.readLong()

@@ -81,3 +81,12 @@ fun Long.toBytesString(): String {
 /** Split on commas or newlines, trim each entry, drop the empty ones. */
 fun String.listByLineOrComma(): List<String> =
     split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+/**
+ * 剪贴板名单归一化（审核 #32）：从 Windows/网页复制来的名单是
+ * CRLF 行尾，按 \n 切后每行尾巴带 \r，包名带 \r 永远匹配不上
+ * 已装应用、名单整份失效且不报错。逐行 trim、去空行，统一
+ * \n 连接后存盘。
+ */
+fun String.normalizeLineList(): String =
+    split("\n").map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")

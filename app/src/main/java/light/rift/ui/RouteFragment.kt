@@ -336,14 +336,21 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         fun remove(index: Int) {
+            // 审核 #19：调用方传的是 holder 位置，列表变动后可能
+            // 越界；守一道，越界直接忽略不崩。
+            if (index - 2 !in ruleList.indices) return
             ruleList.removeAt(index - 2)
             notifyItemRemoved(index)
         }
 
         override fun undo(actions: List<Pair<Int, RuleEntity>>) {
             for ((index, item) in actions) {
-                ruleList.add(index - 2, item)
-                notifyItemInserted(index)
+                // 审核 #19：undo 窗口内列表可能已增删，夹紧位置、
+                // 已在列表里的不重复插。
+                if (ruleList.any { it.id == item.id }) continue
+                val at = (index - 2).coerceIn(0, ruleList.size)
+                ruleList.add(at, item)
+                notifyItemInserted(at + 2)
             }
         }
 
@@ -368,9 +375,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 refreshServiceMap()
                 return
             }
-            val index = ruleList.indexOfFirst { it.id == rule.id }
-            if (index == -1) return
             ruleListView.post {
+                // 审核 #19：index 在 post 里重算（193 模式）。
+                val index = ruleList.indexOfFirst { it.id == rule.id }
+                if (index == -1) return@post
                 ruleList[index] = rule
                 ruleAdapter.notifyItemChanged(index + 2)
                 needReload()
@@ -378,17 +386,19 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         override suspend fun onRemoved(ruleId: Long) {
-            val index = ruleList.indexOfFirst { it.id == ruleId }
-            if (index == -1) {
-                onMainDispatcher {
+            ruleListView.post {
+                // 审核 #19：index 在 post 里重算（193 模式），批量删
+                // 排队的多个 post 不互相错位。
+                val index = ruleList.indexOfFirst { it.id == ruleId }
+                if (index == -1) {
+                    needReload()
+                    // 不在自定义列表里，很可能是 family 规则被删：刷服务地图。
+                    refreshServiceMap()
+                } else {
+                    ruleList.removeAt(index)
+                    ruleAdapter.notifyItemRemoved(index + 2)
                     needReload()
                 }
-                // 不在自定义列表里，很可能是 family 规则被删：刷服务地图。
-                refreshServiceMap()
-            } else ruleListView.post {
-                ruleList.removeAt(index)
-                ruleAdapter.notifyItemRemoved(index + 2)
-                needReload()
             }
         }
 

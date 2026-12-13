@@ -287,14 +287,19 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         }
 
         fun remove(index: Int) {
+            // 审核 #19：holder 位置可能已过期，越界忽略不崩。
+            if (index !in groupList.indices) return
             groupList.removeAt(index)
             notifyItemRemoved(index)
         }
 
         override fun undo(actions: List<Pair<Int, ProxyGroup>>) {
             for ((index, item) in actions) {
-                groupList.add(index, item)
-                notifyItemInserted(index)
+                // 审核 #19：夹紧位置、已在列表里的不重复插。
+                if (groupList.any { it.id == item.id }) continue
+                val at = index.coerceIn(0, groupList.size)
+                groupList.add(at, item)
+                notifyItemInserted(at)
             }
         }
 
@@ -312,7 +317,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
             onMainDispatcher {
                 undoManager.flush()
-                notifyItemInserted(groupList.size - 1)
+                // 审核 #19：300ms 内列表可能已增删，位置按 id 重算，
+                // 不拿 size-1 猜（猜错 notify 打错行甚至越界）。
+                val index = groupList.indexOfFirst { it.id == group.id }
+                if (index >= 0) notifyItemInserted(index)
 
                 if (group.type == GroupType.SUBSCRIPTION) {
                     GroupUpdater.startUpdate(group, true)
@@ -321,8 +329,6 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         }
 
         override suspend fun groupRemoved(groupId: Long) {
-            val index = groupList.indexOfFirst { it.id == groupId }
-            if (index == -1) return
             onMainDispatcher {
                 undoManager.flush()
                 if (RiftDatabase.groupDao.allGroups().size <= 2) {
@@ -330,34 +336,41 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         reload()
                     }
                 } else {
-                    groupList.removeAt(index)
-                    notifyItemRemoved(index)
+                    // 审核 #19：index 在主线程回调里重算（193 模式）。
+                    val index = groupList.indexOfFirst { it.id == groupId }
+                    if (index >= 0) {
+                        groupList.removeAt(index)
+                        notifyItemRemoved(index)
+                    }
                 }
             }
         }
 
         override suspend fun groupUpdated(group: ProxyGroup) {
-            val index = groupList.indexOfFirst { it.id == group.id }
-            if (index == -1) {
+            if (groupList.none { it.id == group.id }) {
                 reload()
                 return
             }
-            groupList[index] = group
             onMainDispatcher {
                 undoManager.flush()
-
-                notifyItemChanged(index)
+                // 审核 #19：index 与回写都在主线程回调里做，不拿
+                // 排队前算好的位置写错行。
+                val index = groupList.indexOfFirst { it.id == group.id }
+                if (index >= 0) {
+                    groupList[index] = group
+                    notifyItemChanged(index)
+                }
             }
         }
 
         override suspend fun groupUpdated(groupId: Long) {
-            val index = groupList.indexOfFirst { it.id == groupId }
-            if (index == -1) {
+            if (groupList.none { it.id == groupId }) {
                 reload()
                 return
             }
             onMainDispatcher {
-                notifyItemChanged(index)
+                val index = groupList.indexOfFirst { it.id == groupId }
+                if (index >= 0) notifyItemChanged(index)
             }
         }
 

@@ -44,40 +44,35 @@ import org.yaml.snakeyaml.nodes.SequenceNode
 import java.io.StringReader
 import androidx.core.net.toUri
 
+/**
+ * 一次 parseRaw 的全部记账（审核 #22）：节点、跳过清单、前置链接、
+ * 全零原因提示。以前这四样挂在 RawUpdater 的全局可变字段上
+ * （lastSkipped/lastFrontLinks/lastFailureHint），两组并发更新或
+ * 更新与剪贴板导入并发时互相串账——A 组的跳过清单报到 B 组、
+ * 前置链接按错组的 bean 解析。改随返回值走，调用方各拿各的。
+ */
+data class RawParseResult(
+    val proxies: List<AbstractBean>,
+    val skipped: List<String> = emptyList(),
+    val frontLinks: List<FrontLink> = emptyList(),
+    val failureHint: String? = null,
+)
+
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
-
-    // Batch 2 item 6: entries skipped during the last parseRaw call
-    // (unsupported proxy type or transport), in "name (type)" form.
-    // doUpdate reads this after parseRaw and passes it to the update
-    // UI, so a bad entry is never imported silently.
-    var lastSkipped: List<String> = emptyList()
-        private set
-
-    // ShadowTLS Tier 2: front-proxy links recorded by the last parseRaw
-    // call (Clash dialer-proxy / sing-box detour / ss:// shadow-tls plugin
-    // split). doUpdate / import() resolve them to node ids after insert,
-    // mirroring lastSkipped.
-    var lastFrontLinks: List<FrontLink> = emptyList()
-        private set
-
-    // 191 审计 B⑧：全零结果时给用户看的原因提示（如服务端回了 HTML
-    // 登录页）。与 lastSkipped 同路子：parseRaw 记账，doUpdate 拼进
-    // error 弹窗；没有可说的具体原因时为 null。
-    var lastFailureHint: String? = null
-        private set
 
     /**
      * 全零结果的报错文案：通用「未找到节点」后带上具体原因——HTML
      * 判定提示优先，其次 skipped 首条+总数。原因只剩日志、弹窗只有
      * 通用句时用户无从自救（191 审计 B⑧）。
      */
-    private fun noProxiesMessage(baseRes: Int): String {
+    private fun noProxiesMessage(baseRes: Int, result: RawParseResult?): String {
         val base = app.getString(baseRes)
-        lastFailureHint?.let { return "$base\n$it" }
-        val first = lastSkipped.firstOrNull() ?: return base
+        result?.failureHint?.let { return "$base\n$it" }
+        val skipped = result?.skipped.orEmpty()
+        val first = skipped.firstOrNull() ?: return base
         return base + "\n" + app.getString(
-            R.string.no_proxies_skipped_reason, first, lastSkipped.size
+            R.string.no_proxies_skipped_reason, first, skipped.size
         )
     }
 
@@ -91,6 +86,11 @@ object RawUpdater : GroupUpdater() {
 
         val link = subscription.link
         var proxies: List<AbstractBean>
+        // 审核 #22：本次解析的记账全走本地变量，不再读全局
+        // lastSkipped/lastFrontLinks，两组并发更新不串账。
+        var parseResult: RawParseResult? = null
+        var skipped: List<String> = emptyList()
+        var frontLinks: List<FrontLink> = emptyList()
         // I15：200 的校验头先只记在这里，parseRaw 成功且入库事务提交
         // 之后再存 DataStore（见事务后的落盘）；解析/入库失败时不存。
         var newEtag = ""
@@ -102,11 +102,19 @@ object RawUpdater : GroupUpdater() {
 
             // contentText 为 null 是文件读不出，没跑过解析，不能拿上次的
             // skipped/hint 拼原因（191 B⑧ 的记账只对本次解析有效）。
-            proxies = if (contentText == null) {
+            if (contentText == null) {
                 error(app.getString(R.string.no_proxies_found_in_subscription))
-            } else {
-                parseRaw(contentText, inSubscription = true)
-                    ?: error(noProxiesMessage(R.string.no_proxies_found_in_subscription))
+            }
+            parseResult = parseRaw(contentText, inSubscription = true)
+            proxies = parseResult.proxies
+            skipped = parseResult.skipped
+            frontLinks = parseResult.frontLinks
+            if (proxies.isEmpty()) {
+                error(
+                    noProxiesMessage(
+                        R.string.no_proxies_found_in_subscription, parseResult
+                    )
+                )
             }
         } else {
 
@@ -223,8 +231,13 @@ object RawUpdater : GroupUpdater() {
                     )
                     return
                 }
-                proxies = parseRaw(body, inSubscription = true)
-                    ?: error(noProxiesMessage(R.string.no_proxies_found))
+                parseResult = parseRaw(body, inSubscription = true)
+                proxies = parseResult.proxies
+                skipped = parseResult.skipped
+                frontLinks = parseResult.frontLinks
+                if (proxies.isEmpty()) {
+                    error(noProxiesMessage(R.string.no_proxies_found, parseResult))
+                }
 
                 subscription.subscriptionUserinfo = userinfo
 
@@ -294,7 +307,7 @@ object RawUpdater : GroupUpdater() {
                         val keptSet = java.util.Collections.newSetFromMap(
                             java.util.IdentityHashMap<AbstractBean, Boolean>()
                         ).apply { addAll(kept) }
-                        lastFrontLinks = lastFrontLinks.filter { it.bean in keptSet }
+                        frontLinks = frontLinks.filter { it.bean in keptSet }
                     }
                     proxies = kept
                 }
@@ -320,7 +333,7 @@ object RawUpdater : GroupUpdater() {
         // 空订阅当更新失败处理：解析出空列表（订阅返回空、纯 WireGuard 订阅被滤空等）
         // 不得走到后面的删除逻辑，否则一次更新会删光该组全部节点且无确认。
         if (proxies.isEmpty()) {
-            error(noProxiesMessage(R.string.no_proxies_found))
+            error(noProxiesMessage(R.string.no_proxies_found, parseResult))
         }
 
         if (subscription.forceResolve) forceResolve(proxies, proxyGroup.id)
@@ -329,12 +342,23 @@ object RawUpdater : GroupUpdater() {
         val duplicate = ArrayList<String>()
         if (subscription.deduplication) {
             Logs.d("Before deduplication: ${proxies.size}")
-            val uniqueProxies = LinkedHashSet<Protocols.Deduplication>()
+            // 审核 #20：Map 化——旧写法重复分支对 LinkedHashSet 做
+            // indexOf 线性扫描，每次比较还重新 Kryo 序列化两边 bean，
+            // 大订阅多重复时百万级序列化。现在键字节构造时算一次，
+            // 位置与首现名字都存 Map，重复分支 O(1)。
+            // 审核 #9：前置（dialer-proxy/detour 按名）入键，仅前置
+            // 不同的同 bean 节点不判重复。
+            val frontKeys = frontKeyByBean(frontLinks)
+            val uniqueIndex = LinkedHashMap<Protocols.Deduplication, Int>()
             val uniqueNames = HashMap<Protocols.Deduplication, String>()
+            val kept = ArrayList<AbstractBean>()
             for (_proxy in proxies) {
-                val proxy = Protocols.Deduplication(_proxy, _proxy.javaClass.toString())
-                if (!uniqueProxies.add(proxy)) {
-                    val index = uniqueProxies.indexOf(proxy)
+                val proxy = Protocols.Deduplication(
+                    _proxy, _proxy.javaClass.toString(),
+                    frontKey = frontKeys[_proxy] ?: ""
+                )
+                val index = uniqueIndex[proxy]
+                if (index != null) {
                     if (uniqueNames.containsKey(proxy)) {
                         val name = uniqueNames[proxy]!!.replace(" ($index)", "")
                         if (name.isNotBlank()) {
@@ -344,11 +368,19 @@ object RawUpdater : GroupUpdater() {
                     }
                     duplicate.add(_proxy.displayName() + " ($index)")
                 } else {
+                    uniqueIndex[proxy] = kept.size
                     uniqueNames[proxy] = _proxy.displayName()
+                    kept.add(_proxy)
                 }
             }
-            uniqueProxies.retainAll(uniqueNames.keys)
-            proxies = uniqueProxies.toList().map { it.bean }
+            proxies = kept
+            // 被去重掉的副本的前置链接一并剔除：保留下来的那份已有
+            // 同名同前置的链接，副本的链接只会在 applyFrontLinks
+            // 里报一条假的 node not imported。
+            val keptSet = java.util.Collections.newSetFromMap(
+                java.util.IdentityHashMap<AbstractBean, Boolean>()
+            ).apply { addAll(kept) }
+            frontLinks = frontLinks.filter { it.bean in keptSet }
         }
 
         Logs.d("New profiles: ${proxies.size}")
@@ -486,9 +518,9 @@ object RawUpdater : GroupUpdater() {
         RiftDatabase.proxyDao.getByGroup(proxyGroup.id).forEach { entity ->
             nameMap[entity.displayName()]?.let { beanToId[it] = entity.id }
         }
-        val linkSkipped = ProfileManager.applyFrontLinks(proxyGroup.id, lastFrontLinks, beanToId)
+        val linkSkipped = ProfileManager.applyFrontLinks(proxyGroup.id, frontLinks, beanToId)
         if (linkSkipped.isNotEmpty()) {
-            lastSkipped = (lastSkipped + linkSkipped).take(20)
+            skipped = (skipped + linkSkipped).take(20)
         }
 
         // B2(b)：把本次缺失的节点名存下来，供下次更新判断“恢复”。
@@ -508,7 +540,7 @@ object RawUpdater : GroupUpdater() {
         AutoBackup.schedule()
 
         userInterface?.onUpdateSuccess(
-            proxyGroup, changed, added, updated, emptyList(), duplicate, byUser, lastSkipped, restored
+            proxyGroup, changed, added, updated, emptyList(), duplicate, byUser, skipped, restored
         )
     }
 
@@ -524,19 +556,21 @@ object RawUpdater : GroupUpdater() {
         text: String,
         fileName: String = "",
         inSubscription: Boolean = false,
-    ): List<AbstractBean>? {
-        val result = parseRawInternal(text, fileName, inSubscription) ?: return null
-        val skipped = result.count { it is WireGuardBean }
-        if (skipped > 0) {
-            Logs.w("Skipped $skipped WireGuard profiles: unsupported in sing-box 1.15 core")
+    ): RawParseResult {
+        val result = parseRawInternal(text, fileName, inSubscription)
+        val wgCount = result.proxies.count { it is WireGuardBean }
+        if (wgCount > 0) {
+            Logs.w("Skipped $wgCount WireGuard profiles: unsupported in sing-box 1.15 core")
         }
-        val filtered = result.filterNot { it is WireGuardBean }
+        val filtered = result.proxies.filterNot { it is WireGuardBean }
         // 191 B⑧：纯 WireGuard 订阅滤完为空、且分支没记 skipped 时，
         // 补一条原因，全零报错弹窗能说清为什么没节点。
-        if (filtered.isEmpty() && skipped > 0 && lastSkipped.isEmpty()) {
-            lastSkipped = listOf("WireGuard ×$skipped (type: wireguard)")
+        val skipped = if (filtered.isEmpty() && wgCount > 0 && result.skipped.isEmpty()) {
+            listOf("WireGuard ×$wgCount (type: wireguard)")
+        } else {
+            result.skipped
         }
-        return filtered
+        return result.copy(proxies = filtered, skipped = skipped)
     }
 
     /**
@@ -677,18 +711,17 @@ object RawUpdater : GroupUpdater() {
         rawText: String,
         fileName: String = "",
         inSubscription: Boolean = false,
-    ): List<AbstractBean>? {
+    ): RawParseResult {
 
         // 190：入口归一化 BOM（带 BOM 的 base64/JSON 此前整段落空）。
         val text = rawText.removePrefix("\uFEFF")
         logParseShape(text)
 
-        lastSkipped = emptyList()
-        lastFrontLinks = emptyList()
         // 191 B⑧：正文是 HTML 页（登录页/过期页）时预记提示，全零
         // 报错带上它；解析成功时 doUpdate 不读，无副作用。
+        // 审核 #22：记账全是本地变量，随返回值走，不再写全局字段。
         val lowerHead = text.take(4096).lowercase()
-        lastFailureHint = if (lowerHead.contains("<!doctype") ||
+        val failureHint = if (lowerHead.contains("<!doctype") ||
             lowerHead.contains("<html")
         ) {
             app.getString(R.string.no_proxies_html_hint)
@@ -699,6 +732,11 @@ object RawUpdater : GroupUpdater() {
         // Batch 2 item 6: unsupported entries collected here, reported
         // by doUpdate instead of being imported silently as broken nodes.
         val skipped = mutableListOf<String>()
+        // base64 分支解析出空、落穿到明文分支时，它的 skipped/links
+        // 先存这里，全零收尾时带上（旧全局字段时代靠 lastSkipped
+        // 残留实现，审核 #22 改本地后显式保存）。
+        var stashSkipped: List<String> = emptyList()
+        var stashLinks: List<FrontLink> = emptyList()
         // ShadowTLS Tier 2：本批解析记下的前置链接（dialer-proxy /
         // detour / shadow-tls 插件拆分），入库后由 doUpdate 按名解析。
         val frontLinks = mutableListOf<FrontLink>()
@@ -1275,10 +1313,8 @@ object RawUpdater : GroupUpdater() {
                 // （验证之后拆，兄弟本身在 expand 里验；拆失败的 SS 节点
                 // 一并跳过并记账）。
                 expandShadowTlsFronts(proxies, frontLinks, skipped)
-                lastFrontLinks = frontLinks
-                lastSkipped = skipped.take(20)
                 Logs.d("subparse branch=clash ok=${proxies.size} skipped=${skipped.size}")
-                return proxies
+                return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
             } catch (e: YAMLException) {
                 Logs.w("subparse branch=clash fail: ${yamlProblem(e)}")
             }
@@ -1296,9 +1332,8 @@ object RawUpdater : GroupUpdater() {
                 wgBeans.forEach {
                     skipped.add("${it.name ?: "?"} (type: wireguard)")
                 }
-                lastSkipped = skipped.take(20)
                 proxies.addAll(wgBeans)
-                return proxies
+                return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
             } catch (e: Exception) {
                 Logs.w(e)
             }
@@ -1309,28 +1344,31 @@ object RawUpdater : GroupUpdater() {
         try {
             val json = JSONTokener(text).nextValue()
             val parsed = parseJSON(json, skipped, frontLinks)
-            lastFrontLinks = frontLinks
-            lastSkipped = skipped.take(20)
             Logs.d("subparse branch=json ok=${parsed.size}")
-            return parsed
+            return RawParseResult(parsed, skipped.take(20), frontLinks, failureHint)
         } catch (e: Exception) {
             Logs.d("subparse branch=json fail: ${e.javaClass.simpleName}")
         }
 
         try {
             val result = parseProxies(text.decodeBase64UrlSafe(), inSubscription)
-            lastFrontLinks = result.links
-            lastSkipped = (skipped + result.skipped).take(20)
+            stashLinks = result.links
+            stashSkipped = (skipped + result.skipped).take(20)
             Logs.d("subparse branch=base64 ok=${result.profiles.size}")
-            return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
+            if (result.profiles.isNotEmpty()) {
+                return RawParseResult(
+                    result.profiles, stashSkipped, stashLinks, failureHint
+                )
+            }
+            error("Not found")
         } catch (e: Exception) {
             Logs.w("subparse branch=base64 fail: ${e.javaClass.simpleName}: ${e.message?.take(120)}")
         }
 
         try {
             val result = parseProxies(text, inSubscription)
-            lastFrontLinks = result.links
-            lastSkipped = (skipped + result.skipped).take(20)
+            stashLinks = result.links
+            stashSkipped = (skipped + result.skipped).take(20)
             // 190 堵落穿伪造：正文是结构化文档（Clash YAML / HTML 页）
             // 却只从明文扫描捡到 http(s) 裸 URL 时，那是官网链接之类
             // 的假节点，宁可报解析失败也不入库。本次故障正是此形态。
@@ -1344,10 +1382,17 @@ object RawUpdater : GroupUpdater() {
                     "subparse branch=plain rejected: structured document " +
                         "fell through to ${result.profiles.size} http token(s)"
                 )
-                return null
+                return RawParseResult(
+                    emptyList(), stashSkipped, stashLinks, failureHint
+                )
             }
             Logs.d("subparse branch=plain ok=${result.profiles.size}")
-            return result.profiles.takeIf { it.isNotEmpty() } ?: error("Not found")
+            if (result.profiles.isNotEmpty()) {
+                return RawParseResult(
+                    result.profiles, stashSkipped, stashLinks, failureHint
+                )
+            }
+            error("Not found")
         } catch (e: SubscriptionFoundException) {
             throw e
         } catch (e: Exception) {
@@ -1355,7 +1400,12 @@ object RawUpdater : GroupUpdater() {
         }
 
         Logs.w("subparse all branches failed len=${text.length}")
-        return null
+        return RawParseResult(
+            emptyList(),
+            stashSkipped.ifEmpty { skipped.take(20) },
+            stashLinks.ifEmpty { frontLinks },
+            failureHint
+        )
     }
 
     fun clashCipher(cipher: String): String {

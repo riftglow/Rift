@@ -73,7 +73,9 @@ import light.rift.fmt.toUniversalLink
 import light.rift.group.GroupUpdater
 import light.rift.group.RawUpdater
 import light.rift.ktx.FixedLinearLayoutManager
+import light.rift.ktx.FrontLink
 import light.rift.ktx.Logs
+import light.rift.ktx.frontKeyByBean
 import light.rift.ktx.SubscriptionFoundException
 import light.rift.ktx.alert
 import light.rift.ktx.app
@@ -816,6 +818,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     .let(cursor::getString)
                             }
                     val proxies = mutableListOf<AbstractBean>()
+                    // 审核 #22：zip 里多个文件逐个解析，记账逐份累积，
+                    // 不再只剩最后一份的全局残留。
+                    val parseSkipped = mutableListOf<String>()
+                    val frontLinks = mutableListOf<FrontLink>()
                     if (fileName != null && fileName.endsWith(".zip")) {
                         // try parse wireguard zip
                         val zip =
@@ -824,8 +830,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                             val entry = zip.nextEntry ?: break
                             if (entry.isDirectory) continue
                             val fileText = zip.bufferedReader().readText()
-                            RawUpdater.parseRaw(fileText, entry.name)
-                                ?.let { pl -> proxies.addAll(pl) }
+                            val result = RawUpdater.parseRaw(fileText, entry.name)
+                            proxies.addAll(result.proxies)
+                            parseSkipped.addAll(result.skipped)
+                            frontLinks.addAll(result.frontLinks)
                             zip.closeEntry()
                         }
                         zip.closeQuietly()
@@ -834,12 +842,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                             requireContext().contentResolver.openInputStream(file)!!.use {
                                 it.bufferedReader().readText()
                             }
-                        RawUpdater.parseRaw(fileText, fileName ?: "")
-                            ?.let { pl -> proxies.addAll(pl) }
+                        val result = RawUpdater.parseRaw(fileText, fileName ?: "")
+                        proxies.addAll(result.proxies)
+                        parseSkipped.addAll(result.skipped)
+                        frontLinks.addAll(result.frontLinks)
                     }
                     if (proxies.isEmpty()) onMainDispatcher {
                         snackbar(getString(R.string.no_proxies_found_in_file)).show()
-                    } else import(proxies)
+                    } else import(proxies, parseSkipped, frontLinks)
                 } catch (e: SubscriptionFoundException) {
                     (requireActivity() as MainActivity).importSubscription(e.link.toUri())
                 } catch (e: Exception) {
@@ -851,19 +861,38 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
-    suspend fun import(proxies: List<AbstractBean>) {
+    // 审核 #22：跳过清单与前置链接由调用方随 parseRaw 结果传进来，
+    // 不再读 RawUpdater 全局字段（并发导入/更新会串账）。
+    suspend fun import(
+        proxies: List<AbstractBean>,
+        parseSkipped: List<String> = emptyList(),
+        frontLinks: List<FrontLink> = emptyList(),
+    ) {
         val targetId = DataStore.selectedGroupForImport()
-        // 入库前去重：与订阅更新同一把尺子（server+port+type），先去粘贴
+        // 入库前去重：与订阅更新同一把尺子（bean 全字段），先去粘贴
         // 内部的重复，再去与目标分组已有节点重复的；重复的跳过不建档。
+        // 审核 #9：已有节点的前置/DNS 入键，来节点的前置按名入键；
+        // 两体系不互通时判不重复（宁多留一个，不误删带前置的）。
+        val frontKeys = frontKeyByBean(frontLinks)
         val seen = LinkedHashSet<Protocols.Deduplication>()
         RiftDatabase.proxyDao.getByGroup(targetId).forEach {
             val bean = it.requireBean()
-            seen.add(Protocols.Deduplication(bean, bean.javaClass.toString()))
+            seen.add(
+                Protocols.Deduplication(
+                    bean, bean.javaClass.toString(),
+                    frontKey = if (it.frontProxyId != 0L) "id:${it.frontProxyId}" else "",
+                    dnsServer = it.dnsServer
+                )
+            )
         }
         var duplicate = 0
         val unique = ArrayList<AbstractBean>()
         for (proxy in proxies) {
-            if (!seen.add(Protocols.Deduplication(proxy, proxy.javaClass.toString()))) {
+            val key = Protocols.Deduplication(
+                proxy, proxy.javaClass.toString(),
+                frontKey = frontKeys[proxy] ?: ""
+            )
+            if (!seen.add(key)) {
                 duplicate++
             } else {
                 unique.add(proxy)
@@ -873,12 +902,15 @@ class ConfigurationFragment @JvmOverloads constructor(
         for (proxy in unique) {
             beanToId[proxy] = ProfileManager.createProfile(targetId, proxy).id
         }
-        // 跳过清单由 parseRaw 记账（RawUpdater.lastSkipped），import() 的两处
-        // 调用方（剪贴板、文件）都刚调过 parseRaw，这里直接读就是本次的。
-        // 前置链接同理（RawUpdater.lastFrontLinks）：按入库后的 id 解析，
-        // 解析不到的并进跳过清单。
-        val linkSkipped = ProfileManager.applyFrontLinks(targetId, RawUpdater.lastFrontLinks, beanToId)
-        val skipped = (RawUpdater.lastSkipped + linkSkipped).distinct().take(20)
+        // 前置链接按入库后的 id 解析，解析不到的并进跳过清单；
+        // 被去重掉的副本的链接先剔除，免得报假的 node not imported。
+        val uniqueSet = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<AbstractBean, Boolean>()
+        ).apply { addAll(unique) }
+        val linkSkipped = ProfileManager.applyFrontLinks(
+            targetId, frontLinks.filter { it.bean in uniqueSet }, beanToId
+        )
+        val skipped = (parseSkipped + linkSkipped).distinct().take(20)
         val groupName = RiftDatabase.groupDao.getById(targetId)?.displayName() ?: ""
         onMainDispatcher {
             DataStore.editingGroup = targetId
@@ -922,10 +954,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     snackbar(getString(R.string.clipboard_empty)).show()
                 } else runOnDefaultDispatcher {
                     try {
-                        val proxies = RawUpdater.parseRaw(text)
-                        if (proxies.isNullOrEmpty()) onMainDispatcher {
+                        val result = RawUpdater.parseRaw(text)
+                        if (result.proxies.isEmpty()) onMainDispatcher {
                             snackbar(getString(R.string.no_proxies_found_in_clipboard)).show()
-                        } else import(proxies)
+                        } else import(result.proxies, result.skipped, result.frontLinks)
                     } catch (e: SubscriptionFoundException) {
                         (requireActivity() as MainActivity).importSubscription(e.link.toUri())
                     } catch (e: Exception) {
@@ -1119,7 +1151,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val toClear = mutableListOf<ProxyEntity>()
                     val uniqueProxies = LinkedHashSet<Protocols.Deduplication>()
                     for (pf in profiles) {
-                        val proxy = Protocols.Deduplication(pf.requireBean(), pf.displayType())
+                        // 审核 #9：实体层前置/DNS 入键，仅前置或 DNS
+                        // 不同的节点不是重复，不许删。
+                        val proxy = Protocols.Deduplication(
+                            pf.requireBean(), pf.displayType(),
+                            frontKey = if (pf.frontProxyId != 0L) {
+                                "id:${pf.frontProxyId}"
+                            } else "",
+                            dnsServer = pf.dnsServer
+                        )
                         if (!uniqueProxies.add(proxy)) {
                             toClear += pf
                         }
@@ -2091,10 +2131,11 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         override suspend fun groupRemoved(groupId: Long) {
-            val index = groupList.indexOfFirst { it.id == groupId }
-            if (index == -1) return
-
             tabLayout.post {
+                // 审核 #19：index 在 post 里重算（193 模式）——排队
+                // 期间别的增删会让先算好的 index 错位，删错分组标签。
+                val index = groupList.indexOfFirst { it.id == groupId }
+                if (index == -1) return@post
                 groupList.removeAt(index)
                 notifyItemRemoved(index)
             }
@@ -2729,9 +2770,14 @@ class ConfigurationFragment @JvmOverloads constructor(
             override fun undo(actions: List<Pair<Int, ProxyEntity>>) {
                 for ((index, item) in actions) {
                     configurationListView.post {
+                        // 审核 #19：undo 窗口内列表可能已增删，原 index
+                        // 可能越界或 id 已被别的路径加回；夹紧位置、
+                        // 已在列表里的不重复插。
+                        if (item.id in configurationIdList) return@post
+                        val at = index.coerceIn(0, configurationIdList.size)
                         configurationList[item.id] = item
-                        configurationIdList.add(index, item.id)
-                        notifyItemInserted(index)
+                        configurationIdList.add(at, item.id)
+                        notifyItemInserted(at)
                     }
                 }
                 // -115 A9：撤销恢复节点，丢掉它的待转移（规则不动）。
@@ -2795,25 +2841,26 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             override suspend fun onUpdated(profile: ProxyEntity, noTraffic: Boolean) {
                 if (profile.groupId != proxyGroup.id) return
-                val index = configurationIdList.indexOf(profile.id)
-                if (index < 0) {
-                    // 筛选中：刚测完的节点可能新落进筛选范围（或掉出去），重算一遍。
-                    if (isFiltering()) {
-                        configurationListView.post {
+                configurationListView.post {
+                    // 审核 #19：index 在 post 里重算（193 模式），排队
+                    // 期间的增删不让 notifyItemChanged 打错行。
+                    val index = configurationIdList.indexOf(profile.id)
+                    if (index < 0) {
+                        // 筛选中：刚测完的节点可能新落进筛选范围（或掉出去），重算一遍。
+                        if (isFiltering()) {
                             configurationList[profile.id] = profile
                             applyFilter()
                         }
+                        return@post
                     }
-                    return
-                }
-                configurationListView.post {
                     if (::undoManager.isInitialized) {
                         undoManager.flush()
                     }
+                    // 旧流量值须在覆盖前取：旧代码覆盖后才读 oldProfile，
+                    // 读到的就是新实体本身，noTraffic 回填等于没填。
+                    val oldProfile = configurationList[profile.id]
                     configurationList[profile.id] = profile
                     notifyItemChanged(index)
-                    //
-                    val oldProfile = configurationList[profile.id]
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {
                             onUpdated(

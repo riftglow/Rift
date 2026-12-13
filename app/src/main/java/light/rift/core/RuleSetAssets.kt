@@ -100,6 +100,33 @@ object RuleSetAssets {
         }
     }
 
+    // 审核 #13：文件在盘上是否完好（存在 + verifySrsFile 通过）。
+    // 旧逻辑多处只查 isFile：.srs 损坏（截断/写坏）时配置照常引用
+    // 它、核心启动砖，且手动更新被版本早退挡住永远不自愈。校验
+    // 要全量 inflate，连接构建每条规则都查会重复解压大文件，故按
+    // 路径+长度+修改时间缓存结果，文件一变自动失效。
+    private val validCache = HashMap<String, Boolean>()
+
+    fun isValidSrsFile(file: File): Boolean {
+        if (!file.isFile) return false
+        val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        synchronized(validCache) {
+            validCache[key]?.let { return it }
+        }
+        val valid = try {
+            verifySrsFile(file)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        synchronized(validCache) {
+            // 缓存只留最近若干条，防路径/版本堆积无限涨。
+            if (validCache.size > 64) validCache.clear()
+            validCache[key] = valid
+        }
+        return valid
+    }
+
     // Versioned backup of the file being replaced (never a single .bak
     // that the next update overwrites). B6: a current file that fails
     // verification is NOT added to the backup chain — a damaged backup
@@ -249,7 +276,11 @@ object RuleSetAssets {
         val branchSha = knownBranchSha ?: branchHeadSha(repo, branch)
         // I2：只比版本号不看文件会把“文件被删、版本文件还在”判成已是最新，
         // 缺失的 .srs 永远下不回来；早退必须同时确认文件存在。
-        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
+        // 审核 #13：存在还不够，损坏的 .srs 同样不许早退——手动更新
+        // 必须能把坏文件重下覆盖（自愈），否则版本对得上就永远砖。
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha &&
+            isValidSrsFile(file)
+        ) {
             val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
             try {
                 writeTextAtomic(checkedFile, "${todayString()} $branchSha")
@@ -366,7 +397,14 @@ object RuleSetAssets {
         val branchSha = knownBranchSha ?: branchHeadSha(RIFT_RULES_REPO, RIFT_RULES_BRANCH)
         // I2（与 updateSrsFile 同理）：只比版本号不看文件会把“文件被删、
         // 版本文件还在”判成已是最新，缺失的 proxy-apps.txt 永远下不回来。
-        if (branchSha != "unknown" && localSha != null && branchSha == localSha && file.isFile) {
+        // 审核 #13 同理：文件损坏也不许早退，手动更新要能重下自愈。
+        val localValid = file.isFile && try {
+            verifyProxyAppsFile(file)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        if (branchSha != "unknown" && localSha != null && branchSha == localSha && localValid) {
             val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
             try {
                 writeTextAtomic(checkedFile, "${todayString()} $branchSha")

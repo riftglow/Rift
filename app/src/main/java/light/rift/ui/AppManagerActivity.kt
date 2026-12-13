@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.chip.Chip
+import light.rift.core.utils.normalizeLineList
 import light.rift.ktx.dp2px
 import light.rift.ktx.RiftAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
@@ -421,11 +422,14 @@ class AppManagerActivity : ThemedActivity() {
                 if (!proxiedAppString.isNullOrEmpty()) {
                     val i = proxiedAppString.indexOf('\n')
                     try {
+                        // 审核 #32：CRLF 时首行是 "true\r"、包名带 \r，
+                        // 归一化后模式与名单才都对得上。
                         val (enabled, apps) = if (i < 0) {
-                            proxiedAppString to ""
+                            proxiedAppString.trim() to ""
                         } else proxiedAppString.substring(
                             0, i
-                        ) to proxiedAppString.substring(i + 1)
+                        ).trim() to proxiedAppString.substring(i + 1)
+                            .normalizeLineList()
                         binding.bypassGroup.check(if (enabled.toBoolean()) R.id.appProxyModeBypass else R.id.appProxyModeOn)
                         FirstLaunchPreset.onManualTakeover()
                         DataStore.individual = apps

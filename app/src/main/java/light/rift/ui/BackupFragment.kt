@@ -38,6 +38,7 @@ import light.rift.databinding.LayoutBackupBinding
 import light.rift.databinding.LayoutImportBinding
 import light.rift.databinding.LayoutProgressBinding
 import light.rift.fmt.GROUP_OUTBOUND_BASE
+import light.rift.fmt.internal.ChainBean
 import light.rift.ktx.*
 import kotlinx.coroutines.delay
 import light.rift.core.utils.Util
@@ -48,6 +49,11 @@ import java.util.*
 
 class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
+    companion object {
+        // 分享缓存文件名前缀（审核 #24），清理时按此前缀扫 cacheDir。
+        const val SHARE_CACHE_PREFIX = "share_backup_"
+    }
+
     override fun name0() = app.getString(R.string.backup)
 
     // True only when a stored WebDAV ciphertext exists but could not be
@@ -57,16 +63,32 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
     // would permanently overwrite the stored ciphertext with "".
     private var webdavPasswordDecryptFailed = false
 
-    var content = ""
+    // 审核 #24：导出内容不再放共用可变字段。旧写法导出与分享共用
+    // 一个 content、分享共用固定缓存文件名：生成期间再点另一个，
+    // 先点的那份会被后点的覆盖串档（匿名档点了、写出的却是完整
+    // 档，是隐私事故方向）。现在：导出内容只存 pendingExportContent
+    // 且同一时间只许一份在途（exportInFlight 守卫，含分享），
+    // 回调消费后立即清空；分享用本地变量 + 唯一缓存文件名。
+    @Volatile
+    private var pendingExportContent: String? = null
+
+    @Volatile
+    private var exportInFlight = false
+
     private val exportSettings =
         registerForActivityResult(ActivityResultContracts.CreateDocument()) { data ->
-            if (data != null) {
+            // 无论选没选文件，在途标记与待写内容都清掉，不残留明文
+            // 在内存字段里等下一次串档。
+            val text = pendingExportContent
+            pendingExportContent = null
+            exportInFlight = false
+            if (data != null && text != null) {
                 runOnDefaultDispatcher {
                     try {
                         requireActivity().contentResolver.openOutputStream(
                             data
                         )!!.bufferedWriter().use {
-                            it.write(content)
+                            it.write(text)
                         }
                         onMainDispatcher {
                             snackbar(getString(R.string.action_export_msg)).show()
@@ -81,8 +103,33 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             }
         }
 
+    /**
+     * 清理 cacheDir 里旧的分享备份文件（审核 #24）：分享文件含
+     * 完整节点凭据（完整档），不能长期明文躺在缓存里。每次进
+     * 备份页与每次分享前清掉旧的 share_backup_* 文件；正在被
+     * 接收方读取的那份在下次清理时删（分享已完成足够久）。
+     */
+    private fun cleanShareCache() {
+        runCatching {
+            // 旧版分享用固定名（导出文件名）写 cacheDir，一并清掉。
+            val legacyNames = setOf(
+                WebDavBackup.exportFileName(false),
+                WebDavBackup.exportFileName(true)
+            )
+            app.cacheDir.listFiles()
+                ?.filter {
+                    it.isFile && (it.name.startsWith(SHARE_CACHE_PREFIX) ||
+                        it.name in legacyNames)
+                }
+                ?.forEach { it.delete() }
+        }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        // 审核 #24：进备份页先清旧分享缓存，不留明文备份在 cacheDir。
+        cleanShareCache()
 
         val binding = LayoutBackupBinding.bind(view)
 
@@ -177,18 +224,28 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         }
 
         binding.actionExport.setOnClickListener {
+            // 审核 #24：在途守卫——上一份导出/分享没落地前不接受
+            // 新的，防两份内容串档。
+            if (exportInFlight) {
+                snackbar(getString(R.string.backup_export_busy)).show()
+                return@setOnClickListener
+            }
+            exportInFlight = true
+            val anonymous = exportAnonymous
             runOnDefaultDispatcher {
                 // 188：备份密码读不出来时 encryptIfNeeded 抛错防静默降级，
                 // 这里必须接住提示，不能崩（与手动 WebDAV 上传同等处理）。
                 try {
-                    content = doBackup(
+                    pendingExportContent = doBackup(
                         binding.backupConfigurations.isChecked,
                         binding.backupRules.isChecked,
                         binding.backupSettings.isChecked,
-                        exportAnonymous
+                        anonymous
                     )
                 } catch (e: Exception) {
                     Logs.w(e)
+                    exportInFlight = false
+                    pendingExportContent = null
                     onMainDispatcher {
                         if (isAdded) snackbar(e.readableMessage).show()
                     }
@@ -197,7 +254,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 onMainDispatcher {
                     startFilesForResult(
                         exportSettings,
-                        WebDavBackup.exportFileName(exportAnonymous)
+                        WebDavBackup.exportFileName(anonymous)
                     )
                 }
             }
@@ -272,11 +329,16 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             val autoTime = DataStore.autoBackupLastTime
             binding.recentBackupAuto.text = when {
                 autoTime <= 0 -> getString(R.string.auto_backup_never)
-                DataStore.autoBackupLastResult == "success" ->
+                DataStore.autoBackupLastResult == AutoBackup.RESULT_SUCCESS ->
                     getString(
                         R.string.auto_backup_last_success,
                         formatAutoBackupTime(autoTime)
                     )
+                // 审核 #25：没配 WebDAV 的跳过单独明示，不冒充失败
+                // 更不冒充成功。
+                DataStore.autoBackupLastResult ==
+                    AutoBackup.RESULT_SKIPPED_NO_WEBDAV ->
+                    getString(R.string.auto_backup_skipped_no_webdav)
                 else -> getString(
                     R.string.auto_backup_last_failed,
                     formatAutoBackupTime(autoTime)
@@ -304,6 +366,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // “OK/failed”都适用；没“·”就原样返回，不崩。
         fun lastBackupText(time: Long, result: String): CharSequence {
             if (time <= 0) return getString(R.string.webdav_last_backup_never)
+            // 审核 #25：自动备份因未配 WebDAV 跳过时明示，不显示成
+            // 一次失败（更不是成功）。
+            if (result == AutoBackup.RESULT_SKIPPED_NO_WEBDAV) {
+                return getString(R.string.auto_backup_skipped_no_webdav)
+            }
             val ok = result == "success"
             val raw = getString(
                 if (ok) R.string.webdav_last_backup_success
@@ -698,10 +765,18 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         backupConfigurations: Boolean, backupRules: Boolean, backupSettings: Boolean,
         exportAnonymous: Boolean
     ) {
+        // 审核 #24：与导出共用在途守卫，内容走本地变量，缓存文件
+        // 唯一命名（旧固定名会被下一次分享覆盖、接收方读到串档
+        // 内容），写新文件前先清旧分享缓存不留明文残留。
+        if (exportInFlight) {
+            snackbar(getString(R.string.backup_export_busy)).show()
+            return
+        }
+        exportInFlight = true
         runOnDefaultDispatcher {
             // 188：同导出，密码读不出来抛错要接住，不能崩。
-            try {
-                content = doBackup(
+            val text = try {
+                doBackup(
                     backupConfigurations,
                     backupRules,
                     backupSettings,
@@ -709,16 +784,33 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 )
             } catch (e: Exception) {
                 Logs.w(e)
+                exportInFlight = false
                 onMainDispatcher {
                     if (isAdded) snackbar(e.readableMessage).show()
                 }
                 return@runOnDefaultDispatcher
             }
             app.cacheDir.mkdirs()
+            cleanShareCache()
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
+                .format(Date())
             val cacheFile = File(
-                app.cacheDir, WebDavBackup.exportFileName(exportAnonymous)
+                app.cacheDir,
+                SHARE_CACHE_PREFIX + stamp + "_" +
+                    WebDavBackup.exportFileName(exportAnonymous)
             )
-            cacheFile.writeText(content)
+            try {
+                cacheFile.writeText(text)
+            } catch (e: Exception) {
+                Logs.w(e)
+                exportInFlight = false
+                cacheFile.delete()
+                onMainDispatcher {
+                    if (isAdded) snackbar(e.readableMessage).show()
+                }
+                return@runOnDefaultDispatcher
+            }
+            exportInFlight = false
             onMainDispatcher {
                 startActivity(
                     Intent.createChooser(
@@ -854,7 +946,21 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
         val version = content.optInt("version", 0)
-        if (version < 1 || version > BackupContent.BACKUP_VERSION) {
+        // 审核 #33：区分「需升级」与「损坏」——版本高于本版是备份
+        // 来自更新的 Rift，提示升级；版本缺失/非正才是文件损坏。
+        // 以前两者同一句「无效的备份文件」，用户无从判断该升级
+        // 还是该换文件。
+        if (version > BackupContent.BACKUP_VERSION) {
+            onMainDispatcher {
+                if (isAdded) {
+                    snackbar(
+                        getString(R.string.backup_version_too_new, version)
+                    ).show()
+                }
+            }
+            return
+        }
+        if (version < 1) {
             invalid()
             return
         }
@@ -931,6 +1037,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
     // share one transaction, so a part-way failure is reported as
     // "partially applied" instead of a generic failure.
     private var importPartiallyApplied = false
+
+    // 审核 #5：finishImport 清理失效引用/合并跳过的汇总提示。
+    // 非空时恢复后先弹窗告知再重启，不静默清理、不静默跳过。
+    private var importNotice: String? = null
 
     private suspend fun showImportDialog(content: JSONObject) {
         onMainDispatcher {
@@ -1011,7 +1121,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                             )
                             // A config change landed: schedule an auto backup.
                             AutoBackup.schedule()
-                            if (!webdavKept) {
+                            // 审核 #5：有清理/跳过提示时先弹窗再重启，
+                            // 与 webdavKept 同一条路，不被重启吞掉。
+                            if (!webdavKept && importNotice == null) {
                                 triggerFullRestart(if (isAdded) requireContext() else app)
                             }
                         }.onFailure {
@@ -1043,9 +1155,16 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                             // A8: a decrypt-failure restore must reach
                             // the user as its own notice, before the
                             // restart that would otherwise swallow it.
-                            if (webdavKept && isAdded) {
+                            // 审核 #5：清理/跳过提示同理合并进这个弹窗。
+                            if ((webdavKept || importNotice != null) && isAdded) {
+                                val message = listOfNotNull(
+                                    importNotice,
+                                    if (webdavKept) {
+                                        getString(R.string.backup_import_webdav_kept)
+                                    } else null
+                                ).joinToString("\n")
                                 RiftAlertDialogBuilder(requireContext())
-                                    .setMessage(R.string.backup_import_webdav_kept)
+                                    .setMessage(message)
                                     .setCancelable(false)
                                     .setPositiveButton(android.R.string.ok) { _, _ ->
                                         // 同 needRestart：按钮回调可能在 detach 后才点到
@@ -1066,6 +1185,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         content: JSONObject, profile: Boolean, rule: Boolean, setting: Boolean
     ): Boolean {
         importPartiallyApplied = false
+        importNotice = null
         // 先全量解析，任何一段解析失败都在写库前抛出，旧数据不动；
         // 以前是解析一段就 reset 一段，规则/设置段失败时节点已先被清空。
         var profiles: List<ProxyEntity>? = null
@@ -1181,6 +1301,130 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // table before inserting; merge skips the reset and inserts with
         // conflict-ignore/replace instead.
         val merge = DataStore.restoreStrategy == 1
+        // 审核 #5：恢复跨引用校验。以前只校验规则出站，节点的
+        // frontProxyId、链式成员、分组前后置全不校验：指向不存在
+        // 节点的前置下次连接直接抛错起不来，链静默缩短。现在写库
+        // 前统一清理失效引用并计数，恢复后弹窗告知（importNotice）。
+        // 有效 id 集：导入段覆盖时以导入的为准、合并时并上本机
+        // 现有；没导入的段以本机现有为准（只导规则时规则引用
+        // 本机节点是合法的，旧代码覆盖模式会把它们全重置）。
+        var cleanedRefs = 0
+        val existingProfileIds = RiftDatabase.proxyDao.getAll().map { it.id }.toSet()
+        val existingGroupIds = RiftDatabase.groupDao.allGroups().map { it.id }.toSet()
+        val validProfileIds: Set<Long> = when {
+            profiles == null -> existingProfileIds
+            merge -> profiles.map { it.id }.toSet() + existingProfileIds
+            else -> profiles.map { it.id }.toSet()
+        }
+        val validGroupIds: Set<Long> = when {
+            groups == null -> existingGroupIds
+            merge -> groups.map { it.id }.toSet() + existingGroupIds
+            else -> groups.map { it.id }.toSet()
+        }
+        if (profiles != null) {
+            for (profile in profiles) {
+                if (profile.frontProxyId != 0L &&
+                    (profile.frontProxyId == profile.id ||
+                        profile.frontProxyId !in validProfileIds)
+                ) {
+                    profile.frontProxyId = 0L
+                    cleanedRefs++
+                }
+                val bean = profile.requireBean()
+                if (bean is ChainBean) {
+                    val kept = bean.proxies.filter {
+                        it != profile.id && it in validProfileIds
+                    }
+                    if (kept.size != bean.proxies.size) {
+                        cleanedRefs += bean.proxies.size - kept.size
+                        bean.proxies = kept
+                    }
+                }
+            }
+            // 前置环（A→B→A）：逐个引用都存在但连起来成环，连接时
+            // ConfigBuilder 抛错。DFS 找环上节点，清掉它们的
+            // frontProxyId（环外指向环的节点保留，链到环成员为止）。
+            val frontOf = profiles.associate { it.id to it.frontProxyId }
+            val state = HashMap<Long, Int>() // 1=在当前路径 2=已查完
+            val inCycle = HashSet<Long>()
+            fun visit(id: Long, path: MutableList<Long>) {
+                state[id] = 1
+                path.add(id)
+                val next = frontOf[id] ?: 0L
+                if (next != 0L && next in frontOf) {
+                    when (state[next]) {
+                        1 -> inCycle.addAll(path.subList(path.indexOf(next), path.size))
+                        null -> visit(next, path)
+                    }
+                }
+                path.removeAt(path.lastIndex)
+                state[id] = 2
+            }
+            for (profile in profiles) {
+                if (state[profile.id] == null) visit(profile.id, mutableListOf())
+            }
+            if (inCycle.isNotEmpty()) {
+                for (profile in profiles) {
+                    if (profile.id in inCycle && profile.frontProxyId != 0L) {
+                        profile.frontProxyId = 0L
+                        cleanedRefs++
+                    }
+                }
+                Logs.w("Backup import: cleared front-proxy cycle on ${inCycle.size} profile(s)")
+            }
+        }
+        if (groups != null) {
+            for (group in groups) {
+                if (group.frontProxy != -1L && group.frontProxy !in validProfileIds) {
+                    group.frontProxy = -1L
+                    cleanedRefs++
+                }
+                if (group.landingProxy != -1L && group.landingProxy !in validProfileIds) {
+                    group.landingProxy = -1L
+                    cleanedRefs++
+                }
+            }
+        }
+        if (settings != null) {
+            // 设置里的动态引用键：分组模式/主节点/优先节点指向的
+            // 分组或节点不存在时丢掉该键（合并模式丢导入值、本机
+            // 原值保留；覆盖模式缺键即默认），不留悬空引用。
+            val groupKeyPrefixes = listOf(
+                "groupOutboundMode_", "groupPrimaryProfile_",
+                "groupFailoverPreferred_"
+            )
+            val before = settings.size
+            settings = settings.filter { pair ->
+                val prefix = groupKeyPrefixes.firstOrNull { pair.key.startsWith(it) }
+                    ?: return@filter true
+                val gid = pair.key.removePrefix(prefix).toLongOrNull()
+                if (gid == null || gid !in validGroupIds) return@filter false
+                if (prefix != "groupOutboundMode_") {
+                    val pid = pair.long ?: 0L
+                    if (pid != 0L && pid !in validProfileIds) return@filter false
+                }
+                true
+            }
+            cleanedRefs += before - settings.size
+        }
+        // 审核 #5：合并模式 insertIgnore 跳过同 id 行以前完全静默，
+        // 用户以为恢复了、其实本机旧记录还在。写库前数清跳过数，
+        // 恢复后弹窗告知。种子组重映射丢弃的那行不算跳过（已并入
+        // 本机种子组）。
+        var mergeSkippedProfiles = 0
+        var mergeSkippedGroups = 0
+        var mergeSkippedRules = 0
+        if (merge) {
+            mergeSkippedProfiles =
+                profiles?.count { it.id in existingProfileIds } ?: 0
+            val liveUngroupedId = RiftDatabase.groupDao.getUngrouped()?.id
+            mergeSkippedGroups = groups?.count {
+                it.id in existingGroupIds &&
+                    !(it.ungrouped && liveUngroupedId != null && it.id != liveUngroupedId)
+            } ?: 0
+            val existingRuleIds = RiftDatabase.rulesDao.allRules().map { it.id }.toSet()
+            mergeSkippedRules = rules?.count { it.id in existingRuleIds } ?: 0
+        }
         // 校验规则的出站引用：正数是节点 id，<= -10000 是分组 id（编码为
         // GROUP_OUTBOUND_BASE - groupId），0/-1/-2 是内置出站（代理/直连/拦截）。
         // 引用不存在的分组/节点时，规则会静默失效或配出坏配置；改回 0（走主代理），
@@ -1198,10 +1442,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             if (blankFamilyCount > 0) {
                 Logs.w("Backup import: $blankFamilyCount rule(s) with blank family normalized to empty")
             }
-            val validGroupIds = (groups?.map { it.id } ?: emptyList()) +
-                if (merge) RiftDatabase.groupDao.allGroups().map { it.id } else emptyList()
-            val validProfileIds = (profiles?.map { it.id } ?: emptyList()) +
-                if (merge) RiftDatabase.proxyDao.getAll().map { it.id } else emptyList()
+            // 有效集与跨引用校验共用（审核 #5）：没导入节点/分组段
+            // 时以本机现有为准，只导规则不误重置引用本机节点的规则。
             var resetCount = 0
             for (rule in rules) {
                 val out = rule.outbound
@@ -1221,6 +1463,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             }
             if (resetCount > 0) {
                 Logs.w("Backup import: $resetCount rule outbound(s) reset to proxy (missing group/profile)")
+                cleanedRefs += resetCount
             }
         }
         // S-B7: validate-before-write, per library. A profile whose
@@ -1407,12 +1650,59 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         }
         // 188：恢复后无有效选中时自动选第一个节点（同 187 导入自动
         // 选中语义，不覆盖有效选中）。
-        if (profiles != null && profiles.isNotEmpty()) {
+        // 审核 #5：选中校验不再只挂在导入节点时——只导入 settings
+        // 时选中 id 可能指向本机不存在的节点/分组（源机 id），以前
+        // 悬空留着，连接与界面都对不上。现在任何段恢复后都校验
+        // selectedProxy/selectedGroup/currentProfile，悬空改选
+        // 现有第一个并计入清理提示。
+        run {
+            val allProfiles = RiftDatabase.proxyDao.getAll()
+            val allGroups = RiftDatabase.groupDao.allGroups()
             val selected = DataStore.selectedProxy
-            val valid = selected != 0L &&
-                RiftDatabase.proxyDao.getAll().any { it.id == selected }
-            if (!valid) DataStore.selectedProxy = profiles.first().id
+            if (selected != 0L && allProfiles.none { it.id == selected }) {
+                DataStore.selectedProxy = allProfiles.firstOrNull()?.id ?: 0L
+                cleanedRefs++
+            } else if (selected == 0L && profiles != null && profiles.isNotEmpty()) {
+                DataStore.selectedProxy = profiles.first().id
+            }
+            val current = DataStore.currentProfile
+            if (current != 0L && allProfiles.none { it.id == current }) {
+                DataStore.currentProfile = DataStore.selectedProxy
+                cleanedRefs++
+            }
+            val selectedGroup = DataStore.configurationStore
+                .getLong(Key.PROFILE_GROUP, -1L)
+            if (selectedGroup > 0L && allGroups.none { it.id == selectedGroup }) {
+                DataStore.selectedGroup =
+                    allGroups.firstOrNull()?.id
+                        ?: GroupManager.ensureUngroupedGroup().id
+                cleanedRefs++
+            }
         }
+        // 审核 #5：清理/跳过汇总成提示，调用方弹窗后再重启。
+        val noticeLines = mutableListOf<String>()
+        if (cleanedRefs > 0) {
+            Logs.w("Backup import: cleaned $cleanedRefs dangling reference(s)")
+            noticeLines.add(
+                app.getString(R.string.backup_import_refs_cleaned, cleanedRefs)
+            )
+        }
+        val mergeSkippedTotal =
+            mergeSkippedProfiles + mergeSkippedGroups + mergeSkippedRules
+        if (mergeSkippedTotal > 0) {
+            Logs.w(
+                "Backup import merge skipped: profiles=$mergeSkippedProfiles " +
+                    "groups=$mergeSkippedGroups rules=$mergeSkippedRules"
+            )
+            noticeLines.add(
+                app.getString(
+                    R.string.backup_import_merge_skipped,
+                    mergeSkippedTotal, mergeSkippedProfiles,
+                    mergeSkippedGroups, mergeSkippedRules
+                )
+            )
+        }
+        importNotice = noticeLines.takeIf { it.isNotEmpty() }?.joinToString("\n")
         return webdavKept
     }
 

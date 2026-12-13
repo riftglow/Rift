@@ -125,16 +125,27 @@ class ScannerActivity : ThemedActivity(),
         runOnDefaultDispatcher {
             try {
                 val text = result?.text ?: throw Exception("QR code not found")
-                val results = RawUpdater.parseRaw(text)
-                if (!results.isNullOrEmpty()) {
+                // 审核 #22：记账随返回值走；扫码路径以前丢掉前置链接
+                // （dialer-proxy/detour 扫进来静默没前置），现在一并
+                // 按入库 id 解析，解析不到记日志不静默。
+                val parsed = RawUpdater.parseRaw(text)
+                if (parsed.proxies.isNotEmpty()) {
                     val currentGroupId = DataStore.selectedGroupForImport()
                     if (DataStore.selectedGroup != currentGroupId) {
                         DataStore.selectedGroup = currentGroupId
                     }
 
-                    for (profile in results) {
-                        ProfileManager.createProfile(currentGroupId, profile)
+                    val beanToId = java.util.IdentityHashMap<light.rift.fmt.AbstractBean, Long>()
+                    for (profile in parsed.proxies) {
+                        beanToId[profile] =
+                            ProfileManager.createProfile(currentGroupId, profile).id
                         importedN.addAndGet(1)
+                    }
+                    val linkSkipped = ProfileManager.applyFrontLinks(
+                        currentGroupId, parsed.frontLinks, beanToId
+                    )
+                    if (linkSkipped.isNotEmpty()) {
+                        Logs.w("Scan import front links skipped: $linkSkipped")
                     }
                 } else {
                     onMainDispatcher {

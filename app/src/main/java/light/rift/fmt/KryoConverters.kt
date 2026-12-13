@@ -23,7 +23,6 @@ import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.wireguard.WireGuardBean
-import light.rift.ktx.Logs
 import light.rift.ktx.byteBuffer
 
 object KryoConverters {
@@ -42,6 +41,11 @@ object KryoConverters {
         return out.toByteArray()
     }
 
+    // 审核 #4：反序列化失败一律上抛，不再吞异常返回半成品对象。
+    // 旧做法下损坏的备份节点会被静默导入成字段缺失的半成品、还报
+    // 成功；现在 finishImport 的全量预解析会在写库前抛错、旧数据
+    // 不动。克隆路径（serialize 自己再 deserialize）不会失败；
+    // 深链/通用链接解析的调用方本就 catch 后记 skipped。
     @JvmStatic
     fun <T : Serializable> deserialize(bean: T, bytes: ByteArray?): T {
         if (bytes == null) return bean
@@ -50,7 +54,9 @@ object KryoConverters {
         try {
             bean.deserializeFromBuffer(buffer)
         } catch (e: KryoException) {
-            Logs.w(e)
+            throw IllegalStateException(
+                "数据损坏或来自更新版本，无法解析（${bean.javaClass.simpleName}）", e
+            )
         }
         bean.initializeDefaultValues()
         return bean

@@ -167,8 +167,10 @@ fun buildConfig(
     ) {
         // 环检测只看当前前置链（路径栈，与 resolveChainInternal 同语义）：
         // 菱形复用合法——两名链成员共用同一前置、前置与分组 landing/front
-        // 重叠、前置链成员与本链成员重叠时，重复节点照常再插一份（位置不同
-        // tag 不同，链尾由 globalOutbounds 去重，属良性冗余）；只有在当前
+        // 重叠、前置链成员与本链成员重叠时，重复节点照常再插一份。位置
+        // 不同 tag 必须不同（审核 #23：buildChain 对同链重复 tag 加位置
+        // 后缀；旧代码两份同 tag，核心按 tag 索引会丢一跳或报重复），
+        // 链尾由 globalOutbounds 去重；只有在当前
         // 前置链内走回已在路径上的节点才是真环。visited 只记已放置的 id，
         // 不再用于判环/判重（-108 初版用全局 visited 判环，合法复用也会抛
         // 错、整服务起不来）。insertAt 指明前置成员插到哪里（默认链尾，
@@ -675,6 +677,11 @@ fun buildConfig(
             var chainTagOut = ""
             val chainTag = "c-$chainId"
             var muxApplied = false
+            // 审核 #23：本链已用 tag 集合。菱形复用时同一节点在链里
+            // 出现两次、位置不同，旧 tag "$chainTag-<id>" 两份撞名，
+            // detour 指向同名 tag 分不清是哪一跳，核心丢一跳或报
+            // 重复 tag。撞名时加位置后缀，每份各有自己的 detour 链。
+            val usedTags = HashSet<String>()
 
             val defaultServerDomainStrategy = SingBoxOptionsUtil.domainStrategy("server")
 
@@ -707,6 +714,14 @@ fun buildConfig(
                     tagOut = selectorName(bean.displayName())
                 }
 
+                // 审核 #23：同链 tag 撞名（菱形复用）加位置后缀。
+                // needGlobal 的链尾若已在 globalOutbounds 里，下面会
+                // 跳过建站、detour 指已有 tag，不受此后缀影响；后缀
+                // 只保证本链内每份出站 tag 唯一。
+                if (tagOut in usedTags) {
+                    tagOut = "$tagOut-$index"
+                }
+                usedTags.add(tagOut)
 
                 // chain rules
                 if (index > 0) {
@@ -1139,8 +1154,12 @@ fun buildConfig(
         for (rule in orderedRules) {
             // C1：规则引用的 rule_set 对应 .srs 文件不存在时，整条规则跳过
             // 并记日志，DNS 镜像规则随之不建；否则核心启动即报
-            // rule-set not found、整服务起不来。只以磁盘文件存在性为准；
-            // 引用不存在 tag 的规则响亮失败这一刻意设计本身不动。
+            // rule-set not found、整服务起不来。引用不存在 tag 的规则
+            // 响亮失败这一刻意设计本身不动。
+            // 审核 #13：存在但损坏的 .srs 同样按缺失降级——旧逻辑只查
+            // isFile，坏文件照常进配置、核心启动砖且无从自愈；现在
+            // 校验不过就跳过引用它的规则（其余规则与连接照常），
+            // 去资源页手动更新即可重下修复（更新不再被版本早退挡）。
             val missingRuleSets = buildList {
                 if (rule.domains.isNotBlank()) addAll(rule.domains.listByLineOrComma())
                 if (rule.ip.isNotBlank()) addAll(rule.ip.listByLineOrComma())
@@ -1148,10 +1167,13 @@ fun buildConfig(
                 it.startsWith("geosite:") ||
                     (it.startsWith("geoip:") && it != "geoip:private")
             }.map { ruleSetTag(it) }.distinct()
-                .filter { it.substringAfter("-", "").isBlank() || !File(ruleSetPath(it)).isFile }
+                .filter {
+                    it.substringAfter("-", "").isBlank() ||
+                        !RuleSetAssets.isValidSrsFile(File(ruleSetPath(it)))
+                }
             if (missingRuleSets.isNotEmpty()) {
                 Logs.w(
-                    "Skipping rule '${rule.displayName()}': missing rule-set(s) " +
+                    "Skipping rule '${rule.displayName()}': missing/damaged rule-set(s) " +
                         missingRuleSets.joinToString() +
                         "; update them from the routing-assets page"
                 )

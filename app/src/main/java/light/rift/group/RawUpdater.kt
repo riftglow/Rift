@@ -43,6 +43,7 @@ import org.yaml.snakeyaml.nodes.ScalarNode
 import org.yaml.snakeyaml.nodes.SequenceNode
 import java.io.StringReader
 import androidx.core.net.toUri
+import kotlinx.coroutines.CancellationException
 
 /**
  * 一次 parseRaw 的全部记账（审核 #22）：节点、跳过清单、前置链接、
@@ -96,6 +97,9 @@ object RawUpdater : GroupUpdater() {
         var newEtag = ""
         var newLastModified = ""
         var gotValidators = false
+        // 201 第 2 批：更新过程明示行（镜像切换、过滤计数），
+        // 随 onUpdateSuccess 弹窗，不静默。
+        val notices = mutableListOf<String>()
         if (link.startsWith("content://")) {
             val contentText = app.contentResolver.openInputStream(link.toUri())
                 ?.use { it.bufferedReader().readText() }
@@ -152,6 +156,19 @@ object RawUpdater : GroupUpdater() {
                 }
             }
             try {
+                // 201 第 2 批多镜像：候选 = 主链接 + 镜像（JSON 旁路），
+                // 依次尝试；抓取失败或解析出空节点都切下一个（镜像回
+                // 登录页/空内容同样算失败），全部失败抛最后一个错误，
+                // 失败弹窗文案与单链接时一致。成功来源记进旁路
+                // lastGoodSource 并在更新结果里明示（用了镜像才报）。
+                // 校验头属于上次成功来源，条件请求只发给那个来源，
+                // 免得拿主链接的 ETag 去问镜像得假 304。
+                val candidates = SubscriptionExtras.candidateLinks(
+                    subscription.link,
+                    SubscriptionExtras.mirrorLinks(proxyGroup.id)
+                ).ifEmpty { listOf(subscription.link) }
+                val lastGoodSource =
+                    SubscriptionExtras.lastGoodSource(proxyGroup.id)
                 // UA 回退：订阅端以 403/429 拒默认 UA 时，用浏览器 UA 再试一次。
                 // 自定义 UA 不参与回退；传输层失败（超时/DNS）换 UA 也无用，不重试。
                 // libcore Execute() 在 HTTP >= 400 时抛错，错误串为 "HTTP <状态>: <正文片段>"，故可据此判定。
@@ -160,96 +177,139 @@ object RawUpdater : GroupUpdater() {
                 } else {
                     listOf(subscription.customUserAgent)
                 }
-                var body = ""
-                var userinfo = ""
-                var disposition = ""
-                var statusCode = 0L
-                for ((index, ua) in userAgents.withIndex()) {
+                var lastFailure: Exception? = null
+                var fetched = false
+                for ((sourceIndex, candidate) in candidates.withIndex()) {
                     try {
-                        val response = client.newRequest().apply {
-                            if (DataStore.allowInsecureOnRequest) {
-                                allowInsecure()
+                        var body = ""
+                        var userinfo = ""
+                        var disposition = ""
+                        var statusCode = 0L
+                        for ((index, ua) in userAgents.withIndex()) {
+                            try {
+                                val response = client.newRequest().apply {
+                                    if (DataStore.allowInsecureOnRequest) {
+                                        allowInsecure()
+                                    }
+                                    setURL(candidate)
+                                    setUserAgent(ua)
+                                    // -100 订阅条件请求：带上上次存的校验头；304 时跳过解析。
+                                    // 191 审计 B⑥：手动更新（byUser）不带校验头。手删节点后
+                                    // 点更新若得 304 报「无变化」，节点永远回不来、用户无自救
+                                    // 路径；手动点更新就是要全量对账，整份重拉走 diff 即可，
+                                    // 部分删节点也能恢复。自动更新仍带校验头省流量。
+                                    // 201：校验头只发给上次成功来源（序号对得上才发）。
+                                    if (!byUser && sourceIndex == lastGoodSource) {
+                                        DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
+                                        DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
+                                    }
+                                    // -114 A1：HWID 订阅设备绑定（Remna.st 规范，x-hwid 头，
+                                    // 随安装生成的 UUID）。开关默认关；只在开着时发，UUID
+                                    // 第一次发时才生成落盘；备份不带此 ID。
+                                    if (DataStore.subscriptionHwidEnabled) {
+                                        setHeader("X-HWID", DataStore.subscriptionHwidUuid)
+                                    }
+                                }.execute()
+                                statusCode = response.statusCode
+                                body = Util.getStringBox(response.contentString)
+                                userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
+                                disposition = Util.getStringBox(response.getHeader("content-disposition"))
+                                // 190 诊断日志：抓取元信息（状态/类型/长度），
+                                // 不记链接与正文，导出脱敏免疫。source 只记序号。
+                                Logs.d(
+                                    "subfetch source=${sourceIndex + 1}/${candidates.size} " +
+                                        "status=$statusCode len=${body.length} " +
+                                        "ctype=${Util.getStringBox(response.getHeader("Content-Type")).take(64)} " +
+                                        "userinfo=${userinfo.isNotBlank()} " +
+                                        "disposition=${disposition.isNotBlank()}"
+                                )
+                                // 200 才记下校验头（不立即存；无头记空串，落盘时清掉旧值）。
+                                if (statusCode == 200L) {
+                                    newEtag = Util.getStringBox(response.getHeader("ETag"))
+                                    newLastModified = Util.getStringBox(response.getHeader("Last-Modified"))
+                                    gotValidators = true
+                                }
+                                break
+                            } catch (e: Exception) {
+                                val retryable = index < userAgents.lastIndex &&
+                                    (e.message?.contains("HTTP 403") == true || e.message?.contains("HTTP 429") == true)
+                                if (!retryable) throw e
+                                Logs.w("Subscription fetch rejected, retrying with fallback UA: ${e.readableMessage}")
                             }
-                            setURL(subscription.link)
-                            setUserAgent(ua)
-                            // -100 订阅条件请求：带上上次存的校验头；304 时跳过解析。
-                            // 191 审计 B⑥：手动更新（byUser）不带校验头。手删节点后
-                            // 点更新若得 304 报「无变化」，节点永远回不来、用户无自救
-                            // 路径；手动点更新就是要全量对账，整份重拉走 diff 即可，
-                            // 部分删节点也能恢复。自动更新仍带校验头省流量。
-                            if (!byUser) {
-                                DataStore.subEtag(proxyGroup.id)?.let { setHeader("If-None-Match", it) }
-                                DataStore.subLastModified(proxyGroup.id)?.let { setHeader("If-Modified-Since", it) }
-                            }
-                            // -114 A1：HWID 订阅设备绑定（Remna.st 规范，x-hwid 头，
-                            // 随安装生成的 UUID）。开关默认关；只在开着时发，UUID
-                            // 第一次发时才生成落盘；备份不带此 ID。
-                            if (DataStore.subscriptionHwidEnabled) {
-                                setHeader("X-HWID", DataStore.subscriptionHwidUuid)
-                            }
-                        }.execute()
-                        statusCode = response.statusCode
-                        body = Util.getStringBox(response.contentString)
-                        userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
-                        disposition = Util.getStringBox(response.getHeader("content-disposition"))
-                        // 190 诊断日志：抓取元信息（状态/类型/长度），
-                        // 不记链接与正文，导出脱敏免疫。
-                        Logs.d(
-                            "subfetch status=$statusCode len=${body.length} " +
-                                "ctype=${Util.getStringBox(response.getHeader("Content-Type")).take(64)} " +
-                                "userinfo=${userinfo.isNotBlank()} " +
-                                "disposition=${disposition.isNotBlank()}"
-                        )
-                        // 200 才记下校验头（不立即存；无头记空串，落盘时清掉旧值）。
-                        if (statusCode == 200L) {
-                            newEtag = Util.getStringBox(response.getHeader("ETag"))
-                            newLastModified = Util.getStringBox(response.getHeader("Last-Modified"))
-                            gotValidators = true
                         }
-                        break
-                    } catch (e: Exception) {
-                        val retryable = index < userAgents.lastIndex &&
-                            (e.message?.contains("HTTP 403") == true || e.message?.contains("HTTP 429") == true)
-                        if (!retryable) throw e
-                        Logs.w("Subscription fetch rejected, retrying with fallback UA: ${e.readableMessage}")
-                    }
-                }
-                // -100：304 = 订阅未变。保留旧节点，只更新检查时间；不碰节点、不改
-                // userinfo、不触发自动备份。手动更新走 onUpdateSuccess 的 changed=0
-                // 分支（无变化 snackbar），自动更新静默。
-                if (statusCode == 304L) {
-                    // I16：304 响应头里新鲜的 Subscription-Userinfo 也落盘
-                    // （流量/过期提醒不被冻住）；无头时不写，避免把旧值清空。
-                    if (userinfo.isNotBlank()) {
+                        // -100：304 = 订阅未变。保留旧节点，只更新检查时间；不碰节点、不改
+                        // userinfo、不触发自动备份。手动更新走 onUpdateSuccess 的 changed=0
+                        // 分支（无变化 snackbar），自动更新静默。
+                        if (statusCode == 304L) {
+                            // I16：304 响应头里新鲜的 Subscription-Userinfo 也落盘
+                            // （流量/过期提醒不被冻住）；无头时不写，避免把旧值清空。
+                            if (userinfo.isNotBlank()) {
+                                subscription.subscriptionUserinfo = userinfo
+                            }
+                            subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
+                            RiftDatabase.groupDao.updateGroup(proxyGroup)
+                            SubscriptionExtras.recordLastGoodSource(
+                                proxyGroup.id, sourceIndex
+                            )
+                            finishUpdate(proxyGroup)
+                            userInterface?.onUpdateSuccess(
+                                proxyGroup, 0, emptyList(), emptyMap(), emptyList(), emptyList(), byUser, emptyList(), emptyList()
+                            )
+                            return
+                        }
+                        parseResult = parseRaw(body, inSubscription = true)
+                        proxies = parseResult.proxies
+                        skipped = parseResult.skipped
+                        frontLinks = parseResult.frontLinks
+                        if (proxies.isEmpty()) {
+                            error(noProxiesMessage(R.string.no_proxies_found, parseResult))
+                        }
+
                         subscription.subscriptionUserinfo = userinfo
-                    }
-                    subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
-                    RiftDatabase.groupDao.updateGroup(proxyGroup)
-                    finishUpdate(proxyGroup)
-                    userInterface?.onUpdateSuccess(
-                        proxyGroup, 0, emptyList(), emptyMap(), emptyList(), emptyList(), byUser, emptyList(), emptyList()
-                    )
-                    return
-                }
-                parseResult = parseRaw(body, inSubscription = true)
-                proxies = parseResult.proxies
-                skipped = parseResult.skipped
-                frontLinks = parseResult.frontLinks
-                if (proxies.isEmpty()) {
-                    error(noProxiesMessage(R.string.no_proxies_found, parseResult))
-                }
 
-                subscription.subscriptionUserinfo = userinfo
-
-                // 修改默认名字
-                if (proxyGroup.name?.startsWith("Subscription #") == true) {
-                    var remoteName = disposition
-                    if (remoteName.isNotBlank()) {
-                        remoteName = Util.decodeFilename(remoteName)
-                        if (remoteName.isNotBlank()) {
-                            proxyGroup.name = remoteName
+                        // 修改默认名字
+                        if (proxyGroup.name?.startsWith("Subscription #") == true) {
+                            var remoteName = disposition
+                            if (remoteName.isNotBlank()) {
+                                remoteName = Util.decodeFilename(remoteName)
+                                if (remoteName.isNotBlank()) {
+                                    proxyGroup.name = remoteName
+                                }
+                            }
+                        }
+                        SubscriptionExtras.recordLastGoodSource(
+                            proxyGroup.id, sourceIndex
+                        )
+                        if (sourceIndex > 0) {
+                            notices.add(
+                                app.getString(
+                                    R.string.subscription_mirror_used, sourceIndex
+                                )
+                            )
+                        }
+                        fetched = true
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastFailure = e
+                        // 本来源记下的校验头作废，免得下个来源成功后
+                        // 把失败来源的 ETag 落盘配错来源。
+                        gotValidators = false
+                        newEtag = ""
+                        newLastModified = ""
+                        if (sourceIndex < candidates.lastIndex) {
+                            Logs.w(
+                                "Subscription source ${sourceIndex + 1}/" +
+                                    "${candidates.size} failed, trying next: " +
+                                    e.readableMessage
+                            )
                         }
                     }
+                }
+                if (!fetched) {
+                    throw lastFailure
+                        ?: IllegalStateException("subscription fetch failed")
                 }
             } finally {
                 client.close()
@@ -296,11 +356,23 @@ object RawUpdater : GroupUpdater() {
                         "Subscription exclude regex matched all ${proxies.size} " +
                             "profiles, keeping all"
                     )
+                    notices.add(
+                        app.getString(
+                            R.string.subscription_regex_all_kept, proxies.size
+                        )
+                    )
                 } else {
                     if (kept.size != proxies.size) {
                         Logs.i(
                             "Subscription exclude regex removed " +
                                 "${proxies.size - kept.size} profiles"
+                        )
+                        // 201：过滤计数进更新结果明示，不只留日志。
+                        notices.add(
+                            app.getString(
+                                R.string.subscription_regex_filtered,
+                                proxies.size - kept.size
+                            )
                         )
                         // 源节点被过滤的前置链接一并剔除，免得每轮更新
                         // 都在 diff 里报 node not imported。
@@ -311,6 +383,45 @@ object RawUpdater : GroupUpdater() {
                     }
                     proxies = kept
                 }
+                }
+            }
+        }
+
+        // 201 第 2 批不安全节点一键过滤（开关存 JSON 旁路）：口径
+        // 与列表红色徽标完全一致——AbstractBean.insecureReason()
+        // 非空即不安全（SOCKS 全算、SS method 为 none/plain/空、
+        // VLESS 无 TLS/Reality、HTTP 非 TLS）。正则之后、同名去重
+        // 之前执行，两条取数分支一处覆盖。跳过计数进更新结果
+        // 明示；全部不安全时与正则同规矩：保留全部并明示，不让
+        // 一次更新清空订阅。
+        if (SubscriptionExtras.filterUnsafe(proxyGroup.id)) {
+            val kept = proxies.filter { it.insecureReason() == null }
+            val removed = proxies.size - kept.size
+            if (removed > 0) {
+                if (kept.isEmpty()) {
+                    Logs.w(
+                        "Subscription unsafe filter matched all " +
+                            "${proxies.size} profiles, keeping all"
+                    )
+                    notices.add(
+                        app.getString(
+                            R.string.subscription_unsafe_all_kept, proxies.size
+                        )
+                    )
+                } else {
+                    Logs.i(
+                        "Subscription unsafe filter removed $removed profiles"
+                    )
+                    notices.add(
+                        app.getString(
+                            R.string.subscription_unsafe_filtered, removed
+                        )
+                    )
+                    val keptSet = java.util.Collections.newSetFromMap(
+                        java.util.IdentityHashMap<AbstractBean, Boolean>()
+                    ).apply { addAll(kept) }
+                    frontLinks = frontLinks.filter { it.bean in keptSet }
+                    proxies = kept
                 }
             }
         }
@@ -540,7 +651,8 @@ object RawUpdater : GroupUpdater() {
         AutoBackup.schedule()
 
         userInterface?.onUpdateSuccess(
-            proxyGroup, changed, added, updated, emptyList(), duplicate, byUser, skipped, restored
+            proxyGroup, changed, added, updated, emptyList(), duplicate,
+            byUser, skipped, restored, notices
         )
     }
 

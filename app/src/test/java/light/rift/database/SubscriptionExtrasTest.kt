@@ -1,0 +1,141 @@
+package light.rift.database
+
+import light.rift.fmt.AbstractBean
+import light.rift.fmt.http.HttpBean
+import light.rift.fmt.shadowsocks.ShadowsocksBean
+import light.rift.fmt.socks.SOCKSBean
+import light.rift.fmt.v2ray.VMessBean
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 201 第 2 批单测：旁路键容忍解析、镜像文本归一化、候选来源
+ * 顺序、不安全口径（与列表徽标同一判定 insecureReason）。
+ * DataStore 读写与更新切镜像是 Android 运行时路径，靠预览包
+ * 真机验（主链接改坏看是否切镜像、开过滤看计数明示）。
+ */
+class SubscriptionExtrasTest {
+
+    @Test
+    fun mirrorsFrom_toleratesMissingAndBadEntries() {
+        assertEquals(emptyList<String>(), SubscriptionExtras.mirrorsFrom(null))
+        assertEquals(
+            emptyList<String>(),
+            SubscriptionExtras.mirrorsFrom(JSONObject())
+        )
+        assertEquals(
+            emptyList<String>(),
+            SubscriptionExtras.mirrorsFrom(
+                JSONObject().put(SubscriptionExtras.KEY_MIRROR_LINKS, "oops")
+            )
+        )
+        val extras = JSONObject().put(
+            SubscriptionExtras.KEY_MIRROR_LINKS,
+            JSONArray(listOf(" https://a.example/sub ", "", "https://a.example/sub", 42))
+        )
+        // 去空白、去空、去重；非字符串条目 optString 转串后保留
+        // 由更新侧 candidateLinks 的 http(s) 过滤兜底。
+        assertEquals(
+            listOf("https://a.example/sub", "42"),
+            SubscriptionExtras.mirrorsFrom(extras)
+        )
+    }
+
+    @Test
+    fun mirrorsFrom_capsAtMax() {
+        val many = (1..20).map { "https://m$it.example/sub" }
+        val extras = JSONObject().put(
+            SubscriptionExtras.KEY_MIRROR_LINKS, JSONArray(many)
+        )
+        assertEquals(
+            SubscriptionExtras.MAX_MIRRORS,
+            SubscriptionExtras.mirrorsFrom(extras).size
+        )
+    }
+
+    @Test
+    fun filterUnsafeAndLastGood_defaults() {
+        assertFalse(SubscriptionExtras.filterUnsafeFrom(null))
+        assertEquals(-1, SubscriptionExtras.lastGoodSourceFrom(null))
+        val extras = JSONObject()
+            .put(SubscriptionExtras.KEY_FILTER_UNSAFE, true)
+            .put(SubscriptionExtras.KEY_LAST_GOOD_SOURCE, 2)
+        assertTrue(SubscriptionExtras.filterUnsafeFrom(extras))
+        assertEquals(2, SubscriptionExtras.lastGoodSourceFrom(extras))
+    }
+
+    @Test
+    fun parseMirrorText_normalizes() {
+        val text = " https://a.example/sub \n\nhttps://b.example/sub\n" +
+            "https://a.example/sub\nhttps://main.example/sub\n"
+        assertEquals(
+            listOf("https://a.example/sub", "https://b.example/sub"),
+            SubscriptionExtras.parseMirrorText(text, "https://main.example/sub")
+        )
+        assertEquals(
+            emptyList<String>(),
+            SubscriptionExtras.parseMirrorText("  \n\n")
+        )
+    }
+
+    @Test
+    fun candidateLinks_mainFirstDedupHttpOnly() {
+        assertEquals(
+            listOf(
+                "https://main.example/sub",
+                "https://a.example/sub",
+                "http://b.example/sub"
+            ),
+            SubscriptionExtras.candidateLinks(
+                "https://main.example/sub",
+                listOf(
+                    "https://a.example/sub",
+                    "https://main.example/sub",
+                    "content://x/y",
+                    "http://b.example/sub"
+                )
+            )
+        )
+        // 主链接非 http(s)（本地文件）时镜像也不启用，调用方回退原链接。
+        assertEquals(
+            emptyList<String>(),
+            SubscriptionExtras.candidateLinks("content://x/y", listOf("ftp://z"))
+        )
+    }
+
+    @Test
+    fun unsafe口径_matchesBadge判定() {
+        // SOCKS 全算无加密
+        assertEquals(
+            AbstractBean.REASON_UNENCRYPTED, SOCKSBean().insecureReason()
+        )
+        // SS 明文 method
+        assertEquals(
+            AbstractBean.REASON_UNENCRYPTED,
+            ShadowsocksBean().apply { method = "none" }.insecureReason()
+        )
+        assertNull(
+            ShadowsocksBean().apply { method = "aes-256-gcm" }.insecureReason()
+        )
+        // VLESS 无 TLS 明文、带 TLS 安全；VMess 本身有加密不标
+        assertEquals(
+            AbstractBean.REASON_PLAINTEXT,
+            VMessBean().apply { alterId = -1; security = "" }.insecureReason()
+        )
+        assertNull(
+            VMessBean().apply { alterId = -1; security = "tls" }.insecureReason()
+        )
+        assertNull(VMessBean().apply { alterId = 0; security = "" }.insecureReason())
+        // HTTP 明文、HTTPS 安全
+        assertEquals(
+            AbstractBean.REASON_PLAINTEXT,
+            HttpBean().apply { security = "" }.insecureReason()
+        )
+        assertNull(HttpBean().apply { security = "tls" }.insecureReason())
+    }
+}

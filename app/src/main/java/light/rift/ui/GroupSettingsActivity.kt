@@ -23,6 +23,7 @@ import light.rift.Key
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.database.*
+import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.ktx.Logs
 import light.rift.ktx.applyDefaultValues
@@ -64,15 +65,22 @@ class GroupSettingsActivity(
         // 已有订阅走存量值，仍可在分组设置里逐组修改。
         loadSubscriptionIntoCache(
             subscription ?: SubscriptionBean().applyDefaultValues()
-                .also { it.autoUpdateDelay = 1440 }
+                .also { it.autoUpdateDelay = 1440 },
+            id
         )
     }
 
-    private fun loadSubscriptionIntoCache(subscription: SubscriptionBean) {
+    private fun loadSubscriptionIntoCache(subscription: SubscriptionBean, groupId: Long) {
         DataStore.subscriptionLink = subscription.link
         DataStore.subscriptionForceResolve = subscription.forceResolve
         DataStore.subscriptionDeduplication = subscription.deduplication
         DataStore.subscriptionExcludeRegex = subscription.excludeRegex
+        // 201 第 2 批：镜像/不安全过滤真值在 JSON 旁路，载入编辑缓存；
+        // 新建分组 id=0 无旁路，空/关。
+        DataStore.subscriptionMirrorLinks =
+            SubscriptionExtras.mirrorLinks(groupId).joinToString("\n")
+        DataStore.subscriptionFilterUnsafe =
+            SubscriptionExtras.filterUnsafe(groupId)
         DataStore.subscriptionUpdateWhenConnectedOnly = subscription.updateWhenConnectedOnly
         DataStore.subscriptionUserAgent = subscription.customUserAgent
         DataStore.subscriptionAutoUpdate = subscription.autoUpdate
@@ -126,6 +134,27 @@ class GroupSettingsActivity(
             ) {
                 DataStore.setSubEtag(id, "")
                 DataStore.setSubLastModified(id, "")
+            }
+            // 201 第 2 批：镜像/不安全过滤写 JSON 旁路（新建分组
+            // id=0 时 serialize 还没拿到 id，由 saveAndExit 补写）。
+            // 镜像列表或过滤开关变了同样清校验头：前者旧 ETag 可能
+            // 配错来源，后者 304 会让新开关永远不生效。
+            if (id != 0L) {
+                val mirrors = SubscriptionExtras.parseMirrorText(
+                    DataStore.subscriptionMirrorLinks,
+                    DataStore.subscriptionLink
+                )
+                val extrasChanged =
+                    mirrors != SubscriptionExtras.mirrorLinks(id) ||
+                        DataStore.subscriptionFilterUnsafe !=
+                        SubscriptionExtras.filterUnsafe(id)
+                SubscriptionExtras.applySettings(
+                    id, mirrors, DataStore.subscriptionFilterUnsafe
+                )
+                if (extrasChanged) {
+                    DataStore.setSubEtag(id, "")
+                    DataStore.setSubLastModified(id, "")
+                }
             }
         }
     }
@@ -217,6 +246,47 @@ class GroupSettingsActivity(
                     ).show()
                 }
                 valid
+            }
+        // 201 第 2 批镜像链接：一行一个、多行输入；摘要只显个数
+        // （链接带 token，不整串铺在设置列表上）。逐行校验
+        // http(s) 与个数上限，非法拒绝保存并提示；更新侧另有
+        // candidateLinks 兜底过滤。
+        findPreference<EditTextPreference>(Key.SUBSCRIPTION_MIRROR_LINKS)
+            ?.apply {
+                setOnBindEditTextListener(EditTextPreferenceModifiers.Multiline)
+                summaryProvider =
+                    Preference.SummaryProvider<EditTextPreference> { pref ->
+                        val count = SubscriptionExtras.parseMirrorText(
+                            pref.text ?: ""
+                        ).size
+                        if (count == 0) {
+                            pref.context.getString(
+                                androidx.preference.R.string.not_set
+                            )
+                        } else {
+                            pref.context.getString(
+                                R.string.subscription_mirror_count, count
+                            )
+                        }
+                    }
+                setOnPreferenceChangeListener { _, newValue ->
+                    val lines = (newValue as String).lineSequence()
+                        .map { it.trim() }.filter { it.isNotEmpty() }
+                        .toList()
+                    val valid = lines.size <= SubscriptionExtras.MAX_MIRRORS &&
+                        lines.all {
+                            it.startsWith("http://") ||
+                                it.startsWith("https://")
+                        }
+                    if (!valid) {
+                        Toast.makeText(
+                            this@GroupSettingsActivity,
+                            R.string.subscription_mirror_links_invalid,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    valid
+                }
             }
     }
 
@@ -336,6 +406,18 @@ class GroupSettingsActivity(
                 DataStore.profileCacheStore.getString(Key.GROUP_OUTBOUND_MODE, "selector")
                     ?: "selector"
             )
+            // 201 第 2 批：新建订阅的镜像/不安全过滤同样补写旁路，
+            // 否则新建时填的镜像静默丢失。
+            if (created.type == GroupType.SUBSCRIPTION) {
+                SubscriptionExtras.applySettings(
+                    created.id,
+                    SubscriptionExtras.parseMirrorText(
+                        DataStore.subscriptionMirrorLinks,
+                        DataStore.subscriptionLink
+                    ),
+                    DataStore.subscriptionFilterUnsafe
+                )
+            }
         } else if (needSave()) {
             val entity = RiftDatabase.groupDao.getById(DataStore.editingId)
             if (entity == null) {

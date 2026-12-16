@@ -298,6 +298,10 @@ object Key {
     const val SUBSCRIPTION_FORCE_RESOLVE = "subscriptionForceResolve"
     const val SUBSCRIPTION_DEDUPLICATION = "subscriptionDeduplication"
     const val SUBSCRIPTION_EXCLUDE_REGEX = "subscriptionExcludeRegex"
+    // 201 第 2 批：多镜像/不安全过滤的编辑缓存键（profileCache，
+    // 落盘走 JSON 旁路 SubscriptionExtras，不进 SubscriptionBean）。
+    const val SUBSCRIPTION_MIRROR_LINKS = "subscriptionMirrorLinks"
+    const val SUBSCRIPTION_FILTER_UNSAFE = "subscriptionFilterUnsafe"
     const val SUBSCRIPTION_UPDATE = "subscriptionUpdate"
     const val SUBSCRIPTION_UPDATE_WHEN_CONNECTED_ONLY = "subscriptionUpdateWhenConnectedOnly"
     const val SUBSCRIPTION_USER_AGENT = "subscriptionUserAgent"

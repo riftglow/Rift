@@ -34,7 +34,10 @@ object GroupManager {
             skipped: List<String> = emptyList(),
             // B2(b): nodes missing in the last update that came back
             // in this one; empty for updaters that do not track them.
-            restored: List<String> = emptyList()
+            restored: List<String> = emptyList(),
+            // 201 第 2 批：更新过程的明示行（用了镜像、过滤计数），
+            // 不静默；非空时即使无节点变化也要弹窗给用户看。
+            notices: List<String> = emptyList()
         )
 
         suspend fun onUpdateFailure(group: ProxyGroup, message: String)

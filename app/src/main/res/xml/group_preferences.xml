@@ -79,6 +79,20 @@
             app:title="@string/subscription_exclude_regex"
             app:useSimpleSummaryProvider="true" />
 
+        <EditTextPreference
+            app:defaultValue=""
+            app:dialogMessage="@string/subscription_mirror_links_sum"
+            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:key="subscriptionMirrorLinks"
+            app:title="@string/subscription_mirror_links" />
+
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_warning_24"
+            app:key="subscriptionFilterUnsafe"
+            app:summary="@string/subscription_filter_unsafe_sum"
+            app:title="@string/subscription_filter_unsafe" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

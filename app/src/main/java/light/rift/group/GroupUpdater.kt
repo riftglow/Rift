@@ -6,6 +6,7 @@ import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProxyGroup
 import light.rift.database.SubscriptionBean
+import light.rift.database.SubscriptionExtras
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.http.HttpBean
 import light.rift.fmt.hysteria.HysteriaBean
@@ -160,7 +161,12 @@ abstract class GroupUpdater {
                     val connected = DataStore.serviceState.connected
                     val userInterface = GroupManager.userInterface
 
-                    if (byUser && (subscription.link?.startsWith("http://") == true || subscription.updateWhenConnectedOnly) && !connected) {
+                    // 201：镜像里有明文 http 也要警告——主链接挂了
+                    // 会自动切过去，用户得先知道。
+                    val hasPlaintextLink = subscription.link?.startsWith("http://") == true ||
+                        SubscriptionExtras.mirrorLinks(proxyGroup.id)
+                            .any { it.startsWith("http://") }
+                    if (byUser && (hasPlaintextLink || subscription.updateWhenConnectedOnly) && !connected) {
                         if (userInterface == null || !userInterface.confirm(app.getString(R.string.update_subscription_warning))) {
                             finishUpdate(proxyGroup)
                             cancel()

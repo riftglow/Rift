@@ -35,9 +35,12 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
         duplicate: List<String>,
         byUser: Boolean,
         skipped: List<String>,
-        restored: List<String>
+        restored: List<String>,
+        notices: List<String>
     ) {
-        if (changed == 0 && duplicate.isEmpty() && skipped.isEmpty() && restored.isEmpty()) {
+        if (changed == 0 && duplicate.isEmpty() && skipped.isEmpty() &&
+            restored.isEmpty() && notices.isEmpty()
+        ) {
             if (byUser) context.snackbar(
                     context.getString(
                             R.string.group_no_difference, group.displayName()
@@ -82,6 +85,11 @@ class GroupInterfaceAdapter(val context: ThemedActivity) : GroupManager.Interfac
                 status += context.getString(
                         R.string.group_restored, restored.joinToString("\n", postfix = "\n\n")
                 )
+            }
+            // 201 第 2 批：镜像切换/过滤计数明示行，已是整句文案，
+            // 直接逐行拼进同一弹窗（setMessage 单文本，无列表）。
+            if (notices.isNotEmpty()) {
+                status += notices.joinToString("\n", postfix = "\n\n")
             }
 
             onMainDispatcher {

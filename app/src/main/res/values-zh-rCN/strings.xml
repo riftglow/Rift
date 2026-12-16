@@ -338,6 +338,17 @@
     <string name="subscription_exclude_regex">过滤正则</string>
     <string name="subscription_exclude_regex_sum">更新时排除名称匹配此正则的节点，留空不排除。</string>
     <string name="subscription_exclude_regex_invalid">正则无效</string>
+    <string name="subscription_mirror_links">镜像链接</string>
+    <string name="subscription_mirror_links_sum">每行一个。主链接失败时依次尝试。</string>
+    <string name="subscription_mirror_links_invalid">镜像链接无效</string>
+    <string name="subscription_mirror_count">%1$d 个镜像</string>
+    <string name="subscription_filter_unsafe">过滤不安全节点</string>
+    <string name="subscription_filter_unsafe_sum">更新时跳过无加密/明文节点</string>
+    <string name="subscription_mirror_used">主链接失败，已用镜像 %1$d 更新</string>
+    <string name="subscription_unsafe_filtered">已过滤不安全节点：%1$d 个</string>
+    <string name="subscription_unsafe_all_kept">全部 %1$d 个节点均为不安全，已保留</string>
+    <string name="subscription_regex_filtered">正则过滤：%1$d 个</string>
+    <string name="subscription_regex_all_kept">正则匹配全部 %1$d 个节点，已保留</string>
     <string name="update_settings">更新设置</string>
     <string name="auto_update">自动更新</string>
     <string name="auto_update_delay">自动更新间隔 (分)</string>

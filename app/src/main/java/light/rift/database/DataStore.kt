@@ -557,6 +557,12 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var subscriptionForceResolve by profileCacheStore.boolean(Key.SUBSCRIPTION_FORCE_RESOLVE)
     var subscriptionDeduplication by profileCacheStore.boolean(Key.SUBSCRIPTION_DEDUPLICATION)
     var subscriptionExcludeRegex by profileCacheStore.string(Key.SUBSCRIPTION_EXCLUDE_REGEX)
+    // 201 第 2 批编辑缓存：镜像链接（一行一个）与不安全过滤开关；
+    // 真值存 JSON 旁路（SubscriptionExtras），这里只是编辑页缓存，
+    // 默认空/关与 group_preferences.xml 的 defaultValue 一致。
+    // 两者只在订阅更新时现读，不改核心配置，不接 reloadListener。
+    var subscriptionMirrorLinks by profileCacheStore.string(Key.SUBSCRIPTION_MIRROR_LINKS)
+    var subscriptionFilterUnsafe by profileCacheStore.boolean(Key.SUBSCRIPTION_FILTER_UNSAFE)
     var subscriptionUpdateWhenConnectedOnly by profileCacheStore.boolean(Key.SUBSCRIPTION_UPDATE_WHEN_CONNECTED_ONLY)
     var subscriptionUserAgent by profileCacheStore.string(Key.SUBSCRIPTION_USER_AGENT)
     var subscriptionAutoUpdate by profileCacheStore.boolean(Key.SUBSCRIPTION_AUTO_UPDATE)

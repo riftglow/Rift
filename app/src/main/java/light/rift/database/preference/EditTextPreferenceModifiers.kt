@@ -45,6 +45,18 @@ object EditTextPreferenceModifiers {
         }
     }
 
+    /** One entry per line (mirror links): multi-line text input. */
+    object Multiline : EditTextPreference.OnBindEditTextListener {
+        override fun onBindEditText(editText: EditText) {
+            editText.inputType = EditorInfo.TYPE_CLASS_TEXT or
+                EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE or
+                EditorInfo.TYPE_TEXT_VARIATION_URI
+            editText.setSingleLine(false)
+            editText.minLines = 3
+            editText.moveCursorToEnd()
+        }
+    }
+
     /** Plain numbers: digits only, single line. */
     object Number : EditTextPreference.OnBindEditTextListener {
         override fun onBindEditText(editText: EditText) {

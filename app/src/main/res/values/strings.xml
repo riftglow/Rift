@@ -385,6 +385,17 @@
     <string name="subscription_exclude_regex">Exclude by regex</string>
     <string name="subscription_exclude_regex_sum">Exclude profiles whose name matches this regex when updating. Leave empty to keep all.</string>
     <string name="subscription_exclude_regex_invalid">Invalid regex</string>
+    <string name="subscription_mirror_links">Mirror links</string>
+    <string name="subscription_mirror_links_sum">One per line. Tried in order when the main link fails.</string>
+    <string name="subscription_mirror_links_invalid">Invalid mirror link</string>
+    <string name="subscription_mirror_count">%1$d mirror(s)</string>
+    <string name="subscription_filter_unsafe">Filter unsafe profiles</string>
+    <string name="subscription_filter_unsafe_sum">Skip unencrypted/plaintext profiles when updating</string>
+    <string name="subscription_mirror_used">Main link failed; updated via mirror %1$d</string>
+    <string name="subscription_unsafe_filtered">Filtered unsafe profiles: %1$d</string>
+    <string name="subscription_unsafe_all_kept">All %1$d profiles are unsafe; kept</string>
+    <string name="subscription_regex_filtered">Filtered by regex: %1$d</string>
+    <string name="subscription_regex_all_kept">Regex matched all %1$d profiles; kept</string>
     <string name="update_settings">Update Settings</string>
     <string name="auto_update">Auto Update</string>
     <string name="auto_update_delay">Auto Update Delay (In minutes)</string>

@@ -3,6 +3,7 @@ package light.rift.ui
 import android.os.Parcel
 import android.os.Parcelable
 import light.rift.Key
+import light.rift.database.DataStore
 import light.rift.database.ParcelizeBridge
 import light.rift.database.ProxyEntity
 import light.rift.database.ProxyGroup
@@ -31,10 +32,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Builds the backup JSON (version 2). Extracted from BackupFragment
- * so the auto-backup worker can build the same content without a UI:
- * manual export/share/upload and auto upload must produce identical
- * files. Sections are all-or-nothing per flag, same as before.
+ * Builds the backup JSON (version 4, 分段容器见 BackupContainer).
+ * Extracted from BackupFragment so the auto-backup worker can build
+ * the same content without a UI: manual export/share/upload and
+ * auto upload must produce identical files. Sections are
+ * all-or-nothing per flag, same as before.
  *
  * Anonymous tier (2026-11-10, plan item 5): export/share only, never
  * auto backup or WebDAV upload. It strips credential values so the
@@ -56,8 +58,13 @@ object BackupContent {
      * v3（186）：SubscriptionBean 末尾追加 excludeRegex，旧版读新备份
      * 会把该字符串当作分组后续字段错位解析，故顶层升版明确拒绝；
      * 新版读旧备份（v<=2）不受影响，过滤正则补默认空串。
+     * v4（201 第 1 批）：容器改 JSON 分段带版本（BackupContainer），
+     * 节点/分组/规则/设置二进制内芯冻结不再加字段，新功能数据走
+     * subscriptionExtras JSON 旁路。v4 是最后一次不兼容：0.2.35
+     * 读到 version=4 明确拒绝；此后只在 v4 内加段/加字段/加旁路
+     * 键，语义变化才升顶层 version。读侧保留 v1–v3 迁移路。
      */
-    const val BACKUP_VERSION = 3
+    const val BACKUP_VERSION = BackupContainer.VERSION
 
     /**
      * 审核 #3：匿名档设置段改白名单（原黑名单漏整段：动态键
@@ -132,24 +139,52 @@ object BackupContent {
         profile: Boolean, rule: Boolean, setting: Boolean,
         anonymous: Boolean = false
     ): String {
+        val sections = JSONObject()
         val out = JSONObject().apply {
             put("version", BACKUP_VERSION)
             if (anonymous) put("anonymous", true)
-            if (profile) {
-                put("profiles", JSONArray().apply {
+            put("sections", sections)
+        }
+        if (profile) {
+            sections.put(
+                BackupContainer.SECTION_PROFILES,
+                BackupContainer.section(JSONArray().apply {
                     RiftDatabase.proxyDao.getAll().forEach {
                         put((if (anonymous) sanitizeEntity(it) else it).toBase64Str())
                     }
                 })
-
-                put("groups", JSONArray().apply {
+            )
+            sections.put(
+                BackupContainer.SECTION_GROUPS,
+                BackupContainer.section(JSONArray().apply {
                     RiftDatabase.groupDao.allGroups().forEach {
                         put((if (anonymous) sanitizeGroup(it) else it).toBase64Str())
                     }
                 })
+            )
+            // JSON 旁路随节点/分组段一起走（挂靠订阅 id）。匿名档
+            // 过白名单（当前无安全键，整段省略）；完整档原样带，
+            // 未知键也带——旧版导入再导出不丢新功能数据。
+            val extras = DataStore.allSubscriptionExtras()
+            val exportedExtras = if (anonymous) {
+                BackupContainer.sanitizeSubscriptionExtras(extras)
+            } else {
+                extras
             }
-            if (rule) {
-                put("rules", JSONArray().apply {
+            // 完整档即使为空也写空段：覆盖恢复时以备份为准清掉
+            // 本机旁路，不让已删的镜像/过滤在恢复后复活。匿名档
+            // 无白名单键时整段省略（它本就不是恢复用的完整档）。
+            if (!anonymous || exportedExtras.isNotEmpty()) {
+                sections.put(
+                    BackupContainer.SECTION_SUBSCRIPTION_EXTRAS,
+                    BackupContainer.subscriptionExtrasSection(exportedExtras)
+                )
+            }
+        }
+        if (rule) {
+            sections.put(
+                BackupContainer.SECTION_RULES,
+                BackupContainer.section(JSONArray().apply {
                     RiftDatabase.rulesDao.allRules().forEach {
                         put(
                             (if (anonymous) sanitizeRule(it) else it)
@@ -157,9 +192,12 @@ object BackupContent {
                         )
                     }
                 })
-            }
-            if (setting) {
-                put("settings", JSONArray().apply {
+            )
+        }
+        if (setting) {
+            sections.put(
+                BackupContainer.SECTION_SETTINGS,
+                BackupContainer.section(JSONArray().apply {
                     PublicDatabase.kvPairDao.all()
                         .filter { !anonymous || isAnonymousSettingKey(it.key) }
                         // -114 A1：HWID UUID 不进备份——每台设备各用各的 UUID，
@@ -181,11 +219,17 @@ object BackupContent {
                                 // 审核 #25：防抖首排时间是本机记账，不跨机。
                                 it.key == Key.AUTO_BACKUP_FIRST_PENDING
                         }
+                        // v4 旁路键不进 settings 段：它走
+                        // subscriptionExtras 段，两处都带会让恢复
+                        // 顺序决定谁赢、匿名档也多一条漏路。
+                        .filterNot {
+                            it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX)
+                        }
                         .forEach {
                             put(it.toBase64Str())
                         }
                 })
-            }
+            )
         }
         return out.toStringPretty()
     }

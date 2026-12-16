@@ -964,6 +964,12 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             invalid()
             return
         }
+        // v4：version 合法但既无 sections 段、又无旧版顶层段的
+        // 是损坏文件，不进对话框。v1–v3 旧备份走顶层段迁移路。
+        if (!BackupContainer.isRecognized(content)) {
+            invalid()
+            return
+        }
         showImportDialog(content)
     }
 
@@ -1051,22 +1057,38 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             // 抹除，覆盖恢复会用空值顶掉现有配置，节点连不上。
             import.backupAnonymousWarning.isVisible =
                 content.optBoolean("anonymous", false)
-            if (!content.has("profiles")) {
+            // v4 分段容器与 v1–v3 顶层段都认（BackupContainer）。
+            if (!BackupContainer.hasSection(
+                    content, BackupContainer.SECTION_PROFILES
+                )
+            ) {
                 import.backupConfigurations.isVisible = false
             }
-            if (!content.has("rules")) {
+            if (!BackupContainer.hasSection(
+                    content, BackupContainer.SECTION_RULES
+                )
+            ) {
                 import.backupRules.isVisible = false
             }
-            if (!content.has("settings")) {
+            if (!BackupContainer.hasSection(
+                    content, BackupContainer.SECTION_SETTINGS
+                )
+            ) {
                 import.backupSettings.isVisible = false
             }
             // 恢复范围（2026-11-10，规划第 2 项）：先二选一，再由勾选微调。
             // 仅恢复配置 = 节点、分组与规则，不动应用设置；恢复全部数据 =
             // 再加设置。没有设置段可排时，范围选择没有意义，整组隐藏。
             // 单选只是预设勾选的快捷方式，不与勾选双向同步。
-            val hasProfiles = content.has("profiles")
-            val hasRules = content.has("rules")
-            val hasSettings = content.has("settings")
+            val hasProfiles = BackupContainer.hasSection(
+                content, BackupContainer.SECTION_PROFILES
+            )
+            val hasRules = BackupContainer.hasSection(
+                content, BackupContainer.SECTION_RULES
+            )
+            val hasSettings = BackupContainer.hasSection(
+                content, BackupContainer.SECTION_SETTINGS
+            )
             import.restoreScopeGroup.isVisible =
                 hasSettings && (hasProfiles || hasRules)
             import.restoreScopeGroup.setOnCheckedChangeListener { _, checkedId ->
@@ -1186,82 +1208,77 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
     ): Boolean {
         importPartiallyApplied = false
         importNotice = null
-        // 先全量解析，任何一段解析失败都在写库前抛出，旧数据不动；
-        // 以前是解析一段就 reset 一段，规则/设置段失败时节点已先被清空。
+        // 先全量解析再写库（解析一段就 reset 一段会让后段失败时
+        // 前段已被清空）。v4 容忍口径：单条损坏/重复只跳过该条
+        // 并计数（skippedItems，恢复后弹窗告知），不整包失败；
+        // 不认识的段与字段从不被索取，自然跳过。v1–v3 旧备份
+        // 经 BackupContainer.sectionItems 顶层段兼容读。
         var profiles: List<ProxyEntity>? = null
         var groups: List<ProxyGroup>? = null
         var rules: List<RuleEntity>? = null
         var settings: List<KeyValuePair>? = null
-        if (profile && content.has("profiles")) {
-            val list = mutableListOf<ProxyEntity>()
-            val jsonProfiles = content.getJSONArray("profiles")
-            for (i in 0 until jsonProfiles.length()) {
-                val data = Util.b64Decode(jsonProfiles[i] as String)
+        var skippedItems = 0
+        var movedToUngrouped = 0
+        // JSON 旁路（subscriptionExtras 段）：null = 备份里没有
+        // 这一段（v3 旧备份/未导节点段），不动本机旁路；非 null
+        // （含空 map）在写库后按覆盖/合并语义应用，见文末。
+        var subscriptionExtras: Map<Long, JSONObject>? = null
+        fun <T> parseSection(
+            name: String, create: (Parcel) -> T
+        ): List<T>? {
+            val items = BackupContainer.sectionItems(content, name)
+                ?: return null
+            val parsed = BackupContainer.parseItems(items) { encoded ->
+                val data = Util.b64Decode(encoded)
                 val parcel = Parcel.obtain()
                 try {
                     parcel.unmarshall(data, 0, data.size)
                     parcel.setDataPosition(0)
-                    list.add(ProxyEntity.CREATOR.createFromParcel(parcel))
+                    create(parcel)
                 } finally {
                     parcel.recycle()
                 }
             }
-            profiles = list
-            if (content.has("groups")) {
-                val glist = mutableListOf<ProxyGroup>()
-                val jsonGroups = content.getJSONArray("groups")
-                for (i in 0 until jsonGroups.length()) {
-                    val data = Util.b64Decode(jsonGroups[i] as String)
-                    val parcel = Parcel.obtain()
-                    try {
-                        parcel.unmarshall(data, 0, data.size)
-                        parcel.setDataPosition(0)
-                        glist.add(ProxyGroup.CREATOR.createFromParcel(parcel))
-                    } finally {
-                        parcel.recycle()
-                    }
+            skippedItems += parsed.skipped
+            if (parsed.skipped > 0) {
+                Logs.w(
+                    "Backup import: skipped ${parsed.skipped} bad " +
+                        "item(s) in section $name"
+                )
+            }
+            return parsed.items
+        }
+        if (profile) {
+            profiles = parseSection(BackupContainer.SECTION_PROFILES) {
+                ProxyEntity.CREATOR.createFromParcel(it)
+            }
+            if (profiles != null) {
+                groups = parseSection(BackupContainer.SECTION_GROUPS) {
+                    ProxyGroup.CREATOR.createFromParcel(it)
                 }
-                groups = glist
-            } else {
-                // 备份里只有节点、没有分组（旧备份/只导节点的备份）：节点改到
-                // 未分组种子组，不让整个导入失败；groups 留 null，写库时不
-                // 动现有分组表。
-                val ungroupedId = GroupManager.ensureUngroupedGroup().id
-                for (p in list) p.groupId = ungroupedId
-                groups = null
+                if (groups == null) {
+                    // 备份里只有节点、没有分组（旧备份/只导节点的
+                    // 备份）：节点改到未分组种子组，不让整个导入
+                    // 失败；groups 留 null，写库时不动现有分组表。
+                    val ungroupedId = GroupManager.ensureUngroupedGroup().id
+                    for (p in profiles) p.groupId = ungroupedId
+                }
+                val extras = BackupContainer.parseSubscriptionExtras(content)
+                if (extras != null) {
+                    subscriptionExtras = extras.items
+                    skippedItems += extras.skipped
+                }
             }
         }
-        if (rule && content.has("rules")) {
-            val list = mutableListOf<RuleEntity>()
-            val jsonRules = content.getJSONArray("rules")
-            for (i in 0 until jsonRules.length()) {
-                val data = Util.b64Decode(jsonRules[i] as String)
-                val parcel = Parcel.obtain()
-                try {
-                    parcel.unmarshall(data, 0, data.size)
-                    parcel.setDataPosition(0)
-                    list.add(ParcelizeBridge.createRule(parcel))
-                } finally {
-                    parcel.recycle()
-                }
+        if (rule) {
+            rules = parseSection(BackupContainer.SECTION_RULES) {
+                ParcelizeBridge.createRule(it)
             }
-            rules = list
         }
-        if (setting && content.has("settings")) {
-            val list = mutableListOf<KeyValuePair>()
-            val jsonSettings = content.getJSONArray("settings")
-            for (i in 0 until jsonSettings.length()) {
-                val data = Util.b64Decode(jsonSettings[i] as String)
-                val parcel = Parcel.obtain()
-                try {
-                    parcel.unmarshall(data, 0, data.size)
-                    parcel.setDataPosition(0)
-                    list.add(KeyValuePair.CREATOR.createFromParcel(parcel))
-                } finally {
-                    parcel.recycle()
-                }
+        if (setting) {
+            settings = parseSection(BackupContainer.SECTION_SETTINGS) {
+                KeyValuePair.CREATOR.createFromParcel(it)
             }
-            settings = list
             // -114 A1：手改的备份里若带了别人的 HWID UUID 也丢掉——恢复后
             // 本机 UUID 由第一次开开关拉订阅时重新生成，不认外来的。
             // 181：备份密码同理丢掉（导出本就过滤，这里防手改备份）；
@@ -1270,6 +1287,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             settings = settings?.filterNot {
                 it.key == Key.SUBSCRIPTION_HWID_UUID ||
                     it.key == Key.BACKUP_PASSPHRASE ||
+                    // v4 旁路键只认 subscriptionExtras 段，settings
+                    // 段里手改塞入的 subExtras_ 丢弃，防两路打架。
+                    it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX) ||
                     // 188：首启预设标记是设备本地状态，不跨机——源机
                     // pending/prompted 带过来会让新机授权引导永不弹、
                     // 补全覆盖恢复的名单。导入一律丢弃，写完设置后
@@ -1280,27 +1300,70 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED
             }
         }
-        // A10: validate uniqueness before any write. Dao.insert has
-        // no conflict strategy, so a duplicate id/key inside one
-        // section aborts that section's transaction — and without
-        // this check, nodes/rules could already be committed while
-        // settings rolled back. Existing rows cannot collide: each
-        // section resets its table inside its own transaction first.
-        fun <T> checkUnique(items: List<T>, keyOf: (T) -> Any?, label: String) {
-            val seen = HashSet<Any?>()
-            for (item in items) {
-                val key = keyOf(item)
-                if (!seen.add(key)) error("Duplicate $label in backup: $key")
-            }
+        // A10 + v4 容忍：Dao.insert 无冲突策略，同段重复 id/key
+        // 会让该段事务整体回滚（且前段可能已提交）。旧写法整包
+        // 报错；现在去重保留第一条、重复计入 skippedItems 告知，
+        // 与单条损坏同等对待，不让一条重复毁掉整份恢复。
+        profiles = profiles?.let {
+            val deduped = BackupContainer.dedup(it) { p -> p.id }
+            skippedItems += deduped.skipped
+            deduped.items
         }
-        profiles?.let { checkUnique(it, { p -> p.id }, "profile id") }
-        groups?.let { checkUnique(it, { g -> g.id }, "group id") }
-        rules?.let { checkUnique(it, { r -> r.id }, "rule id") }
-        settings?.let { checkUnique(it, { s -> s.key }, "setting key") }
+        groups = groups?.let {
+            val deduped = BackupContainer.dedup(it) { g -> g.id }
+            skippedItems += deduped.skipped
+            deduped.items
+        }
+        rules = rules?.let {
+            val deduped = BackupContainer.dedup(it) { r -> r.id }
+            skippedItems += deduped.skipped
+            deduped.items
+        }
+        settings = settings?.let {
+            val deduped = BackupContainer.dedup(it) { s -> s.key }
+            skippedItems += deduped.skipped
+            deduped.items
+        }
         // Restore strategy (2026-11-10): overwrite (default) resets each
         // table before inserting; merge skips the reset and inserts with
         // conflict-ignore/replace instead.
         val merge = DataStore.restoreStrategy == 1
+        // S-B7 + v4 容忍：节点指向不存在的分组（分组条损坏被
+        // 跳过、或手改备份）时不再整包失败——有种子组可落就改
+        // 到未分组（节点保留、用户看得见），无处可落才跳过该
+        // 节点并计入 skippedItems 告知。绝不留界面看不见的孤儿。
+        if (profiles != null && groups != null) {
+            // Merge mode: a profile may belong to a group that already
+            // exists on this device, so current groups count too.
+            val importedGroups = groups
+            val groupIds = (importedGroups.map { it.id } +
+                if (merge) RiftDatabase.groupDao.allGroups().map { it.id }
+                else emptyList()).toSet()
+            val orphaned = profiles.filter { it.groupId !in groupIds }
+            if (orphaned.isNotEmpty()) {
+                val seedId = importedGroups.firstOrNull { it.ungrouped }?.id
+                    ?: if (merge) {
+                        RiftDatabase.groupDao.getUngrouped()?.id
+                    } else {
+                        null
+                    }
+                if (seedId != null) {
+                    orphaned.forEach { it.groupId = seedId }
+                    Logs.w(
+                        "Backup import: ${orphaned.size} profile(s) " +
+                            "moved to ungrouped (missing group)"
+                    )
+                    movedToUngrouped += orphaned.size
+                } else {
+                    profiles = profiles.filter { it.groupId in groupIds }
+                    skippedItems += orphaned.size
+                    Logs.w(
+                        "Backup import: skipped ${orphaned.size} " +
+                            "profile(s) with missing group"
+                    )
+                }
+            }
+        }
         // 审核 #5：恢复跨引用校验。以前只校验规则出站，节点的
         // frontProxyId、链式成员、分组前后置全不校验：指向不存在
         // 节点的前置下次连接直接抛错起不来，链静默缩短。现在写库
@@ -1308,7 +1371,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 有效 id 集：导入段覆盖时以导入的为准、合并时并上本机
         // 现有；没导入的段以本机现有为准（只导规则时规则引用
         // 本机节点是合法的，旧代码覆盖模式会把它们全重置）。
-        var cleanedRefs = 0
+        // 改到未分组的孤儿节点与失效引用同类，一并计入清理提示。
+        var cleanedRefs = movedToUngrouped
         val existingProfileIds = RiftDatabase.proxyDao.getAll().map { it.id }.toSet()
         val existingGroupIds = RiftDatabase.groupDao.allGroups().map { it.id }.toSet()
         val validProfileIds: Set<Long> = when {
@@ -1466,25 +1530,6 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 cleanedRefs += resetCount
             }
         }
-        // S-B7: validate-before-write, per library. A profile whose
-        // groupId is not among the imported groups would be an
-        // orphan no UI ever shows; fail the whole import before
-        // any library is written, instead of committing nodes and
-        // only then finding the groups do not cover them.
-        if (profiles != null && groups != null) {
-            // Merge mode: a profile may belong to a group that already
-            // exists on this device, so current groups count too.
-            val groupIds = (groups.map { it.id } +
-                if (merge) RiftDatabase.groupDao.allGroups().map { it.id }
-                else emptyList()).toSet()
-            val orphaned = profiles.filter { it.groupId !in groupIds }
-            if (orphaned.isNotEmpty()) {
-                error(
-                    "Backup profiles reference missing groups: " +
-                        orphaned.take(3).joinToString { it.displayName() }
-                )
-            }
-        }
         // S-B7 (cross-library honesty): RiftDatabase and
         // PublicDatabase are two Room databases and cannot share one
         // transaction. Each section above is fully parsed and
@@ -1495,6 +1540,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // importPartiallyApplied, and the failure dialog tells the
         // user the import was only partially applied.
 
+        // 合并时种子组 id 重映射（备份种子 -> 本机种子），旁路
+        // 应用时同此映射，免得旁路挂到不存在的分组 id 上。
+        var seedRemap: Pair<Long, Long>? = null
         if (profiles != null || groups != null) {
             RiftDatabase.instance.runInTransaction {
                 if (merge) {
@@ -1511,6 +1559,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     if (dropIncomingSeed) {
                         val fromId = incomingSeed!!.id
                         val toId = liveUngrouped!!.id
+                        seedRemap = fromId to toId
                         profiles?.forEach { if (it.groupId == fromId) it.groupId = toId }
                         rules?.forEach {
                             if (it.outbound <= GROUP_OUTBOUND_BASE) {
@@ -1645,6 +1694,50 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             // 不等下次启动；已迁过的备份带标记、手动 1500 不动。
             DataStore.migrateMtu1500To1400()
         }
+        // v4 JSON 旁路应用：必须在 settings 写完之后——旁路存在
+        // kv 表里，覆盖恢复 reset 全表会把它清掉，顺序反了旁路
+        // 就没了。备份里没有这一段（v3 旧备份）时不动本机旁路；
+        // 有段时：覆盖以备份为准（导入分组无旁路条目的清掉本机
+        // 旧值，防已删镜像/过滤复活；备份里指向不存在分组的条
+        // 目丢弃），合并只填本机还没有的（与节点/分组合并跳过
+        // 同口径，本机原有保留）。未知键原样存，旧版不用不丢。
+        if (subscriptionExtras != null) {
+            val remap = seedRemap
+            val incoming = subscriptionExtras.entries.associate { (id, data) ->
+                (if (remap != null && id == remap.first) remap.second else id) to data
+            }
+            val liveGroupIds = RiftDatabase.groupDao.allGroups()
+                .map { it.id }.toSet()
+            if (merge || groups == null) {
+                // 合并、或备份无分组段（旁路挂靠的分组不在本次
+                // 恢复范围）：只填本机还没有的，不清任何旧值。
+                for ((groupId, data) in incoming) {
+                    if (groupId in liveGroupIds &&
+                        DataStore.subscriptionExtras(groupId) == null
+                    ) {
+                        DataStore.setSubscriptionExtras(groupId, data)
+                    }
+                }
+            } else {
+                val importedGroupIds = groups?.map { it.id }?.toSet()
+                    ?: liveGroupIds
+                for (groupId in importedGroupIds) {
+                    DataStore.setSubscriptionExtras(
+                        groupId, incoming[groupId]
+                    )
+                }
+                // 备份里有、导入分组里没有的条目（分组条损坏被
+                // 跳过等）不挂悬空 id，计数告知。
+                val dangling = incoming.keys.count { it !in importedGroupIds }
+                if (dangling > 0) {
+                    skippedItems += dangling
+                    Logs.w(
+                        "Backup import: skipped $dangling subscription " +
+                            "extras entr(ies) with missing group"
+                    )
+                }
+            }
+        }
         // 188：导入分组的订阅校验头清掉——过滤正则/订阅内容可能已变，
         // 旧 ETag 命中 304 会跳过解析，新正则长期不生效。
         groups?.forEach { group ->
@@ -1703,6 +1796,13 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     mergeSkippedTotal, mergeSkippedProfiles,
                     mergeSkippedGroups, mergeSkippedRules
                 )
+            )
+        }
+        // v4：损坏/重复/无处可落被逐条跳过的条目明示，不静默。
+        if (skippedItems > 0) {
+            Logs.w("Backup import: skipped $skippedItems bad item(s) total")
+            noticeLines.add(
+                app.getString(R.string.backup_import_items_skipped, skippedItems)
             )
         }
         importNotice = noticeLines.takeIf { it.isNotEmpty() }?.joinToString("\n")

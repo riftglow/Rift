@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "sections": {
+    "profiles": {"version": 1, "items": ["cHJvZmlsZS0x", "cHJvZmlsZS0y"]},
+    "groups": {"version": 1, "items": ["Z3JvdXAtMQ=="]},
+    "rules": {"version": 1, "items": ["cnVsZS0x"]},
+    "settings": {"version": 1, "items": ["c2V0dGluZy0x"]},
+    "subscriptionExtras": {"version": 1, "items": [
+      {"subscriptionId": 7, "data": {"mirrorLinks": ["https://example.invalid/sub"], "futureKey": {"nested": true}}}
+    ]}
+  }
+}

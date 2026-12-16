@@ -23,6 +23,7 @@ import light.rift.ktx.string
 import light.rift.ktx.stringToInt
 import light.rift.ktx.stringToIntIfExists
 import light.rift.core.TempDatabase
+import org.json.JSONObject
 import java.util.UUID
 
 object DataStore : OnPreferenceDataStoreChangeListener {
@@ -146,6 +147,67 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         else configurationStore.putString("subLastModified_$groupId", value)
     }
 
+    // 备份 v4 JSON 旁路（201 第 1 批）：新功能数据按订阅 id（即
+    // 分组 id）挂靠，存动态键 subExtras_<groupId>，值是自由
+    // JSON 对象字符串。节点/分组二进制内芯已冻结，新字段一律
+    // 进这里（第 2 批多镜像/不安全过滤用），不认识的键原样
+    // 保留、原样进备份再导出。备份里走 subscriptionExtras 段，
+    // 不进 settings 段（导出/导入两侧都过滤此键前缀）；匿名档
+    // 整段不带（见 BackupContainer.sanitizeSubscriptionExtras）。
+    const val SUB_EXTRAS_PREFIX = "subExtras_"
+
+    /** 某订阅的旁路数据；无数据或存值损坏返回 null，不抛错。 */
+    fun subscriptionExtras(groupId: Long): JSONObject? {
+        val raw = configurationStore.getString("$SUB_EXTRAS_PREFIX$groupId", "")
+        if (raw.isNullOrBlank()) return null
+        return try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 写旁路数据；null 或空对象即删除该订阅的旁路。 */
+    fun setSubscriptionExtras(groupId: Long, extras: JSONObject?) {
+        if (extras == null || extras.length() == 0) {
+            configurationStore.remove("$SUB_EXTRAS_PREFIX$groupId")
+        } else {
+            configurationStore.putString(
+                "$SUB_EXTRAS_PREFIX$groupId", extras.toString()
+            )
+        }
+    }
+
+    /**
+     * 读-改-写旁路数据：[mutate] 拿到现有对象（无则空对象）
+     * 就地改，改完自动存回；改成空对象则删除。只动自己认领
+     * 的键，不清别人的键——新旧版本共存时未知键得以保留。
+     */
+    fun updateSubscriptionExtras(
+        groupId: Long, mutate: (JSONObject) -> Unit
+    ) {
+        val extras = subscriptionExtras(groupId) ?: JSONObject()
+        mutate(extras)
+        setSubscriptionExtras(groupId, extras)
+    }
+
+    /** 全部订阅旁路数据（备份导出用）；单条损坏只跳过该条。 */
+    fun allSubscriptionExtras(): Map<Long, JSONObject> {
+        val out = LinkedHashMap<Long, JSONObject>()
+        for (pair in PublicDatabase.kvPairDao.all()) {
+            if (!pair.key.startsWith(SUB_EXTRAS_PREFIX)) continue
+            val groupId = pair.key.removePrefix(SUB_EXTRAS_PREFIX)
+                .toLongOrNull() ?: continue
+            val raw = pair.string ?: continue
+            try {
+                out[groupId] = JSONObject(raw)
+            } catch (e: Exception) {
+                // 单条损坏跳过，不拖垮整份备份导出。
+            }
+        }
+        return out
+    }
+
     // 删组/删节点时清掉对应的动态 key，不留孤 key 在 kv 表里。
     // 组 key：出站模式、主节点、订阅提醒的三处去重标记、上次缺失集合。
     fun removeGroupKeys(groupId: Long) {
@@ -158,6 +220,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         configurationStore.remove("subLastMissing_$groupId")
         configurationStore.remove("subEtag_$groupId")
         configurationStore.remove("subLastModified_$groupId")
+        configurationStore.remove("$SUB_EXTRAS_PREFIX$groupId")
     }
 
     // 节点 key：记住的出口国家。

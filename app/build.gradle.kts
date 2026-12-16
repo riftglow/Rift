@@ -86,6 +86,10 @@ dependencies {
     ksp("com.github.MatrixDev.Roomigrant:RoomigrantCompiler:0.3.4")
 
     testImplementation("junit:junit:4.13.2")
+    // JVM 单测里 org.json 是 Android stub（方法全抛），备份容器
+    // 单测（BackupContainerTest）需要真实现；仅 test 作用域，
+    // 不进 APK（运行时用系统 org.json）。
+    testImplementation("org.json:json:20240303")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.3")
 }

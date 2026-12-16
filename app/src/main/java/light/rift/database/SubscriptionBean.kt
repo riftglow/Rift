@@ -38,6 +38,10 @@ class SubscriptionBean : Serializable() {
     override fun serializeToBuffer(output: ByteBufferOutput) {
         // v3（186）：末尾追加 excludeRegex。只能追加末尾，中间插入
         // 会错位后面所有字段；旧备份 v<=2 读侧补默认空串。
+        // v4 冻结（201 第 1 批）：本二进制格式不再加字段——订阅
+        // 新数据（多镜像、不安全过滤等）一律走 JSON 旁路
+        // （DataStore.subscriptionExtras / 备份 subscriptionExtras
+        // 段），加字段会重蹈升顶层 version、旧版整包拒绝。
         output.writeInt(3)
 
         output.writeInt(type!!)

@@ -86,7 +86,9 @@ object RawUpdater : GroupUpdater() {
     ) {
 
         val link = subscription.link
-        var proxies: List<AbstractBean>
+        // 多镜像循环内赋值，编译器定值分析认不出必赋值；空表起步，
+        // 全部来源失败在汇合前已抛错，不会带着空表往下走。
+        var proxies: List<AbstractBean> = emptyList()
         // 审核 #22：本次解析的记账全走本地变量，不再读全局
         // lastSkipped/lastFrontLinks，两组并发更新不串账。
         var parseResult: RawParseResult? = null

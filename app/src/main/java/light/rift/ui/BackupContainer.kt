@@ -118,6 +118,15 @@ object BackupContainer {
     class ParseResult<T>(val items: List<T>, val skipped: Int)
 
     /**
+     * 旁路段解析结果：items 是按订阅 id 挂靠的 map（不是列表，
+     * 与 ParseResult 分开定型，免得两端类型对不上）。
+     */
+    class ExtrasResult(
+        val items: Map<Long, JSONObject>,
+        val skipped: Int
+    )
+
+    /**
      * 逐条解析 Base64 内芯段：单条坏（非字符串、Base64 坏、
      * 内芯版本太新、字段错位抛错）只跳过该条并计数，其余照常
      * 导入——不整包失败。调用方须把 skipped 告知用户，不静默。
@@ -178,7 +187,7 @@ object BackupContainer {
      * 旁路。单条坏（缺 id、data 不是对象、id 重复）只跳过
      * 该条并计数。data 里的未知键原样保留。
      */
-    fun parseSubscriptionExtras(root: JSONObject): ParseResult<Map<Long, JSONObject>>? {
+    fun parseSubscriptionExtras(root: JSONObject): ExtrasResult? {
         val items = sectionItems(root, SECTION_SUBSCRIPTION_EXTRAS)
             ?: return null
         val out = LinkedHashMap<Long, JSONObject>()
@@ -195,7 +204,7 @@ object BackupContainer {
             }
             out[id] = data
         }
-        return ParseResult(out, skipped)
+        return ExtrasResult(out, skipped)
     }
 
     /**

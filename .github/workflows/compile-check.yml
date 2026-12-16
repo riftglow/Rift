@@ -1,0 +1,68 @@
+name: Compile Check
+# 2026-12-16：稳是第一。push main 自动验 Kotlin 编译+单元测试，
+# 不打包、不发布、不占预览构建次数；每批推仓先在这里变绿，
+# 再攒齐出一个预览包。201 首个预览就是攒六批未编译、一次挂
+# 13 条编译错的教训。
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+# 同分支新 push 取消旧检查，只看最新提交的结果。
+concurrency:
+  group: compile-check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Kotlin Compile + Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      # 编译依赖 libcore.aar（Libcore 类），复用 preview/release
+      # 同一把缓存 key，命中就免 native 全量构建；未命中才现编。
+      - name: Golang Status
+        run: find buildScript libcore/*.sh | sort | xargs cat | sha1sum > golang_status
+      - name: Libcore Status
+        run: git ls-files libcore | xargs cat | sha1sum > libcore_status
+      - name: LibCore Cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/libs/libcore.aar
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          restore-keys: |
+            libcore-
+      - name: Install Golang
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: Native Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle
+          key: gradle-oss-${{ hashFiles('**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-oss-
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      # 只编译+单测：不 assemble、不签名（无 KEYSTORE 环境时
+      # Helpers.kt 不挂 signingConfig，配置期不需要密钥）。
+      - name: Compile and unit test
+        env:
+          BUILD_PLUGIN: none
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
+          chmod +x run gradlew && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run init action gradle
+          ./gradlew app:compilePreviewReleaseKotlin app:testPreviewReleaseUnitTest

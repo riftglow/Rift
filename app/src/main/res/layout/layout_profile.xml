@@ -95,7 +95,9 @@
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textStyle="bold"
-                    tools:text="@string/profile_name" />
+                    tools:text="@string/profile_name"
+                    android:includeFontPadding="false"
+                />
 
                 <TextView
                     android:id="@+id/profile_status"
@@ -105,7 +107,9 @@
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?attr/accentOrTextSecondary"
                     android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"
+                />
 
                 <androidx.appcompat.widget.AppCompatImageView
                     android:id="@+id/overflow"
@@ -123,6 +127,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:paddingEnd="36dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -137,7 +142,9 @@
                     android:paddingBottom="2dp"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:includeFontPadding="false"
+                />
 
                 <!-- 跨分组搜索（-114 A8）：只在跨分组结果里显示节点所在分组，
                      平时 gone，不占位；样式复用协议 pill。 -->
@@ -204,7 +211,9 @@
                     android:text="@string/traffic"
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="11sp" />
+                    android:textSize="11sp"
+                    android:includeFontPadding="false"
+                />
 
                 <!-- 下载速度（同行批第 4 项）：测过且当前可用时显示，默认 gone。 -->
                 <TextView
@@ -216,7 +225,9 @@
                     android:textColor="?android:attr/textColorSecondary"
                     android:textSize="11sp"
                     android:visibility="gone"
-                    tools:text="17.3 Mbps" />
+                    tools:text="17.3 Mbps"
+                    android:includeFontPadding="false"
+                />
 
             </LinearLayout>
 

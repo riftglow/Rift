@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首页状态卡圆形电源开关图标（201 第6批首页改版）：白色电源字形，
-     底色由 PowerButton 按连接状态切（已连琥珀 / 未连灰）。 -->
+<!-- 首页电源开关细线条图标（UI 专门批 2026-12-17）：描边字形，
+     颜色由 PowerButton 按状态 tint（已连橙 / 未连灰），底深蓝圆。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
+    android:width="26dp"
+    android:height="26dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M13,3h-2v10h2V3zM17.66,6.34l-1.41,1.41C17.54,9.04 18,10.71 18,12c0,3.31 -2.69,6 -6,6s-6,-2.69 -6,-6c0,-1.29 0.46,-2.96 1.75,-4.25L6.34,6.34C4.67,7.91 3.75,9.83 3.75,12c0,4.56 3.69,8.25 8.25,8.25s8.25,-3.69 8.25,-8.25c0,-2.17 -0.92,-4.09 -2.59,-5.66z" />
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,3.5 L12,10.5"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6.6,6.2 A7.5,7.5 0 1,0 17.4,6.2"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
 </vector>

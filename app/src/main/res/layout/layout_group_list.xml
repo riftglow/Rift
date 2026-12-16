@@ -18,7 +18,7 @@
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:background="?colorPrimary"
-        android:elevation="4dp"
+        android:elevation="2dp"
         android:visibility="gone"
         app:tabIndicatorColor="?tabIndicatorColor"
         app:tabIndicatorFullWidth="false"
@@ -48,7 +48,8 @@
         android:clickable="false"
         android:focusable="false"
         app:cardBackgroundColor="@color/color_rift_status_card_bg"
-        app:cardElevation="6dp">
+        app:cardCornerRadius="20dp"
+        app:cardElevation="3dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -74,15 +75,24 @@
                     android:layout_width="64dp"
                     android:layout_height="64dp">
 
+                    <View
+                        android:id="@+id/home_power_halo"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_halo"
+                        android:visibility="gone" />
+
                     <light.rift.widget.PowerButton
                         android:id="@+id/home_power"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:elevation="4dp"
-                        app:backgroundTint="@color/color_rift_fab"
+                        app:backgroundTint="@color/color_rift_power_on_bg"
+                        app:tint="@color/color_rift_power_on_icon"
                         app:fabCustomSize="56dp"
-                        app:pressedTranslationZ="4dp"
+                        app:pressedTranslationZ="2dp"
                         app:srcCompat="@drawable/ic_home_power" />
 
                     <com.google.android.material.progressindicator.CircularProgressIndicator

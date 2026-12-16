@@ -441,8 +441,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         val modeGlobal = view.findViewById<TextView>(R.id.route_mode_global)
         val modeDirect = view.findViewById<TextView>(R.id.route_mode_direct)
         val modeViews = listOf(modeRule to 0, modeGlobal to 1, modeDirect to 2)
-        // 琥珀底上的深蓝字：白天夜间都用它（夜间主文字色是浅色，放琥珀底上看不清）。
-        val modeCheckedText = 0xFF16224A.toInt()
+        // UI 专门批：选中浅橙底 + 橙字，层级低于电源开关实心深底。
+        val modeCheckedText = requireContext().getColor(R.color.color_rift_mode_selected_text)
         // 未选中用 Rift 主文字色（#16224A）。不用 textColorPrimary：它解析成
         // 系统默认近黑色（#DE000000），不是 Rift 主文字色，fallback 永远走不到。
         val modeUncheckedText = requireContext().getColor(R.color.color_rift_primary_text)
@@ -488,6 +488,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         powerButton.initProgress(
             view.findViewById<CircularProgressIndicator>(R.id.home_power_progress)
         )
+        powerButton.initHalo(view.findViewById(R.id.home_power_halo))
         powerButton.setOnClickListener { (activity as? MainActivity)?.toggleService() }
         if (select) view.findViewById<View>(R.id.home_power_frame).isGone = true
         powerButton.changeState(DataStore.serviceState)
@@ -630,7 +631,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val modeRule = root.findViewById<TextView>(R.id.route_mode_rule) ?: return
         val modeGlobal = root.findViewById<TextView>(R.id.route_mode_global) ?: return
         val modeDirect = root.findViewById<TextView>(R.id.route_mode_direct) ?: return
-        val modeCheckedText = 0xFF16224A.toInt()
+        val modeCheckedText = requireContext().getColor(R.color.color_rift_mode_selected_text)
         val modeUncheckedText = requireContext().getColor(R.color.color_rift_primary_text)
         for ((tv, mode) in listOf(modeRule to 0, modeGlobal to 1, modeDirect to 2)) {
             val selected = DataStore.routeMode == mode

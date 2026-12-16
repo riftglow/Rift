@@ -476,9 +476,18 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     // 191: WebDAV 永远完整档（与自动备份同口径）。
                     // 本地导出的三勾选只影响本地文件/分享，绝不能
                     // 带上云——取消勾选后点立即备份会把云端主文件
-                    // 覆盖成部分备份，且手动上传不写历史、无从恢复。
+                    // 覆盖成部分备份。
+                    // 201：手动与自动同走 uploadWithHistory——先写
+                    // 历史副本（保留份数同自动备份）、再写主文件。
+                    // 历史/主文件任一步失败都抛错进下面 catch 明示
+                    // 且记 failed，主文件不会在历史没留住时被顶掉；
+                    // 只有轮转清理失败时备份已成功，单独弹提示说明，
+                    // 不记 failed 骗用户重传。
                     val backup = doBackup(true, true, true)
-                    WebDavBackup.upload(server, username, password, backup)
+                    val uploadResult = WebDavBackup.uploadWithHistory(
+                        server, username, password, backup,
+                        AutoBackup.HISTORY_KEEP
+                    )
                     DataStore.webdavLastUploadTime = System.currentTimeMillis()
                     DataStore.webdavLastUploadResult = "success"
                     onMainDispatcher {
@@ -488,7 +497,16 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         )
                         updateWebdavStatus()
                         updateWebdavLastBackup()
-                        snackbar(getString(R.string.webdav_upload_success)).show()
+                        snackbar(
+                            if (uploadResult.pruneError != null) {
+                                getString(
+                                    R.string.webdav_upload_prune_failed,
+                                    uploadResult.pruneError
+                                )
+                            } else {
+                                getString(R.string.webdav_upload_success)
+                            }
+                        ).show()
                     }
                 } catch (e: Exception) {
                     Logs.w(e)

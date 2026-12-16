@@ -1,16 +1,19 @@
 package light.rift.ui
 
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import light.rift.IPv6Mode
 import light.rift.Key
 import light.rift.R
+import light.rift.RiftApp
 import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.fmt.TAG_BYPASS
 import light.rift.fmt.TAG_DIRECT
 import light.rift.fmt.TAG_PROXY
+import light.rift.ktx.Logs
 import light.rift.ktx.app
 import light.rift.ktx.readableMessage
 import org.json.JSONObject
@@ -427,11 +430,67 @@ object LeakChecks {
         }
     )
 
+    /**
+     * 底层网络（非 VPN 网络）有没有本地 IPv6 出口：任一带 INTERNET
+     * 能力的非 VPN 网络挂着全球单播 IPv6 地址（排除链路本地
+     * fe80::/10、ULA fc00::/7——含 Fake-IP 的 fc00::/18——与回环）。
+     * 返回 null = 核不出来（读不到网络列表/LinkProperties，或根本
+     * 没有底层网络在册）。只读系统状态，不发任何探针流量。
+     * 用途：AAAA 拿到真实地址只证明解析没被回空/fake，不证明
+     * IPv6 流量真能绕过隧道直连——底层网络没有 IPv6 地址时，
+     * 应用就算拿到真实 AAAA 也无路可走，判 FAIL 是误报（201）。
+     */
+    private fun hasLocalIpv6Egress(): Boolean? {
+        return try {
+            val connectivity = RiftApp.connectivity
+            var sawUnderlying = false
+            for (network in connectivity.allNetworks) {
+                val caps = connectivity.getNetworkCapabilities(network) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    continue
+                }
+                val linkProperties =
+                    connectivity.getLinkProperties(network) ?: continue
+                sawUnderlying = true
+                val hasGlobalIpv6 = linkProperties.linkAddresses.any { linkAddress ->
+                    val addr = linkAddress.address
+                    addr is Inet6Address &&
+                        !addr.isLinkLocalAddress &&
+                        !addr.isLoopbackAddress &&
+                        // ULA fc00::/7 不是公网出口（Fake-IP 段也在里面）。
+                        (addr.address[0].toInt() and 0xFE) != 0xFC
+                }
+                if (hasGlobalIpv6) return true
+            }
+            if (sawUnderlying) false else null
+        } catch (e: Exception) {
+            Logs.w(e)
+            null
+        }
+    }
+
     /** IPv6 泄露检测：AAAA 解析 + 配置门控。
      * ConfigBuilder 的门控：IPv6 关 → dns.rules 首条 predefined 规则
      * 把 AAAA 本地回空（184；此前误以为 domain_strategy ipv4_only 会
      * 回空，实际那只是拨号解析，AAAA 一直拿真实地址）；FakeDNS 开 +
-     * IPv6 开 → AAAA 先走 fake-ip（fc00::/18）。Blocking：放后台线程调。 */
+     * IPv6 开 → AAAA 先走 fake-ip（fc00::/18）。Blocking：放后台线程调。
+     *
+     * 真实 AAAA 的判定依据（201 误报修正，与已修 DNS 卡同一口径：
+     * 合法直连/判不了不硬判 FAIL）：
+     * - 仅代理模式：没有 TUN 接管系统流量，系统 DNS 本来就直连，
+     *   真实 AAAA 是设计结果（DnsSelfCheck 同理跳过）→ WARN。
+     *   此前 IPv6 禁用分支排在模式判断之前，仅代理 + 禁用必 FAIL。
+     * - VPN + IPv6 禁用 + 底层网络无本地 IPv6 出口：回空规则虽被
+     *   绕过（或缓存残留），IPv6 流量在此网络无路直连 → WARN，
+     *   详情里写明无本地 IPv6。
+     * - VPN + IPv6 禁用 + 有本地 IPv6 出口（或核不出来）：查询没进
+     *   隧道 DNS 且真能直连（典型 Private DNS 绕过）→ FAIL。
+     *   核不出来按原 FAIL 显示，不因核查失败吞掉真异常（与
+     *   dnsItemChecked 的 routeMatch 核查同一口径）。
+     * - VPN + IPv6 开：真实 AAAA 本身不证明泄露（远程 DNS 经节点
+     *   解析也会给真实地址）→ WARN；FakeDNS 已开还拿真实地址，
+     *   提示查 Private DNS 而不是让人去开已开的开关。 */
     fun ipv6Item(): Item {
         if (!DataStore.serviceState.connected) {
             return Item(
@@ -470,27 +529,43 @@ object LeakChecks {
             R.string.leak_ipv6_real,
             real.joinToString(", ") { it.hostAddress })
         return when {
-            // IPv6 关着还返回真实 AAAA：predefined 回空规则没生效，说明
-            // 查询根本没进隧道 DNS（典型是仅代理模式下系统 DNS 直连，
-            // 或 Private DNS 走底层网络）。
-            DataStore.ipv6Mode == IPv6Mode.DISABLE -> Item(
-                Status.FAIL, detail,
-                // 188：已在 VPN 模式还指「切 VPN 模式」是错方向，真因
-                // 多半 Private DNS/系统解析绕过隧道。
-                app.getString(
-                    if (DataStore.serviceMode == Key.MODE_VPN) {
-                        R.string.leak_hint_private_dns
-                    } else {
-                        R.string.leak_hint_vpn_mode
-                    }
-                )
-            )
+            // 仅代理模式排最前：系统 DNS 直连是设计结果，真实 AAAA
+            // 不证明泄露（201；此前禁用分支在前，仅代理 + IPv6 禁用
+            // 必判 FAIL，是误报）。
             DataStore.serviceMode != Key.MODE_VPN -> Item(
                 Status.WARN, detail, app.getString(R.string.leak_hint_vpn_mode)
             )
-            // VPN 模式 + IPv6 开：AAAA 没走 Fake-IP，远程 DNS 给了真实地址。
+            // VPN + IPv6 关着还返回真实 AAAA：predefined 回空规则没
+            // 生效，查询没进隧道 DNS。底层网络确无本地 IPv6 出口时
+            // 流量无路直连，降 WARN 并在详情写明依据；有出口（或
+            // 核不出来）才 FAIL——188 起已在 VPN 模式提示查 Private
+            // DNS，不再指「切 VPN 模式」这个错方向。
+            DataStore.ipv6Mode == IPv6Mode.DISABLE ->
+                if (hasLocalIpv6Egress() == false) {
+                    Item(
+                        Status.WARN,
+                        detail + "\n" +
+                            app.getString(R.string.leak_ipv6_no_local_egress),
+                        null
+                    )
+                } else {
+                    Item(
+                        Status.FAIL, detail,
+                        app.getString(R.string.leak_hint_private_dns)
+                    )
+                }
+            // VPN 模式 + IPv6 开：AAAA 没走 Fake-IP，远程 DNS 给了
+            // 真实地址，不证明泄露。FakeDNS 已开还这样，说明解析
+            // 绕过了隧道，提示查 Private DNS，别让人开已开的开关。
             else -> Item(
-                Status.WARN, detail, app.getString(R.string.leak_hint_fakedns)
+                Status.WARN, detail,
+                app.getString(
+                    if (DataStore.enableFakeDns) {
+                        R.string.leak_hint_private_dns
+                    } else {
+                        R.string.leak_hint_fakedns
+                    }
+                )
             )
         }
     }

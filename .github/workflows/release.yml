@@ -51,11 +51,35 @@ jobs:
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core
+  # 201：go test 进正式版 CI，与 preview.yml 的 gotest 完全对齐。
+  # 此前只有预览跑测试，正式版 build 只依赖 libcore——测试红了
+  # 照样能发正式版，fail-open。本作业不走 libcore 缓存：每次都
+  # 重新 get_source（克隆官方 tag、打全部补丁、跑打后 grep
+  # 断言），再查 go.mod 对齐、跑 libcore 全部测试。build 依赖
+  # 本作业，测试红不发布。
+  gotest:
+    name: Go Tests (LibCore)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Golang
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: Get sing-box source and apply patches
+        run: bash buildScript/lib/core/get_source.sh
+      - name: Check go.mod alignment
+        run: python3 buildScript/lib/core/check_go_mod_alignment.py ../sing-box
+      - name: Go test
+        working-directory: libcore
+        run: go test -tags 'with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api' ./...
   build:
     name: Build OSS APK
     runs-on: ubuntu-latest
     needs:
       - libcore
+      - gotest
     permissions:
       contents: write
     steps:

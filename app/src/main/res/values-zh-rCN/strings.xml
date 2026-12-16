@@ -498,6 +498,7 @@
     <string name="leak_ipv6_no_aaaa">未返回 IPv6 地址（AAAA 已拒绝）</string>
     <string name="leak_ipv6_fake">AAAA 返回 Fake-IP：%1$s</string>
     <string name="leak_ipv6_real">AAAA 返回真实 IPv6 地址：%1$s</string>
+    <string name="leak_ipv6_no_local_egress">当前网络没有本地 IPv6 地址，IPv6 流量在此网络无法绕过隧道直连</string>
     <string name="leak_ipv6_failed">AAAA 解析失败：%1$s</string>
     <string name="leak_webrtc_blocked">无公网候选（STUN 已拦截）</string>
     <string name="leak_webrtc_no_srflx">两个 STUN 服务器都未返回公网候选</string>
@@ -582,6 +583,7 @@
     <string name="webdav_upload">上传备份到 WebDAV</string>
     <string name="webdav_download">从 WebDAV 下载备份</string>
     <string name="webdav_upload_success">备份已上传到 WebDAV</string>
+    <string name="webdav_upload_prune_failed">备份已上传，但旧历史副本清理失败：%1$s</string>
     <string name="webdav_configured">已配置</string>
     <string name="webdav_not_configured">未配置</string>
     <string name="webdav_decrypt_failed">密码解密失败，请重新输入密码</string>

@@ -13,9 +13,6 @@ import androidx.work.workDataOf
 import light.rift.database.DataStore
 import light.rift.ktx.Logs
 import light.rift.ktx.app
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -157,24 +154,21 @@ class AutoBackupWorker(
             val content = BackupCrypto.encryptIfNeeded(
                 BackupContent.build(true, true, true)
             )
-            // History copy first, then the main file. 审核 #6：历史
-            // 副本上传失败不再吞掉——抛错记 failed 且不覆盖主文件，
+            // History copy first, then the main file, then prune to
+            // the latest 5 (WebDavBackup.uploadWithHistory, 201 起
+            // 与手动「立即备份」共用同一条路）。审核 #6：历史副本
+            // 上传失败不再吞掉——抛错记 failed 且不覆盖主文件，
             // 否则主文件被新内容顶掉、历史又没留，旧备份无处可退，
-            // 还记 success 骗人。清理旧历史仍是 best effort。
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            WebDavBackup.uploadTo(
-                server, username, password,
-                WebDavBackup.historyFileName(stamp), content
+            // 还记 success 骗人。轮转清理失败时备份本身已落盘，
+            // 仍记 success，但原因写日志留痕，不再静默 best effort。
+            val uploadResult = WebDavBackup.uploadWithHistory(
+                server, username, password, content, AutoBackup.HISTORY_KEEP
             )
-            WebDavBackup.upload(server, username, password, content)
-            // Prune history to the latest 5, best effort only.
-            runCatching {
-                val files = WebDavBackup.listHistoryFiles(server, username, password).sorted()
-                files.dropLast(AutoBackup.HISTORY_KEEP).forEach { name ->
-                    runCatching {
-                        WebDavBackup.deleteFile(server, username, password, name)
-                    }
-                }
+            if (uploadResult.pruneError != null) {
+                Logs.w(
+                    "Auto backup uploaded, history prune failed: " +
+                        uploadResult.pruneError
+                )
             }
             DataStore.autoBackupLastTime = System.currentTimeMillis()
             DataStore.autoBackupLastResult = AutoBackup.RESULT_SUCCESS

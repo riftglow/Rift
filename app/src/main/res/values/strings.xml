@@ -545,6 +545,7 @@
     <string name="leak_ipv6_no_aaaa">No IPv6 address returned (AAAA rejected)</string>
     <string name="leak_ipv6_fake">AAAA returned Fake-IP: %1$s</string>
     <string name="leak_ipv6_real">AAAA returned a real IPv6 address: %1$s</string>
+    <string name="leak_ipv6_no_local_egress">This network has no local IPv6 address, so IPv6 traffic cannot bypass the tunnel here</string>
     <string name="leak_ipv6_failed">AAAA lookup failed: %1$s</string>
     <string name="leak_webrtc_blocked">No public candidate (STUN blocked)</string>
     <string name="leak_webrtc_no_srflx">No public candidate from either STUN server</string>
@@ -633,6 +634,7 @@
     <string name="webdav_upload">Upload backup to WebDAV</string>
     <string name="webdav_download">Download backup from WebDAV</string>
     <string name="webdav_upload_success">Backup uploaded to WebDAV</string>
+    <string name="webdav_upload_prune_failed">Backup uploaded, but old history cleanup failed: %1$s</string>
     <string name="webdav_configured">Configured</string>
     <string name="webdav_not_configured">Not configured</string>
     <string name="webdav_decrypt_failed">Password decrypt failed, re-enter password</string>

@@ -14,6 +14,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -141,6 +144,70 @@ object WebDavBackup {
 
     fun upload(server: String, username: String, password: String, content: String) {
         uploadTo(server, username, password, currentFileName(), content)
+    }
+
+    /**
+     * 201：手动「立即备份」与自动备份共用同一条上传路——先写
+     * 时间戳历史副本、再写主文件、最后把历史轮转到保留份数。
+     * 此前手动只写主文件，一次误操作（或内容本身坏了）就把云端
+     * 唯一一份顶掉、无从恢复；自动备份早有历史，手动没有是
+     * 口径不一致。
+     *
+     * 失败语义（不静默、也不误报）：
+     * - 历史副本上传失败：抛错且主文件不动，旧备份原样保留；
+     *   错误信息点名是历史副本那一步，调用方原样提示用户。
+     * - 主文件上传失败：抛错点名主文件；历史副本已上云（内容
+     *   与本次相同），不算丢数据。
+     * - 轮转清理失败：主文件与历史都已落盘，备份本身成功，
+     *   不能记成失败骗用户重传；把原因放进返回值的 pruneError，
+     *   手动路径弹提示明示、自动路径写日志留痕。
+     *
+     * 本地导出/分享不走这里、也不留历史副本：导出是 SAF 单文件
+     * 授权，App 拿不到目标目录的写权限，没法在用户选的位置旁
+     * 再放副本；分享缓存含完整凭据、按审核 #24 必须及时清理，
+     * 留副本与之冲突。历史副本只存在于 WebDAV 文件夹。
+     */
+    data class UploadResult(val historyFileName: String, val pruneError: String?)
+
+    fun uploadWithHistory(
+        server: String, username: String, password: String,
+        content: String, historyKeep: Int
+    ): UploadResult {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val historyName = historyFileName(stamp)
+        try {
+            uploadTo(server, username, password, historyName, content)
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "History copy upload failed: ${e.message ?: e.javaClass.simpleName}", e
+            )
+        }
+        try {
+            upload(server, username, password, content)
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "Main backup upload failed: ${e.message ?: e.javaClass.simpleName}", e
+            )
+        }
+        var pruneError: String? = null
+        try {
+            val files = listHistoryFiles(server, username, password).sorted()
+            files.dropLast(historyKeep).forEach { name ->
+                try {
+                    deleteFile(server, username, password, name)
+                } catch (e: Exception) {
+                    // 一份删不掉不挡其余的删；原因留给调用方明示。
+                    if (pruneError == null) {
+                        pruneError = e.message ?: e.javaClass.simpleName
+                    }
+                    Logs.w(e)
+                }
+            }
+        } catch (e: Exception) {
+            pruneError = e.message ?: e.javaClass.simpleName
+            Logs.w(e)
+        }
+        return UploadResult(historyName, pruneError)
     }
 
     /**

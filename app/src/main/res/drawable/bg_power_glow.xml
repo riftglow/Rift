@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 电源开关外圈柔和光晕（开关细节批 2026-12-17）：57dp 低透明度
+     宽描边圆环，颜色由 PowerButton 按状态 tint（已连橙光晕 /
+     断开淡灰），描边写白、靠 backgroundTint 上色（含 alpha）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke android:width="5dp" android:color="#FFFFFFFF" />
+</shape>

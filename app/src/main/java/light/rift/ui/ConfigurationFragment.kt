@@ -492,6 +492,13 @@ class ConfigurationFragment @JvmOverloads constructor(
             view.findViewById(R.id.home_power_ripple1),
             view.findViewById(R.id.home_power_ripple2)
         )
+        // 开关细节层：光晕 / 外圈描边 / 同心细纹×2，状态切换时一起变色。
+        powerButton.initDecor(
+            view.findViewById(R.id.home_power_glow),
+            view.findViewById(R.id.home_power_outer_ring),
+            view.findViewById(R.id.home_power_texture1),
+            view.findViewById(R.id.home_power_texture2)
+        )
         powerButton.setOnClickListener { (activity as? MainActivity)?.toggleService() }
         if (select) view.findViewById<View>(R.id.home_power_frame).isGone = true
         powerButton.changeState(DataStore.serviceState)

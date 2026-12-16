@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 电源开关外圈描边（开关细节批 2026-12-17）：50dp 与开关同尺寸，
+     2dp 描边压在深底圆边缘，颜色由 PowerButton 按状态 tint
+     （已连 Rift 橙 / 断开灰），描边写白、靠 backgroundTint 上色。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke android:width="2dp" android:color="#FFFFFFFF" />
+</shape>

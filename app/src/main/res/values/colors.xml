@@ -322,6 +322,11 @@
     <color name="color_rift_power_halo">#D97706</color>
     <color name="color_rift_power_off_bg">#E8E4DC</color>
     <color name="color_rift_power_off_icon">#9AA5B1</color>
+    <!-- 开关细节批：同心细纹低透明度橙、外圈光晕；断开纹理/光晕变灰。 -->
+    <color name="color_rift_power_texture">#59F2A93B</color>
+    <color name="color_rift_power_glow">#40D97706</color>
+    <color name="color_rift_power_texture_off">#339AA5B1</color>
+    <color name="color_rift_power_glow_off">#1A9AA5B1</color>
     <color name="color_rift_mode_selected_bg">#FDEBD7</color>
     <color name="color_rift_mode_selected_text">#B45309</color>
 

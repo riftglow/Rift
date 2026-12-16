@@ -154,9 +154,12 @@
 
                 </LinearLayout>
 
-                <!-- 右侧电源开关（UI 批修正定版）：50dp 深底圆居中，两圈橙色
-                     波纹环同尺寸叠底、动画向外扩散淡出（PowerButton 控制，
-                     错相位）；72dp 外框给波纹留扩散空间，进度环 58dp。 -->
+                <!-- 右侧电源开关（UI 批修正定版 + 开关细节批）：50dp 深底圆
+                     居中，两圈橙色波纹环同尺寸叠底、动画向外扩散淡出
+                     （PowerButton 控制，错相位）；深底圆内两圈同心细纹
+                     （41/32dp）+ 50dp 外圈橙描边 + 57dp 柔和光晕，
+                     断开纹理/描边/光晕变灰（PowerButton tint）；
+                     72dp 外框给波纹留扩散空间，进度环 58dp。 -->
                 <FrameLayout
                     android:id="@+id/home_power_frame"
                     android:layout_width="72dp"
@@ -179,6 +182,18 @@
                         android:background="@drawable/bg_power_halo"
                         android:visibility="gone" />
 
+                    <!-- 外圈柔和光晕：叠在开关下方、波纹上方，静态不动画。 -->
+                    <View
+                        android:id="@+id/home_power_glow"
+                        android:layout_width="57dp"
+                        android:layout_height="57dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_glow"
+                        android:backgroundTint="@color/color_rift_power_glow"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:importantForAccessibility="no" />
+
                     <light.rift.widget.PowerButton
                         android:id="@+id/home_power"
                         android:layout_width="wrap_content"
@@ -190,6 +205,41 @@
                         app:fabCustomSize="50dp"
                         app:pressedTranslationZ="2dp"
                         app:srcCompat="@drawable/ic_home_power" />
+
+                    <!-- 深底圆内两圈同心细纹 + 外圈描边：叠在开关上方，
+                         中心透明不挡细线条电源图标，不吃点击。 -->
+                    <View
+                        android:id="@+id/home_power_texture1"
+                        android:layout_width="41dp"
+                        android:layout_height="41dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_texture_ring"
+                        android:backgroundTint="@color/color_rift_power_texture"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:importantForAccessibility="no" />
+
+                    <View
+                        android:id="@+id/home_power_texture2"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_texture_ring"
+                        android:backgroundTint="@color/color_rift_power_texture"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:importantForAccessibility="no" />
+
+                    <View
+                        android:id="@+id/home_power_outer_ring"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_outer_ring"
+                        android:backgroundTint="@color/color_rift_power_halo"
+                        android:clickable="false"
+                        android:focusable="false"
+                        android:importantForAccessibility="no" />
 
                     <com.google.android.material.progressindicator.CircularProgressIndicator
                         android:id="@+id/home_power_progress"

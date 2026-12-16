@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 电源开关深底圆内同心细纹（开关细节批 2026-12-17）：两圈
+     41dp/32dp、1dp 低透明度描边叠在开关上方（中心透明不挡图标），
+     颜色由 PowerButton 按状态 tint（已连低透明度橙 / 断开灰），
+     描边写白、靠 backgroundTint 上色（含 alpha）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke android:width="1dp" android:color="#FFFFFFFF" />
+</shape>

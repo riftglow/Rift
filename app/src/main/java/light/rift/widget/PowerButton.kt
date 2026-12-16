@@ -25,8 +25,10 @@ import kotlinx.coroutines.launch
 
 /**
  * 首页状态卡右侧的圆形电源开关（201 第6批，UI 批修正 2026-12-17 定版）：
- * 50dp 深底圆 + 细线条电源图标，已连橙图标 + 两圈橙色波纹环从开关
- * 边缘一圈圈向外扩散并淡出（错相位），断开灰静止。
+ * 50dp 深底圆 + 细线条电源图标，深底圆内两圈同心细纹 + 外圈橙描边
+ * + 柔和光晕（开关细节批，参照驿站层次用 Rift 橙）；已连橙图标 +
+ * 两圈橙色波纹环从开关边缘一圈圈向外扩散并淡出（错相位），
+ * 断开灰静止且纹理/描边/光晕变灰。
  * 波纹动画只在已连且页面可见时跑，断开/不可见/detach 立即停并复位，
  * 不耗电、不泄漏。连接中进度环延时转圈（快连不闪）。
  * 点击动作由 ConfigurationFragment 转给 MainActivity。
@@ -42,6 +44,8 @@ class PowerButton @JvmOverloads constructor(
     private lateinit var progress: BaseProgressIndicator<*>
     private var ripples: List<View> = emptyList()
     private var rippleAnimators: List<ObjectAnimator> = emptyList()
+    // 开关细节层：光晕 / 外圈描边 / 同心细纹×2，按状态 tint 橙或灰。
+    private var decor: List<View> = emptyList()
     private var lastState: BaseService.State = BaseService.State.Idle
 
     fun initProgress(progress: BaseProgressIndicator<*>) {
@@ -52,6 +56,36 @@ class PowerButton @JvmOverloads constructor(
     fun initRipples(vararg rings: View) {
         ripples = rings.toList()
         updateRipples()
+    }
+
+    /** 细节层顺序固定：光晕、外圈描边、同心细纹外圈、同心细纹内圈。 */
+    fun initDecor(glow: View, outerRing: View, textureOuter: View, textureInner: View) {
+        decor = listOf(glow, outerRing, textureOuter, textureInner)
+        updateDecor()
+    }
+
+    private fun updateDecor() {
+        if (decor.isEmpty()) return
+        val off = lastState == BaseService.State.Stopped || lastState == BaseService.State.Idle
+        val colors = if (off) {
+            listOf(
+                R.color.color_rift_power_glow_off,
+                R.color.color_rift_power_off_icon,
+                R.color.color_rift_power_texture_off,
+                R.color.color_rift_power_texture_off
+            )
+        } else {
+            listOf(
+                R.color.color_rift_power_glow,
+                R.color.color_rift_power_halo,
+                R.color.color_rift_power_texture,
+                R.color.color_rift_power_texture
+            )
+        }
+        decor.zip(colors).forEach { (view, colorRes) ->
+            view.backgroundTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(context, colorRes))
+        }
     }
 
     override fun onAnimationEnd(
@@ -158,6 +192,7 @@ class PowerButton @JvmOverloads constructor(
                 if (off) R.color.color_rift_power_off_icon else R.color.color_rift_power_on_icon
             )
         )
+        updateDecor()
         updateRipples()
         val description = context.getText(if (state.canStop) R.string.stop else R.string.connect)
         contentDescription = description

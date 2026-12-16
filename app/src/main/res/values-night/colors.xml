@@ -51,6 +51,11 @@
     <color name="color_rift_power_halo">#B97F36</color>
     <color name="color_rift_power_off_bg">#2A2A2A</color>
     <color name="color_rift_power_off_icon">#8A9BA8</color>
+    <!-- 开关细节批夜间：纹理/光晕同降饱和。 -->
+    <color name="color_rift_power_texture">#4DD99A4E</color>
+    <color name="color_rift_power_glow">#40B97F36</color>
+    <color name="color_rift_power_texture_off">#338A9BA8</color>
+    <color name="color_rift_power_glow_off">#1A8A9BA8</color>
     <color name="color_rift_mode_selected_bg">#3A2C16</color>
     <color name="color_rift_mode_selected_text">#D99A4E</color>
 </resources>

@@ -22,6 +22,9 @@ class TrafficLooper
     private var job: Job? = null
     private val idMap = mutableMapOf<Long, TrafficUpdater.TrafficLooperData>() // id to 1 data
     private val tagMap = mutableMapOf<String, TrafficUpdater.TrafficLooperData>() // tag to 1 data
+    // 分组出站 tag 计数项（见 loop 里组装处注释）；放字段是为了
+    // onClearObserved 能一并清零。
+    private var groupItems = emptyList<TrafficUpdater.TrafficLooperData>()
 
     // 用量统计（2026-11-12，0.2.21）：本轮相对上一轮的增量先攒着，
     // 60 秒刷一次盘，停服务时把余量刷掉。mainTx/mainRx 是本会话累计，
@@ -117,6 +120,12 @@ class TrafficLooper
             item.txBase = 0L
             item.rxBase = 0L
         }
+        for (item in groupItems) {
+            item.tx = 0L
+            item.rx = 0L
+            item.txBase = 0L
+            item.rxBase = 0L
+        }
         lastMainTx = 0L
         lastMainRx = 0L
         return true
@@ -167,6 +176,12 @@ class TrafficLooper
 
         // for display
         val itemBypass = TrafficUpdater.TrafficLooperData(tag = TAG_BYPASS)
+        // 分组出站 tag 的计数项（2026-12-17）：走组（failover/urltest/
+        // balancer/规则分组）的流量核心记在组 tag 上，不记成员 tag。
+        // 以前只查成员 g-<id>，组模式下主流量漏掉绝大部分，状态卡
+        // 只剩直达成员的零星量，看视频甚至上传>下载。组项单独查、
+        // 计入 main，不归属到单个节点（节点卡在组模式下仍只显示
+        // 直达该成员的量，已知口径）。
 
         while (sc.isActive) {
             // 0.2.21 -3：界面刚清过流量统计就先回落内存状态，再算这一轮的增量。
@@ -202,9 +217,20 @@ class TrafficLooper
                 if (proxy.config.selectorGroupId >= 0L) {
                     selectMain(proxy.config.mainEntId)
                 }
+                // 注意 tags 里恒有 TAG_PROXY/TAG_BYPASS（setV2rayStats
+                // 注册用），不能拿它过滤；只排除已在 trafficMap 里有
+                // 成员项查的 tag，避免同一 tag 查两遍重复计。
+                groupItems = proxy.config.groupTrafficTags
+                    .distinct()
+                    .filter { it !in proxy.config.trafficMap && it != TAG_BYPASS }
+                    .map { TrafficUpdater.TrafficLooperData(tag = it) }
+                groupItems.forEach { tags.add(it.tag) }
+                if (groupItems.isNotEmpty()) {
+                    Logs.d("traffic count group tags ${groupItems.map { it.tag }}")
+                }
                 //
                 trafficUpdater = TrafficUpdater(
-                    box = proxy.box, items = idMap.values.toList()
+                    box = proxy.box, items = idMap.values.toList() + groupItems
                 )
                 proxy.box.setV2rayStats(tags.joinToString("\n"))
             }
@@ -222,6 +248,14 @@ class TrafficLooper
                     mainTxRate += it.txRate
                     mainRxRate += it.rxRate
                 }
+                mainTx += it.tx - it.txBase
+                mainRx += it.rx - it.rxBase
+            }
+            // 组 tag 流量计入 main（与成员直达量不重叠：一条连接的
+            // tracker tag 只有一个，组或成员二选一）。
+            groupItems.forEach {
+                mainTxRate += it.txRate
+                mainRxRate += it.rxRate
                 mainTx += it.tx - it.txBase
                 mainRx += it.rx - it.rxBase
             }
@@ -253,6 +287,15 @@ class TrafficLooper
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastFlushAt >= 60_000L && (pendingTx > 0 || pendingRx > 0)) {
                 lastFlushAt = nowMs
+                // 诊断采样（2026-12-17）：日志此前没有任何流量采样，
+                // 方向问题只能靠截图猜。每分钟刷盘时记一行会话累计
+                // （main 含组 tag、bypass 直连单列），下次导出日志
+                // 直接能核上下行与口径。
+                Logs.d(
+                    "traffic sample mainTx=$mainTx mainRx=$mainRx " +
+                        "bypassTx=${itemBypass.tx} bypassRx=${itemBypass.rx} " +
+                        "groupTags=${groupItems.map { it.tag }}"
+                )
                 val flushTx = pendingTx
                 val flushRx = pendingRx
                 pendingTx = 0L

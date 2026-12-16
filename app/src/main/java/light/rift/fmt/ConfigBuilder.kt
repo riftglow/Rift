@@ -85,6 +85,12 @@ class ConfigBuildResult(
     var trafficMap: Map<String, List<ProxyEntity>>,
     var profileTagMap: Map<Long, String>,
     val selectorGroupId: Long,
+    // 分组出站（主代理 failover/urltest/balancer 组、规则引用分组）的 tag。
+    // 核心 tracker 按路由选中的出站 tag 记账：走组时记在组 tag 上，
+    // 不记到成员 g-<id> 上。TrafficLooper 必须单独查这些 tag 并计入
+    // 主流量，否则组模式下状态卡只剩直达成员的零星流量（2026-12-17
+    // 实测：看视频上传>下载、速率 0，就是主流量漏了组 tag）。
+    val groupTrafficTags: List<String> = emptyList(),
 ) {
     data class IndexEntity(var chain: LinkedHashMap<Int, ProxyEntity>)
 }
@@ -113,6 +119,7 @@ fun buildConfig(
     SecurityHardening.ensureInitialized()
 
     val trafficMap = HashMap<String, List<ProxyEntity>>()
+    val groupTrafficTags = ArrayList<String>()
     val tagMap = HashMap<Long, String>()
     val globalOutbounds = HashMap<Long, String>()
     val selectorNames = ArrayList<String>()
@@ -979,6 +986,13 @@ fun buildConfig(
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
             }
+            // 组模式且非 selector：没人查 "proxy" 组 tag（selector 模式
+            // 由 TrafficLooper.selectMain 把选中成员的查询 tag 改成
+            // "proxy"，已覆盖，再加会重复计）。登记给 TrafficLooper
+            // 单独查并计入主流量。
+            if (!buildSelector && mainMode != "selector") {
+                groupTrafficTags.add(TAG_PROXY)
+            }
             // -131 D2：当前分组是 failover 模式时，主代理（tag "proxy"）
             // 也是 failover 组（列表顺序即优先级），不是手动 selector。
             // 成员顺序必须用 userOrder（getByGroup 已按 userOrder 排），
@@ -1082,6 +1096,9 @@ fun buildConfig(
             if (memberTags.isEmpty()) return@forEach
             val selectorTag = selectorName("group-" + ruleGroup.displayName())
             groupSelectorTags[groupId] = selectorTag
+            // 规则走分组时流量记在组 tag 上，同样要单独查（见
+            // groupTrafficTags 注释）；直达成员的流量记成员 tag，不重叠。
+            groupTrafficTags.add(selectorTag)
             if (DataStore.groupOutboundMode(groupId) == "urltest") {
                 outbounds?.add(Outbound_URLTestOptions().apply {
                     type = "urltest"
@@ -1703,7 +1720,8 @@ fun buildConfig(
             proxy.id,
             trafficMap,
             tagMap,
-            if (buildSelector) group.id else -1L
+            if (buildSelector) group.id else -1L,
+            groupTrafficTags
         )
     }
 

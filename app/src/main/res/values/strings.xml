@@ -68,9 +68,7 @@
     <string name="speed_detail">Proxy： %1$s↑ %2$s↓\nDirect： %3$s↑ %4$s↓</string>
     <string name="speed">%s/s</string>
     <string name="connection_test_testing">Testing…</string>
-    <string name="connection_test_available">Delay %dms</string>
     <string name="connection_test_retest">Retest</string>
-    <string name="connection_test_available_http">Delay %dms</string>
     <string name="connection_test_error">Failed: %s</string>
     <string name="cag_dns">DNS Settings</string>
     <string name="remote_dns">Remote DNS</string>
@@ -216,7 +214,6 @@
     <string name="invalid_server">Invalid server name</string>
     <string name="service_failed">Failed: </string>
     <string name="stop">Stop</string>
-    <string name="stopping">Shutting down…</string>
     <string name="vpn_error">%s</string>
     <string name="vpn_permission_denied">Permission denied to create a VPN service</string>
     <string name="reboot_required">Failed to start VPN service. You might need to reboot your
@@ -299,9 +296,6 @@
     <string name="undo">Undo</string>
     <!-- tasker -->
     <!-- status -->
-    <string name="connecting">Connecting…</string>
-    <string name="vpn_connected">Connected</string>
-    <string name="not_connected">Not connected</string>
     <!-- subscriptions -->
     <string name="subscriptions">Subscriptions</string>
     <string name="cleartext_http_warning">Cleartext HTTP traffic is insecure</string>
@@ -730,7 +724,6 @@
     <string name="domain_strategy_for_remote">Domain strategy for Remote</string>
     <string name="domain_strategy_for_direct">Domain strategy for Direct</string>
     <string name="domain_strategy_for_server">Domain strategy for Server address</string>
-    <string name="show_bottom_bar">Show bottom bar</string>
     <string name="glass_effect">Glass effect</string>
     <string name="utls_fingerprint">uTLS fingerprint</string>
     <string name="custom_outbound_json">Custom outbound JSON</string>
@@ -853,6 +846,7 @@
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">Connected</string>
     <string name="home_status_disconnected">Disconnected</string>
+    <string name="home_status_used_traffic">Used ▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">Usage</string>
     <string name="usage_today">Today</string>

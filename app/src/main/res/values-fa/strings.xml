@@ -56,8 +56,6 @@
     <string name="speed_detail">سرعت： %1$s↑ %2$s↓\nمستقیم： %3$s↑ %4$s↓</string>
     <string name="speed">%s/s</string>
     <string name="connection_test_testing">در حال آزمایش</string>
-    <string name="connection_test_available">اتصال موفق! سرعت برقراری ارتباط HTTPS: %dms</string>
-    <string name="connection_test_available_http">اتصال موفق! سرعت برقراری ارتباط HTTP: %dms</string>
     <string name="connection_test_error">ناموفق بود: %s</string>
     <string name="cag_dns">تنظیمات DNs</string>
     <string name="remote_dns">DNS ریموت</string>
@@ -139,7 +137,6 @@
     <string name="invalid_server">نام سرور نادرست است</string>
     <string name="service_failed">ناموفق: </string>
     <string name="stop">توقف</string>
-    <string name="stopping">خاموش کردن...</string>
     <string name="vpn_error">%s</string>
     <string name="vpn_permission_denied">اجازه ایجاد سرویس VPN داده نشد.</string>
     <string name="reboot_required">راه‌اندازی VPN ناموفق بود، بهتر است یک‌بار دستگاهتان را خاموش و راه‌اندازی مجدد کنید.</string>
@@ -198,9 +195,6 @@
     <string name="undo">برگشت</string>
     <!-- tasker -->
     <!-- status -->
-    <string name="connecting">در حال اتصال...</string>
-    <string name="vpn_connected">متصل شد! برای بررسی اتصال، اینجا کلیک کنید.</string>
-    <string name="not_connected">وصل نیست</string>
     <!-- subscriptions -->
     <string name="subscriptions">اشتراک‌ها</string>
     <string name="cleartext_http_warning">ترافیک HTTP شفاف ناامن است</string>
@@ -345,7 +339,6 @@
     <string name="domain_strategy_for_remote">راهبرد دامنه برای ارتباط از راه دور</string>
     <string name="domain_strategy_for_direct">راهبرد دامنه برای ارتباط مستقیم</string>
     <string name="domain_strategy_for_server">راهبرد دامنه برای نشانی‌های سرور</string>
-    <string name="show_bottom_bar">نمایش نوار پایین</string>
     <string name="utls_fingerprint">اثر انگشت uTLS</string>
     <string name="custom_outbound_json">خروجی سفارشی JSON</string>
     <string name="custom_config_json">پراکسی سفارشی JSON</string>

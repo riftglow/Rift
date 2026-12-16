@@ -44,7 +44,6 @@
 \n直連： %3$s↑ %4$s↓</string>
     <string name="speed">%s/s</string>
     <string name="connection_test_testing">正在測試…</string>
-    <string name="connection_test_available">成功：HTTPS 握手花費 %dms</string>
     <string name="connection_test_error">失敗：%s</string>
     <!-- proxy category -->
     <string name="profile_name">設定檔名稱</string>
@@ -80,7 +79,6 @@
     <string name="forward_success">代理已啟動。</string>
     <string name="invalid_server">伺服器名稱無效</string>
     <string name="stop">停止</string>
-    <string name="stopping">正在關閉…</string>
     <string name="vpn_error">%s</string>
     <string name="vpn_permission_denied">建立 VPN 服務的權限被拒</string>
     <string name="reboot_required">無法啟動 VPN 服務，您可能需要重新啟動您的裝置。</string>
@@ -118,9 +116,6 @@
     <string name="undo">復原</string>
     <!-- tasker -->
     <!-- status -->
-    <string name="connecting">正在連線…</string>
-    <string name="vpn_connected">已連線，輕觸以檢查連線能力</string>
-    <string name="not_connected">未連線</string>
     <!-- subscriptions -->
     <string name="subscriptions">訂閱</string>
     <string name="cleartext_http_warning">純文字 HTTP 流量並不安全</string>
@@ -150,7 +145,6 @@
     <string name="enable_dns_routing">啟用 DNS 路由</string>
     <string name="direct_dns">直連 DNS</string>
     <string name="remote_dns">遠端 DNS</string>
-    <string name="connection_test_available_http">成功：HTTP 握手花費 %d 毫秒</string>
     <string name="allow_insecure_sum">停用憑證檢查。當啟用時，此設定檔將和純文字同等安全</string>
     <string name="allow_insecure">允許不安全的連線</string>
     <string name="security_settings">安全設定</string>

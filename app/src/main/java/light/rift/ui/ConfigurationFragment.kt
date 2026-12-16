@@ -47,6 +47,7 @@ import light.rift.ktx.RiftAlertDialogBuilder
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
+import com.google.android.material.progressindicator.CircularProgressIndicator
 import light.rift.GroupOrder
 import light.rift.GroupType
 import light.rift.Key
@@ -105,6 +106,7 @@ import light.rift.ui.profile.SocksSettingsActivity
 import light.rift.ui.profile.TrojanSettingsActivity
 import light.rift.ui.profile.TuicSettingsActivity
 import light.rift.ui.profile.VMessSettingsActivity
+import light.rift.widget.PowerButton
 import light.rift.widget.QRCodeDialog
 import light.rift.widget.SparklineView
 import light.rift.widget.UndoSnackbarManager
@@ -166,22 +168,24 @@ class ConfigurationFragment @JvmOverloads constructor(
     lateinit var tabLayout: TabLayout
     lateinit var groupPager: ViewPager2
 
-    // 批三第 16 项：列表顶状态卡。节点名/速度由 MainActivity 转发
-    // （速度回调、节点切换回调），这里只缓存 + 显示。
-    // -129：出口 IP 行拿掉（迷你栏里已有 IP＋国家，只丢城市名），
-    // 但出口缓存仍要维护：节点列表的旗优先用出口国家。
+    // 列表顶状态卡（201 第6批首页改版）：左圆形电源开关，右已连接 +
+    // 节点名 + 出口 IP（国家/城市）+ 延时徽章，下排速度/波形/已用流量。
+    // 节点名/速度/出口由 MainActivity 转发（速度回调、节点切换回调、
+    // 出口自检通路），这里只缓存 + 显示；出口缓存同时供节点列表画旗。
     private lateinit var statusNode: TextView
     private lateinit var statusRx: TextView
     private lateinit var statusTx: TextView
     private lateinit var statusConn: TextView
     private lateinit var statusPing: TextView
+    private lateinit var statusExit: TextView
+    private lateinit var statusUsed: TextView
+    private lateinit var powerButton: PowerButton
     private lateinit var sparkline: SparklineView
-    // 首页改版 -97：状态卡随列表滚动折叠（手动折叠，不用 CoordinatorLayout）。
-    // 卡全程保持 VISIBLE，只改 layoutParams.height（0 ↔ 实测 wrap 高），
-    // 每秒的 refreshStatusCard / onSpeedUpdate 继续写同一批 view。
-    private lateinit var statusCard: View
     private var lastTxRate = 0L
     private var lastRxRate = 0L
+    // 本次连接累计流量（SpeedDisplayData txTotal/rxTotal，与通知栏同源）。
+    private var lastTxTotal = 0L
+    private var lastRxTotal = 0L
     // 波形图（2026-11-12，0.2.21 -5）：service 记的历史只在进首页时
     // 读一次当初始样本，之后 live 样本接着往后加；清过流量后重置。
     private var sparklineSeeded = false
@@ -194,7 +198,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     // 列表旗（2026-11-17，PRE -23；-25 改用 selectedProxy）：当前连接节点的
     // 出口国家；连着时列表优先用出口画旗，断开或不是当前节点时返回 null，走
-    // 名字/入口那套。不能用 lastNodeId——它只在列表里点节点时才设，悬浮按钮/
+    // 名字/入口那套。不能用 lastNodeId——它只在列表里点节点时才设，电源开关/
     // 通知栏切换/重启后已连着的连接都不会设它，永远是 -1。
     internal fun exitCountryForCurrentNode(nodeId: Long): String? =
         if (nodeId == DataStore.selectedProxy) cachedExitCountry else null
@@ -308,19 +312,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
-        // -97：切分组页时重置——新页从顶部开始，状态卡回到展开态、底栏藏起来。
-        // -98：切页那路不要跑 200ms 高度动画（与 ViewPager 滑动叠加会闪），直接落位。
-        override fun onPageSelected(position: Int) {
-            onListScrolled(false, animate = false)
-        }
-
-        // -98：切页滑停后强制对一次状态。切页时列表布局一动可能误触发
-        // 折叠监听把卡收走，滑停后按真实滚动位置复位，卡住也能自己回来。
-        override fun onPageScrollStateChanged(state: Int) {
-            if (state == ViewPager2.SCROLL_STATE_IDLE) {
-                syncScrollState()
-            }
-        }
     }
 
     override fun onQueryTextChange(query: String): Boolean {
@@ -478,26 +469,31 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
-        // 批三第 16 项：列表顶状态卡。数据由 MainActivity 转发，见 onSpeedUpdate /
-        // onNodeChanged / onExitIpChanged；首次显示时先按当前状态刷一遍。
+        // 列表顶状态卡（201 第6批）。数据由 MainActivity 转发，见
+        // onSpeedUpdate / onNodeChanged / onExitIpChanged /
+        // onServiceStateChanged；首次显示时先按当前状态刷一遍。
         statusNode = view.findViewById(R.id.home_status_node)
         statusRx = view.findViewById(R.id.home_status_rx)
         statusTx = view.findViewById(R.id.home_status_tx)
         statusConn = view.findViewById(R.id.home_status_conn)
         statusPing = view.findViewById(R.id.home_status_ping)
-        // -97 第 1 项：点延迟 pill 重测，与底栏点击同一条路
-        //（MainActivity.retestCurrentNode → StatsBar.testConnection）。
-        // 只接一次，不放进每秒跑的 refreshStatusCard；pill 没延时时是 GONE，点不到。
+        statusExit = view.findViewById(R.id.home_status_exit)
+        statusUsed = view.findViewById(R.id.home_status_used)
+        // 点延时徽章重测（MainActivity.retestCurrentNode）。
+        // 只接一次，不放进每秒跑的 refreshStatusCard。
         statusPing.setOnClickListener { (activity as? MainActivity)?.retestCurrentNode() }
-        statusCard = view.findViewById(R.id.home_status_card)
+        // 左侧圆形电源开关：点击转给 MainActivity（通知权限 + VPN 授权
+        // 那条路不变）；选择模式（节点选择页）不是首页，整块隐藏。
+        powerButton = view.findViewById(R.id.home_power)
+        powerButton.initProgress(
+            view.findViewById<CircularProgressIndicator>(R.id.home_power_progress)
+        )
+        powerButton.setOnClickListener { (activity as? MainActivity)?.toggleService() }
+        if (select) view.findViewById<View>(R.id.home_power_frame).isGone = true
+        powerButton.changeState(DataStore.serviceState)
         // 波形图（2026-11-12，0.2.21）：状态卡里的实时下行速度线，View 自己攒点。
         sparkline = view.findViewById(R.id.home_status_sparkline)
         refreshStatusCard()
-        // -97：进页先按当前列表滚动位置同步一次（一般在顶部 → 底栏藏起来；
-        // applyStatsBarVisibility 进页时先 performShow，这里把它压回去，
-        // 同一帧内先 show 后 hide）。post 到布局后：ViewPager2 的子页
-        // 那时才建好，滚动偏移才准。
-        view.post { syncScrollState() }
 
         toolbar.setOnClickListener {
             val fragment = getCurrentGroupFragment()
@@ -526,11 +522,14 @@ class ConfigurationFragment @JvmOverloads constructor(
         DataStore.profileCacheStore.registerChangeListener(this)
     }
 
-    // 批三第 16 项：列表顶状态卡。MainActivity 转发速度（每秒）、节点切换、
-    // 连接成功时查到的出口 IP；这里只缓存 + 显示，setText 有变化才写（防闪）。
-    fun onSpeedUpdate(txRate: Long, rxRate: Long) {
+    // 列表顶状态卡。MainActivity 转发速度（每秒，含本次连接累计）、
+    // 节点切换、连接成功时查到的出口 IP；这里只缓存 + 显示，
+    // setText 有变化才写（防闪）。
+    fun onSpeedUpdate(txRate: Long, rxRate: Long, txTotal: Long, rxTotal: Long) {
         lastTxRate = txRate
         lastRxRate = rxRate
+        lastTxTotal = txTotal
+        lastRxTotal = rxTotal
         // 波形图每秒喂一个下行速度点（View 自己只留最近 60 个）。
         // -5：第一个 live 样本到来时先把 service 记的历史种进去，再接
         // live 样本；onResume 已种过时这里直接跳过（只种一次）。
@@ -541,33 +540,32 @@ class ConfigurationFragment @JvmOverloads constructor(
         refreshStatusCard()
     }
 
-    // -127：状态卡不再随滚动折叠。-97/-98/-99/-111/-124 五轮修下来，
-    // 甩动时仍抖：200ms 高度动画改 RecyclerView 布局、布局又反过来
-    // 影响 offset 读数，耦合拆不掉；回滞只治住了定点抖，没治住甩动
-    // 时的动画重叠。卡片恒为全高（正好也是“不要隐藏”），信息一直在
-    // 顶上；迷你栏只留给滑不动的短组（-99 那条路）。
-    // collapsed/animate 参数保留（调用方不动），这里不再用它们。
-    fun onListScrolled(collapsed: Boolean, animate: Boolean = true) {
-        if (!isAdded || !::statusCard.isInitialized) return
-        (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
+    // 连接状态变化（MainActivity 转发）：电源开关底色/进度环跟上，
+    // 状态卡整卡重刷（已连接/未连接、延时徽章、出口行显隐）。
+    // 人不在首页时 fragment 不存在、这里收不到；回首页时 onViewCreated
+    // 按 DataStore.serviceState 同步一次，不靠这次转发。
+    fun onServiceStateChanged(state: BaseService.State) {
+        if (::powerButton.isInitialized) powerButton.changeState(state)
+        if (!state.connected) {
+            // 断开即清速度与累计，卡上不留上一连接的数字冒充当前。
+            lastTxRate = 0L
+            lastRxRate = 0L
+            lastTxTotal = 0L
+            lastRxTotal = 0L
+        }
+        refreshStatusCard()
     }
 
-    // -127：迷你栏不再按折叠/短组显隐。用户明说“迷你栏不要隐藏”——
-    // 恒显示（未连接时 setHomeStatsBarVisible 那道 connected 门
-    // 本来就会藏栏）。卡片恒全高、迷你栏恒显示，顶底两处信息都在，
-    // 不再有任何随滚动的显隐切换，也就没有显隐带来的抖动。
-    fun shouldShowStatsBar(): Boolean {
-        return true
-    }
+    // 延时重测进行中标记：徽章写“测速中…”，每秒 refreshStatusCard
+    // 不许把它刷回旧 ping；结果回来 MainActivity 先清标记再重刷。
+    private var pingTesting = false
 
-    // -127：只剩迷你栏同步（卡片不再折叠）。post 到列表布局后，
-    // 按 shouldShowStatsBar（恒 true）把迷你栏显示出来。
-    fun syncScrollState() {
-        val fragment = getCurrentGroupFragment() ?: return
-        if (!fragment.isConfigurationListReady()) return
-        fragment.configurationListView.post {
-            if (!isAdded || !::statusCard.isInitialized) return@post
-            (activity as? MainActivity)?.setHomeStatsBarVisible(shouldShowStatsBar())
+    fun setPingTesting(testing: Boolean) {
+        pingTesting = testing
+        if (testing && ::statusPing.isInitialized) {
+            val text = getString(R.string.connection_test_testing)
+            if (statusPing.text.toString() != text) statusPing.text = text
+            statusPing.visibility = View.VISIBLE
         }
     }
 
@@ -605,7 +603,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         cachedExitCity = city
         // 记住出口（PRE -24；-25 改用 selectedProxy）：出口到货时按当前节点记下，
         // 重连/切节点时刷新；断开时 countryCode 为 null，不记。selectedProxy
-        // 是持久化的当前节点 id，悬浮按钮/通知栏切换/重启后已连着都对得上；
+        // 是持久化的当前节点 id，电源开关/通知栏切换/重启后已连着都对得上；
         // lastNodeId 只在列表点选时才设，不能用。
         val currentId = DataStore.selectedProxy
         if (!countryCode.isNullOrBlank() && currentId > 0) {
@@ -653,12 +651,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         refreshRouteMode()
         // 波形图 -5：回首页时把 service 记的历史种进去，后台流量也有记录。
         seedSparklineFromHistory()
-        // -97：回来时按当前列表滚动位置重同步一次（applyStatsBarVisibility
-        // 可能在切页回来时把底栏重新 show 出来）。
-        syncScrollState()
+        // 回首页时电源开关与状态卡按当前连接状态对一次（在别的页
+        // 连接/断开时转发收不到，这里兜住）。
+        if (::powerButton.isInitialized) powerButton.changeState(DataStore.serviceState)
+        refreshStatusCard()
     }
 
-    private fun refreshStatusCard() {
+    fun refreshStatusCard() {
         if (!isAdded || !::statusNode.isInitialized) return
         // -145：failover 分组时显示实际在跑的成员，不是选中的节点。
         // 节点名现查：改名后不用等回调也能跟上。
@@ -681,16 +680,51 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (lastTxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
         )
         if (statusTx.currentTextColor != txColor) statusTx.setTextColor(txColor)
-        // -129：出口 IP 行拿掉（迷你栏里已有 IP＋国家）。但出口缓存仍要
-        // 维护：节点列表的旗优先用出口国家（exitCountryForCurrentNode）。
-        // MainActivity 转发丢了（连接时人不在主页）就地补查一次。
-        if (DataStore.serviceState.connected && cachedExitIp.isNullOrBlank()) {
+        val connected = DataStore.serviceState.connected
+        // 出口 IP 行（201 第6批）：国旗 + IP + 国家 + 城市。数据走现有
+        // 出口自检通路（EgressIp 经 mixed 入站查，App 自身流量不进
+        // TUN、绝不直连查），缓存同时供节点列表画旗
+        //（exitCountryForCurrentNode）。MainActivity 转发丢了（连接时
+        // 人不在主页）就地补查一次；未连/未查到隐藏，不顶旧 IP。
+        if (connected && cachedExitIp.isNullOrBlank()) {
             fetchExitIpIfNeeded()
         }
-        // 卡顶状态行（2026-11-12 首页重设计 -4）：左边绿“已连接”（未连接时灰“未连接”），
-        // 右边当前节点延时（有测速结果才显示）。延时读当前节点的 ping（批量测速/
-        // 底栏重测会写回它），每秒速度回调都会顺带刷一次。
-        val connected = DataStore.serviceState.connected
+        val exitText = if (connected && !cachedExitIp.isNullOrBlank()) {
+            val flag = EgressIp.flagEmoji(cachedExitCountry.orEmpty())
+            val country = cachedExitCountry?.takeIf { it.length == 2 }?.let {
+                try {
+                    java.util.Locale("", it.uppercase())
+                        .getDisplayCountry(java.util.Locale.CHINESE)
+                } catch (_: Exception) {
+                    ""
+                }
+            }.orEmpty()
+            listOf(
+                if (flag.isNotBlank()) "$flag $cachedExitIp" else cachedExitIp.orEmpty(),
+                country,
+                cachedExitCity.orEmpty(),
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+        } else {
+            ""
+        }
+        if (statusExit.text.toString() != exitText) statusExit.text = exitText
+        statusExit.visibility = if (exitText.isBlank()) View.GONE else View.VISIBLE
+        // 已用流量（201 第6批）：本次连接累计下行/上行；未连且无累计隐藏。
+        val usedText = if (connected || lastRxTotal > 0 || lastTxTotal > 0) {
+            getString(
+                R.string.home_status_used_traffic,
+                Formatter.formatFileSize(requireContext(), lastRxTotal),
+                Formatter.formatFileSize(requireContext(), lastTxTotal),
+            )
+        } else {
+            ""
+        }
+        if (statusUsed.text.toString() != usedText) statusUsed.text = usedText
+        statusUsed.visibility = if (usedText.isBlank()) View.GONE else View.VISIBLE
+        // 卡顶状态行：绿“已连接”（未连接时灰“未连接”）+ 节点名 +
+        // 延时徽章。延时读当前节点的 ping（批量测速/徽章重测会写回
+        // 它），每秒速度回调都会顺带刷一次；已连但没测过时徽章写
+        // “重测”，点按即测（原底栏点击重测的入口挪到这里）。
         val connText = if (connected) "● ${getString(R.string.home_status_connected)}"
             else "○ ${getString(R.string.home_status_disconnected)}"
         if (statusConn.text.toString() != connText) statusConn.text = connText
@@ -699,7 +733,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             else requireContext().getColor(android.R.color.tertiary_text_light)
         )
         val ping = ProfileManager.getProfile(displayId)?.ping ?: 0
-        val pingText = if (connected && ping > 0) "$ping ms" else ""
+        val pingText = when {
+            !connected -> ""
+            pingTesting -> getString(R.string.connection_test_testing)
+            ping > 0 -> "$ping ms"
+            else -> getString(R.string.connection_test_retest)
+        }
         if (statusPing.text.toString() != pingText) statusPing.text = pingText
         statusPing.visibility = if (pingText.isBlank()) View.GONE else View.VISIBLE
         syncConnectedGroupDot(connected, displayId)
@@ -1686,7 +1725,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 守卫放互斥锁之前：这条路不跑 TCP，不占测速互斥。
         if (!profile.requireBean().canTCPing()) {
             if (DataStore.serviceState.connected && DataStore.selectedProxy == profile.id) {
-                // 已连接的当前节点：走隧道内 URL 测速，与迷你栏“重测”
+                // 已连接的当前节点：走隧道内 URL 测速，与状态卡延时徽章“重测”
                 // 同一条路（MainActivity.urlTest → 服务 urlTest）。
                 val mainActivity = activity as? MainActivity ?: return
                 runOnDefaultDispatcher {
@@ -2229,11 +2268,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         lateinit var layoutManager: LinearLayoutManager
         lateinit var configurationListView: RecyclerView
 
-        // -97：供父 fragment 查列表是否已建好。::xxx.isInitialized 只能在
-        // 声明类里用，父 fragment 直接写 fragment::configurationListView
-        // .isInitialized 编不过（#89：Backing field not accessible）。
-        fun isConfigurationListReady(): Boolean = ::configurationListView.isInitialized
-
         // -111：竖滑优先（见 list-stutter 诊断 §5 A）。
         // 分组页是原生 ViewPager2 + 原生竖直 RecyclerView，零自定义拦截：
         // 横滑接管阈值只有系统 touch slop（约 8dp），300px 下拉偏 5° 就漂移
@@ -2723,10 +2757,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                     )
                 ))
                 notifyDataSetChanged()
-                // -99：可见行数变了，列表可能从能滑变滑不动（或反过来），
-                // 迷你栏显隐要重算。syncScrollState 自带 post，布局后才读
-                // range/height；文本查询走这里。
-                (parentFragment as? ConfigurationFragment)?.syncScrollState()
             }
 
             fun move(from: Int, to: Int) {
@@ -2969,9 +2999,6 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                     // A reload ends multi-select (step ②); sync the menu.
                     (parentFragment as? ConfigurationFragment)?.refreshSelectionMenu()
-                    // -99：重载后可见行数可能变了（清查询回满、订阅更新后
-                    // 增删节点），迷你栏显隐要重算；已在 post 里，布局后才读。
-                    (parentFragment as? ConfigurationFragment)?.syncScrollState()
                 }
             }
 

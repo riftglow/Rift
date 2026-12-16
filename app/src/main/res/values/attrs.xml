@@ -7,7 +7,6 @@
     <attr name="accentOrTextPrimary" format="color" />
     <attr name="primaryOrTextSecondary" format="color" />
     <attr name="primaryOrTextPrimary" format="color" />
-    <attr name="fabColorBackground" format="color" />
     <attr name="selectedColorPrimary" format="color" />
     <attr name="whiteOrTextPrimary" format="color" />
     <attr name="topbarColor" format="color" />

@@ -98,10 +98,6 @@
             app:title="@string/app_tls_version"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
-            app:icon="@drawable/ic_baseline_web_asset_24"
-            app:key="showBottomBar"
-            app:title="@string/show_bottom_bar" />
-        <SwitchPreference
             app:defaultValue="true"
             app:icon="@drawable/ic_baseline_blur_on_24"
             app:key="glassEffect"

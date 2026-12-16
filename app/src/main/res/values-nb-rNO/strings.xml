@@ -23,7 +23,6 @@
     <string name="plugin_configure">Sett opp …</string>
     <string name="ignore_battery_optimizations_sum">Fjern noen begrensninger</string>
     <string name="subscriptions">Abonnementer</string>
-    <string name="not_connected">Ikke tilkoblet</string>
     <plurals name="removed">
         <item quantity="one">Fjernet</item>
         <item quantity="other">%d elementer fjernet</item>
@@ -61,7 +60,6 @@
     <string name="app_version">Versjon</string>
     <string name="github">Kildekode</string>
     <string name="project">Prosjekt</string>
-    <string name="connecting">Kobler til …</string>
     <string name="undo">Angre</string>
     <string name="action_import_file">Importer fra fil</string>
     <string name="action_import">Importer fra utklippstavle</string>
@@ -132,7 +130,6 @@
     <string name="no_proxies_found">Ingen fullmakter ble funnet i lenken</string>
     <string name="error_title">Feil</string>
     <string name="cleartext_http_warning">Klartekst HTTP -trafikk er usikker</string>
-    <string name="vpn_connected">Tilkoblet, trykk for å kontrollere tilkoblingen</string>
     <plurals name="added">
         <item quantity="one">La til</item>
         <item quantity="other">%d fullmakter lagt til</item>
@@ -152,7 +149,6 @@
     <string name="proxy_chain">Mellomtjenerkjede</string>
     <string name="reboot_required">Kunne ikke starte VPN -tjenesten. Du må kanskje starte enheten på nytt.</string>
     <string name="vpn_permission_denied">Tillatelse nektet å opprette en VPN -tjeneste</string>
-    <string name="stopping">Slår av…</string>
     <string name="stop">Stoppe</string>
     <string name="service_failed">Mislyktes:</string>
     <string name="forward_success">Mellomtjener startet.</string>
@@ -213,8 +209,6 @@
     <string name="remote_dns">Ekstern DNS</string>
     <string name="cag_dns">DNS innstillinger</string>
     <string name="connection_test_error">Mislyktes: %s</string>
-    <string name="connection_test_available_http">Suksess: HTTP håndtrykk tok %dms</string>
-    <string name="connection_test_available">Suksess: HTTPS håndtrykk tok %dms</string>
     <string name="connection_test_testing">Tester…</string>
     <string name="speed_detail">Proxy： %1$s↑ %2$s↓
 \nDirekte： %3$s↑ %4$s↓</string>

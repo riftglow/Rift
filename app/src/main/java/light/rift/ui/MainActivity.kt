@@ -31,7 +31,6 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.preference.PreferenceDataStore
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.snackbar.Snackbar
-import eightbitlab.com.blurview.BlurViewFacade
 import light.rift.Action
 import light.rift.BuildConfig
 import light.rift.GroupType
@@ -45,7 +44,6 @@ import light.rift.bg.BaseService
 import light.rift.bg.RiftConnection
 import light.rift.bg.ServiceNotification
 import light.rift.core.ServiceMap
-import light.rift.database.RiftDatabase
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
@@ -112,8 +110,8 @@ class MainActivity : ThemedActivity(),
     private var selectedDrawerId: Int = R.id.nav_configuration
 
     // -131 D2：上一次速度回调里核心报的主代理成员 tag。failover 组由核心
-    // 按 3m 探活自动切成员，tag 变了才重算底栏节点名；连上时清掉，保证
-    // 重连后第一次回调就重算（tag 没变也要算——底栏在断开时已清）。
+    // 按 3m 探活自动切成员，tag 变了才重算状态卡节点名；连上时清掉，保证
+    // 重连后第一次回调就重算。
     private var lastActiveOutboundTag: String? = null
 
     // -145：failover 组当前在跑的成员 id（由 onFailoverMemberChanged 维护，
@@ -121,20 +119,12 @@ class MainActivity : ThemedActivity(),
     @Volatile
     var currentFailoverMemberId: Long? = null
 
-    // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0 的 setupWith 只跑一次，
-    // 存 facade 备用；开关切换只改显隐与栏背景。
-    private var glassFacade: BlurViewFacade? = null
-
     // 抽屉景深虚化（2026-11-19 -36）：上次已设的模糊半径（px），-1 = 未设/已清。
     // onDrawerSlide 每帧都来，只在半径变了才重建 RenderEffect。
     private var drawerBlurRadius = -1
 
-    // 当前页（2026-12-08 偶发迷你开关）：displayFragment 同步记下的当前
-    // ToolbarFragment。切页事务是异步的（commitAllowingStateLoss），事务
-    // 真正执行前 FragmentManager 还指着旧页，一个状态变化/延时回调拿旧页
-    // 当 current 就会把底栏/FAB 重新顶出来；显隐判断一律以这个同步字段
-    // 为准，不读 FragmentManager。onCreate 重建恢复时也同步记一次。
-    private var currentToolbarFragment: ToolbarFragment? = null
+    // 延时重测进行中标记（状态卡徽章点按）：防连点并发测两次。
+    private var retestInFlight = false
 
     // 低内存设备（玻璃与景深共用；设备属性，不会变，懒加载一次）。
     private val isLowRamDevice: Boolean by lazy {
@@ -161,7 +151,6 @@ class MainActivity : ThemedActivity(),
             !firstLaunchPresetApplying && FirstLaunchPreset.isPending()
 
         binding = LayoutMainBinding.inflate(layoutInflater)
-        binding.fab.initProgress(binding.fabProgress)
         // 抽屉：手写行（2026-11-10 第 19 项，OwnBox 式），不用 NavigationView，
         // 旧 nav_view_black 也随之去掉，只剩一个抽屉容器。
         // 抽屉宽按本机算：min(280dp, 屏宽 × 0.64)，两台机占屏比例一致。
@@ -198,18 +187,10 @@ class MainActivity : ThemedActivity(),
             displayFragmentWithId(R.id.nav_configuration)
         } else {
             // Activity 重建（如切黑白模式）：FragmentManager 会自动恢复当前页，
-            // 但 displayFragment() 不会再跑，底栏/FAB 就留在默认的显示状态，
-            // 在非节点页上一直挂着，直到下次切页面才藏回去。按恢复的页面重套一次显隐。
-            // post 到布局后才跑：BottomAppBar 的 performHide 要拿实测高度，
-            // onCreate 里高度还是 0，藏了等于没藏。
+            // 抽屉选中态跟着恢复，否则还停在默认的配置行。
+            // 非抽屉页（如设置页打开的日志）不映射，保持默认选中。
             val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
             if (current is ToolbarFragment) {
-                // 同步记下恢复的当前页（与 displayFragment 同理），否则重建后
-                // 第一次状态变化前 currentToolbarFragment 还是 null。
-                currentToolbarFragment = current
-                binding.stats.post { applyStatsBarVisibility(current) }
-                // Activity 重建时 FragmentManager 恢复当前页，抽屉选中态也要跟着恢复，
-                // 否则还停在默认的配置行。非抽屉页（如设置页打开的日志）不映射，保持默认选中。
                 updateDrawerItemSelection(idForFragment(current))
             }
         }
@@ -230,21 +211,7 @@ class MainActivity : ThemedActivity(),
             }
         }
 
-        binding.fab.setOnClickListener {
-            if (DataStore.serviceState.canStop) RiftApp.stopService()
-            else connectWithNotificationPermission()
-        }
-        binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
-        // 点底栏节点名回到节点列表（-134：筛选行/跨分组取消后，跳分组+
-        // 闪一下的机制一并去掉，只回列表）。
-        // 节点名自己有点击监听时，底栏的点击不会被触发。
-        binding.stats.findViewById<TextView>(R.id.node).setOnClickListener {
-            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-            if (current !is ConfigurationFragment) displayFragmentWithId(R.id.nav_configuration)
-        }
-
         setContentView(binding.root)
-        applyGlassBottomBar()
         setupDrawerDepthBlur()
         applyDrawerGlass()
         changeState(BaseService.State.Idle)
@@ -738,104 +705,60 @@ class MainActivity : ThemedActivity(),
     }
 
 
-    // 底栏玻璃是否生效：开关 + Android 12+ + 非低内存。
-    private fun isGlassBottomBarEnabled(): Boolean {
-        return DataStore.glassEffect &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRamDevice
+
+    // 首页状态卡电源开关（201 第6批）：原底部纸飞机按钮的点击动作，
+    // 通知权限延后请求 + VPN 授权那条路不变。
+    fun toggleService() {
+        if (DataStore.serviceState.canStop) RiftApp.stopService()
+        else connectWithNotificationPermission()
     }
 
-    // 底栏/FAB 显隐：节点页显示，其余页按 showBottomBar 设置决定。
-    // displayFragment() 与 onCreate()（Activity 重建时）共用。
-    // 磨砂（statsBlur）跟底栏走：回配置页时恢复，离页藏底栏时一起关掉，
-    // 否则 BlurView 还糊在底栏位置、挡住其他页最下面一行（2026-11-21 发现）。
-    private fun applyStatsBarVisibility(fragment: ToolbarFragment) {
-        if (fragment is ConfigurationFragment) {
-            binding.stats.allowShow = true
-            binding.fab.allowShow = true
-            // S-U5: allowShow alone does not bring a hidden bar
-            // back — without performShow() it stays hidden until
-            // the next scroll.
-            binding.stats.performShow()
-            binding.fab.show()
-            binding.statsBlur.isVisible = isGlassBottomBarEnabled()
-        } else if (!DataStore.showBottomBar) {
-            binding.stats.allowShow = false
-            binding.fab.allowShow = false
-            binding.stats.performHide()
-            binding.fab.hide()
-            binding.statsBlur.isVisible = false
-        } else {
-            // -97：从节点页顶部态（allowShow=false、底栏藏着）切到别的页时，
-            // showBottomBar 开着的话底栏要回来——原来切页时底栏恒是显着的，
-            // 这个分支是 no-op；现在顶部态会把它藏掉，不补这一下，非节点页
-            // 就一直没底栏，连上时 changeState 的 show 也会被 allowShow 拦住。
-            // allowShow 无条件恢复 true（不断开时的重连 show 靠它），
-            // 但 performShow 只在已连接时跑：断开时 changeState 本来就藏栏，
-            // 切页不该把它重新顶出来。
-            binding.stats.allowShow = true
-            // FAB 同理：showBottomBar 开着时开关留在各页，延时 show 不拦。
-            binding.fab.allowShow = true
-            if (DataStore.serviceState.connected) {
-                binding.stats.performShow()
-                binding.statsBlur.isVisible = isGlassBottomBarEnabled()
-            }
-        }
-    }
-
-    // 首页改版 -97：节点页底栏由列表滚动驱动，只在当前页是
-    // ConfigurationFragment 时由它调，别处页面一律不走这条路。
-    // 展开态（顶部）：只留悬浮 FAB，底栏藏起来；折叠态（上滑后）：底栏淡入，
-    // 就是现有的 StatsBar（网速/延迟重测/出口 IP 都在里面，不用新建迷你栏）。
-    // allowShow 跟着走：顶部态把它关掉，StatsBar.changeState 里 Connected
-    // 分支的 `if (allowShow) performShow()`（100ms 后跑）就不会把底栏重新
-    // 顶出来；折叠态再打开，show 正常走。performShow/performHide 本身不走
-    // YourBehavior 单参 slideUp/slideDown 的 allowShow 门（那门只管滚动
-    // 驱动的那条路，见 StatsBar.YourBehavior；仓内现有证据：
-    // applyStatsBarVisibility 非节点页分支就是先关 allowShow 再 performHide，
-    // 栏照样藏得掉），所以这里的显式 show/hide 不受 allowShow 影响。
-    // 磨砂（statsBlur）跟底栏走，与 applyStatsBarVisibility 同一套规则。
-    // -99：迷你栏显隐。参数语义是“是否显示迷你栏”，不再等于状态卡
-    // 折叠（短组里卡展开但栏常驻）。只在“已连接”时才显示；未连接时
-    // StatsBar.changeState 本来就会藏栏（100ms 后 performHide），
-    // 不加这道门，断开后滚一下列表/回一次前台，底栏又会冒出来停在
-    // “未连接”上；连上时 MainActivity.changeState 的同步调用会
-    // 按迷你栏规则重套一次，门不会挡住重连后的正常显示。
-    fun setHomeStatsBarVisible(show: Boolean) {
-        // 2026-12-08 偶发迷你开关：只在节点页才显。切页事务异步、旧节点页
-        // 的 post 回调（syncScrollState）与状态变化都可能拿着旧页调到这里；
-        // 以 displayFragment 同步记下的当前页为准，不在节点页时一律走藏栏，
-        // 不让迟到的 show 把底栏顶回非节点页。节点页行为不变。
-        val onHomePage = currentToolbarFragment is ConfigurationFragment
-        if (show && onHomePage && DataStore.serviceState.connected) {
-            binding.stats.allowShow = true
-            binding.stats.performShow()
-            binding.statsBlur.isVisible = isGlassBottomBarEnabled()
-        } else {
-            binding.stats.allowShow = false
-            binding.stats.performHide()
-            binding.statsBlur.isVisible = false
-        }
-    }
-
-    // -97 第 1 项：状态卡延迟 pill 点一下重测，与底栏点击同一条路
-    //（binding.stats.setOnClickListener 那行）。
+    // 状态卡延时徽章点一下重测（原底栏点击测速挪到这里）：URL 测速
+    // 结果写回当前节点 ping，徽章随 refreshStatusCard 跟上；失败必须
+    // 明说（徽章恢复 + snackbar），不许停在“测速中…”。
     fun retestCurrentNode() {
-        if (DataStore.serviceState.connected) binding.stats.testConnection()
-    }
-
-    // 底栏玻璃效果（2026-11-19 -34）：BlurView 4.0，模糊目标是包住列表页的
-    // BlurTarget（layout_main）。只在 Android 12+（RenderEffect 硬件路径）
-    // 且非低内存设备上开；以下一律回落实色底栏。开关在设置 → 其他 → 安全与显示，
-    // 改动即时生效（onPreferenceDataStoreChanged）；昼夜切换重建 Activity，
-    // 遮罩色跟着新主题重设。模糊半径 5（× 默认缩放 4 ≈ 效果图的 20）。
-    private fun applyGlassBottomBar() {
-        val enabled = isGlassBottomBarEnabled()
-        binding.stats.setGlassEnabled(enabled)
-        binding.statsBlur.isVisible = enabled
-        if (enabled && glassFacade == null) {
-            glassFacade = binding.statsBlur.setupWith(binding.blurTarget)
-                .setBlurRadius(5f)
-                .setOverlayColor(ContextCompat.getColor(this, R.color.color_rift_glass_overlay))
+        if (!DataStore.serviceState.connected || retestInFlight) return
+        retestInFlight = true
+        currentConfigurationFragment()?.setPingTesting(true)
+        runOnDefaultDispatcher {
+            try {
+                val elapsed = urlTest()
+                // 延时同步：把重测结果写回当前节点，徽章/卡片才跟着变。
+                // 与批量测成功分支一致：status = 1、ping = 结果。
+                val profile = ProfileManager.getProfile(DataStore.selectedProxy)
+                if (profile != null) {
+                    profile.status = 1
+                    profile.ping = elapsed
+                    ProfileManager.updateProfile(profile)
+                }
+                onMainDispatcher {
+                    retestInFlight = false
+                    currentConfigurationFragment()?.apply {
+                        setPingTesting(false)
+                        refreshStatusCard()
+                    }
+                }
+            } catch (e: Exception) {
+                Logs.w(e.toString())
+                onMainDispatcher {
+                    retestInFlight = false
+                    currentConfigurationFragment()?.apply {
+                        setPingTesting(false)
+                        refreshStatusCard()
+                    }
+                    // 切换节点时核心关闭，正在跑的检查会被掐断，
+                    // 报 "use of closed network connection"——不是节点不通。
+                    // 这种不弹失败提示，等新连接上来状态自然刷新。
+                    if (!e.readableMessage.contains(
+                            "use of closed network connection", ignoreCase = true
+                        )
+                    ) {
+                        snackbar(
+                            getString(R.string.connection_test_error, e.readableMessage)
+                        ).show()
+                    }
+                }
+            }
         }
     }
 
@@ -908,10 +831,6 @@ class MainActivity : ThemedActivity(),
 
     @SuppressLint("CommitTransaction")
     fun displayFragment(fragment: ToolbarFragment) {
-        // 先同步记下当前页，再调显隐：事务是异步的，记晚了状态变化那一刻
-        // 还会读到旧页。
-        currentToolbarFragment = fragment
-        applyStatsBarVisibility(fragment)
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
@@ -943,38 +862,17 @@ class MainActivity : ThemedActivity(),
     private fun changeState(
         state: BaseService.State,
         msg: String? = null,
-        animate: Boolean = false,
-        profileName: String? = null,
     ) {
         DataStore.serviceState = state
         // 173：仪表板入口跟连接状态实时走（见 refreshNavMenu）：连上出现，
         // 断开藏起，不要断开后还留着能点。
         refreshNavMenu(DataStore.enableClashAPI)
 
-        binding.fab.changeState(state, DataStore.serviceState, animate)
-        binding.stats.changeState(state, profileName)
-        // -97/-99：底栏显隐由迷你栏自己的规则说了算（ConfigurationFragment
-        // .shouldShowStatsBar：卡已折叠，或当前列表根本滑不动）。StatsBar
-        // .changeState 的 Connected 分支在 100ms 后 `if (allowShow) performShow()`，
-        // 长组顶部态时 allowShow 是 false，那一下直接跳过、不会把底栏顶出来；
-        // 短组里 allowShow 是 true，那一下会把栏显示出来，正是想要的；
-        // 这里再按迷你栏规则同步一次，兜住其他入口（比如进页瞬间还没同步
-        // 完就连上了）的 show。
-        currentConfigurationFragment()?.let {
-            setHomeStatsBarVisible(it.shouldShowStatsBar())
-        }
-        // 竞态兜底（2026-12-08 偶发迷你开关）：状态变化时按当前页重算显隐。
-        // 上面那行读 FragmentManager，切页事务异步时可能还指着旧节点页；
-        // 这里用 displayFragment 同步记下的当前页再套一次，非节点页 +
-        // showBottomBar 关时一定藏回去。只重算非节点页，节点页的迷你栏
-        // 仍由 setHomeStatsBarVisible 的规则管，不碰。
-        val currentPage = currentToolbarFragment
-        if (currentPage != null && currentPage !is ConfigurationFragment) {
-            applyStatsBarVisibility(currentPage)
-        }
+        // 首页状态卡（电源开关/已连接/延时徽章）跟状态走；人不在首页
+        // 时收不到，回首页时 ConfigurationFragment 按 serviceState 同步。
+        currentConfigurationFragment()?.onServiceStateChanged(state)
         if (state == BaseService.State.Connected) {
-            // -131 D2：重连后第一次速度回调就重算 failover 成员名（tag
-            // 没变也要算——底栏在断开时已清，只剩 selectedProxy 的名）。
+            // -131 D2：重连后第一次速度回调就重算 failover 成员名。
             lastActiveOutboundTag = null
             // -145：同上，成员 id 也清掉，状态卡先回选中节点，等第一次
             // 回调算出实际成员再跟过去。
@@ -982,30 +880,24 @@ class MainActivity : ThemedActivity(),
             // 服务地图预取（三个时机之一：会话连上；启动时 VPN 往往还没
             // 起来，下载会被 reset，连上后再跑一次才可靠）。
             ServiceMap.prefetch()
-            // 底栏第二行追加出口 IP（OwnBox 式常驻显示）。静默失败：
-            // 查不到就只显示节点名，不打扰用户。
-            // 底栏第一行右端显示当前节点延时 + 重测（设计图）。
+            // 状态卡出口 IP 行（国旗 + IP + 国家 + 城市）：走现有出口
+            // 自检通路（EgressIp 经 mixed 入站），不新增直连请求。
+            // 静默失败：查不到就只显示节点名，不打扰用户。
             runOnDefaultDispatcher {
                 val nodeIdAtStart = DataStore.selectedProxy
                 val info = EgressIp.fetch()
-                val ping = runCatching {
-                    RiftDatabase.proxyDao.getById(DataStore.selectedProxy)?.ping ?: 0
-                }.getOrDefault(0)
                 onMainDispatcher {
                     if (!isFinishing && !isDestroyed) {
                         // 2026-11-22 -57: 只认发起查询时那个节点的结果；
                         // 切节点后才回来的旧查询直接丢掉，不让它把旧 IP 写回界面。
                         // 快速连点时旧查询会比新查询晚到，没有这道关就一直顶旧 IP。
                         if (DataStore.selectedProxy != nodeIdAtStart) return@onMainDispatcher
-                        binding.stats.setExitIp(info?.ip, info?.countryCode)
-                        binding.stats.setConnectedDelay(ping)
-                        // 批三第 16 项：同一份出口 IP 顺手给主页状态卡，不再多查一次。
                         currentConfigurationFragment()?.onExitIpChanged(info?.ip, info?.countryCode, info?.city)
                     }
                 }
             }
         } else {
-            // 断开时清掉状态卡的出口 IP（底栏由 StatsBar.changeState 自己清）。
+            // 断开时清掉状态卡的出口 IP。
             currentConfigurationFragment()?.onExitIpChanged(null, null, null)
             // -149：断开时成员 id 也清掉，否则状态卡断开后还显示旧成员
             // （refreshStatusCard 每秒跑，断开态也会按成员 id 取名）。
@@ -1015,16 +907,11 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun snackbarInternal(text: CharSequence): Snackbar {
-        return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG).apply {
-            if (binding.fab.isShown) {
-                anchorView = binding.fab
-            }
-            // TODO
-        }
+        return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG)
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
-        changeState(state, msg, true, profileName)
+        changeState(state, msg)
     }
 
     val connection = RiftConnection(RiftConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND, true)
@@ -1057,7 +944,7 @@ class MainActivity : ThemedActivity(),
     }
 
     /**
-     * FAB 连接入口（187）：SDK 33+ 且通知权限未授予、且从未被拒过
+     * 电源开关连接入口（187）：SDK 33+ 且通知权限未授予、且从未被拒过
      * （rationale=false）时先请求通知权限，回调里再 connect；
      * 已授予、SDK<33、或已拒绝过一次（rationale=true）直接连接，
      * 不每次点连接都反复弹。永久拒绝时 rationale 同为 false，
@@ -1087,11 +974,12 @@ class MainActivity : ThemedActivity(),
     // may NOT called when app is in background
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
-        binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
-        currentConfigurationFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
+        currentConfigurationFragment()?.onSpeedUpdate(
+            stats.txRateProxy, stats.rxRateProxy, stats.txTotal, stats.rxTotal
+        )
         currentUsageFragment()?.onSpeedUpdate(stats.txRateProxy, stats.rxRateProxy)
         // -131 D2：主代理成员 tag 变了（failover 组核心自动切走），刷新
-        // 底栏节点名。tag 不变不重算——每秒回调一次，DB 读放后台。
+        // 状态卡节点名。tag 不变不重算——每秒回调一次，DB 读放后台。
         val tag = stats.activeOutboundTag
         if (tag != null && tag != lastActiveOutboundTag) {
             lastActiveOutboundTag = tag
@@ -1100,8 +988,8 @@ class MainActivity : ThemedActivity(),
     }
 
     /**
-     * -131 D2 / -145：failover 组当前成员变了，三处显示跟过去——迷你栏、
-     * 状态卡、通知栏标题。只在主代理所在分组是 failover 模式时用核心给的
+     * -131 D2 / -145：failover 组当前成员变了，显示跟过去——状态卡、
+     * 通知栏标题。只在主代理所在分组是 failover 模式时用核心给的
      * 成员名；否则仍显示 selectedProxy（selector/单节点时核心给的 tag
      * 就是当前选中）。tag 形如 "g-<id>"（链式是 "g-<头id>-<成员id>"，
      * 取最后一段），"proxy"（单节点主代理）取不到 id，直接跳过。
@@ -1137,7 +1025,6 @@ class MainActivity : ThemedActivity(),
             }
             onMainDispatcher {
                 if (DataStore.serviceState.connected) {
-                    binding.stats.setNodeName(name)
                     currentConfigurationFragment()?.onNodeChanged(memberId, name)
                 }
             }
@@ -1164,7 +1051,6 @@ class MainActivity : ThemedActivity(),
             ProfileManager.postUpdate(id, true)
             val name = ProfileManager.getProfile(id)?.displayName()
             onMainDispatcher {
-                binding.stats.setNodeName(name)
                 currentConfigurationFragment()?.onNodeChanged(id, name)
             }
         }
@@ -1177,14 +1063,9 @@ class MainActivity : ThemedActivity(),
             // 不会自动跟上，这里推给当前节点页重刷选中态。
             Key.ROUTE_MODE -> currentConfigurationFragment()?.refreshRouteMode()
             Key.GLASS_EFFECT -> {
-                applyGlassBottomBar()
+                // 玻璃开关只剩抽屉景深/抽屉玻璃/弹窗（底栏已去掉）。
                 applyDrawerGlass()
                 if (!DataStore.glassEffect) clearDrawerDepthBlur()
-                // 玻璃开关在设置页（非首页）：applyGlassBottomBar 只看开关
-                // 不看当前页，会把磨砂重新糊回非首页（-43 刚修掉的 bug 在
-                // 这里复现）。按当前页重套一次显隐，非首页就把磨砂藏回去。
-                val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-                if (current is ToolbarFragment) applyStatsBarVisibility(current)
             }
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {
                 if (DataStore.serviceState.canStop) {

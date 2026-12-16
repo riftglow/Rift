@@ -32,12 +32,13 @@
         app:tabTextColor="?tabTextColor"
         app:tabUnboundedRipple="false" />
 
-    <!-- 列表顶状态卡（2026-11-10 批三第 16 项；2026-11-12 首页重设计）：
-         当前节点 + 上下行速度 + 出口 IP + 波形（主角，48dp）+ 卡内分流药丸。
-         与底栏信息重复，用户已点头。速度每秒更新，setText 有变化才写（防闪）。
-         2026-11-13 悬浮感：卡面暖色、阴影 6dp（节点卡 2dp），页面底暖灰，夜间不动。 -->
+    <!-- 列表顶状态卡（201 第6批首页改版，2026-12-16 用户拍板）：连接开关
+         挪进卡内左侧（圆形电源开关），右侧已连接 + 节点名 + 出口 IP
+         （国旗/国家/城市）+ 延时徽章；下排上下行速度 + 波形 + 已用流量；
+         底部保留规则/全局/直连模式切换。原底部迷你栏与纸飞机悬浮按钮
+         已去掉，开关只在首页顶部（滑回顶部即可）。速度每秒更新，
+         setText 有变化才写（防闪）。卡面暖色、阴影 6dp，夜间不动。 -->
     <com.google.android.material.card.MaterialCardView
-        android:id="@+id/home_status_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
@@ -58,49 +59,111 @@
             android:paddingEnd="16dp"
             android:paddingBottom="6dp">
 
-            <!-- 卡顶单行（-97）：状态 + 节点名（weight 1，超长 ellipsize）+ 延迟 pill。
-                 home_status_conn / home_status_node / home_status_ping 三个 id 不动，
-                 ConfigurationFragment 在用；ping 点按重测的监听由 Kotlin 侧接。 -->
+            <!-- 卡顶行（201 第6批）：左圆形电源开关（56dp，外圈 64dp 进度环
+                 叠在 FrameLayout 里），右纵列：状态 + 节点名（weight 1，
+                 超长 ellipsize）+ 延时徽章，下一行出口 IP。选择模式
+                 （节点选择页）整块开关隐藏，见 ConfigurationFragment。 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/home_status_conn"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="@color/color_rift_success" />
+                <FrameLayout
+                    android:id="@+id/home_power_frame"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp">
 
-                <TextView
-                    android:id="@+id/home_status_node"
+                    <light.rift.widget.PowerButton
+                        android:id="@+id/home_power"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:elevation="4dp"
+                        app:backgroundTint="@color/color_rift_fab"
+                        app:fabCustomSize="56dp"
+                        app:pressedTranslationZ="4dp"
+                        app:srcCompat="@drawable/ic_home_power" />
+
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                        android:id="@+id/home_power_progress"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:max="1"
+                        android:visibility="invisible"
+                        app:indicatorColor="@color/color_rift_accent"
+                        app:indicatorSize="64dp"
+                        app:trackColor="@android:color/transparent"
+                        app:trackThickness="3dp" />
+
+                </FrameLayout>
+
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/home_status_node_none"
-                    android:textAppearance="?attr/textAppearanceSubtitle1"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/home_status_ping"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_amber_outline_pill"
-                    android:clickable="true"
-                    android:focusable="false"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:paddingTop="2dp"
-                    android:paddingBottom="2dp"
-                    android:textAppearance="?attr/textAppearanceBody2"
-                    android:textColor="@color/color_rift_accent"
-                    android:visibility="gone" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/home_status_conn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="@color/color_rift_success" />
+
+                        <TextView
+                            android:id="@+id/home_status_node"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/home_status_node_none"
+                            android:textAppearance="?attr/textAppearanceSubtitle1"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/home_status_ping"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_amber_outline_pill"
+                            android:clickable="true"
+                            android:focusable="false"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingBottom="2dp"
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="@color/color_rift_accent"
+                            android:visibility="gone" />
+
+                    </LinearLayout>
+
+                    <!-- 出口 IP（201 第6批）：国旗 + IP + 国家 + 城市，数据走
+                         现有出口自检通路（EgressIp，经 mixed 入站），不新增
+                         直连请求；未连/未查到时隐藏。 -->
+                    <TextView
+                        android:id="@+id/home_status_exit"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:visibility="gone" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
@@ -177,6 +240,19 @@
             </LinearLayout>
 
             </FrameLayout>
+
+            <!-- 已用流量（201 第6批）：本次连接累计下行/上行，数据来自
+                 SpeedDisplayData 的 txTotal/rxTotal（与通知栏同源）；
+                 未连且无累计时隐藏。 -->
+            <TextView
+                android:id="@+id/home_status_used"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceBody2"
+                android:textColor="?android:attr/textColorSecondary"
+                android:visibility="gone" />
 
             <!-- 分流模式切换（2026-11-12 首页重设计）：从卡外独立行挪进状态卡底部，
                  一排小药丸。三个 TextView 手动管理选中态，不用 MaterialButtonToggleGroup

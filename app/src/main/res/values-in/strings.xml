@@ -21,8 +21,6 @@
     <string name="remote_dns">Remot DNS</string>
     <string name="cag_dns">Pengaturan DNS</string>
     <string name="connection_test_error">Gagal: %s</string>
-    <string name="connection_test_available_http">Sukses: handshake HTTP butuh %dms</string>
-    <string name="connection_test_available">Sukses: handshake HTTPS butuh %dms</string>
     <string name="connection_test_testing">Mengetes…</string>
     <string name="speed">%s/s</string>
     <string name="speed_detail">Proksi： %1$s↑ %2$s↓
@@ -86,7 +84,6 @@
     <string name="clipboard_empty">Papan klip kosong</string>
     <string name="connect">Sambungkan</string>
     <string name="vpn_error">%s</string>
-    <string name="stopping">Mematikan…</string>
     <string name="stop">Berhenti</string>
     <string name="service_failed">Gagal:</string>
     <string name="invalid_server">Nama server tidak valid</string>

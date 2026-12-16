@@ -74,9 +74,6 @@
 <string name="config_settings">Настройки конфигурации</string>
 <string name="confirm">Подтвердить</string>
 <string name="connect">Подключиться</string>
-<string name="connecting">Подключение…</string>
-<string name="connection_test_available">HTTPS-соединение установлено за %d мс</string>
-<string name="connection_test_available_http">HTTP-соединение установлено за %d мс</string>
 <string name="connection_test_clear_results">Очистить результаты теста</string>
 <string name="connection_test_delete_unavailable">Удалить недоступные</string>
 <string name="connection_test_domain_not_found">Домен не найден</string>
@@ -210,7 +207,6 @@
 <string name="no_proxies_found_in_clipboard">В буфере обмена не найдено ни одного прокси</string>
 <string name="no_proxies_found_in_file">В файле не найдено прокси-серверов</string>
 <string name="no_proxies_found_in_subscription">В подписке не найдено прокси-серверов</string>
-<string name="not_connected">Не подключен</string>
 <string name="off">Выключенный</string>
 <string name="ooc_warning">Предупреждение</string>
 <string name="packet_encoding">Кодирование пакетов</string>
@@ -284,7 +280,6 @@
 <string name="share">Поделиться</string>
 <string name="share_qr_nfc">QR-код</string>
 <string name="share_subscription">Поделиться подпиской</string>
-<string name="show_bottom_bar">Показать нижнюю панель</string>
 <string name="show_direct_speed">Показать прямую скорость</string>
 <string name="show_direct_speed_sum">Также в уведомлении показывать скорость трафика без прокси</string>
 <string name="show_group_in_notification">Показывать название группы в уведомлении</string>
@@ -301,7 +296,6 @@
 <string name="standard">Стандарт</string>
 <string name="start">Старт</string>
 <string name="stop">Остановить</string>
-<string name="stopping">Выключение…</string>
 <string name="stun_attest_loading">Пожалуйста, подождите…</string>
 <string name="stun_test">Обнаружение поведения NAT</string>
 <string name="stun_test_summary">Определить поведение сопоставления адресов NAT и поведение фильтрации NAT в соответствии с RFC 5780 при помощи STUN.</string>
@@ -343,7 +337,6 @@
 <string name="utls_fingerprint">Отпечаток uTLS</string>
 <string name="uuid">Логин пользователя</string>
 <string name="version_x">Версия (%s)</string>
-<string name="vpn_connected">Подключено, нажмите для проверки подключения</string>
 <string name="vpn_permission_denied">Отказано в разрешении на создание службы VPN</string>
 <string name="wake_reset_connections">Сбросить исходящие соединения при выходе из спящего режима</string>
 <string name="wireguard_local_address">Частный адрес</string>

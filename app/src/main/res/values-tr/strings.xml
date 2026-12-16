@@ -10,8 +10,6 @@
     <string name="remote_dns">Uzak DNS</string>
     <string name="cag_dns">DNS Ayarları</string>
     <string name="connection_test_error">Başarısız: %s</string>
-    <string name="connection_test_available_http">Başarılı: HTTP el sıkışması %dms sonra gerçekleşti</string>
-    <string name="connection_test_available">Başarılı: HTTPS el sıkışması %dms sonra gerçekleşti</string>
     <string name="connection_test_testing">Test ediliyor…</string>
     <string name="speed">%s/s</string>
     <string name="speed_detail">Vekil Sunucu： %1$s↑ %2$s↓
@@ -194,9 +192,6 @@
     <string name="error_title">Hata</string>
     <string name="cleartext_http_warning">Düz metin HTTP trafiği güvenli değil</string>
     <string name="subscriptions">Abonelikler</string>
-    <string name="not_connected">Bağlanmadı</string>
-    <string name="vpn_connected">Bağlandı, bağlantıyı test etmek için dokunun</string>
-    <string name="connecting">Bağlanıyor…</string>
     <string name="undo">Geri Al</string>
     <plurals name="added">
         <item quantity="one">Eklendi</item>
@@ -231,7 +226,6 @@
     <string name="reboot_required">VPN servisi oluşturma başarısız oldu. Cihazınızı yeniden başlatmanız gerekiyor olabilir.</string>
     <string name="vpn_permission_denied">VPN servisi oluşturabilmek için gereken izin isteği reddedildi</string>
     <string name="vpn_error">%s</string>
-    <string name="stopping">Kapatılıyor…</string>
     <string name="stop">Durdur</string>
     <string name="service_failed">Başarısız:</string>
     <string name="invalid_server">Geçersiz sunucu adı</string>

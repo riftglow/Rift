@@ -62,8 +62,6 @@
     <string name="remote_dns">DNS البعيد</string>
     <string name="cag_dns">إعدادات DNS</string>
     <string name="connection_test_error">فشل: %s</string>
-    <string name="connection_test_available_http">نجاح: استغرقت مصافحة HTTP %dms</string>
-    <string name="connection_test_available">نجاح: استغرقت مصافحة HTTPS %dms</string>
     <string name="connection_test_testing">اختبارات…</string>
     <string name="speed">%s/s</string>
     <string name="speed_detail">بروکسی:
@@ -143,7 +141,6 @@
     <string name="reboot_required">فشل بدء تشغيل خدمة VPN. قد تحتاج إلى إعادة تشغيل جهازك.</string>
     <string name="vpn_permission_denied">تم رفض الإذن لإنشاء خدمة VPN</string>
     <string name="vpn_error">%s</string>
-    <string name="stopping">جارٍ إيقاف التشغيل…</string>
     <string name="stop">قف</string>
     <string name="service_failed">باءت بالفشل:</string>
     <string name="invalid_server">اسم الخادم غير صالح</string>
@@ -245,9 +242,6 @@
     <string name="error_title">خطأ</string>
     <string name="cleartext_http_warning">حركة مرور نص واضح HTTP غير آمنة</string>
     <string name="subscriptions">الاشتراكات</string>
-    <string name="not_connected">غير متصل</string>
-    <string name="vpn_connected">متصل، انقر للتحقق من الاتصال</string>
-    <string name="connecting">يتصل…</string>
     <string name="undo">تراجع</string>
     <plurals name="added">
         <item quantity="zero">مضاف</item>

@@ -98,7 +98,6 @@
     <string name="protocol">Protocole</string>
     <string name="port_proxy">Port du Proxy SOCKS5</string>
     <string name="action_export_file">Exporter dans un fichier</string>
-    <string name="connection_test_available">Succès : la négociation HTTPS a pris %dms</string>
     <string name="server_port">Port distant</string>
     <string name="show_direct_speed">Afficher la vitesse directe</string>
     <string name="username_opt">Nom d\'utilisateur (facultatif)</string>
@@ -112,7 +111,6 @@
     <string name="invalid_server">Nom de serveur invalide</string>
     <string name="show_direct_speed_sum">Afficher également la vitesse du trafic sans proxy dans la notification</string>
     <string name="allow_access_sum">Lier les serveurs entrants à 0.0.0.0</string>
-    <string name="connection_test_available_http">Succès : la négociation HTTP a pris %dms</string>
     <string name="password">Mot de passe</string>
     <string name="connection_test_domain_not_found">Domaine non trouvé</string>
     <string name="allow_access">Autoriser les Connexions depuis le réseau local</string>
@@ -159,7 +157,6 @@
     <string name="network">Réseau</string>
     <string name="route_asset_no_update">Aucune mise à jour</string>
     <string name="password_opt">Mot de passe (facultatif)</string>
-    <string name="connecting">Connexion…</string>
     <string name="plugin_configure">Configurer…</string>
     <string name="ss_cat">Préférences Shadowsocks</string>
     <string name="group_order_by_name">Par nom</string>
@@ -196,16 +193,13 @@
     <string name="invert_selections">Inverser la sélection</string>
     <string name="clear_selections">Effacer la sélection</string>
     <string name="service_vpn">Service VPN</string>
-    <string name="stopping">En train de s\'éteindre…</string>
     <string name="add_profile">Ajouter un profile</string>
     <string name="circular_reference">Référence circulaire</string>
     <string name="action_export_msg">Export avec succès !</string>
     <string name="action_import_msg">Importation avec succès !</string>
-    <string name="vpn_connected">Connecté, tapez pour vérifier la connexion</string>
     <string name="cleartext_http_warning">Le trafic HTTP en clair n\'est pas sûr</string>
     <string name="no_proxies_found">Aucun proxy trouvé dans le lien</string>
     <string name="no_proxies_found_in_clipboard">Aucun proxy trouve dans le presse-papiers</string>
-    <string name="not_connected">Non connecté</string>
     <string name="connection_test">Test de connexion</string>
     <string name="update_when_connected_only">Mettre à jour que quand connecté</string>
     <string name="auto_update_delay">Délai de mise à jour automatique (en minutes)</string>

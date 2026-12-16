@@ -60,8 +60,6 @@
     <string name="speed_detail">Proxy： %1$s↑ %2$s↓\nDirecto： %3$s↑ %4$s↓</string> 
     <string name="speed">%s/s</string> 
     <string name="connection_test_testing">Probando…</string> 
-    <string name="connection_test_available">Éxito: el protocolo de enlace HTTPS tomó %dms</string> 
-    <string name="connection_test_available_http">Éxito: el protocolo de enlace HTTP tomó %dms</string> 
     <string name="connection_test_error">Error: %s</string>
  
     <string name="cag_dns">Ajustes de DNS</string> 
@@ -153,7 +151,6 @@
     <string name="invalid_server">Nombre de servidor no válido</string> 
     <string name="service_failed">Fallido:</string> 
     <string name="stop">Detener</string> 
-    <string name="stopping">Apagando…</string> 
     <string name="vpn_error">%s</string> 
     <string name="vpn_permission_denied">Permiso denegado para crear un servicio VPN</string> 
     <string name="reboot_required">No se pudo iniciar el servicio VPN. Es posible que deba reiniciar su dispositivo.</string> 
@@ -200,9 +197,6 @@
  
     <!-- tasker --> 
     <!-- status --> 
-    <string name="connecting">Conectando…</string> 
-    <string name="vpn_connected">Conectado, toque para verificar la conexión</string> 
-    <string name="not_connected">No conectado</string> 
     <!-- subscriptions --> 
     <string name="subscriptions">Suscripciones</string> 
     <string name="cleartext_http_warning">El tráfico HTTP de texto claro no es seguro</string> 

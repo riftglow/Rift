@@ -11,7 +11,7 @@ import java.net.Socket
 
 /**
  * 出口 IP 查询（回退链，HTTPS）。NetworkFragment 的出口自检和
- * 主页底栏的出口 IP 常驻显示共用这里。
+ * 主页状态卡的出口 IP 行共用这里。
  *
  * 2026-11-23 -64：主源换 ipinfo.io/json（HTTPS、无 token，匿名每天 1,000 次），
  * 回退 ipwho.is（现用，保留），最后兜底 Cloudflare trace（只回 IP + 国家码）。

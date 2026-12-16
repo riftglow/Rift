@@ -17,9 +17,8 @@ class FixedLinearLayoutManager(val recyclerView: RecyclerView) :
         dx: Int, recycler: RecyclerView.Recycler,
         state: RecyclerView.State
     ): Int {
-        // 中间环绕版：开关固定在底部中间，不再由列表滚动藏显。
-        // 原版在这里按滚动藏开关的逻辑已废弃，栏的藏显只由 StatsBar 的
-        // hideOnScroll 负责，开关始终可点，不会再因滚动而消失。
+        // 原版在这里按滚动藏开关的逻辑已废弃：连接开关在首页状态卡
+        // 顶部固定显示，列表滚动不藏显任何东西。
         return super.scrollVerticallyBy(dx, recycler, state)
     }
 

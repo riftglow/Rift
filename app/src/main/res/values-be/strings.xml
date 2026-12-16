@@ -31,8 +31,6 @@
     <string name="remote_dns">Аддалены DNS</string>
     <string name="cag_dns">Налады DNS</string>
     <string name="connection_test_error">Не атрымалася: %s</string>
-    <string name="connection_test_available_http">Поспех: поціск рукі HTTP заняў %dms</string>
-    <string name="connection_test_available">Поспех: поціск рукі HTTPS заняў %dms</string>
     <string name="connection_test_testing">Тэставанне…</string>
     <string name="speed">%s/s</string>
     <string name="speed_detail">Проксі : %1$s↑ %2$s↓

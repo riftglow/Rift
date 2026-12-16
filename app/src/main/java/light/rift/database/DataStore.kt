@@ -252,8 +252,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 应用内更新（0.2.29 -26）：待安装的版本名（用于复用已下载的 APK）、上次自动检查时间。
     var pendingUpdateVersion by configurationStore.string(Key.PENDING_UPDATE_VERSION) { "" }
     var lastUpdateCheckTime by configurationStore.long(Key.LAST_UPDATE_CHECK) { 0L }
-    var showBottomBar by configurationStore.boolean(Key.SHOW_BOTTOM_BAR)
-    // 玻璃效果（2026-11-19 -34 底栏，-35 扩展到弹窗）：默认开，仅 Android 12+ 且非低内存设备生效。
+    // 玻璃效果（抽屉景深/抽屉玻璃/弹窗；原底栏玻璃随底栏去掉）：默认开，仅 Android 12+ 且非低内存设备生效。
     var glassEffect by configurationStore.boolean(Key.GLASS_EFFECT) { true }
 
     var allowInsecureOnRequest by configurationStore.boolean(Key.ALLOW_INSECURE_ON_REQUEST)

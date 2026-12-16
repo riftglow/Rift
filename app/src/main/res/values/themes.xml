@@ -17,7 +17,6 @@
         <item name="primaryOrTextSecondary">?colorPrimary</item>
         <item name="primaryOrTextPrimary">?colorPrimary</item>
 
-        <item name="fabColorBackground">?colorPrimary</item>
         <item name="selectedColorPrimary">?colorPrimary</item>
         <item name="topbarColor">?colorPrimary</item>
         <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
@@ -66,7 +65,6 @@
         <item name="primaryOrTextSecondary">?colorPrimary</item>
         <item name="primaryOrTextPrimary">?colorPrimary</item>
 
-        <item name="fabColorBackground">?colorPrimary</item>
         <item name="selectedColorPrimary">?colorPrimary</item>
         <item name="topbarColor">?colorPrimary</item>
         <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
@@ -163,7 +161,6 @@
         <item name="primaryOrTextPrimary">@color/color_rift_primary_text</item>
         <item name="primaryOrTextSecondary">@color/color_rift_primary_text</item>
         <item name="itemShapeFillColor">@color/color_rift_drawer_selected</item>
-        <item name="fabColorBackground">@color/color_rift_fab</item>
         <item name="selectedColorPrimary">@color/color_rift_accent</item>
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>
@@ -219,7 +216,6 @@
         <item name="colorMaterial300">@color/color_rift_300</item>
         <item name="primaryOrTextPrimary">@color/color_rift_primary_text</item>
         <item name="primaryOrTextSecondary">@color/color_rift_primary_text</item>
-        <item name="fabColorBackground">@color/color_rift_fab</item>
         <item name="selectedColorPrimary">@color/color_rift_accent</item>
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>

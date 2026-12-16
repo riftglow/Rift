@@ -21,7 +21,6 @@
         <item name="colorMaterial300">@color/color_rift_300</item>
         <item name="primaryOrTextPrimary">@color/color_rift_primary_text</item>
         <item name="primaryOrTextSecondary">@color/color_rift_primary_text</item>
-        <item name="fabColorBackground">@color/color_rift_fab</item>
         <item name="selectedColorPrimary">@color/color_rift_accent</item>
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>

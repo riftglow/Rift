@@ -210,7 +210,6 @@ object Key {
     const val DNS_OPTIMISTIC_TIMEOUT = "dnsOptimisticTimeout"
 
     const val ACQUIRE_WAKE_LOCK = "acquireWakeLock"
-    const val SHOW_BOTTOM_BAR = "showBottomBar"
     const val GLASS_EFFECT = "glassEffect"
 
     const val ALLOW_INSECURE_ON_REQUEST = "allowInsecureOnRequest"

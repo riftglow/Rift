@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fab_color_progress">@color/material_light_white</color>
     <color name="preference_simple_menu_background">#303030</color>
     <color name="color_rift_primary">#121212</color>
     <color name="color_rift_topbar">#121212</color>
@@ -16,6 +15,7 @@
     <color name="color_rift_primary_text">#A7BBC0</color>
     <color name="color_rift_secondary_text">#8A9BA8</color>
     <color name="color_rift_fab">#B45309</color>
+    <color name="color_rift_power_off">#3A3F44</color>
     <color name="color_rift_tab_text">#99FFFFFF</color>
     <color name="color_rift_tab_selected">#FFFFFF</color>
     <color name="color_rift_stats_text">#FFFFFF</color>
@@ -29,10 +29,6 @@
     <!-- 无加密/明文标记底（-115 A10）：深红底，红字 #EF5350 对比度 4.26。 -->
     <color name="color_rift_danger_pill_bg">#3D1F1F</color>
     <color name="color_rift_protocol_pill_bg">#2A2A2A</color>
-    <!-- 底栏：夜间用标准深色面（#121212，与顶栏/页面底同色），不用深海军蓝。
-         用户 2026-11-11 定：暗黑模式底栏深蓝色接受不了，做成标准的。 -->
-    <color name="color_rift_bottom_bar">#121212</color>
-    <color name="color_rift_glass_overlay">#73121212</color>
     <!-- 卡片底色：夜间略亮于页面底（#121212），卡片才分得清。 -->
     <color name="color_rift_card">#1E1E1E</color>
     <!-- 分流切换组底色（2026-11-12 首页重设计 -4）：整排一块灰底，夜间深灰。 -->

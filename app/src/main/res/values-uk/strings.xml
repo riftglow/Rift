@@ -56,8 +56,6 @@
     <string name="speed_detail">Проксі: %1$s↑ %2$s↓\nПрямий: %3$s↑ %4$s↓</string>
     <string name="speed">%s/с</string>
     <string name="connection_test_testing">Тестування…</string>
-    <string name="connection_test_available">Успіх: рукостискання HTTPS зайняло %dмс</string>
-    <string name="connection_test_available_http">Успіх: рукостискання HTTP зайняло %dмс</string>
     <string name="connection_test_error">Не вдалося: %s</string>
     <string name="cag_dns">Налаштування DNS</string>
     <string name="remote_dns">Віддалений DNS</string>
@@ -139,7 +137,6 @@
     <string name="invalid_server">Неправильне ім\'я сервера</string>
     <string name="service_failed">Не вдалося: </string>
     <string name="stop">Зупинити</string>
-    <string name="stopping">Зупинка…</string>
     <string name="vpn_error">%s</string>
     <string name="vpn_permission_denied">Дозвіл на створення служби VPN відхилено</string>
     <string name="reboot_required">Не вдалося запустити службу VPN. Можливо, вам доведеться перезавантажити пристрій.</string>
@@ -202,9 +199,6 @@
     <string name="undo">Скасувати</string>
     <!-- tasker -->
     <!-- status -->
-    <string name="connecting">Підключення…</string>
-    <string name="vpn_connected">Підключено, торкніться, щоб перевірити з\'єднання</string>
-    <string name="not_connected">Не підключено</string>
     <!-- subscriptions -->
     <string name="subscriptions">Підписки</string>
     <string name="cleartext_http_warning">HTTP-трафік у відкритому вигляді є незахищеним</string>
@@ -342,7 +336,6 @@
     <string name="domain_strategy_for_remote">Стратегія доменів для віддаленого</string>
     <string name="domain_strategy_for_direct">Стратегія доменів для прямого</string>
     <string name="domain_strategy_for_server">Стратегія доменів для адреси сервера</string>
-    <string name="show_bottom_bar">Показувати нижню панель</string>
     <string name="utls_fingerprint">Відбиток uTLS</string>
     <string name="custom_outbound_json">Власний JSON вихідного з\'єднання</string>
     <string name="custom_config_json">Власний JSON конфігурації</string>

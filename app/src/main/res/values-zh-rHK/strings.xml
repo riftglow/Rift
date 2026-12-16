@@ -19,7 +19,6 @@
     <string name="group_deleted">已移除：
 \n%s</string>
     <string name="connection_test_testing">測試中……</string>
-    <string name="connection_test_available">連接成功: HTTPS 握手需時 %dms</string>
     <string name="server_address">伺服器</string>
     <string name="server_port">伺服器端口</string>
     <string name="username">用户名稱</string>
@@ -57,7 +56,6 @@
     <string name="cag_misc">其他設定</string>
     <string name="speed">%s/s</string>
     <string name="connection_test_error">失敗：%s</string>
-    <string name="connection_test_available_http">連接成功: HTTP 握手需時 %dms</string>
     <string name="password_opt">密碼（可選）</string>
     <string name="start">開始</string>
     <string name="quick_toggle">切換</string>

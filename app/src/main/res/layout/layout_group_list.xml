@@ -32,11 +32,11 @@
         app:tabTextColor="?tabTextColor"
         app:tabUnboundedRipple="false" />
 
-    <!-- 列表顶状态卡（201 第6批首页改版，2026-12-16 用户拍板；UI 批修正
-         2026-12-17 按设计图定版）：左侧已连接 + 节点名 + 出口 IP
-         （国旗/国家/城市）+ 延时徽章，右侧圆形电源开关（延时徽章在
-         信息列右端上行、开关在右列居中，上下错开不重叠）；下排上下行
-         速度 + 波形 + 已用流量；底部保留规则/全局/直连模式切换。
+    <!-- 列表顶状态卡（201 第6批首页改版，2026-12-16 用户拍板；UI 修整
+         2026-12-17 按设计图定版）：左侧已连接 + 节点名 + 延时徽章
+         （徽章紧跟节点名尾部）+ 出口 IP（国旗/国家/城市），右侧圆形
+         电源开关独占右列，不与徽章挤；下排上下行速度 + 波形（右端
+         留边距）+ 已用流量；底部保留规则/全局/直连模式切换。
          原底部迷你栏与纸飞机悬浮按钮已去掉，开关只在首页顶部
          （滑回顶部即可）。速度每秒更新，setText 有变化才写（防闪）。 -->
     <com.google.android.material.card.MaterialCardView
@@ -61,10 +61,11 @@
             android:paddingEnd="16dp"
             android:paddingBottom="6dp">
 
-            <!-- 卡顶行（UI 批修正定版）：左纵列状态 + 节点名（weight 1，
-                 超长 ellipsize）+ 延时徽章（列右端上行），下一行出口 IP；
-                 右侧圆形电源开关居中，与延时徽章上下错开。选择模式
-                 （节点选择页）整块开关隐藏，见 ConfigurationFragment。 -->
+            <!-- 卡顶行（UI 修整定版）：左纵列第一行已连接 + 节点名 +
+                 延时徽章（徽章紧跟节点名尾部，packed chain 左对齐，
+                 节点名超长 ellipsize 不挤徽章），下一行出口 IP；
+                 右侧圆形电源开关独占右列居中。选择模式（节点选择页）
+                 整块开关隐藏，见 ConfigurationFragment。 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -77,30 +78,43 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
-                    <LinearLayout
+                    <!-- packed chain 左对齐：已连接 → 节点名 → 延时徽章，
+                         徽章紧跟节点名尾部，不再被 weight 推到信息列右端
+                         与开关挤。节点名 constrainedWidth + ellipsize，
+                         超长时先截节点名，徽章完整保留；徽章 gone 时
+                         节点名可用满整行。 -->
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:layout_height="wrap_content">
 
                         <TextView
                             android:id="@+id/home_status_conn"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
                             android:textAppearance="?attr/textAppearanceBody2"
-                            android:textColor="@color/color_rift_success" />
+                            android:textColor="@color/color_rift_success"
+                            app:layout_constraintBottom_toBottomOf="parent"
+                            app:layout_constraintEnd_toStartOf="@id/home_status_node"
+                            app:layout_constraintHorizontal_bias="0"
+                            app:layout_constraintHorizontal_chainStyle="packed"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent" />
 
                         <TextView
                             android:id="@+id/home_status_node"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
                             android:ellipsize="end"
                             android:maxLines="1"
                             android:text="@string/home_status_node_none"
                             android:textAppearance="?attr/textAppearanceSubtitle1"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+                            app:layout_constrainedWidth="true"
+                            app:layout_constraintBottom_toBottomOf="parent"
+                            app:layout_constraintEnd_toStartOf="@id/home_status_ping"
+                            app:layout_constraintStart_toEndOf="@id/home_status_conn"
+                            app:layout_constraintTop_toTopOf="parent" />
 
                         <TextView
                             android:id="@+id/home_status_ping"
@@ -116,9 +130,13 @@
                             android:paddingBottom="2dp"
                             android:textAppearance="?attr/textAppearanceBody2"
                             android:textColor="@color/color_rift_accent"
-                            android:visibility="gone" />
+                            android:visibility="gone"
+                            app:layout_constraintBottom_toBottomOf="parent"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toEndOf="@id/home_status_node"
+                            app:layout_constraintTop_toTopOf="parent" />
 
-                    </LinearLayout>
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <!-- 出口 IP（201 第6批）：国旗 + IP + 国家 + 城市，数据走
                          现有出口自检通路（EgressIp，经 mixed 入站），不新增
@@ -199,10 +217,13 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp">
 
+                <!-- 右端留 12dp 边距（UI 修整）：曲线右对齐绘制，不再
+                     贴卡右沿被裁；只动首页这支，用量页曲线不受影响。 -->
                 <light.rift.widget.SparklineView
                     android:id="@+id/home_status_sparkline"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
+                    android:layout_marginEnd="12dp"
                     android:alpha="0.45" />
 
                 <!-- 上下行速度（2026-11-12 首页重设计）：设计图是左右两个大数字，

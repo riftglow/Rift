@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 电源开关波纹环（UI 批修正定版）：橙色描边圆环，两圈错相位由
+<!-- 电源开关波纹环（UI 修整定版）：橙色描边圆环，描边加深一档
+     1.5→2dp（起始透明度在 PowerButton 里同步加深），两圈错相位由
      PowerButton 控制向外扩散并淡出，断开/不可见/detach 时停并复位。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
     <solid android:color="@android:color/transparent" />
-    <stroke android:width="1.5dp" android:color="@color/color_rift_power_halo" />
+    <stroke android:width="2dp" android:color="@color/color_rift_power_halo" />
 </shape>

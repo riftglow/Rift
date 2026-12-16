@@ -78,7 +78,8 @@ class PowerButton @JvmOverloads constructor(
                     ring,
                     PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.44f),
                     PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.44f),
-                    PropertyValuesHolder.ofFloat(View.ALPHA, 0.6f, 0f)
+                    // 起始透明度加深一档 0.6→0.85（UI 修整），波纹更看得见。
+                    PropertyValuesHolder.ofFloat(View.ALPHA, 0.85f, 0f)
                 ).apply {
                     duration = period
                     startDelay = period / ripples.size * index

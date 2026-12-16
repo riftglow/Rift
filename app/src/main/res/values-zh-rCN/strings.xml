@@ -757,6 +757,12 @@
     <string name="xhttp_mode">XHTTP 模式</string>
     <string name="xhttp_extra">XHTTP 附加数据</string>
     <string name="xhttp_settings">XHTTP 设置</string>
+    <string name="xhttp_xmux_max_concurrency">最大并发</string>
+    <string name="xhttp_xmux_keep_alive_period">保活间隔（秒）</string>
+    <string name="xhttp_xmux_max_concurrency_invalid">最大并发格式不正确，应为正整数或 16-32 这样的区间</string>
+    <string name="xhttp_xmux_keep_alive_period_invalid">保活间隔格式不正确，应为非负整数秒</string>
+    <string name="xhttp_xmux_max_connections_conflict">与附加数据里的 max_connections 互斥，不能同时生效</string>
+    <string name="xhttp_xmux_extra_invalid">XHTTP 附加数据不是合法 JSON，最大并发/保活间隔无法写入</string>
 <string name="disable">禁用</string>
 <string name="follow_system">跟随系统</string>
 <string name="group_basic">基本</string>

@@ -66,4 +66,15 @@ object EditTextPreferenceModifiers {
         }
     }
 
+    /** Number or a-b range (xmux max concurrency): digits and '-', single line. */
+    object NumberRange : EditTextPreference.OnBindEditTextListener {
+        override fun onBindEditText(editText: EditText) {
+            // SIGNED 只为让数字键盘带 '-'，正负由保存校验管。
+            editText.inputType = EditorInfo.TYPE_CLASS_NUMBER or
+                EditorInfo.TYPE_NUMBER_FLAG_SIGNED
+            editText.setSingleLine()
+            editText.moveCursorToEnd()
+        }
+    }
+
 }

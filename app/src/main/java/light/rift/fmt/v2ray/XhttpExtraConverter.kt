@@ -315,6 +315,219 @@ object XhttpExtraConverter {
         return tls
     }
 
+    // ---- xmux 图形化填空（最大并发 / 保活间隔）----
+
+    /** 编辑页两个填空的当前值与互斥状态；值为空串表示 xmux 里没写该项。 */
+    data class XmuxGuiValues(
+        val maxConcurrency: String,
+        val keepAlivePeriod: String,
+        val hasMaxConnections: Boolean,
+    )
+
+    // xmux 键名两种写法：存量以 sing-box 下划线为主，手写附加数据可能是
+    // Xray 驼峰。读写都认两种，写回沿用原有写法，不新造重复键。
+    private class XmuxKeySet(
+        val maxConcurrency: String,
+        val maxConnections: String,
+        // cMaxReuseTimes 填空不读写，只参与写法判定：xmux 里只有它
+        // 一项驼峰时也得认出是驼峰写法。
+        val cMaxReuseTimes: String,
+        val hMaxRequestTimes: String,
+        val hMaxReusableSecs: String,
+        val hKeepAlivePeriod: String,
+    ) {
+        fun all() = listOf(
+            maxConcurrency, maxConnections, cMaxReuseTimes,
+            hMaxRequestTimes, hMaxReusableSecs, hKeepAlivePeriod,
+        )
+    }
+
+    private val XMUX_SNAKE_KEYS = XmuxKeySet(
+        "max_concurrency", "max_connections", "c_max_reuse_times",
+        "h_max_request_times", "h_max_reusable_secs", "h_keep_alive_period",
+    )
+    private val XMUX_CAMEL_KEYS = XmuxKeySet(
+        "maxConcurrency", "maxConnections", "cMaxReuseTimes",
+        "hMaxRequestTimes", "hMaxReusableSecs", "hKeepAlivePeriod",
+    )
+
+    // 原 xmux 全是驼峰键才按驼峰写回；混写或空块一律下划线（核心认的写法）。
+    private fun xmuxKeySet(xmux: JSONObject): XmuxKeySet =
+        if (XMUX_CAMEL_KEYS.all().any(xmux::has) &&
+            XMUX_SNAKE_KEYS.all().none(xmux::has)
+        ) {
+            XMUX_CAMEL_KEYS
+        } else {
+            XMUX_SNAKE_KEYS
+        }
+
+    private fun xmuxHas(xmux: JSONObject, snakeKey: String, camelKey: String): Boolean =
+        xmux.has(snakeKey) || xmux.has(camelKey)
+
+    /**
+     * 从 xhttpExtra 里读两个填空的现值。附加数据为空返回全空；
+     * 不是合法 JSON、或 xmux 不是对象时返回 null（调用方别拿它覆盖填空）。
+     */
+    fun readXmuxGui(extra: String): XmuxGuiValues? {
+        if (extra.isBlank()) return XmuxGuiValues("", "", false)
+        val root = try {
+            JSONObject(extra)
+        } catch (e: Exception) {
+            return null
+        }
+        val xmuxValue = root.opt("xmux")
+        if (xmuxValue == null || xmuxValue == JSONObject.NULL) {
+            return XmuxGuiValues("", "", false)
+        }
+        val xmux = xmuxValue as? JSONObject ?: return null
+        val keys = xmuxKeySet(xmux)
+        val other = if (keys === XMUX_SNAKE_KEYS) XMUX_CAMEL_KEYS else XMUX_SNAKE_KEYS
+
+        fun text(primary: String, fallback: String): String =
+            xmuxText(xmux.opt(primary)) ?: xmuxText(xmux.opt(fallback)) ?: ""
+
+        return XmuxGuiValues(
+            maxConcurrency = text(keys.maxConcurrency, other.maxConcurrency),
+            keepAlivePeriod = text(keys.hKeepAlivePeriod, other.hKeepAlivePeriod),
+            hasMaxConnections = xmuxHas(
+                xmux, XMUX_SNAKE_KEYS.maxConnections, XMUX_CAMEL_KEYS.maxConnections
+            ),
+        )
+    }
+
+    // xmux 里的值转填空文本：数字去掉无意义的 .0，区间对象 {from,to} 写回 a-b。
+    private fun xmuxText(value: Any?): String? = when (value) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> {
+            val from = value.optLong("from", Long.MIN_VALUE)
+            val to = value.optLong("to", Long.MIN_VALUE)
+            when {
+                from == Long.MIN_VALUE || to == Long.MIN_VALUE -> value.toString()
+                from == to -> from.toString()
+                else -> "$from-$to"
+            }
+        }
+        is Double, is Float -> {
+            val number = (value as Number).toDouble()
+            if (number % 1.0 == 0.0) number.toLong().toString() else value.toString()
+        }
+        else -> value.toString().trim()
+    }
+
+    /** 最大并发校验：留空合法；否则单值或 a-b 区间，正整数且 a≤b（核心按 int32 解析）。 */
+    fun isValidXmuxMaxConcurrency(value: String): Boolean {
+        val text = value.trim()
+        if (text.isEmpty()) return true
+        val parts = text.split("-")
+        if (parts.size > 2) return false
+        val numbers = parts.map { part ->
+            val digits = part.trim()
+            if (digits.isEmpty() || !digits.all { it.isDigit() }) return false
+            digits.toLongOrNull() ?: return false
+        }
+        return numbers.all { it in 1..Int.MAX_VALUE.toLong() } &&
+            (numbers.size == 1 || numbers[0] <= numbers[1])
+    }
+
+    /** 保活间隔校验：留空合法；否则非负整数秒。 */
+    fun isValidXmuxKeepAlivePeriod(value: String): Boolean {
+        val text = value.trim()
+        if (text.isEmpty()) return true
+        return text.all { it.isDigit() } && text.toLongOrNull() != null
+    }
+
+    /**
+     * 把两个填空写回 xhttpExtra，只改 max_concurrency / h_keep_alive_period
+     * 两键，xmux 其它字段与顶层其它字段原样保留；留空=删掉该键。
+     *
+     * 核心的轮换默认值（max_concurrency=1、h_max_request_times=600-900、
+     * h_max_reusable_secs=1800-3000）只在整个 xmux 为空时才给，填了任何
+     * 一项就全失效、变不限。所以填了任一项且原 xmux 没写轮换两项时补上
+     * 现行默认值；只填保活时另补 max_concurrency "1"（用户拍板，行为不变）。
+     * 两个例外不补并发：用户刚把已有并发清空是明确要去掉（留空=不写），
+     * 以及 max_connections 已存在时补了会互斥、核心 Validate 直接报错。
+     *
+     * 值不合法、附加数据不是合法 JSON、或 xmux 不是对象时返回 null，
+     * 调用方拦下保存，不静默丢数据。写完 xmux 与顶层都空了返回空串。
+     */
+    fun applyXmuxGui(
+        extra: String,
+        maxConcurrency: String,
+        keepAlivePeriod: String,
+    ): String? {
+        val concurrency = maxConcurrency.trim()
+        val keepAlive = keepAlivePeriod.trim()
+        if (!isValidXmuxMaxConcurrency(concurrency) ||
+            !isValidXmuxKeepAlivePeriod(keepAlive)
+        ) {
+            return null
+        }
+        val root = if (extra.isBlank()) {
+            JSONObject()
+        } else {
+            try {
+                JSONObject(extra)
+            } catch (e: Exception) {
+                return null
+            }
+        }
+        val xmuxValue = root.opt("xmux")
+        val xmux = when {
+            xmuxValue == null || xmuxValue == JSONObject.NULL -> JSONObject()
+            xmuxValue is JSONObject -> xmuxValue
+            else -> return null
+        }
+        val keys = xmuxKeySet(xmux)
+        val hadConcurrency = xmuxHas(
+            xmux, XMUX_SNAKE_KEYS.maxConcurrency, XMUX_CAMEL_KEYS.maxConcurrency
+        )
+        val hasMaxConnections = xmuxHas(
+            xmux, XMUX_SNAKE_KEYS.maxConnections, XMUX_CAMEL_KEYS.maxConnections
+        )
+
+        // 两种写法的旧键都先删，再按原写法写回，避免一键两份。
+        listOf(
+            XMUX_SNAKE_KEYS.maxConcurrency, XMUX_CAMEL_KEYS.maxConcurrency,
+            XMUX_SNAKE_KEYS.hKeepAlivePeriod, XMUX_CAMEL_KEYS.hKeepAlivePeriod,
+        ).forEach(xmux::remove)
+
+        if (concurrency.isNotEmpty()) {
+            val canonical = concurrency.split("-")
+                .joinToString("-") { it.trim().toLong().toString() }
+            xmux.put(keys.maxConcurrency, canonical)
+        }
+        if (keepAlive.isNotEmpty()) {
+            xmux.put(keys.hKeepAlivePeriod, keepAlive.toLong())
+        }
+
+        if (concurrency.isNotEmpty() || keepAlive.isNotEmpty()) {
+            if (!xmuxHas(
+                    xmux, XMUX_SNAKE_KEYS.hMaxRequestTimes,
+                    XMUX_CAMEL_KEYS.hMaxRequestTimes
+                )
+            ) {
+                xmux.put(keys.hMaxRequestTimes, "600-900")
+            }
+            if (!xmuxHas(
+                    xmux, XMUX_SNAKE_KEYS.hMaxReusableSecs,
+                    XMUX_CAMEL_KEYS.hMaxReusableSecs
+                )
+            ) {
+                xmux.put(keys.hMaxReusableSecs, "1800-3000")
+            }
+            if (concurrency.isEmpty() && !hadConcurrency && !hasMaxConnections) {
+                xmux.put(keys.maxConcurrency, "1")
+            }
+        }
+
+        if (xmux.length() == 0) {
+            root.remove("xmux")
+        } else {
+            root.put("xmux", xmux)
+        }
+        return if (root.length() == 0) "" else pretty(root)
+    }
+
     // ---- 格式判定与搬运小件 ----
 
     private fun isSingBoxFormat(json: JSONObject): Boolean {

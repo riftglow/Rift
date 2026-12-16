@@ -1,16 +1,20 @@
 package light.rift.ui.profile
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.preference.EditTextPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import light.rift.Key
 import light.rift.R
+import light.rift.database.DataStore
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.fmt.http.HttpBean
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.VMessBean
+import light.rift.fmt.v2ray.XhttpExtraConverter
 import light.rift.core.proxy.PreferenceBinding
 import light.rift.core.proxy.PreferenceBindingManager
 import light.rift.core.proxy.Type
@@ -61,6 +65,34 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
     private val xhttpMode = textField("xhttpMode")
     private val xhttpExtra = textField("xhttpExtra")
 
+    // xmux 图形化填空（最大并发 / 保活间隔）不进 bean：值从 xhttpExtra 的
+    // xmux 里读出、保存时写回 xhttpExtra（XhttpExtraConverter.applyXmuxGui），
+    // 不新增 bean 字段、不动备份格式。两个填空与它们打开页面时的种子值都
+    // 暂存在 profileCacheStore；种子值用来判“用户动过没有”——没动过就不
+    // 写回，存量 xmux（哪怕只有保活一项）原样保留，不被补默认值改行为。
+    // 种子值存缓存而不是内存，转屏重建后判定不丢。
+    private var xmuxHasMaxConnections = false
+
+    private fun cacheString(key: String): String =
+        DataStore.profileCacheStore.getString(key) ?: ""
+
+    private fun seedXmuxGui(extra: String) {
+        val values = XhttpExtraConverter.readXmuxGui(extra)
+        val concurrency = values?.maxConcurrency ?: ""
+        val keepAlive = values?.keepAlivePeriod ?: ""
+        DataStore.profileCacheStore.putString(KEY_XMUX_MAX_CONCURRENCY, concurrency)
+        DataStore.profileCacheStore.putString(KEY_XMUX_KEEP_ALIVE_PERIOD, keepAlive)
+        DataStore.profileCacheStore.putString(KEY_XMUX_SEEDED_MAX_CONCURRENCY, concurrency)
+        DataStore.profileCacheStore.putString(KEY_XMUX_SEEDED_KEEP_ALIVE_PERIOD, keepAlive)
+        xmuxHasMaxConnections = values?.hasMaxConnections == true
+    }
+
+    private fun xmuxGuiChanged(): Boolean =
+        cacheString(KEY_XMUX_MAX_CONCURRENCY).trim() !=
+            cacheString(KEY_XMUX_SEEDED_MAX_CONCURRENCY).trim() ||
+            cacheString(KEY_XMUX_KEEP_ALIVE_PERIOD).trim() !=
+            cacheString(KEY_XMUX_SEEDED_KEEP_ALIVE_PERIOD).trim()
+
     override fun StandardV2RayBean.init() {
         if (this is TrojanBean) {
             // trojan has no uuid of its own: the uuid row edits the password instead,
@@ -72,10 +104,53 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         // keep a handle on the bean being edited so the page can tell which protocol it is
         tmpBean = this
         pbm.writeToCacheAll(this)
+        // this 是 bean；不写 this 会撞上同名的 xhttpExtra 绑定字段。
+        seedXmuxGui(this.xhttpExtra)
     }
 
     override fun StandardV2RayBean.serialize() {
         pbm.fromCacheAll(this)
+        // 填空动过才写回 xhttpExtra；没动过保持附加数据原样。
+        // 校验与互斥在 saveAndExit 先拦，这里写不进去（附加数据非法
+        // JSON）时保持原样，不静默覆盖。
+        if (xmuxGuiChanged()) {
+            XhttpExtraConverter.applyXmuxGui(
+                this.xhttpExtra,
+                cacheString(KEY_XMUX_MAX_CONCURRENCY),
+                cacheString(KEY_XMUX_KEEP_ALIVE_PERIOD),
+            )?.let { this.xhttpExtra = it }
+        }
+    }
+
+    // xmux 填空保存前校验：填错、与 max_connections 互斥、或附加数据
+    // 不是合法 JSON 写不进去时，拦下保存并明说，不等连接时静默回落。
+    // 没动过填空不拦——存量附加数据的问题不在这次保存里追责。
+    override suspend fun saveAndExit() {
+        if (xmuxGuiChanged()) {
+            val concurrency = cacheString(KEY_XMUX_MAX_CONCURRENCY)
+            val keepAlive = cacheString(KEY_XMUX_KEEP_ALIVE_PERIOD)
+            val extra = cacheString("xhttpExtra")
+            val errorRes = when {
+                !XhttpExtraConverter.isValidXmuxMaxConcurrency(concurrency) ->
+                    R.string.xhttp_xmux_max_concurrency_invalid
+                !XhttpExtraConverter.isValidXmuxKeepAlivePeriod(keepAlive) ->
+                    R.string.xhttp_xmux_keep_alive_period_invalid
+                concurrency.isNotBlank() &&
+                    XhttpExtraConverter.readXmuxGui(extra)?.hasMaxConnections == true ->
+                    R.string.xhttp_xmux_max_connections_conflict
+                XhttpExtraConverter.applyXmuxGui(extra, concurrency, keepAlive) == null ->
+                    R.string.xhttp_xmux_extra_invalid
+                else -> null
+            }
+            if (errorRes != null) {
+                // saveAndExit 在后台线程被调，Toast 回主线程发。
+                runOnUiThread {
+                    Toast.makeText(this, errorRes, Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+        }
+        super.saveAndExit()
     }
 
     private lateinit var securityCategory: PreferenceCategory
@@ -160,6 +235,84 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                 true
             }
         }
+
+        // xmux 填空：输入形态、填错当场拦、互斥提示、与附加数据互相同步。
+        val xmuxConcurrency =
+            findPreference<EditTextPreference>(KEY_XMUX_MAX_CONCURRENCY)!!
+        val xmuxKeepAlive =
+            findPreference<EditTextPreference>(KEY_XMUX_KEEP_ALIVE_PERIOD)!!
+        // 转屏重建时 init 没重跑，互斥状态按缓存里的附加数据现算。
+        xmuxHasMaxConnections = XhttpExtraConverter.readXmuxGui(
+            cacheString("xhttpExtra")
+        )?.hasMaxConnections == true
+        xmuxConcurrency.setOnBindEditTextListener(
+            EditTextPreferenceModifiers.NumberRange
+        )
+        xmuxKeepAlive.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+
+        val conflictText = getString(R.string.xhttp_xmux_max_connections_conflict)
+        val notSetText = getString(androidx.preference.R.string.not_set)
+        xmuxConcurrency.summaryProvider =
+            Preference.SummaryProvider<EditTextPreference> { preference ->
+                val value = preference.text?.trim().orEmpty()
+                when {
+                    xmuxHasMaxConnections && value.isEmpty() -> conflictText
+                    xmuxHasMaxConnections -> "$value · $conflictText"
+                    value.isEmpty() -> notSetText
+                    else -> value
+                }
+            }
+        xmuxConcurrency.setOnPreferenceChangeListener { _, newValue ->
+            val value = (newValue as String).trim()
+            val errorRes = when {
+                !XhttpExtraConverter.isValidXmuxMaxConcurrency(value) ->
+                    R.string.xhttp_xmux_max_concurrency_invalid
+                value.isNotEmpty() && xmuxHasMaxConnections ->
+                    R.string.xhttp_xmux_max_connections_conflict
+                else -> null
+            }
+            if (errorRes == null) {
+                true
+            } else {
+                Toast.makeText(
+                    this@StandardV2RaySettingsActivity, errorRes, Toast.LENGTH_LONG
+                ).show()
+                false
+            }
+        }
+        xmuxKeepAlive.setOnPreferenceChangeListener { _, newValue ->
+            if (XhttpExtraConverter.isValidXmuxKeepAlivePeriod(newValue as String)) {
+                true
+            } else {
+                Toast.makeText(
+                    this@StandardV2RaySettingsActivity,
+                    R.string.xhttp_xmux_keep_alive_period_invalid,
+                    Toast.LENGTH_LONG,
+                ).show()
+                false
+            }
+        }
+        // 手改附加数据后，两个填空按新内容重新种子（合法 JSON 才动，
+        // 写坏了不把填空清掉）；种子同步更新，保存时不会拿旧填空盖回去。
+        (xhttpExtra.preference as EditTextPreference)
+            .setOnPreferenceChangeListener { _, newValue ->
+                val values = XhttpExtraConverter.readXmuxGui(newValue as String)
+                if (values != null) {
+                    xmuxHasMaxConnections = values.hasMaxConnections
+                    xmuxConcurrency.text = values.maxConcurrency
+                    xmuxKeepAlive.text = values.keepAlivePeriod
+                    DataStore.profileCacheStore.putString(
+                        KEY_XMUX_SEEDED_MAX_CONCURRENCY, values.maxConcurrency
+                    )
+                    DataStore.profileCacheStore.putString(
+                        KEY_XMUX_SEEDED_KEEP_ALIVE_PERIOD, values.keepAlivePeriod
+                    )
+                    // 互斥提示挂在 summary 上，状态变了刷新这一行
+                    // （setSummary 触发 notifyChanged，provider 重新算）。
+                    xmuxConcurrency.summary = xmuxConcurrency.summary
+                }
+                true
+            }
     }
 
     // host/path rows follow the transport; only the rows a transport actually uses are shown
@@ -205,6 +358,15 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         securityCategory.isVisible = usesTls
         tlsCamouflageCategory.isVisible = usesTls
         echCategory.isVisible = usesTls
+    }
+
+    companion object {
+        // 与 standard_v2ray_preferences.xml 里两个填空的 key 对应；
+        // seeded 两键只存缓存、不上界面。
+        const val KEY_XMUX_MAX_CONCURRENCY = "xhttpXmuxMaxConcurrency"
+        const val KEY_XMUX_KEEP_ALIVE_PERIOD = "xhttpXmuxKeepAlivePeriod"
+        const val KEY_XMUX_SEEDED_MAX_CONCURRENCY = "xhttpXmuxSeededMaxConcurrency"
+        const val KEY_XMUX_SEEDED_KEEP_ALIVE_PERIOD = "xhttpXmuxSeededKeepAlivePeriod"
     }
 
 }

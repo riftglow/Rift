@@ -808,6 +808,12 @@
     <string name="xhttp_mode">XHTTP Mode</string>
     <string name="xhttp_extra">XHTTP Extra</string>
     <string name="xhttp_settings">XHTTP Settings</string>
+    <string name="xhttp_xmux_max_concurrency">Max Concurrency</string>
+    <string name="xhttp_xmux_keep_alive_period">Keep-Alive Interval (s)</string>
+    <string name="xhttp_xmux_max_concurrency_invalid">Invalid max concurrency: use a positive number or a range like 16-32</string>
+    <string name="xhttp_xmux_keep_alive_period_invalid">Invalid keep-alive interval: use a non-negative number of seconds</string>
+    <string name="xhttp_xmux_max_connections_conflict">Conflicts with max_connections in XHTTP Extra; both cannot take effect</string>
+    <string name="xhttp_xmux_extra_invalid">XHTTP Extra is not valid JSON, so max concurrency / keep-alive cannot be written into it</string>
 <string name="disable">Disable</string>
 <string name="follow_system">Follow System</string>
 <string name="group_basic">Basic</string>

@@ -107,6 +107,16 @@
             app:title="@string/xhttp_mode"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
+            app:icon="@drawable/ic_baseline_low_priority_24"
+            app:key="xhttpXmuxMaxConcurrency"
+            app:title="@string/xhttp_xmux_max_concurrency"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_schedule_24"
+            app:key="xhttpXmuxKeepAlivePeriod"
+            app:title="@string/xhttp_xmux_keep_alive_period"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
             app:icon="@drawable/ic_action_settings"
             app:key="xhttpExtra"
             app:title="@string/xhttp_extra"

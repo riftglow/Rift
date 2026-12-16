@@ -40,7 +40,9 @@ class GroupUpdaterRewriteAddressTest : GroupUpdater() {
         val v4 = InetAddress.getByName("93.184.216.34")
         val v6 = InetAddress.getByName("2606:4700:4700::1111")
         rewriteAddress(bean, listOf(v4, v6), true)
-        assertEquals("2606:4700:4700::1111", bean.serverAddress)
+        // Inet6Address.hostAddress 不压缩零段（展开为 ...:0:0:0:0:1111），
+        // 按地址等值断言，不绑字符串格式。
+        assertEquals(v6, InetAddress.getByName(bean.serverAddress))
         // SNI 取自原域名，不随地址改写而丢。
         assertEquals("example.com", bean.sni)
     }

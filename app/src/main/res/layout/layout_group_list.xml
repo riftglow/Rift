@@ -32,12 +32,13 @@
         app:tabTextColor="?tabTextColor"
         app:tabUnboundedRipple="false" />
 
-    <!-- 列表顶状态卡（201 第6批首页改版，2026-12-16 用户拍板）：连接开关
-         挪进卡内左侧（圆形电源开关），右侧已连接 + 节点名 + 出口 IP
-         （国旗/国家/城市）+ 延时徽章；下排上下行速度 + 波形 + 已用流量；
-         底部保留规则/全局/直连模式切换。原底部迷你栏与纸飞机悬浮按钮
-         已去掉，开关只在首页顶部（滑回顶部即可）。速度每秒更新，
-         setText 有变化才写（防闪）。卡面暖色、阴影 6dp，夜间不动。 -->
+    <!-- 列表顶状态卡（201 第6批首页改版，2026-12-16 用户拍板；UI 批修正
+         2026-12-17 按设计图定版）：左侧已连接 + 节点名 + 出口 IP
+         （国旗/国家/城市）+ 延时徽章，右侧圆形电源开关（延时徽章在
+         信息列右端上行、开关在右列居中，上下错开不重叠）；下排上下行
+         速度 + 波形 + 已用流量；底部保留规则/全局/直连模式切换。
+         原底部迷你栏与纸飞机悬浮按钮已去掉，开关只在首页顶部
+         （滑回顶部即可）。速度每秒更新，setText 有变化才写（防闪）。 -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -60,9 +61,9 @@
             android:paddingEnd="16dp"
             android:paddingBottom="6dp">
 
-            <!-- 卡顶行（201 第6批）：左圆形电源开关（56dp，外圈 64dp 进度环
-                 叠在 FrameLayout 里），右纵列：状态 + 节点名（weight 1，
-                 超长 ellipsize）+ 延时徽章，下一行出口 IP。选择模式
+            <!-- 卡顶行（UI 批修正定版）：左纵列状态 + 节点名（weight 1，
+                 超长 ellipsize）+ 延时徽章（列右端上行），下一行出口 IP；
+                 右侧圆形电源开关居中，与延时徽章上下错开。选择模式
                  （节点选择页）整块开关隐藏，见 ConfigurationFragment。 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -70,49 +71,9 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <FrameLayout
-                    android:id="@+id/home_power_frame"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp">
-
-                    <View
-                        android:id="@+id/home_power_halo"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_power_halo"
-                        android:visibility="gone" />
-
-                    <light.rift.widget.PowerButton
-                        android:id="@+id/home_power"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:elevation="4dp"
-                        app:backgroundTint="@color/color_rift_power_on_bg"
-                        app:tint="@color/color_rift_power_on_icon"
-                        app:fabCustomSize="56dp"
-                        app:pressedTranslationZ="2dp"
-                        app:srcCompat="@drawable/ic_home_power" />
-
-                    <com.google.android.material.progressindicator.CircularProgressIndicator
-                        android:id="@+id/home_power_progress"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:max="1"
-                        android:visibility="invisible"
-                        app:indicatorColor="@color/color_rift_accent"
-                        app:indicatorSize="64dp"
-                        app:trackColor="@android:color/transparent"
-                        app:trackThickness="3dp" />
-
-                </FrameLayout>
-
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -174,6 +135,57 @@
                         android:visibility="gone" />
 
                 </LinearLayout>
+
+                <!-- 右侧电源开关（UI 批修正定版）：50dp 深底圆居中，两圈橙色
+                     波纹环同尺寸叠底、动画向外扩散淡出（PowerButton 控制，
+                     错相位）；72dp 外框给波纹留扩散空间，进度环 58dp。 -->
+                <FrameLayout
+                    android:id="@+id/home_power_frame"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:layout_marginStart="12dp">
+
+                    <View
+                        android:id="@+id/home_power_ripple1"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_halo"
+                        android:visibility="gone" />
+
+                    <View
+                        android:id="@+id/home_power_ripple2"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_power_halo"
+                        android:visibility="gone" />
+
+                    <light.rift.widget.PowerButton
+                        android:id="@+id/home_power"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:elevation="4dp"
+                        app:backgroundTint="@color/color_rift_power_on_bg"
+                        app:tint="@color/color_rift_power_on_icon"
+                        app:fabCustomSize="50dp"
+                        app:pressedTranslationZ="2dp"
+                        app:srcCompat="@drawable/ic_home_power" />
+
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                        android:id="@+id/home_power_progress"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:max="1"
+                        android:visibility="invisible"
+                        app:indicatorColor="@color/color_rift_accent"
+                        app:indicatorSize="58dp"
+                        app:trackColor="@android:color/transparent"
+                        app:trackThickness="3dp" />
+
+                </FrameLayout>
 
             </LinearLayout>
 

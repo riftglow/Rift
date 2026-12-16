@@ -482,13 +482,16 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 点延时徽章重测（MainActivity.retestCurrentNode）。
         // 只接一次，不放进每秒跑的 refreshStatusCard。
         statusPing.setOnClickListener { (activity as? MainActivity)?.retestCurrentNode() }
-        // 左侧圆形电源开关：点击转给 MainActivity（通知权限 + VPN 授权
+        // 右侧圆形电源开关：点击转给 MainActivity（通知权限 + VPN 授权
         // 那条路不变）；选择模式（节点选择页）不是首页，整块隐藏。
         powerButton = view.findViewById(R.id.home_power)
         powerButton.initProgress(
             view.findViewById<CircularProgressIndicator>(R.id.home_power_progress)
         )
-        powerButton.initHalo(view.findViewById(R.id.home_power_halo))
+        powerButton.initRipples(
+            view.findViewById(R.id.home_power_ripple1),
+            view.findViewById(R.id.home_power_ripple2)
+        )
         powerButton.setOnClickListener { (activity as? MainActivity)?.toggleService() }
         if (select) view.findViewById<View>(R.id.home_power_frame).isGone = true
         powerButton.changeState(DataStore.serviceState)

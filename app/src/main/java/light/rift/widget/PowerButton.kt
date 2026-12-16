@@ -9,7 +9,7 @@ import android.os.Build
 import android.util.AttributeSet
 import android.view.PointerIcon
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
@@ -24,9 +24,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 首页状态卡左侧的圆形电源开关（201 第6批，UI 专门批 2026-12-17 改版）：
- * 深底圆 + 细线条电源图标，已连橙图标 + 外圈呼吸光晕，断开灰静止。
- * 呼吸动画只在已连且页面可见时跑，断开/不可见/detach 立即停，
+ * 首页状态卡右侧的圆形电源开关（201 第6批，UI 批修正 2026-12-17 定版）：
+ * 50dp 深底圆 + 细线条电源图标，已连橙图标 + 两圈橙色波纹环从开关
+ * 边缘一圈圈向外扩散并淡出（错相位），断开灰静止。
+ * 波纹动画只在已连且页面可见时跑，断开/不可见/detach 立即停并复位，
  * 不耗电、不泄漏。连接中进度环延时转圈（快连不闪）。
  * 点击动作由 ConfigurationFragment 转给 MainActivity。
  */
@@ -39,8 +40,8 @@ class PowerButton @JvmOverloads constructor(
 
     private var delayedProgress: Job? = null
     private lateinit var progress: BaseProgressIndicator<*>
-    private var halo: View? = null
-    private var haloAnimator: ObjectAnimator? = null
+    private var ripples: List<View> = emptyList()
+    private var rippleAnimators: List<ObjectAnimator> = emptyList()
     private var lastState: BaseService.State = BaseService.State.Idle
 
     fun initProgress(progress: BaseProgressIndicator<*>) {
@@ -48,9 +49,9 @@ class PowerButton @JvmOverloads constructor(
         progress.progressDrawable?.addSpringAnimationEndListener(this)
     }
 
-    fun initHalo(halo: View) {
-        this.halo = halo
-        updateHalo()
+    fun initRipples(vararg rings: View) {
+        ripples = rings.toList()
+        updateRipples()
     }
 
     override fun onAnimationEnd(
@@ -60,55 +61,67 @@ class PowerButton @JvmOverloads constructor(
         if (!canceled && ::progress.isInitialized) progress.hide()
     }
 
-    private fun updateHalo() {
-        val halo = halo ?: return
-        val shouldBreathe = lastState == BaseService.State.Connected &&
+    private fun updateRipples() {
+        if (ripples.isEmpty()) return
+        val shouldRipple = lastState == BaseService.State.Connected &&
             isShown && windowVisibility == View.VISIBLE
-        if (shouldBreathe) {
-            if (haloAnimator?.isRunning == true) return
-            halo.visibility = View.VISIBLE
-            haloAnimator = ObjectAnimator.ofPropertyValuesHolder(
-                halo,
-                PropertyValuesHolder.ofFloat(View.SCALE_X, 0.94f, 1.06f),
-                PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.94f, 1.06f),
-                PropertyValuesHolder.ofFloat(View.ALPHA, 0.55f, 0.12f)
-            ).apply {
-                duration = 1600
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = AccelerateDecelerateInterpolator()
-                start()
+        if (shouldRipple) {
+            if (rippleAnimators.isNotEmpty()) return
+            // 两圈错相位：每圈从开关边缘（scale 1）扩散到 1.44 倍并淡出，
+            // 第二圈延时半个周期起跑，形成一圈圈往外扩的波纹。
+            val period = 2400L
+            rippleAnimators = ripples.mapIndexed { index, ring ->
+                ring.visibility = View.VISIBLE
+                // 延时起跑的那圈先透明，避免静止环停在开关边缘。
+                ring.alpha = 0f
+                ObjectAnimator.ofPropertyValuesHolder(
+                    ring,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.44f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.44f),
+                    PropertyValuesHolder.ofFloat(View.ALPHA, 0.6f, 0f)
+                ).apply {
+                    duration = period
+                    startDelay = period / ripples.size * index
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.RESTART
+                    interpolator = DecelerateInterpolator()
+                    start()
+                }
             }
         } else {
-            haloAnimator?.cancel()
-            haloAnimator = null
-            halo.visibility = View.GONE
-            halo.alpha = 1f
-            halo.scaleX = 1f
-            halo.scaleY = 1f
+            stopRipples()
+        }
+    }
+
+    private fun stopRipples() {
+        rippleAnimators.forEach { it.cancel() }
+        rippleAnimators = emptyList()
+        ripples.forEach { ring ->
+            ring.visibility = View.GONE
+            ring.alpha = 1f
+            ring.scaleX = 1f
+            ring.scaleY = 1f
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        updateHalo()
+        updateRipples()
     }
 
     override fun onDetachedFromWindow() {
-        haloAnimator?.cancel()
-        haloAnimator = null
-        halo?.visibility = View.GONE
+        stopRipples()
         super.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        updateHalo()
+        updateRipples()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        updateHalo()
+        updateRipples()
     }
 
     fun changeState(state: BaseService.State) {
@@ -144,7 +157,7 @@ class PowerButton @JvmOverloads constructor(
                 if (off) R.color.color_rift_power_off_icon else R.color.color_rift_power_on_icon
             )
         )
-        updateHalo()
+        updateRipples()
         val description = context.getText(if (state.canStop) R.string.stop else R.string.connect)
         contentDescription = description
         TooltipCompat.setTooltipText(this, description)

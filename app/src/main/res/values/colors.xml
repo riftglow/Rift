@@ -315,9 +315,9 @@
          ConfigurationFragment.applySelectedCard 引用（底色 + 1dp 描边）。 -->
     <color name="color_rift_selected_card_bg">#FFF8EE</color>
     <color name="color_rift_selected_card_border">#E5A04E</color>
-    <!-- UI 专门批（2026-12-17）：电源开关深底细线条 + 橙色呼吸环；
+    <!-- UI 专门批（2026-12-17）：电源开关深底（略提亮）细线条 + 橙色波纹环；
          模式选中浅橙底橙字，层级低于开关。 -->
-    <color name="color_rift_power_on_bg">#16224A</color>
+    <color name="color_rift_power_on_bg">#24365E</color>
     <color name="color_rift_power_on_icon">#F2A93B</color>
     <color name="color_rift_power_halo">#D97706</color>
     <color name="color_rift_power_off_bg">#E8E4DC</color>

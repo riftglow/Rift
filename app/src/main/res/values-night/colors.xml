@@ -46,7 +46,7 @@
     <color name="color_rift_selected_card_bg">#332A1A</color>
     <color name="color_rift_selected_card_border">#B07E3F</color>
     <!-- UI 专门批夜间：橙降饱和，黑底不刺眼。 -->
-    <color name="color_rift_power_on_bg">#1E293B</color>
+    <color name="color_rift_power_on_bg">#2A3B52</color>
     <color name="color_rift_power_on_icon">#D99A4E</color>
     <color name="color_rift_power_halo">#B97F36</color>
     <color name="color_rift_power_off_bg">#2A2A2A</color>

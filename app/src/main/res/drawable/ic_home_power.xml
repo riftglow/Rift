@@ -2,8 +2,8 @@
 <!-- 首页电源开关细线条图标（UI 专门批 2026-12-17）：描边字形，
      颜色由 PowerButton 按状态 tint（已连橙 / 未连灰），底深蓝圆。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="26dp"
-    android:height="26dp"
+    android:width="24dp"
+    android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path

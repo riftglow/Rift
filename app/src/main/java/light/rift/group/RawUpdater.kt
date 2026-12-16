@@ -504,7 +504,6 @@ object RawUpdater : GroupUpdater() {
 
         // B2(b)：上次更新缺失、本次又回来的节点就是“恢复了”。
         val lastMissing = DataStore.subLastMissing(proxyGroup.id)
-        val restored = nameMap.keys.filter { it in lastMissing }
 
         // S-B1: a subscription update no longer deletes nodes that
         // are missing from the new list — they are kept (with any
@@ -516,9 +515,67 @@ object RawUpdater : GroupUpdater() {
             val name = entity.displayName()
             if (nameMap.contains(name)) name to entity else null
         }.toMap()
-        val retained = exists.size - toReplace.size
+
+        // 201 第 5 批：机场给节点名批量加 1/2 后缀时，只按名匹配会
+        // 把旧节点全保留、新名又全插入，订阅一夜翻倍（0.2.35 实测
+        // 66→129）。第二轮认领：没按名对上的新节点，按不含名字的
+        // 连接参数一对一认领没对上的旧节点——复用旧 entity，id、
+        // 自定义覆写、前置（frontProxyId）、按节点 DNS（dnsServer）
+        // 全保留，只换新名字；认领不到的才是真正新增，旧池里剩下
+        // 的才是真正下架（仍按 S-B1 保留不删）。
+        // 认领键复用去重键（序列化不含 name），但键里含自定义覆写
+        // 两字段：旧节点带覆写、新节点空白时键对不上，所以算键前
+        // 先把两边覆写临时置空、算完还原（Deduplication 构造时就
+        // 把键字节算死了，还原不影响已算好的键）。
+        fun claimKey(bean: AbstractBean): Protocols.Deduplication {
+            val outbound = bean.customOutboundJson
+            val config = bean.customConfigJson
+            bean.customOutboundJson = ""
+            bean.customConfigJson = ""
+            try {
+                return Protocols.Deduplication(bean, bean.javaClass.toString())
+            } finally {
+                bean.customOutboundJson = outbound
+                bean.customConfigJson = config
+            }
+        }
+        val nameMatched = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<ProxyEntity, Boolean>()
+        ).apply { addAll(toReplace.values) }
+        // 旧池按认领键排队：同参数多个旧节点时按库里顺序一对一
+        // 认领，不抢不重。旧 bean 读不出的不进池（照常保留）。
+        val claimPool = HashMap<Protocols.Deduplication, ArrayDeque<ProxyEntity>>()
+        for (entity in exists) {
+            if (entity in nameMatched) continue
+            val key = runCatching { claimKey(entity.requireBean()) }.getOrNull()
+                ?: continue
+            claimPool.getOrPut(key) { ArrayDeque() }.addLast(entity)
+        }
+        val claimed = LinkedHashMap<String, ProxyEntity>()
+        for ((name, bean) in nameMap.entries) {
+            if (toReplace.contains(name)) continue
+            val queue = claimPool[claimKey(bean)] ?: continue
+            if (queue.isNotEmpty()) claimed[name] = queue.removeFirst()
+        }
+        // 本次对上的全部旧 entity（按名 + 认领），下面算保留/缺失
+        // 都按 identity 判，不按名字——同名重复旧节点里没对上的那
+        // 份仍算保留，不会被同名误判成已对上。
+        val matched = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<ProxyEntity, Boolean>()
+        ).apply {
+            addAll(toReplace.values)
+            addAll(claimed.values)
+        }
+        val retained = exists.size - matched.size
+        // 恢复判定：按名回来的看新名，认领回来的看旧名（新名是机
+        // 场刚改的，不在上次缺失名单里）。
+        val restored = nameMap.keys.filter { it in lastMissing } +
+            claimed.entries
+                .filter { it.value.displayName() in lastMissing }
+                .map { it.key }
 
         Logs.d("toReplace profiles: ${toReplace.size}")
+        Logs.d("Claimed profiles: ${claimed.size}")
         Logs.d("Retained profiles: $retained")
 
         val toUpdate = ArrayList<ProxyEntity>()
@@ -529,8 +586,13 @@ object RawUpdater : GroupUpdater() {
         var userOrder = 1L
         var changed = 0
         for ((name, bean) in nameMap.entries) {
-            if (toReplace.contains(name)) {
-                val entity = toReplace[name]!!
+            // 按名对上或按连接参数认领对上，都走同一条更新路：复用
+            // 旧 entity，putBean 只换 bean，前置与按节点 DNS 在
+            // entity 列上不动。
+            val matchedEntity = toReplace[name] ?: claimed[name]
+            if (matchedEntity != null) {
+                val entity = matchedEntity
+                val oldName = entity.displayName()
                 val existsBean = entity.requireBean()
                 // 更新订阅，保留自定义覆写设置
                 bean.customOutboundJson = existsBean.customOutboundJson
@@ -547,9 +609,22 @@ object RawUpdater : GroupUpdater() {
                         entity.error = null
                         entity.putBean(bean)
                         toUpdate.add(entity)
-                        updated[entity.displayName()] = name
+                        updated[oldName] = name
 
                         Logs.d("Updated profile: $name")
+                    }
+
+                    // 认领对上但连接参数没变、只是机场改了名：equals
+                    // 不含 name 会判相等，不单开这条路新名永远写不进
+                    // 库。只换名不动测速结果（节点还是那个节点）。
+                    oldName != name -> {
+                        changed++
+                        entity.putBean(bean)
+                        entity.userOrder = userOrder
+                        toUpdate.add(entity)
+                        updated[oldName] = name
+
+                        Logs.d("Renamed profile: $oldName => $name")
                     }
 
                     entity.userOrder != userOrder -> {
@@ -583,7 +658,9 @@ object RawUpdater : GroupUpdater() {
         // 点重排到新列表之后，保持顺序确定。
         val newMissing = mutableSetOf<String>()
         for (entity in exists) {
-            if (!nameMap.contains(entity.displayName())) {
+            // 按 identity 判没对上（按名/认领都不算缺失）；真正下架
+            // 的仍保留在组里、重排到新列表之后。
+            if (entity !in matched) {
                 newMissing.add(entity.displayName())
                 entity.userOrder = userOrder++
                 toUpdate.add(entity)

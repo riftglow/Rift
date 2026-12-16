@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
@@ -54,6 +55,7 @@ class SettingsHubFragment : Fragment() {
         override fun onBindViewHolder(holder: HubHolder, position: Int) {
             val category = categories[position]
             holder.title.setText(category.titleRes)
+            holder.icon.setImageResource(categoryIcon(category))
             holder.itemView.setOnClickListener {
                 (activity as MainActivity?)?.displayFragment(
                     SettingsCategoryFragment.newInstance(category)
@@ -64,7 +66,23 @@ class SettingsHubFragment : Fragment() {
         override fun getItemCount(): Int = categories.size
 
         inner class HubHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+            val icon: ImageView = itemView.findViewById(R.id.hub_icon)
             val title: TextView = itemView.findViewById(R.id.hub_title)
         }
+    }
+
+    // 分类图标（201 第 5 批，提案表末）：与各子页内图标不重，
+    // 盾牌只留路由页系统流量保护一处，hub 不用盾。
+    private fun categoryIcon(
+        category: SettingsPreferenceFragment.Category,
+    ): Int = when (category) {
+        SettingsPreferenceFragment.Category.GENERAL -> R.drawable.ic_action_settings
+        SettingsPreferenceFragment.Category.ROUTE -> R.drawable.ic_maps_directions
+        SettingsPreferenceFragment.Category.DNS -> R.drawable.ic_action_dns
+        SettingsPreferenceFragment.Category.HYSTERIA2 ->
+            R.drawable.ic_baseline_rocket_launch_24
+        SettingsPreferenceFragment.Category.ANYTLS -> R.drawable.ic_action_lock
+        SettingsPreferenceFragment.Category.INBOUND -> R.drawable.ic_baseline_input_24
+        SettingsPreferenceFragment.Category.MISC -> R.drawable.baseline_widgets_24
     }
 }

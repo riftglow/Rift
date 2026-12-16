@@ -13,11 +13,11 @@
             app:key="systemTrafficProtection"
             app:title="@string/system_traffic_protection" />
         <SwitchPreference
-            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:icon="@drawable/ic_baseline_home_24"
             app:key="bypassLan"
             app:title="@string/route_opt_bypass_lan" />
         <SwitchPreference
-            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:icon="@drawable/ic_baseline_lan_24"
             app:key="bypassLanInCore"
             app:title="@string/bypass_lan_in_core" />
     </PreferenceCategory>
@@ -41,17 +41,17 @@
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:defaultValue="false"
-            app:icon="@drawable/ic_baseline_security_24"
+            app:icon="@drawable/ic_baseline_videocam_off_24"
             app:key="blockStun"
             app:title="@string/block_stun" />
         <SwitchPreference
             app:defaultValue="true"
-            app:icon="@drawable/ic_baseline_security_24"
+            app:icon="@drawable/ic_baseline_route_24"
             app:key="forceDotProxy"
             app:title="@string/force_dot_proxy" />
         <SwitchPreference
             app:defaultValue="false"
-            app:icon="@drawable/ic_baseline_security_24"
+            app:icon="@drawable/ic_baseline_block_24"
             app:key="blockDot"
             app:summary="@string/block_dot_summary"
             app:title="@string/block_dot" />
@@ -59,7 +59,7 @@
              不影响核心配置，设置页不接 reloadListener。 -->
         <SwitchPreference
             app:defaultValue="true"
-            app:icon="@drawable/ic_baseline_security_24"
+            app:icon="@drawable/ic_baseline_fact_check_24"
             app:key="dnsSelfCheck"
             app:title="@string/dns_self_check" />
         <!-- 路由资源更新源只做显示、不可选：源只剩 Rift 自编译一个，没什么好选的（用户 2026-11-23 定）。 -->

@@ -1,6 +1,5 @@
 package light.rift.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,8 +9,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.util.Linkify
 import android.view.View
-import androidx.activity.result.component1
-import androidx.activity.result.component2
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -52,12 +49,14 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
         val requestIgnoreBatteryOptimizations = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
-        ) { (resultCode, _) ->
-            if (resultCode == Activity.RESULT_OK) {
-                parentFragmentManager.beginTransaction()
-                    .replace(R.id.about_fragment_holder, AboutContent())
-                    .commitAllowingStateLoss()
-            }
+        ) { _ ->
+            // 201 第 5 批：入口改跳应用信息页后，改完返回多半是
+            // RESULT_CANCELED（系统设置页不回 OK），不能再只认
+            // RESULT_OK——无条件重建卡片，isIgnoring 重新判定，
+            // 已设无限制则入口消失，没改则入口还在。
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.about_fragment_holder, AboutContent())
+                .commitAllowingStateLoss()
         }
 
         override fun getMaterialAboutList(activityContext: Context): MaterialAboutList {
@@ -102,12 +101,7 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
                                             .text(R.string.ignore_battery_optimizations)
                                             .subText(R.string.ignore_battery_optimizations_sum)
                                             .setOnClickAction {
-                                                requestIgnoreBatteryOptimizations.launch(
-                                                    Intent(
-                                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                                        "package:${app.packageName}".toUri()
-                                                    )
-                                                )
+                                                openBatterySettings()
                                             }
                                             .build())
                                 }
@@ -140,6 +134,37 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
             view.findViewById<RecyclerView>(R.id.mal_recyclerview).apply {
                 overScrollMode = RecyclerView.OVER_SCROLL_NEVER
+            }
+        }
+
+        // 201 第 5 批：忽略电池优化入口改跳能落盘的系统页。
+        // 旧入口 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 在
+        // HyperOS 上选「无限制」会弹回「智能限制」（2026-12-15
+        // 用户视频实证，断开连接后选也一样）。fallback 链：
+        // 1. 应用信息页（长按图标→应用信息同一页）：HyperOS 在此
+        //    选省电策略→无限制，原生在此选电池→不受限制；
+        // 2. 系统电池优化列表（ACTION_IGNORE_BATTERY_OPTIMIZATION_
+        //    SETTINGS）：应用信息页打不开时，在列表里找到本应用改；
+        // 3. 旧请求入口：前两条都打不开才用，聊胜于无。
+        // 三条都走同一个 result launcher，回来无条件刷新卡片
+        // （已忽略则入口消失）；全失败只记日志不崩。
+        private fun openBatterySettings() {
+            val pkg = "package:${app.packageName}".toUri()
+            val candidates = listOf(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg),
+            )
+            for (intent in candidates) {
+                try {
+                    requestIgnoreBatteryOptimizations.launch(intent)
+                    return
+                } catch (e: Exception) {
+                    Logs.w(
+                        "Battery settings entry ${intent.action} failed: " +
+                            e.readableMessage
+                    )
+                }
             }
         }
 

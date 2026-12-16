@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -237,7 +238,9 @@
 
             <!-- 按日期明细（-117 A5/C2）：最近 30 天逐日上行/下行/合计，
                  最新一天在上；第一行是最近 7 天合计。行是程序化建的，
-                 与各节点列表同一套做法（UsageFragment.refreshDayList）。 -->
+                 与各节点列表同一套做法（UsageFragment.refreshDayList）。
+                 201 第 5 批：默认收起只露近 7 天合计，点标题展开/收起
+                 （服务地图同款标题行 + chevron 旋转）。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -251,11 +254,32 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:id="@+id/usage_day_header"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/usage_per_day"
-                        android:textAppearance="?attr/textAppearanceSubtitle1" />
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/usage_per_day"
+                            android:textAppearance="?attr/textAppearanceSubtitle1" />
+
+                        <androidx.appcompat.widget.AppCompatImageView
+                            android:id="@+id/usage_day_chevron"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/usage_per_day"
+                            android:tint="?android:attr/textColorSecondary"
+                            app:srcCompat="@drawable/ic_chevron_right_24" />
+
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/usage_last7_value"
@@ -270,12 +294,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:orientation="vertical" />
+                        android:orientation="vertical"
+                        android:visibility="gone" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 各节点流量：库里的累计 tx/rx，按总量降序；0 流量不列。 -->
+            <!-- 各节点流量：库里的累计 tx/rx，按总量降序；0 流量不列。
+                 201 第 5 批：默认收起只露流量靠前 3 个节点，点标题
+                 展开全部/收起（服务地图同款）。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -289,11 +316,32 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:id="@+id/usage_node_header"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/usage_per_node"
-                        android:textAppearance="?attr/textAppearanceSubtitle1" />
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/usage_per_node"
+                            android:textAppearance="?attr/textAppearanceSubtitle1" />
+
+                        <androidx.appcompat.widget.AppCompatImageView
+                            android:id="@+id/usage_node_chevron"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/usage_per_node"
+                            android:tint="?android:attr/textColorSecondary"
+                            app:srcCompat="@drawable/ic_chevron_right_24" />
+
+                    </LinearLayout>
 
                     <!-- 0.2.21 -3：说明这是自导入起的累计，别跟“今日”那本账混淆。 -->
                     <TextView

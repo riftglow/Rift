@@ -15,7 +15,7 @@
         app:useSimpleSummaryProvider="true" />
     <EditTextPreference
         app:defaultValue=""
-        app:icon="@drawable/ic_baseline_multiple_stop_24"
+        app:icon="@drawable/ic_baseline_layers_24"
         app:key="anytlsMinIdleSession"
         app:title="@string/anytls_min_idle_session"
         app:useSimpleSummaryProvider="true" />

@@ -5,7 +5,7 @@
     <PreferenceCategory app:title="@string/settings_group_remote_dns">
         <EditTextPreference
             app:defaultValue="https://dns.google/dns-query"
-            app:icon="@drawable/ic_action_dns"
+            app:icon="@drawable/ic_baseline_cloud_24"
             app:key="remoteDns"
             app:title="@string/remote_dns"
             app:useSimpleSummaryProvider="true" />
@@ -21,7 +21,7 @@
     <PreferenceCategory app:title="@string/settings_group_direct_dns">
         <EditTextPreference
             app:defaultValue="https://223.5.5.5/dns-query"
-            app:icon="@drawable/ic_action_dns"
+            app:icon="@drawable/ic_baseline_near_me_24"
             app:key="directDns"
             app:title="@string/direct_dns"
             app:useSimpleSummaryProvider="true" />
@@ -45,24 +45,24 @@
     <PreferenceCategory app:title="@string/settings_group_dns_features">
         <SwitchPreference
             app:defaultValue="true"
-            app:icon="@drawable/ic_baseline_camera_24"
+            app:icon="@drawable/ic_baseline_alt_route_24"
             app:key="enableDnsRouting"
             app:title="@string/enable_dns_routing" />
         <SwitchPreference
             app:defaultValue="true"
-            app:icon="@drawable/ic_action_lock"
+            app:icon="@drawable/ic_baseline_auto_fix_high_24"
             app:key="enableFakeDns"
             app:title="@string/enable_fakedns" />
         <SwitchPreference
             app:defaultValue="false"
-            app:icon="@drawable/ic_action_dns"
+            app:icon="@drawable/ic_baseline_bolt_24"
             app:key="dnsOptimisticEnabled"
             app:title="@string/dns_optimistic" />
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue=""
             app:entries="@array/dns_optimistic_timeout_entries"
             app:entryValues="@array/dns_optimistic_timeout_values"
-            app:icon="@drawable/ic_baseline_timelapse_24"
+            app:icon="@drawable/ic_baseline_hourglass_top_24"
             app:key="dnsOptimisticTimeout"
             app:title="@string/dns_optimistic_timeout"
             app:useSimpleSummaryProvider="true" />

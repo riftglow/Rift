@@ -314,7 +314,7 @@
     <string name="no_proxies_html_hint">The server returned a web page (HTML) instead of subscription content — the link may have expired or need login</string>
     <string name="deduplication">Deduplication</string>
     <string name="ignore_battery_optimizations">Ignore battery optimizations</string>
-    <string name="ignore_battery_optimizations_sum">Remove some restrictions</string>
+    <string name="ignore_battery_optimizations_sum">Set battery usage to Unrestricted in app info</string>
     <!-- plugin -->
     <string name="plugin">Plugin</string>
     <string name="plugin_configure">Configure…</string>

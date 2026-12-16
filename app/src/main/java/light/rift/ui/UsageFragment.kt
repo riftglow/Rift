@@ -28,6 +28,11 @@ import light.rift.widget.UsageChartView
  */
 class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
+    companion object {
+        // 各节点流量收起时露出的靠前节点数（201 第 5 批）。
+        private const val TOP_NODE_COUNT = 3
+    }
+
     private lateinit var todayValue: TextView
     private lateinit var monthCard: View
     private lateinit var monthValue: TextView
@@ -37,11 +42,20 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     private lateinit var chart: UsageChartView
     private lateinit var realtimeChart: SparklineView
     private lateinit var dayList: LinearLayout
+    private lateinit var dayChevron: View
     private lateinit var last7Value: TextView
     private lateinit var nodeList: LinearLayout
+    private lateinit var nodeChevron: View
     private lateinit var nodeEmpty: TextView
     // 实时曲线只种一次历史（与首页 ConfigurationFragment 同款守卫）。
     private var realtimeSeeded = false
+    // 201 第 5 批：按日期明细与各节点流量默认收起（只露近 7 天
+    // 合计与流量靠前节点），点标题展开/收起，服务地图同款路子。
+    // 状态只记在内存：每次进用量页默认收起，页内 refresh/onResume
+    // 重刷不复位。收起时节点只露前 TOP_NODE_COUNT 个。
+    private var dayExpanded = false
+    private var nodeExpanded = false
+    private var nodeTotal = 0
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -58,13 +72,27 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         // 双线：上行绿 + 下行琥珀；首页那支不调这个，仍是单线。
         realtimeChart.setDualLine(true)
         dayList = view.findViewById(R.id.usage_day_list)
+        dayChevron = view.findViewById(R.id.usage_day_chevron)
         last7Value = view.findViewById(R.id.usage_last7_value)
         nodeList = view.findViewById(R.id.usage_node_list)
+        nodeChevron = view.findViewById(R.id.usage_node_chevron)
         nodeEmpty = view.findViewById(R.id.usage_node_empty)
 
         view.findViewById<View>(R.id.usage_billing_row).setOnClickListener {
             showBillingDayPicker()
         }
+        view.findViewById<View>(R.id.usage_day_header).setOnClickListener {
+            dayExpanded = !dayExpanded
+            applyDayExpanded()
+        }
+        view.findViewById<View>(R.id.usage_node_header).setOnClickListener {
+            // 节点不超过靠前数时无可展开，不拨状态免得 chevron
+            // 转了却没多出行。
+            if (nodeTotal <= TOP_NODE_COUNT) return@setOnClickListener
+            nodeExpanded = !nodeExpanded
+            applyNodeExpanded()
+        }
+        applyDayExpanded()
         refresh()
     }
 
@@ -145,6 +173,8 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
                 for (profile in profiles) {
                     addTrafficRow(nodeList, profile.displayName(), profile.tx, profile.rx)
                 }
+                nodeTotal = profiles.size
+                applyNodeExpanded()
             }
         }
     }
@@ -204,6 +234,24 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         row.addView(nameView)
         row.addView(traffic)
         container.addView(row)
+    }
+
+    // 服务地图 applyExpanded 同款：容器显隐 + chevron 旋转 90°。
+    private fun applyDayExpanded() {
+        dayList.visibility = if (dayExpanded) View.VISIBLE else View.GONE
+        dayChevron.rotation = if (dayExpanded) 90f else 0f
+    }
+
+    // 节点行全建在容器里，收起时只露靠前 TOP_NODE_COUNT 行，
+    // 展开全露；节点总数不超过靠前数时 chevron 隐藏（无可展开）。
+    private fun applyNodeExpanded() {
+        for (i in 0 until nodeList.childCount) {
+            nodeList.getChildAt(i).visibility =
+                if (nodeExpanded || i < TOP_NODE_COUNT) View.VISIBLE else View.GONE
+        }
+        nodeChevron.visibility =
+            if (nodeTotal > TOP_NODE_COUNT) View.VISIBLE else View.GONE
+        nodeChevron.rotation = if (nodeExpanded) 90f else 0f
     }
 
     private fun showBillingDayPicker() {

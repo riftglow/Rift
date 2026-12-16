@@ -20,6 +20,16 @@
         android:paddingTop="18dp"
         android:paddingBottom="18dp">
 
+        <!-- 分类图标（201 第 5 批图标梳理）：SettingsHubFragment 按分类绑定，
+             与子页内图标不重；tint 跟主文字色，夜间自动跟随。 -->
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/hub_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="16dp"
+            android:contentDescription="@null"
+            android:tint="?attr/colorControlNormal" />
+
         <TextView
             android:id="@+id/hub_title"
             android:layout_width="0dp"

@@ -758,6 +758,9 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 当前连接节点所属分组的标签旁常亮橘黄小点（2026-12-13 用户提出：
     // 分组多时切到别组不知道出口节点在哪组）。每秒随状态卡刷新比对，
     // 只在变化时写 tab 文本，避免闪烁。
+    // UI 三处修整（2026-12-17）：下划线表示当前页、橙点表示连接组，
+    // 两者同组时只留一个——连接组就是当前页时不加橙点（下划线已
+    // 说明位置，选中节点卡也在眼前），切到别组橙点才出现指路。
     private fun syncConnectedGroupDot(connected: Boolean, displayId: Long) {
         if (!::tabLayout.isInitialized || !::adapter.isInitialized) return
         val connectedGroupId = if (connected) {
@@ -765,10 +768,11 @@ class ConfigurationFragment @JvmOverloads constructor(
         } else {
             -1L
         }
+        val currentIndex = tabLayout.selectedTabPosition
         for ((index, group) in adapter.groupList.withIndex()) {
             val tab = tabLayout.getTabAt(index) ?: continue
             val name = group.displayName()
-            val desired: CharSequence = if (group.id == connectedGroupId) {
+            val desired: CharSequence = if (group.id == connectedGroupId && index != currentIndex) {
                 SpannableStringBuilder(name).append(" ●").apply {
                     setSpan(
                         ForegroundColorSpan(requireContext().getColor(R.color.material_amber_800)),

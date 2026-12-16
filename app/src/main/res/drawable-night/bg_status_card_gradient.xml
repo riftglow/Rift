@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 状态卡渐变夜间版（UI 三处修整 2026-12-17）：黑底微暖，
+     从卡底 #1E1E1E 过渡到深暖棕 #2A2113，不刺眼；
+     圆角 20dp 与白天版、MaterialCardView 一致。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="20dp" />
+    <gradient
+        android:angle="315"
+        android:startColor="#1E1E1E"
+        android:centerColor="#241C12"
+        android:endColor="#2A2113"
+        android:type="linear" />
+</shape>

@@ -59,8 +59,10 @@
     <color name="color_rift_power_glow">#4DB97F36</color>
     <color name="color_rift_power_texture_off">#668A9BA8</color>
     <color name="color_rift_power_glow_off">#1A8A9BA8</color>
-    <color name="color_rift_mode_selected_bg">#3A2C16</color>
+    <!-- 模式选中滑块夜间同步提亮一档，不刺眼；日志药丸钉住旧值。 -->
+    <color name="color_rift_mode_selected_bg">#4A3820</color>
     <color name="color_rift_mode_selected_text">#D99A4E</color>
+    <color name="color_log_auto_scroll_bg">#3A2C16</color>
     <!-- 日志页改版夜间：标签深底亮字，黑底可辨不刺眼。 -->
     <color name="color_log_tag_router_bg">#3A2C16</color>
     <color name="color_log_tag_router_text">#E8A33D</color>

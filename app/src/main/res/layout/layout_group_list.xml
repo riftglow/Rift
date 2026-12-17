@@ -159,8 +159,8 @@
 
                 <!-- 右侧电源开关（UI 批修正定版 + 开关细节批）：50dp 深底圆
                      居中，两圈橙色波纹环同尺寸叠底、动画向外扩散淡出
-                     （PowerButton 控制，错相位）；深底圆内两圈同心细纹
-                     （41/32dp）+ 50dp 外圈橙描边 + 57dp 柔和光晕，
+                     （PowerButton 控制，错相位）；深底圆内一圈同心细纹
+                     （41dp，减密批由两圈减为一圈）+ 50dp 外圈橙描边 + 57dp 柔和光晕，
                      断开纹理/描边/光晕变灰（PowerButton tint）；
                      72dp 外框给波纹留扩散空间，进度环 58dp。 -->
                 <FrameLayout
@@ -209,7 +209,7 @@
                         app:pressedTranslationZ="2dp"
                         app:srcCompat="@drawable/ic_home_power" />
 
-                    <!-- 深底圆内两圈同心细纹 + 外圈描边：translationZ 7dp 压过 FAB
+                    <!-- 深底圆内一圈同心细纹 + 外圈描边：translationZ 7dp 压过 FAB
                          elevation 4dp+pressed 2dp，否则被不透明深底圆盖住
                          （206 真机看不见根因）；中心透明不挡图标，不吃点击。 -->
                     <View
@@ -218,19 +218,6 @@
                         android:translationZ="7dp"
                         android:layout_width="41dp"
                         android:layout_height="41dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_power_texture_ring"
-                        android:backgroundTint="@color/color_rift_power_texture"
-                        android:clickable="false"
-                        android:focusable="false"
-                        android:importantForAccessibility="no" />
-
-                    <View
-                        android:id="@+id/home_power_texture2"
-                        android:outlineProvider="none"
-                        android:translationZ="7dp"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
                         android:layout_gravity="center"
                         android:background="@drawable/bg_power_texture_ring"
                         android:backgroundTint="@color/color_rift_power_texture"

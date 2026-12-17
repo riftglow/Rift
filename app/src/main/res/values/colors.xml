@@ -338,8 +338,11 @@
     <color name="color_rift_power_glow">#4DD97706</color>
     <color name="color_rift_power_texture_off">#669AA5B1</color>
     <color name="color_rift_power_glow_off">#1A9AA5B1</color>
-    <color name="color_rift_mode_selected_bg">#FDEBD7</color>
+    <!-- 模式选中滑块提亮到暖白（减密批）：浅暖灰底槽上亮光下也分得清，
+         文字橙色保留；日志自动滚动药丸原借此色，现单独钉住旧值不受影响。 -->
+    <color name="color_rift_mode_selected_bg">#FFFDF9</color>
     <color name="color_rift_mode_selected_text">#B45309</color>
+    <color name="color_log_auto_scroll_bg">#FDEBD7</color>
 
     <!-- 日志页改版（2026-12-17）：模块标签淡底深字，Rift 橙系为主。 -->
     <color name="color_log_tag_router_bg">#FDF0DC</color>

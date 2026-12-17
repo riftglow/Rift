@@ -58,9 +58,9 @@ class PowerButton @JvmOverloads constructor(
         updateRipples()
     }
 
-    /** 细节层顺序固定：光晕、外圈描边、同心细纹外圈、同心细纹内圈。 */
-    fun initDecor(glow: View, outerRing: View, textureOuter: View, textureInner: View) {
-        decor = listOf(glow, outerRing, textureOuter, textureInner)
+    /** 细节层顺序固定：光晕、外圈描边、同心细纹一圈（减密批）。 */
+    fun initDecor(glow: View, outerRing: View, texture: View) {
+        decor = listOf(glow, outerRing, texture)
         updateDecor()
     }
 
@@ -71,14 +71,12 @@ class PowerButton @JvmOverloads constructor(
             listOf(
                 R.color.color_rift_power_glow_off,
                 R.color.color_rift_power_off_icon,
-                R.color.color_rift_power_texture_off,
                 R.color.color_rift_power_texture_off
             )
         } else {
             listOf(
                 R.color.color_rift_power_glow,
                 R.color.color_rift_power_halo,
-                R.color.color_rift_power_texture,
                 R.color.color_rift_power_texture
             )
         }

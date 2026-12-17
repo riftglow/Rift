@@ -4,7 +4,7 @@
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="16dp" />
-            <solid android:color="@color/color_rift_mode_selected_bg" />
+            <solid android:color="@color/color_log_auto_scroll_bg" />
         </shape>
     </item>
 </ripple>

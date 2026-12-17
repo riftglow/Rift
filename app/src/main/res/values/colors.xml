@@ -317,15 +317,15 @@
     <color name="color_rift_selected_card_border">#E5A04E</color>
     <!-- UI 专门批（2026-12-17）：电源开关深底（略提亮）细线条 + 橙色波纹环；
          模式选中浅橙底橙字，层级低于开关。 -->
-    <color name="color_rift_power_on_bg">#24365E</color>
+    <color name="color_rift_power_on_bg">#2C4470</color>
     <color name="color_rift_power_on_icon">#F2A93B</color>
     <color name="color_rift_power_halo">#D97706</color>
     <color name="color_rift_power_off_bg">#E8E4DC</color>
     <color name="color_rift_power_off_icon">#9AA5B1</color>
     <!-- 开关细节批：同心细纹低透明度橙、外圈光晕；断开纹理/光晕变灰。 -->
-    <color name="color_rift_power_texture">#59F2A93B</color>
-    <color name="color_rift_power_glow">#40D97706</color>
-    <color name="color_rift_power_texture_off">#339AA5B1</color>
+    <color name="color_rift_power_texture">#B3F2A93B</color>
+    <color name="color_rift_power_glow">#66D97706</color>
+    <color name="color_rift_power_texture_off">#669AA5B1</color>
     <color name="color_rift_power_glow_off">#1A9AA5B1</color>
     <color name="color_rift_mode_selected_bg">#FDEBD7</color>
     <color name="color_rift_mode_selected_text">#B45309</color>

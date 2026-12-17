@@ -209,10 +209,13 @@
                         app:pressedTranslationZ="2dp"
                         app:srcCompat="@drawable/ic_home_power" />
 
-                    <!-- 深底圆内两圈同心细纹 + 外圈描边：叠在开关上方，
-                         中心透明不挡细线条电源图标，不吃点击。 -->
+                    <!-- 深底圆内两圈同心细纹 + 外圈描边：translationZ 7dp 压过 FAB
+                         elevation 4dp+pressed 2dp，否则被不透明深底圆盖住
+                         （206 真机看不见根因）；中心透明不挡图标，不吃点击。 -->
                     <View
                         android:id="@+id/home_power_texture1"
+                        android:outlineProvider="none"
+                        android:translationZ="7dp"
                         android:layout_width="41dp"
                         android:layout_height="41dp"
                         android:layout_gravity="center"
@@ -224,6 +227,8 @@
 
                     <View
                         android:id="@+id/home_power_texture2"
+                        android:outlineProvider="none"
+                        android:translationZ="7dp"
                         android:layout_width="32dp"
                         android:layout_height="32dp"
                         android:layout_gravity="center"
@@ -235,6 +240,8 @@
 
                     <View
                         android:id="@+id/home_power_outer_ring"
+                        android:outlineProvider="none"
+                        android:translationZ="7dp"
                         android:layout_width="50dp"
                         android:layout_height="50dp"
                         android:layout_gravity="center"

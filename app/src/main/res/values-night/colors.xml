@@ -3,6 +3,8 @@
     <color name="preference_simple_menu_background">#303030</color>
     <color name="color_rift_primary">#121212</color>
     <color name="color_rift_topbar">#121212</color>
+    <!-- 顶栏图标夜间：暖浅灰，与白天深暖灰棕对应。 -->
+    <color name="color_rift_topbar_icon">#D8CDBB</color>
     <color name="color_rift_primary_dark">#121212</color>
     <color name="color_rift_accent">#E8A33D</color>
     <color name="color_rift_accent_dark">#E8A33D</color>
@@ -24,7 +26,8 @@
     <color name="color_rift_drawer_bg">#121212</color>
     <!-- 卡片描边：审计批 12% 白。 -->
     <color name="color_rift_card_stroke">#1FFFFFFF</color>
-    <color name="color_rift_success">#66BB6A</color>
+    <!-- 成功绿夜间（配色统一批）：同步降饱和偏暖，鼠尾草绿 #93B07C，黑底对比约 7:1。 -->
+    <color name="color_rift_success">#93B07C</color>
     <color name="color_rift_danger">#EF5350</color>
     <!-- 无加密/明文标记底（-115 A10）：深红底，红字 #EF5350 对比度 4.26。 -->
     <color name="color_rift_danger_pill_bg">#3D1F1F</color>
@@ -53,7 +56,7 @@
     <color name="color_rift_power_off_icon">#8A9BA8</color>
     <!-- 开关细节批夜间：纹理/光晕同降饱和。 -->
     <color name="color_rift_power_texture">#99D99A4E</color>
-    <color name="color_rift_power_glow">#66B97F36</color>
+    <color name="color_rift_power_glow">#4DB97F36</color>
     <color name="color_rift_power_texture_off">#668A9BA8</color>
     <color name="color_rift_power_glow_off">#1A8A9BA8</color>
     <color name="color_rift_mode_selected_bg">#3A2C16</color>

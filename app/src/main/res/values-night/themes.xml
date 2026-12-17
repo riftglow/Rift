@@ -36,8 +36,8 @@
         <item name="android:windowLightNavigationBar">false</item>
     </style>
 
-    <!-- 顶栏图标夜间用主文字色（浅灰蓝 #A7BBC0），不用默认灰。 -->
+    <!-- 顶栏图标夜间用暖浅灰 color_rift_topbar_icon（配色统一批），不用默认灰。 -->
     <style name="ThemeOverlay.Rift.ActionBar" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
-        <item name="colorControlNormal">@color/color_rift_primary_text</item>
+        <item name="colorControlNormal">@color/color_rift_topbar_icon</item>
     </style>
 </resources>

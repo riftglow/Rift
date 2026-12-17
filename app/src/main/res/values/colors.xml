@@ -263,18 +263,24 @@
 
     <color name="preference_simple_menu_background">#FAFAFA</color>
 
-    <!-- 裂光配色（2026-11-10）：主色 #F2F4F3 浅灰、强调色琥珀 #D97706
+    <!-- 裂光配色（2026-11-10）：主色浅灰、强调色琥珀 #D97706
          （裂缝里透出的光；全网代理软件主色多为蓝绿粉，琥珀几乎没人用）。
-         正文色沿用 Rift 深蓝 #16224A，夜间仍整页黑、不加选色器。 -->
-    <color name="color_rift_primary">#F2F4F3</color>
-    <color name="color_rift_primary_dark">#E3E6E4</color>
-    <color name="color_rift_topbar">#F2F4F3</color>
+         正文色沿用 Rift 深蓝 #16224A，夜间仍整页黑、不加选色器。
+         配色统一批（2026-12-17）：主色/顶栏/Tab 底由冷灰 #F2F4F3 改
+         燕麦暖灰 #F4F2EE、深一档 #EAE6DF，与暖米黄状态卡同色温，
+         不再冷暖打架；夜间黑底不变。 -->
+    <color name="color_rift_primary">#F4F2EE</color>
+    <color name="color_rift_primary_dark">#EAE6DF</color>
+    <color name="color_rift_topbar">#F4F2EE</color>
+    <!-- 顶栏图标（配色统一批）：深暖灰棕 #4A3F33，深藏青只留电源键
+         一个视觉锚点；夜间对应暖浅灰。 -->
+    <color name="color_rift_topbar_icon">#4A3F33</color>
     <color name="color_rift_accent">#D97706</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>
     <!-- 节点筛选 chip 选中底（-97）：浅橙，白天 #FDF0E0。 -->
     <color name="color_rift_filter_chip_selected_bg">#FDF0E0</color>
-    <color name="color_rift_300">#F2F4F3</color>
+    <color name="color_rift_300">#F4F2EE</color>
     <color name="color_rift_primary_text">#16224A</color>
     <color name="color_rift_secondary_text">#5B6B7A</color>
     <color name="color_rift_fab">#D97706</color>
@@ -291,13 +297,17 @@
     <color name="color_rift_drawer_selected">#FDEBD6</color>
     <!-- 卡片描边：审计批 12% 黑。 -->
     <color name="color_rift_card_stroke">#1F000000</color>
-    <!-- 分流切换组底色（2026-11-12 首页重设计 -4）：整排一块灰底，白天浅灰。 -->
-    <color name="color_rift_pills_track">#EDEDED</color>
-    <color name="color_rift_success">#2E7D32</color>
+    <!-- 分流切换组底色（2026-11-12 首页重设计 -4）：整排一块灰底。
+         配色统一批：底槽由冷灰 #EDEDED 改暖灰 #EAE6DF，嵌在暖米黄
+         状态卡里不割裂。 -->
+    <color name="color_rift_pills_track">#EAE6DF</color>
+    <!-- 成功/已连接/低延时绿（配色统一批）：标准绿 #2E7D32 降饱和
+         偏暖改苔藓绿 #55703F，白底对比约 5.6:1，浮在暖卡上不跳戏。 -->
+    <color name="color_rift_success">#55703F</color>
     <color name="color_rift_danger">#C62828</color>
     <!-- 无加密/明文标记底（-115 A10）：淡红，白天 #FFEBEE，红字 #C62828 对比度 4.92；夜间 #3D1F1F。 -->
     <color name="color_rift_danger_pill_bg">#FFEBEE</color>
-    <!-- 协议标签底（2026-11-13，0.2.23 -6）：暖灰，白天比页面底 #EDEAE3 略深一点，
+    <!-- 协议标签底（2026-11-13，0.2.23 -6）：暖灰，白天比页面底 #EAE6DF 略深一点，
          在白卡上看得出是个标签；夜间深灰。 -->
     <color name="color_rift_protocol_pill_bg">#E7E2DA</color>
     <!-- 卡片底色：白天纯白，夜间略亮于页面底（#121212），卡片才分得清。 -->
@@ -308,8 +318,8 @@
     <color name="color_conn_rule_text">#334155</color>
     <color name="color_conn_icon_bg">#E8E4DC</color>
     <!-- 首页悬浮感（2026-11-13）：页面底换暖灰，卡片才浮得起来；状态卡带一点暖色、阴影加重，是主角。
-         白天底 #EDEAE3、状态卡 #FFFBF0；夜间两值与现有夜间底/卡同色，夜间不动。 -->
-    <color name="color_rift_page_bg">#EDEAE3</color>
+         白天底 #EAE6DF、状态卡 #FFFBF0；夜间两值与现有夜间底/卡同色，夜间不动。 -->
+    <color name="color_rift_page_bg">#EAE6DF</color>
     <color name="color_rift_status_card_bg">#FFFBF0</color>
     <!-- 选中节点卡（-97）：极浅暖橙底 + 淡琥珀描边，
          ConfigurationFragment.applySelectedCard 引用（底色 + 1dp 描边）。 -->
@@ -324,7 +334,8 @@
     <color name="color_rift_power_off_icon">#9AA5B1</color>
     <!-- 开关细节批：同心细纹低透明度橙、外圈光晕；断开纹理/光晕变灰。 -->
     <color name="color_rift_power_texture">#B3F2A93B</color>
-    <color name="color_rift_power_glow">#66D97706</color>
+    <!-- 光晕削薄（配色统一批）：alpha 40%→30%，描边在 bg_power_glow 同步 5→3dp。 -->
+    <color name="color_rift_power_glow">#4DD97706</color>
     <color name="color_rift_power_texture_off">#669AA5B1</color>
     <color name="color_rift_power_glow_off">#1A9AA5B1</color>
     <color name="color_rift_mode_selected_bg">#FDEBD7</color>

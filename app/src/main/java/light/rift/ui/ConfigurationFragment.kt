@@ -576,6 +576,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (testing && ::statusPing.isInitialized) {
             val text = getString(R.string.connection_test_testing)
             if (statusPing.text.toString() != text) statusPing.text = text
+            // 测速中无数值：胶囊回琥珀（与 refreshStatusCard 同规则）。
+            statusPing.setTextColor(requireContext().getColor(R.color.color_rift_accent))
+            statusPing.setBackgroundResource(R.drawable.bg_amber_outline_pill)
             statusPing.visibility = View.VISIBLE
         }
     }
@@ -752,6 +755,21 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         if (statusPing.text.toString() != pingText) statusPing.text = pingText
         statusPing.visibility = if (pingText.isBlank()) View.GONE else View.VISIBLE
+        // 延时颜色统一（配色统一批）：顶部胶囊与列表延迟同规则同色
+        // （<200 苔藓绿、≤400 琥珀、>400 红），文字与描边一起换，
+        // 同一数值同屏不再两色；测速中/重测无数值，保持琥珀。
+        val pingColorRes = when {
+            pingTesting || ping <= 0 -> R.color.color_rift_accent
+            ping < 200 -> R.color.color_rift_success
+            ping <= 400 -> R.color.color_rift_accent
+            else -> R.color.color_rift_danger
+        }
+        statusPing.setTextColor(requireContext().getColor(pingColorRes))
+        statusPing.setBackgroundResource(when (pingColorRes) {
+            R.color.color_rift_success -> R.drawable.bg_ping_pill_success
+            R.color.color_rift_danger -> R.drawable.bg_ping_pill_danger
+            else -> R.drawable.bg_amber_outline_pill
+        })
         syncConnectedGroupDot(connected, displayId)
     }
 

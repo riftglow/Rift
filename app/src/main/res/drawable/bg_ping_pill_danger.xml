@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页延时徽章高延时态（配色统一批）：描边与列表高延时同色
+     color_rift_danger，结构照抄 bg_amber_outline_pill。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <stroke
+                android:width="1.5dp"
+                android:color="@color/color_rift_danger" />
+        </shape>
+    </item>
+</ripple>

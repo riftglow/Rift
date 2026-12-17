@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页延时徽章低延时态（配色统一批）：描边与列表低延时同色
+     color_rift_success（苔藓绿），结构照抄 bg_amber_outline_pill；
+     中延时用 bg_amber_outline_pill、高延时用 bg_ping_pill_danger，
+     顶部胶囊与列表延迟同规则同色，不再同值两色。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <stroke
+                android:width="1.5dp"
+                android:color="@color/color_rift_success" />
+        </shape>
+    </item>
+</ripple>

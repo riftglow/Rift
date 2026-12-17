@@ -269,7 +269,7 @@
 
             <!-- 速度区 + 波形沉底（-97）：波形不再独占一行，作速度行的背景。
                  注意：SparklineView 没有复写 onMeasure，wrap_content/match_parent
-                 在 AT_MOST 下会量到整屏高、把卡撑爆，所以波形给固定 48dp 高、
+                 在 AT_MOST 下会量到整屏高、把卡撑爆，所以波形给固定高度（现 26dp 沉底）、
                  FrameLayout 仍 wrap_content（字号放大时速度行可撑高，不裁字）。
                  id 不动，ConfigurationFragment 每秒喂点。 -->
             <FrameLayout
@@ -278,11 +278,15 @@
                 android:layout_marginTop="4dp">
 
                 <!-- 右端留 12dp 边距（UI 修整）：曲线右对齐绘制，不再
-                     贴卡右沿被裁；只动首页这支，用量页曲线不受影响。 -->
+                     贴卡右沿被裁；只动首页这支，用量页曲线不受影响。
+                     配色统一批压低：高 48→26dp 且沉底（layout_gravity
+                     bottom），只在速度数字下半部活动、不穿标签与数字
+                     上半部，背景层保留。 -->
                 <light.rift.widget.SparklineView
                     android:id="@+id/home_status_sparkline"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="bottom"
                     android:layout_marginEnd="12dp"
                     android:alpha="0.45" />
 

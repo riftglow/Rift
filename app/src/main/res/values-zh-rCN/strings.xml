@@ -8,6 +8,12 @@
     <string name="export_logcat">导出日志到本地</string>
     <string name="log_exported">日志已导出</string>
     <string name="log_exported_redacted">日志已导出，敏感信息已自动隐藏</string>
+    <string name="log_search_hint">搜索日志关键字…</string>
+    <string name="log_filter_all">全部</string>
+    <string name="log_filter_router">路由</string>
+    <string name="log_filter_inbound">入站</string>
+    <string name="log_filter_outbound">出站</string>
+    <string name="log_auto_scroll">↓ 自动滚动</string>
     <string name="menu_configuration">配置</string>
     <string name="menu_group">分组</string>
     <string name="drawer_section_nav">导航</string>

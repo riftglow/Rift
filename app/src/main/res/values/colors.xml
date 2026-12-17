@@ -330,4 +330,16 @@
     <color name="color_rift_mode_selected_bg">#FDEBD7</color>
     <color name="color_rift_mode_selected_text">#B45309</color>
 
+    <!-- 日志页改版（2026-12-17）：模块标签淡底深字，Rift 橙系为主。 -->
+    <color name="color_log_tag_router_bg">#FDF0DC</color>
+    <color name="color_log_tag_router_text">#B45309</color>
+    <color name="color_log_tag_dns_bg">#E3ECFA</color>
+    <color name="color_log_tag_dns_text">#2F5DA3</color>
+    <color name="color_log_tag_inbound_bg">#DFF2EE</color>
+    <color name="color_log_tag_inbound_text">#1F7A6D</color>
+    <color name="color_log_tag_outbound_bg">#EFE7FA</color>
+    <color name="color_log_tag_outbound_text">#6D4BA8</color>
+    <color name="color_log_tag_other_bg">#E7E2DA</color>
+    <color name="color_log_tag_other_text">#5B6B7A</color>
+    <color name="color_log_highlight">#2F5DA3</color>
 </resources>

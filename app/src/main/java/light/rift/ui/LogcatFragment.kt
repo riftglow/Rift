@@ -1,29 +1,39 @@
 package light.rift.ui
 
-import android.annotation.SuppressLint
-import android.os.Build
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
 import android.text.SpannableString
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
+import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.doOnLayout
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import light.rift.R
+import light.rift.core.utils.SendLog
 import light.rift.databinding.LayoutLogcatBinding
 import light.rift.ktx.*
 import light.rift.widget.ListListener
 import libcore.Libcore
-import light.rift.core.utils.SendLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     Toolbar.OnMenuItemClickListener {
@@ -67,7 +77,37 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             }
         }
 
-    @SuppressLint("RestrictedApi", "WrongConstant")
+    // ---- 日志页改版（2026-12-17）：搜索 + 分类 chips + 彩色模块标签 ----
+    // 解析/过滤全在后台线程，RecyclerView 只绑可见行；50KB 约几百行，
+    // 过滤结果用 DiffUtil 增量提交，不整表重绘。
+
+    private enum class LogLevel { DEBUG, INFO, WARN, ERROR }
+
+    private enum class Category { ROUTER, DNS, INBOUND, OUTBOUND, OTHER }
+
+    private enum class Filter { ALL, INFO, ROUTER, DNS, INBOUND, OUTBOUND }
+
+    private data class Entry(
+        val id: Int,
+        val level: LogLevel?,
+        val levelText: String,
+        val meta: String,
+        val tag: String,
+        val category: Category,
+        val content: String,
+        val rawLower: String,
+        val highlights: List<IntRange>,
+    )
+
+    private var allEntries: List<Entry> = emptyList()
+    private var filter = Filter.ALL
+    private var keyword = ""
+    private var autoScroll = true
+    private val filterGeneration = AtomicInteger(0)
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var searchRunnable: Runnable? = null
+    private lateinit var adapter: LogAdapter
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         toolbar.setTitle(R.string.menu_log)
@@ -76,71 +116,310 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         toolbar.setOnMenuItemClickListener(this)
 
         binding = LayoutLogcatBinding.bind(view)
-
-        if (Build.VERSION.SDK_INT >= 23) {
-            binding.textview.breakStrategy = 0 // simple
-        }
-
         ViewCompat.setOnApplyWindowInsetsListener(binding.root, ListListener)
 
+        adapter = LogAdapter()
+        binding.logList.layoutManager = LinearLayoutManager(requireContext())
+        binding.logList.adapter = adapter
+        // 行高不一（内容换行），关掉固定尺寸优化免测量错位。
+        binding.logList.setHasFixedSize(false)
+
+        setupChips()
+        setupSearch()
+        setupAutoScroll()
         reloadSession()
     }
 
-    // ANSI 转义码（sing-box 日志自带终端着色，如 [36mINFO [0m）：TextView 里直接显示就是乱码。
+    override fun onDestroyView() {
+        searchRunnable?.let { searchHandler.removeCallbacks(it) }
+        super.onDestroyView()
+    }
+
+    private fun setupChips() {
+        // chips 选中底按分类色：全部橙、INFO 绿、路由暖黄、DNS 蓝、入站青、出站紫。
+        val chipColors = listOf(
+            binding.logChipAll to R.color.color_rift_accent,
+            binding.logChipInfo to R.color.color_rift_success,
+            binding.logChipRouter to R.color.color_log_tag_router_text,
+            binding.logChipDns to R.color.color_log_tag_dns_text,
+            binding.logChipInbound to R.color.color_log_tag_inbound_text,
+            binding.logChipOutbound to R.color.color_log_tag_outbound_text,
+        )
+        val uncheckedBg = ContextCompat.getColor(requireContext(), R.color.color_rift_card)
+        val uncheckedText = ContextCompat.getColor(requireContext(), R.color.color_rift_primary_text)
+        for ((chip, colorRes) in chipColors) {
+            val selectedBg = ContextCompat.getColor(requireContext(), colorRes)
+            chip.chipBackgroundColor = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(selectedBg, uncheckedBg),
+            )
+            chip.setTextColor(
+                ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(0xFFFFFFFF.toInt(), uncheckedText),
+                )
+            )
+            chip.chipStrokeWidth = 0f
+        }
+        binding.logFilterGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            filter = when (checkedIds.firstOrNull()) {
+                R.id.log_chip_info -> Filter.INFO
+                R.id.log_chip_router -> Filter.ROUTER
+                R.id.log_chip_dns -> Filter.DNS
+                R.id.log_chip_inbound -> Filter.INBOUND
+                R.id.log_chip_outbound -> Filter.OUTBOUND
+                else -> Filter.ALL
+            }
+            applyFilter()
+        }
+    }
+
+    private fun setupSearch() {
+        binding.logSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                // 防抖 200ms：连续输入只过滤最后一次。
+                searchRunnable?.let { searchHandler.removeCallbacks(it) }
+                val runnable = Runnable {
+                    keyword = s?.toString()?.trim()?.lowercase(Locale.ROOT) ?: ""
+                    applyFilter()
+                }
+                searchRunnable = runnable
+                searchHandler.postDelayed(runnable, 200)
+            }
+        })
+    }
+
+    private fun setupAutoScroll() {
+        fun render() {
+            binding.logAutoScroll.alpha = if (autoScroll) 1f else 0.45f
+        }
+        render()
+        binding.logAutoScroll.setOnClickListener {
+            autoScroll = !autoScroll
+            render()
+            if (autoScroll) scrollToBottom()
+        }
+    }
+
+    private fun scrollToBottom() {
+        val count = adapter.itemCount
+        if (count > 0) binding.logList.scrollToPosition(count - 1)
+    }
+
+    // ANSI 转义码（sing-box 日志自带终端着色，如 [36mINFO [0m）：直接显示就是乱码。
     // 只去掉 SGR 颜色码（ESC [ ... m），不改其他内容。
     private val ansiRegex = Regex("\u001B\\[[0-9;]*m")
 
-    private enum class LogLevel { DEBUG, INFO, WARN, ERROR }
+    // sing-box 行形如：INFO[0036] [519744591 0ms] inbound/tun[tun-in]: inbound DNS packet from ...
+    // 级别[秒] [连接id 耗时] 模块: 内容。解析不出的行整行作内容、标签留空。
+    private val headRegex =
+        Regex("^(DEBUG|INFO|WARN|ERROR|FATAL|PANIC|TRACE)\\[(\\d+)]\\s*(?:\\[([^]]*)]\\s*)?(.*)$")
+    private val moduleRegex =
+        Regex("^([A-Za-z][\\w-]*(?:/[\\w-]+(?:\\[[^]]+])?)?):\\s*(.*)$", RegexOption.DOT_MATCHES_ALL)
 
-    // 行首单词就是级别（去 ANSI 之后如 "INFO [4307] ..."）。
-    // 旧判定 contains("INFO[") 永远匹配不上（实际是 "INFO ["，中间有空格），
-    // 所以之前所有行都是灰的，ERROR 也没变红。
-    private fun levelOf(line: String): LogLevel? = when {
-        line.startsWith("ERROR") || line.startsWith("FATAL") || line.startsWith("PANIC") -> LogLevel.ERROR
-        line.startsWith("WARN") -> LogLevel.WARN
-        line.startsWith("INFO") -> LogLevel.INFO
-        line.startsWith("DEBUG") || line.startsWith("TRACE") -> LogLevel.DEBUG
-        else -> null
+    // 内容里 IP / 域名高亮（设计图同款）：IPv4、IPv6 粗匹配、带点域名。
+    private val highlightRegex = Regex(
+        "(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?" +
+            "|[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,}(?::\\d+)?" +
+            "|(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(?::\\d+)?"
+    )
+
+    private fun levelOf(word: String): LogLevel = when (word) {
+        "ERROR", "FATAL", "PANIC" -> LogLevel.ERROR
+        "WARN" -> LogLevel.WARN
+        "INFO" -> LogLevel.INFO
+        else -> LogLevel.DEBUG
     }
 
-    private fun colorFor(level: LogLevel?): Int {
-        return ContextCompat.getColor(
-            requireContext(), when (level) {
-                LogLevel.INFO -> R.color.color_rift_success
-                // WARN 原先和 ERROR 一样是红色，错的，改成琥珀。
-                LogLevel.WARN -> R.color.color_rift_accent_dark
-                LogLevel.ERROR -> R.color.color_rift_danger
-                LogLevel.DEBUG, null -> android.R.color.darker_gray
+    private fun categoryOf(tag: String): Category = when {
+        tag == "router" -> Category.ROUTER
+        tag == "dns" -> Category.DNS
+        tag.startsWith("inbound") -> Category.INBOUND
+        tag.startsWith("outbound") -> Category.OUTBOUND
+        else -> Category.OTHER
+    }
+
+    private fun parseEntries(raw: String): List<Entry> {
+        val entries = ArrayList<Entry>()
+        var id = 0
+        for (rawLine in raw.lines()) {
+            val line = ansiRegex.replace(rawLine, "")
+            if (line.isBlank()) continue
+            val head = headRegex.matchEntire(line)
+            var level: LogLevel? = null
+            var levelText = ""
+            var meta = ""
+            var rest = line
+            if (head != null) {
+                level = levelOf(head.groupValues[1])
+                levelText = "[${head.groupValues[1]}]"
+                val conn = head.groupValues[3].trim()
+                // meta 显示 [秒] 与耗时，连接 id 太长不占位（设计图同款）。
+                val elapsed = conn.substringAfterLast(' ', "")
+                meta = "[${head.groupValues[2]}]" +
+                    if (elapsed.isNotEmpty() && elapsed != conn) " · $elapsed" else ""
+                rest = head.groupValues[4]
             }
-        )
+            var tag = ""
+            var content = rest
+            val module = moduleRegex.matchEntire(rest)
+            if (module != null) {
+                tag = module.groupValues[1]
+                content = module.groupValues[2]
+            }
+            val highlights = highlightRegex.findAll(content).map { it.range }.toList()
+            entries.add(
+                Entry(
+                    id = id++,
+                    level = level,
+                    levelText = levelText,
+                    meta = meta,
+                    tag = tag,
+                    category = categoryOf(tag),
+                    content = content,
+                    rawLower = line.lowercase(Locale.ROOT),
+                    highlights = highlights,
+                )
+            )
+        }
+        return entries
     }
 
-    // L-2: 50KB 日志的读文件＋逐行解析放后台线程，建好 Spannable 再回主线程上屏；
-    // 解析期间 Fragment 可能已退出，回主线程先判 isAdded。
+    private fun matches(entry: Entry): Boolean {
+        val byFilter = when (filter) {
+            Filter.ALL -> true
+            Filter.INFO -> entry.level == LogLevel.INFO
+            Filter.ROUTER -> entry.category == Category.ROUTER
+            Filter.DNS -> entry.category == Category.DNS
+            Filter.INBOUND -> entry.category == Category.INBOUND
+            Filter.OUTBOUND -> entry.category == Category.OUTBOUND
+        }
+        return byFilter && (keyword.isEmpty() || entry.rawLower.contains(keyword))
+    }
+
+    // 过滤在后台跑，代次号丢弃过期结果（快速切 chip/打字不回滚）。
+    private fun applyFilter() {
+        val generation = filterGeneration.incrementAndGet()
+        val snapshot = allEntries
+        runOnDefaultDispatcher {
+            val filtered = snapshot.filter { matches(it) }
+            onMainDispatcher {
+                if (!isAdded || generation != filterGeneration.get()) return@onMainDispatcher
+                adapter.submitList(filtered) {
+                    if (autoScroll) scrollToBottom()
+                }
+            }
+        }
+    }
+
+    // 50KB 日志读文件＋逐行解析放后台线程；期间 Fragment 可能已退出，
+    // 回主线程先判 isAdded。
     private fun reloadSession() {
         runOnDefaultDispatcher {
             val raw = String(SendLog.getRiftLog(50 * 1024), Charsets.UTF_8)
-            val text = StringBuilder()
-            val spans = mutableListOf<Triple<Int, Int, ForegroundColorSpan>>()
-            for (rawLine in raw.lines()) {
-                val line = ansiRegex.replace(rawLine, "")
-                val ownLevel = levelOf(line)
-                val start = text.length
-                text.append(line).append('\n')
-                spans.add(Triple(start, text.length - 1, ForegroundColorSpan(colorFor(ownLevel))))
-            }
-            val span = SpannableString(text.toString())
-            for ((start, end, colorSpan) in spans) {
-                span.setSpan(colorSpan, start, end, SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+            val parsed = parseEntries(raw)
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
-                binding.textview.text = span
-                binding.textview.clearFocus()
-                // 等 textview 完成最终 layout 再滚动到底部
-                binding.textview.doOnLayout {
-                    binding.scrollview.scrollTo(0, binding.textview.height)
+                allEntries = parsed
+                applyFilter()
+            }
+        }
+    }
+
+    private inner class LogAdapter :
+        ListAdapter<Entry, LogAdapter.Holder>(object : DiffUtil.ItemCallback<Entry>() {
+            override fun areItemsTheSame(a: Entry, b: Entry) = a.id == b.id
+            override fun areContentsTheSame(a: Entry, b: Entry) = a == b
+        }) {
+
+        // 标签底色按分类缓存 drawable，bind 时不反复建。
+        private val tagBackgrounds = HashMap<Category, GradientDrawable>()
+        private val tagTextColors = HashMap<Category, Int>()
+        private val levelColors = HashMap<LogLevel?, Int>()
+        private var highlightColor = 0
+
+        private fun color(res: Int) = ContextCompat.getColor(requireContext(), res)
+
+        private fun tagBackground(category: Category): GradientDrawable =
+            tagBackgrounds.getOrPut(category) {
+                val bgRes = when (category) {
+                    Category.ROUTER -> R.color.color_log_tag_router_bg
+                    Category.DNS -> R.color.color_log_tag_dns_bg
+                    Category.INBOUND -> R.color.color_log_tag_inbound_bg
+                    Category.OUTBOUND -> R.color.color_log_tag_outbound_bg
+                    Category.OTHER -> R.color.color_log_tag_other_bg
                 }
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * resources.displayMetrics.density
+                    setColor(color(bgRes))
+                }
+            }
+
+        private fun tagTextColor(category: Category): Int =
+            tagTextColors.getOrPut(category) {
+                color(
+                    when (category) {
+                        Category.ROUTER -> R.color.color_log_tag_router_text
+                        Category.DNS -> R.color.color_log_tag_dns_text
+                        Category.INBOUND -> R.color.color_log_tag_inbound_text
+                        Category.OUTBOUND -> R.color.color_log_tag_outbound_text
+                        Category.OTHER -> R.color.color_log_tag_other_text
+                    }
+                )
+            }
+
+        private fun levelColor(level: LogLevel?): Int = levelColors.getOrPut(level) {
+            color(
+                when (level) {
+                    LogLevel.INFO -> R.color.color_rift_success
+                    LogLevel.WARN -> R.color.color_rift_accent_dark
+                    LogLevel.ERROR -> R.color.color_rift_danger
+                    LogLevel.DEBUG, null -> R.color.color_rift_secondary_text
+                }
+            )
+        }
+
+        inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val level: TextView = view.findViewById(R.id.log_level)
+            val meta: TextView = view.findViewById(R.id.log_meta)
+            val tag: TextView = view.findViewById(R.id.log_tag)
+            val content: TextView = view.findViewById(R.id.log_content)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.layout_logcat_item, parent, false)
+            return Holder(view)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val entry = getItem(position)
+            holder.level.text = entry.levelText
+            holder.level.setTextColor(levelColor(entry.level))
+            holder.meta.text = entry.meta
+            if (entry.tag.isEmpty()) {
+                holder.tag.visibility = View.GONE
+            } else {
+                holder.tag.visibility = View.VISIBLE
+                holder.tag.text = entry.tag
+                holder.tag.background = tagBackground(entry.category)
+                holder.tag.setTextColor(tagTextColor(entry.category))
+            }
+            if (entry.highlights.isEmpty()) {
+                holder.content.text = entry.content
+            } else {
+                if (highlightColor == 0) highlightColor = color(R.color.color_log_highlight)
+                val span = SpannableString(entry.content)
+                for (range in entry.highlights) {
+                    span.setSpan(
+                        ForegroundColorSpan(highlightColor),
+                        range.first, range.last + 1, SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+                holder.content.text = span
             }
         }
     }
@@ -208,8 +487,11 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                         logcatClearError = e.readableMessage
                     }
                     onMainDispatcher {
-                        binding.textview.text = ""
-                        if (logcatClearError != null && isAdded) {
+                        if (!isAdded) return@onMainDispatcher
+                        allEntries = emptyList()
+                        filterGeneration.incrementAndGet()
+                        adapter.submitList(emptyList())
+                        if (logcatClearError != null) {
                             snackbar(logcatClearError).show()
                         }
                     }

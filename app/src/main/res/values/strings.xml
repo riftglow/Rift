@@ -11,6 +11,12 @@
     <string name="export_logcat">Export log to local file</string>
     <string name="log_exported">Log exported</string>
     <string name="log_exported_redacted">Log exported, sensitive info hidden</string>
+    <string name="log_search_hint">Search log keywords…</string>
+    <string name="log_filter_all">All</string>
+    <string name="log_filter_router">Router</string>
+    <string name="log_filter_inbound">Inbound</string>
+    <string name="log_filter_outbound">Outbound</string>
+    <string name="log_auto_scroll">↓ Auto scroll</string>
     <string name="menu_configuration">Configuration</string>
     <string name="menu_group">Group</string>
     <string name="drawer_section_nav">Navigation</string>

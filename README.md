@@ -104,6 +104,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 * stun（Cong Ding，Apache-2.0）
 * [Shadowsocks](https://github.com/shadowsocks/shadowsocks-android)（Max Lv / Mygod）
 * Google（Apache-2.0，图标资源）
+* [Tabler Icons](https://github.com/tabler/tabler-icons)（MIT，细线图标）
 
 ---
 

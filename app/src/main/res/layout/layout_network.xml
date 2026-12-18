@@ -154,7 +154,7 @@
                     android:id="@+id/networkQualityStart"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_amber_outline_pill"
+                    android:background="@drawable/bg_amber_pill"
                     android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
@@ -163,7 +163,7 @@
                     android:paddingTop="12dp"
                     android:paddingBottom="12dp"
                     android:text="@string/start"
-                    android:textColor="@color/color_rift_accent"
+                    android:textColor="@android:color/white"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -244,7 +244,7 @@
                     android:id="@+id/urlCheckTest"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_amber_outline_pill"
+                    android:background="@drawable/bg_amber_pill"
                     android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
@@ -253,7 +253,7 @@
                     android:paddingTop="12dp"
                     android:paddingBottom="12dp"
                     android:text="@string/start"
-                    android:textColor="@color/color_rift_accent"
+                    android:textColor="@android:color/white"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -340,7 +340,7 @@
                     android:id="@+id/streamingTest"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_amber_outline_pill"
+                    android:background="@drawable/bg_amber_pill"
                     android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
@@ -349,7 +349,7 @@
                     android:paddingTop="12dp"
                     android:paddingBottom="12dp"
                     android:text="@string/start"
-                    android:textColor="@color/color_rift_accent"
+                    android:textColor="@android:color/white"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -375,7 +375,7 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="24dp"
-        android:background="@drawable/bg_amber_outline_pill"
+        android:background="@drawable/bg_amber_pill"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -384,7 +384,7 @@
         android:paddingTop="12dp"
         android:paddingBottom="12dp"
         android:text="@string/tools_run_all"
-        android:textColor="@color/color_rift_accent"
+        android:textColor="@android:color/white"
         android:textSize="14sp" />
 </LinearLayout>
 </ScrollView>

@@ -524,6 +524,7 @@
     <string name="webrtc_leak_conclusion_direct">VPN is not connected — there is no tunnel to compare against, the check is meaningless.</string>
     <string name="webrtc_leak_no_response">The STUN check got no response (local proxy not ready or network error), cannot tell.</string>
     <string name="leak_check_title">Leak check</string>
+    <string name="leak_check_header_title">Privacy Leak Check · Security Check</string>
     <string name="leak_check_failed">Check failed, please try again.</string>
     <string name="leak_status_idle">Not checked</string>
     <string name="leak_status_pass">Pass</string>
@@ -534,12 +535,12 @@
     <string name="leak_summary_all_pass">All passed — no leak found.</string>
     <string name="leak_state_on">On</string>
     <string name="leak_state_off">Off</string>
-    <string name="leak_scope_global">Scope: global VPN · System traffic protection: %1$s</string>
-    <string name="leak_scope_per_app">Scope: covered apps · Uncovered apps not checked</string>
-    <string name="leak_scope_proxy_only">Scope: mixed proxy only · System traffic not covered</string>
+    <string name="leak_scope_global">Scope: global VPN · System protection: %1$s</string>
+    <string name="leak_scope_per_app">Scope: covered apps</string>
+    <string name="leak_scope_proxy_only">Scope: proxy only</string>
     <string name="leak_scope_system_bypass_warning">Warning: system package is on the direct list</string>
-    <string name="leak_private_dns_active">Private DNS: On · May bypass Rift DNS policy</string>
-    <string name="leak_private_dns_active_server">Private DNS: On (%1$s) · May bypass Rift DNS policy</string>
+    <string name="leak_private_dns_active">Private DNS: On</string>
+    <string name="leak_private_dns_active_server">Private DNS: On (%1$s)</string>
     <string name="leak_private_dns_off">Private DNS: Off</string>
     <string name="leak_private_dns_unknown">Private DNS: Unknown</string>
     <string name="leak_ipv6_test">IPv6 leak test</string>

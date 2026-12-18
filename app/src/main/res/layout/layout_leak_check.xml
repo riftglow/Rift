@@ -37,12 +37,25 @@
             android:src="@drawable/ic_baseline_security_24"
             android:tint="@color/color_rift_accent" />
 
+        <!-- 设计图头部原样：中英文标题 + 一行真实状态（范围 · Private DNS，
+             LeakCheckFragment.updateScopeStatus 填，警告时多一行红字）。 -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="@string/leak_check_title"
+            android:gravity="center"
+            android:text="@string/leak_check_header_title"
             android:textAppearance="?attr/textAppearanceHeadline6" />
+
+        <TextView
+            android:id="@+id/leakScopeLine"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:lineSpacingExtra="4dp"
+            android:textAppearance="?attr/textAppearanceBody2"
+            android:textColor="?android:attr/textColorSecondary" />
 
         <TextView
             android:id="@+id/leakCheckStart"
@@ -70,41 +83,6 @@
             android:visibility="gone" />
 
     </LinearLayout>
-
-    <!-- 183：结论范围 + Private DNS 状态收进与四张检测卡同风格的瘦状态卡，
-         不再两行灰字浮在背景上。仍是状态显示，不做说明卡；警告态红字由
-         LeakCheckFragment 照旧设置。 -->
-    <com.google.android.material.card.MaterialCardView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:layout_marginBottom="8dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:id="@+id/leakScope"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:lineSpacingExtra="4dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
-
-            <TextView
-                android:id="@+id/leakPrivateDns"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
-
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
 
     <!-- DNS 泄露检测 -->
     <com.google.android.material.card.MaterialCardView

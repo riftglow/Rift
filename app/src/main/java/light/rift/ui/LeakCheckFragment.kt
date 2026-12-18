@@ -5,6 +5,9 @@ import android.os.Build
 import android.os.Process
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -78,23 +81,43 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     )
 
     /**
-     * 180 结论范围 + Private DNS 状态：四卡测不到系统包/uid 1051，
-     * 范围行把结论边界说清；Private DNS 只提示、不判 FAIL、不拦截。
+     * 头部状态行（设计图原样）：标题下只一行「范围：… · Private DNS：…」，
+     * 两段都填真实状态（模式/分应用/系统保护、Private DNS 开关与服务器名），
+     * 不再单独一张范围卡、不写解释。Private DNS 开时该段琥珀色提示，
+     * 只提示、不判 FAIL、不拦截；系统包绕过警告多一行红字，不等四项 PASS。
      */
     private fun updateScopeStatus(binding: LayoutLeakCheckBinding) {
-        val lines = mutableListOf<String>()
-        var warning = false
-        when {
+        val scope = when {
             DataStore.serviceMode == Key.MODE_PROXY ->
-                lines += getString(R.string.leak_scope_proxy_only)
-            !DataStore.proxyApps -> lines += getString(
+                getString(R.string.leak_scope_proxy_only)
+            !DataStore.proxyApps -> getString(
                 R.string.leak_scope_global,
                 getString(
                     if (DataStore.systemTrafficProtection) R.string.leak_state_on
                     else R.string.leak_state_off
                 )
             )
-            else -> lines += getString(R.string.leak_scope_per_app)
+            else -> getString(R.string.leak_scope_per_app)
+        }
+        val privateDns = privateDnsState()
+        val privateDnsText = when {
+            privateDns == null -> getString(R.string.leak_private_dns_unknown)
+            privateDns.first && !privateDns.second.isNullOrBlank() -> getString(
+                R.string.leak_private_dns_active_server, privateDns.second
+            )
+            privateDns.first -> getString(R.string.leak_private_dns_active)
+            else -> getString(R.string.leak_private_dns_off)
+        }
+        val text = SpannableStringBuilder(scope).append(" · ")
+        val privateDnsStart = text.length
+        text.append(privateDnsText)
+        if (privateDns?.first == true) {
+            text.setSpan(
+                ForegroundColorSpan(
+                    ContextCompat.getColor(requireContext(), R.color.color_rift_accent_dark)
+                ),
+                privateDnsStart, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
         // 保护关闭且系统包还在绕过直连名单里：直接警告，不等四项 PASS。
         // 188：按 uid 1000 判（VPN 按 uid 生效，同胞包任一进名单即整体绕 TUN），
@@ -111,34 +134,17 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                 }
             }
         ) {
-            warning = true
-            lines += getString(R.string.leak_scope_system_bypass_warning)
+            text.append("\n")
+            val warningStart = text.length
+            text.append(getString(R.string.leak_scope_system_bypass_warning))
+            text.setSpan(
+                ForegroundColorSpan(
+                    ContextCompat.getColor(requireContext(), R.color.color_rift_danger)
+                ),
+                warningStart, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
         }
-        binding.leakScope.text = lines.joinToString("\n")
-        binding.leakScope.setTextColor(
-            ContextCompat.getColor(
-                requireContext(),
-                if (warning) R.color.color_rift_danger
-                else android.R.color.darker_gray
-            )
-        )
-
-        val privateDns = privateDnsState()
-        binding.leakPrivateDns.text = when {
-            privateDns == null -> getString(R.string.leak_private_dns_unknown)
-            privateDns.first && !privateDns.second.isNullOrBlank() -> getString(
-                R.string.leak_private_dns_active_server, privateDns.second
-            )
-            privateDns.first -> getString(R.string.leak_private_dns_active)
-            else -> getString(R.string.leak_private_dns_off)
-        }
-        binding.leakPrivateDns.setTextColor(
-            ContextCompat.getColor(
-                requireContext(),
-                if (privateDns?.first == true) R.color.color_rift_accent
-                else android.R.color.darker_gray
-            )
-        )
+        binding.leakScopeLine.text = text
     }
 
     /**

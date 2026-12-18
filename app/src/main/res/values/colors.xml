@@ -276,6 +276,9 @@
          一个视觉锚点；夜间对应暖浅灰。 -->
     <color name="color_rift_topbar_icon">#4A3F33</color>
     <color name="color_rift_accent">#D97706</color>
+    <!-- 实心按钮焦糖橙（2026-12-18 设计图）：比强调琥珀 #D97706 沉稳，
+         泄露/网络/路由/备份的色块按钮共用，白字。 -->
+    <color name="color_rift_button_caramel">#BE7428</color>
     <color name="color_rift_group_dot">#C2703D</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>

@@ -194,13 +194,13 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     }
 
     // “开始”已改成 TextView 药丸（2026-11-15，0.2.29）：TextView 禁用时字色不会自动变灰，
-    // 这里手动换色（启用琥珀、禁用灰），不然检测中按钮看着还能点。
+    // 这里手动换色（启用白字、禁用灰；按钮已全色块焦糖橙），不然检测中看着还能点。
     private fun setStartEnabled(button: TextView, enabled: Boolean) {
         button.isEnabled = enabled
         button.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                if (enabled) R.color.color_rift_accent else android.R.color.darker_gray
+                if (enabled) android.R.color.white else android.R.color.darker_gray
             )
         )
     }

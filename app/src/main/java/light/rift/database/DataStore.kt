@@ -316,6 +316,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var trafficClearEpoch by configurationStore.long("trafficClearEpoch") { 0L }
     // 波形历史（2026-11-12，0.2.21 -5）：service 每 60 秒把最近 60 个
     // 下行速率（bytes/s）写成 JSON 数组，供首页波形图读出来当初始样本。
+    var routeQueryHistoryJson by configurationStore.string("routeQueryHistoryJson") { "" }
     var sparklineHistoryJson by configurationStore.string("sparklineHistoryJson") { "" }
     // 节点国旗缓存（2026-11-13，0.2.23 -10）：serverAddress -> 国家码 JSON，见 NodeFlag。
     // 名字里没地名的节点靠它记 ipwho.is 查到的归属，下次直接读缓存，不再联网。

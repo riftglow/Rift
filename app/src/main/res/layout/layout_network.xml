@@ -42,7 +42,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_hardware_router"
-                        android:tint="?android:attr/textColorPrimary" />
+                        android:tint="@color/color_rift_accent" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -72,18 +72,18 @@
 
                 <TextView
                     android:id="@+id/stunTest"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_amber_outline_pill"
+                    android:background="@drawable/bg_amber_pill"
+                    android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingStart="18dp"
                     android:paddingEnd="18dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
                     android:text="@string/start"
-                    android:textColor="@color/color_rift_accent"
+                    android:textColor="@android:color/white"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -122,7 +122,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_baseline_speed_24"
-                        android:tint="?android:attr/textColorPrimary" />
+                        android:tint="@color/color_rift_accent" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -152,16 +152,16 @@
 
                 <TextView
                     android:id="@+id/networkQualityStart"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_amber_outline_pill"
+                    android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingStart="18dp"
                     android:paddingEnd="18dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
                     android:text="@string/start"
                     android:textColor="@color/color_rift_accent"
                     android:textSize="14sp" />
@@ -202,7 +202,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_baseline_link_24"
-                        android:tint="?android:attr/textColorPrimary" />
+                        android:tint="@color/color_rift_accent" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -242,16 +242,16 @@
 
                 <TextView
                     android:id="@+id/urlCheckTest"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_amber_outline_pill"
+                    android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingStart="18dp"
                     android:paddingEnd="18dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
                     android:text="@string/start"
                     android:textColor="@color/color_rift_accent"
                     android:textSize="14sp" />
@@ -290,7 +290,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_av_playlist_add"
-                        android:tint="?android:attr/textColorPrimary" />
+                        android:tint="@color/color_rift_accent" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -338,16 +338,16 @@
 
                 <TextView
                     android:id="@+id/streamingTest"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_amber_outline_pill"
+                    android:gravity="center"
                     android:clickable="true"
                     android:focusable="true"
                     android:paddingStart="18dp"
                     android:paddingEnd="18dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp"
                     android:text="@string/start"
                     android:textColor="@color/color_rift_accent"
                     android:textSize="14sp" />
@@ -356,5 +356,24 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+
+    <TextView
+        android:id="@+id/toolsRunAll"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="24dp"
+        android:background="@drawable/bg_amber_outline_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:text="@string/tools_run_all"
+        android:textColor="@color/color_rift_accent"
+        android:textSize="14sp" />
 </LinearLayout>
 </ScrollView>

@@ -562,6 +562,17 @@
     <string name="route_query_resolved_ip">解析后 IP</string>
     <string name="route_query_not_connected">请先连接</string>
     <string name="route_query_empty_target">请输入域名或 IP</string>
+    <string name="tools_coming_later">后续批次加入</string>
+    <string name="tools_later_badge">后续</string>
+    <string name="tools_run_all">一键全部测试</string>
+    <string name="route_query_start">开始查询</string>
+    <string name="route_query_recent">最近查询</string>
+    <string name="route_query_utilities">常用诊断工具</string>
+    <string name="ping_test">Ping 测试</string>
+    <string name="traceroute_test">路由追踪</string>
+    <string name="dns_query_test">DNS 查询</string>
+    <string name="port_scan_test">端口扫描</string>
+    <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>
     <string name="backup">备份</string>
     <string name="backup_groups_and_configurations">分组和配置</string>

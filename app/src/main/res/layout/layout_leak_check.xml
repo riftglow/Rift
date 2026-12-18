@@ -18,57 +18,53 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- 顶栏：标题 + 开始按钮在同一行，汇总行在标题下（检测完才出现） -->
+    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 全宽橙色主按钮；汇总在其下。 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
         android:padding="16dp">
 
-        <LinearLayout
+        <ImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_icon_tile"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_baseline_security_24"
+            android:tint="@color/color_rift_accent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/leak_check_title"
+            android:textAppearance="?attr/textAppearanceHeadline6" />
+
+        <TextView
+            android:id="@+id/leakCheckStart"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:src="@drawable/ic_baseline_security_24"
-                android:tint="?android:attr/textColorPrimary" />
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:text="@string/leak_check_title"
-                android:textAppearance="?attr/textAppearanceHeadline6" />
-
-            <TextView
-                android:id="@+id/leakCheckStart"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_amber_outline_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="@string/start"
-                android:textColor="@color/color_rift_accent"
-                android:textSize="14sp" />
-
-        </LinearLayout>
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_amber_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp"
+            android:text="@string/leak_check_start_all"
+            android:textColor="@android:color/white"
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/leakSummary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:gravity="center"
             android:textAppearance="?attr/textAppearanceBody2"
             android:textColor="?android:attr/textColorSecondary"
             android:visibility="gone" />
@@ -130,6 +126,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="8dp"
+                    android:src="@drawable/ic_action_dns"
+                    android:tint="@color/color_rift_accent" />
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -141,6 +144,11 @@
                 <TextView
                     android:id="@+id/leakDnsStatus"
                     android:layout_width="wrap_content"
+                    android:background="@drawable/bg_grey_pill"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
@@ -191,6 +199,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="8dp"
+                    android:src="@drawable/ic_action_lock"
+                    android:tint="@color/color_rift_accent" />
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -202,6 +217,11 @@
                 <TextView
                     android:id="@+id/leakWebrtcStatus"
                     android:layout_width="wrap_content"
+                    android:background="@drawable/bg_grey_pill"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
@@ -252,6 +272,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="8dp"
+                    android:src="@drawable/baseline_public_24"
+                    android:tint="@color/color_rift_accent" />
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -263,6 +290,11 @@
                 <TextView
                     android:id="@+id/leakIpv6Status"
                     android:layout_width="wrap_content"
+                    android:background="@drawable/bg_grey_pill"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
@@ -314,6 +346,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="8dp"
+                    android:src="@drawable/ic_baseline_wifi_24"
+                    android:tint="@color/color_rift_accent" />
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -325,6 +364,11 @@
                 <TextView
                     android:id="@+id/leakEgressStatus"
                     android:layout_width="wrap_content"
+                    android:background="@drawable/bg_grey_pill"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"

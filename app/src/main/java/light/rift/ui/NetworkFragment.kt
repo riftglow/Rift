@@ -16,6 +16,7 @@ import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
+import light.rift.ktx.snackbar
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -43,6 +44,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
         binding.streamingTest.setOnClickListener {
             doStreamingCheck(binding)
+        }
+        // 一键全部测试：设计图入口先占位，后续批次串联四项，不做假功能。
+        binding.toolsRunAll.setOnClickListener {
+            snackbar(R.string.tools_coming_later).show()
         }
     }
 

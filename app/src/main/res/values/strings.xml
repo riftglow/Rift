@@ -613,6 +613,17 @@
     <string name="route_query_resolved_ip">Resolved IP</string>
     <string name="route_query_not_connected">Please connect first</string>
     <string name="route_query_empty_target">Enter a domain or IP</string>
+    <string name="tools_coming_later">Coming in a later batch</string>
+    <string name="tools_later_badge">Later</string>
+    <string name="tools_run_all">Run all tests</string>
+    <string name="route_query_start">Start query</string>
+    <string name="route_query_recent">Recent queries</string>
+    <string name="route_query_utilities">Utilities</string>
+    <string name="ping_test">Ping</string>
+    <string name="traceroute_test">Traceroute</string>
+    <string name="dns_query_test">DNS query</string>
+    <string name="port_scan_test">Port scan</string>
+    <string name="leak_check_start_all">Start full check</string>
     <string name="route_query_invalid_port">Invalid port (1–65535)</string>
     <string name="mtu" translatable="false">MTU</string>
 

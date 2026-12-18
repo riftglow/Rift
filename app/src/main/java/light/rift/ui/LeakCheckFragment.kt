@@ -382,7 +382,7 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         binding.leakCheckStart.setTextColor(
             ContextCompat.getColor(
                 requireContext(),
-                if (enabled) R.color.color_rift_accent else android.R.color.darker_gray
+                if (enabled) android.R.color.white else android.R.color.darker_gray
             )
         )
     }

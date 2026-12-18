@@ -1071,10 +1071,11 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 手动输入底部弹窗（2026-12-18 设计图）：标题「选择协议类型」+
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
-    // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 76% 覆其上透光影不叠字，卡片同
-    // 为 72% 半透（实色卡会把磨砂全挡住）；玻璃关/低内存/
-    // Android<12 回近实色。点卡走原 MenuItem。未分组的新
+    // 图标黑白。弹窗底暖白 #F7F3EC 真半透明（非纯白）：玻璃开
+    // 时暖白 76% 直接透出底下压暗的主界面，卡片同为 72% 半透
+    // （实色卡会把透光全挡住）；不截窗口快照垫底——快照是画上
+    // 去的假磨砂，放大后发脏，矩形层还会在顶角圆角外露直角
+    // 白块（224 真机）。玻璃关/低内存回实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
         val ctx = requireContext()
@@ -1245,40 +1246,21 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
-        // 暖白磨砂底：截窗口 1/16 缩略图垫底放大即磨砂，
-        // 暖白填充覆其上；无快照时填充近实色，不透字。
-        val backdropBitmap =
-            if (glass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val decor = requireActivity().window.decorView
-                if (decor.width > 0 && decor.height > 0) runCatching {
-                    android.graphics.Bitmap.createBitmap(
-                        (decor.width / 16).coerceAtLeast(1),
-                        (decor.height / 16).coerceAtLeast(1),
-                        android.graphics.Bitmap.Config.ARGB_8888,
-                    ).also { bmp ->
-                        val canvas = android.graphics.Canvas(bmp)
-                        canvas.scale(0.0625f, 0.0625f)
-                        decor.draw(canvas)
-                    }
-                }.getOrNull() else null
-            } else null
-        val fillAlpha = when {
-            !glass -> 0xFF
-            backdropBitmap != null -> 0xC2 // 76%，菜单/协议/抽屉填充同档
-            else -> 0xF2 // 95%，无模糊时不透字
-        }
+        // 真半透明暖白 76%（与菜单/抽屉填充同档），直接透出
+        // 底下压暗的主界面；玻璃关/低内存回实色。
+        val fillAlpha = if (glass) 0xC2 else 0xFF // 76%
         val sheetFill = androidx.core.graphics.ColorUtils
             .setAlphaComponent(pageBg, fillAlpha)
         // BottomSheet 须 NestedScrollView，普通 ScrollView 会吞掉
-        // 下拉关闭的手势嵌套滚动。容器顶部圆角裁剪，快照/填充/
-        // 内容三层叠放，内容滚动时磨砂底不动。
+        // 下拉关闭的手势嵌套滚动。容器顶部圆角裁剪，填充/内容
+        // 两层叠放，内容滚动时半透明底不动。
         // 自定义测量：MATCH_PARENT 的填充层会按 AT_MOST 上限量高、
-        // 把 sheet 撑满屏；先量内容层定高，磨砂层再铺满同高。
+        // 把 sheet 撑满屏；先量内容层定高，填充层再铺满同高。
         val container = object : android.widget.FrameLayout(ctx) {
-            // 顶角硬裁剪：磨砂快照层是矩形，只靠 clipToOutline
-            // 在 BottomSheet 里裁不住，左右上角会露出直角白块
-            // （2026-12-18 真机）。dispatchDraw 里用 Path 按顶部
-            // 圆角裁全部子层，圆角外透出底下压暗的主界面。
+            // 顶角硬裁剪：只靠 clipToOutline 在 BottomSheet 里
+            // 裁不住，左右上角会露出直角白块（2026-12-18 真机）。
+            // draw 里用 Path 按顶部圆角裁全部子层，圆角外透出
+            // 底下压暗的主界面。
             override fun draw(canvas: android.graphics.Canvas) {
                 val r = dp(24).toFloat()
                 val path = android.graphics.Path().apply {
@@ -1322,20 +1304,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
             clipToOutline = true
-            if (backdropBitmap != null) {
-                addView(ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.FIT_XY
-                    setImageBitmap(backdropBitmap)
-                    // 不用 RenderEffect 模糊：带 RenderEffect 的硬件层
-                    // 会绕过父级 clipPath 与 clipToOutline，顶角圆角外
-                    // 露出直角白块（223 真机仍在）。快照已 1/16
-                    // 缩小，放大双线性过滤即磨砂，普通 view 受裁剪。
-                    layoutParams = android.widget.FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                })
-            }
             addView(View(ctx).apply {
                 // 顶部圆角 + 暖灰描边，与菜单描边同一套语言；
                 // 侧/底描边贴屏边不可见。
@@ -1381,7 +1349,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
         dialog.setContentView(container)
-        dialog.setOnDismissListener { backdropBitmap?.recycle() }
         dialog.window?.apply {
             setBackgroundDrawable(
                 android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
@@ -1389,7 +1356,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             setDimAmount(if (night) 0.5f else 0.3f)
         }
         dialog.show()
-        // sheet 容器自带实色底会挡住磨砂并在圆角外露白，置透明；
+        // sheet 容器自带实色底会挡住半透明并在圆角外露白，置透明；
         // 祖先链（CoordinatorLayout 等）一并置透明，顶角圆角外
         // 只透出压暗的主界面，不留直角白块。
         dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)

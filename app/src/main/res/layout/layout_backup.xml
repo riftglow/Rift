@@ -50,7 +50,7 @@
                         android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_file_cloud_queue"
-                        android:tint="@color/color_rift_accent"
+                        android:tint="@color/color_rift_icon"
                         android:contentDescription="@string/webdav_title" />
 
                     <LinearLayout
@@ -295,7 +295,7 @@
                         android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_action_description"
-                        android:tint="@color/color_rift_accent"
+                        android:tint="@color/color_rift_icon"
                         android:contentDescription="@string/backup_local_title" />
 
                     <LinearLayout
@@ -523,7 +523,7 @@
                         android:padding="12dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_tune"
-                        android:tint="@color/color_rift_accent"
+                        android:tint="@color/color_rift_icon"
                         android:contentDescription="@string/backup_options_title" />
 
                     <LinearLayout

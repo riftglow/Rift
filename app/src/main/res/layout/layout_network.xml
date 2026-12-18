@@ -42,7 +42,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_hardware_router"
-                        android:tint="@color/color_rift_accent" />
+                        android:tint="@color/color_rift_icon" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -122,7 +122,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_baseline_speed_24"
-                        android:tint="@color/color_rift_accent" />
+                        android:tint="@color/color_rift_icon" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -202,7 +202,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_baseline_link_24"
-                        android:tint="@color/color_rift_accent" />
+                        android:tint="@color/color_rift_icon" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -290,7 +290,7 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_av_playlist_add"
-                        android:tint="@color/color_rift_accent" />
+                        android:tint="@color/color_rift_icon" />
 
                     <TextView
                         android:layout_width="wrap_content"

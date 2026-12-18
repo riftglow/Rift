@@ -5,6 +5,7 @@
     <color name="color_rift_topbar">#121212</color>
     <!-- 顶栏图标夜间：暖浅灰，与白天深暖灰棕对应。 -->
     <color name="color_rift_topbar_icon">#D8CDBB</color>
+    <color name="color_rift_icon">#F3EDE4</color>
     <color name="color_rift_primary_dark">#121212</color>
     <color name="color_rift_accent">#E8A33D</color>
     <!-- 实心按钮焦糖橙夜间：降饱和不刺眼，白字仍可辨。 -->

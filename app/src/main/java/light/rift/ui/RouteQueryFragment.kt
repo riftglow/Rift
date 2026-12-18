@@ -19,8 +19,7 @@ import light.rift.ktx.snackbar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -254,7 +253,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
         val port = parsePort(binding.routeQueryPort.text.toString()) ?: 443
         runUtility(binding) {
-            val times = systemPing(target, currentCoroutineContext().job)
+            val times = systemPing(target, coroutineContext[Job])
             if (times != null) {
                 if (times.isEmpty()) {
                     getString(R.string.ping_direct_note) + "\n" +
@@ -298,7 +297,9 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 .redirectErrorStream(true).start()
         }.getOrNull() ?: return null
         // 切页取消时杀掉 ping，不让它在后台跑满 4 次。
-        job?.invokeOnCancellation { process.destroy() }
+        // Job 无 invokeOnCancellation（那是 CancellableContinuation 的），
+        // 用 invokeOnCompletion 带 cause 判断取消。
+        job?.invokeOnCompletion { cause -> if (cause != null) process.destroy() }
         val times = mutableListOf<Double>()
         try {
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->

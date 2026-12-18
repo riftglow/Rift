@@ -19,7 +19,7 @@ import light.rift.ktx.runOnLifecycleDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import libcore.Libcore
@@ -133,7 +133,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         testJob = runOnLifecycleDispatcher {
           try {
             for ((titleRes, block) in steps) {
-                ensureActive()
+                coroutineContext[Job]!!.ensureActive()
                 onMainDispatcher {
                     if (isAdded) {
                         binding.toolsRunAllResult.text =
@@ -243,7 +243,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     }
 
     private suspend fun checkUrlCheck(): String {
-        currentCoroutineContext().ensureActive()
+        coroutineContext[Job]!!.ensureActive()
         val host = "www.youtube.com"
         val url = "https://$host/generate_204"
         val connected = DataStore.serviceState.connected

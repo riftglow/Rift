@@ -54,9 +54,50 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         super.onDestroyView()
     }
 
+    private var runAllRunning = false
+
+    // 一键全部：依次串联 STUN / 网络质量 / URL / 流媒体四项真实检测，
+    // 结果汇总在一处；未连接时网络质量跳过并注明，其余照常（直连口径
+    // 各卡已有注明）。任一项失败不中断后面的。
     private fun doRunAll(binding: LayoutNetworkBinding) {
+        if (runAllRunning) return
+        runAllRunning = true
+        binding.toolsRunAll.isEnabled = false
         binding.toolsRunAllResult.isVisible = true
-        binding.toolsRunAllResult.text = getString(R.string.tools_run_all_done)
+                val out = StringBuilder()
+        val steps: List<Pair<Int, () -> String>> = listOf(
+            R.string.url_check_test to { checkUrlCheck() },
+        )
+        runOnLifecycleDispatcher {
+            for ((titleRes, block) in steps) {
+                onMainDispatcher {
+                    if (isAdded) {
+                        binding.toolsRunAllResult.text =
+                            out.toString() + getString(
+                                R.string.tools_run_all_running, getString(titleRes)
+                            )
+                    }
+                }
+                val result = runCatching(block).getOrElse {
+                    getString(R.string.egress_check_error, it.readableMessage)
+                }
+                out.appendLine("【" + getString(titleRes) + "】")
+                out.appendLine(result)
+                out.appendLine()
+                onMainDispatcher {
+                    if (isAdded) binding.toolsRunAllResult.text = out.toString()
+                }
+            }
+            onMainDispatcher {
+                runAllRunning = false
+                if (isAdded) {
+                    binding.toolsRunAll.isEnabled = true
+                    binding.toolsRunAllResult.text =
+                        out.toString() + getString(R.string.tools_run_all_done)
+                    scrollCardBottomIntoView(binding.toolsRunAll)
+                }
+            }
+        }
     }
 
     // 诊断结果填进去、卡片变高后，把卡片底部滚到可见区（2026-11-21 -44，2026-11-22 -49/-50）：

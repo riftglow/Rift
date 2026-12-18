@@ -1072,8 +1072,9 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 82% 覆其上透光影不叠字；玻璃关/
-    // 低内存/Android<12 回近实色。点卡走原 MenuItem。未分组的新
+    // 窗口缩略图垫底模糊、暖白 82% 覆其上透光影不叠字，卡片同
+    // 为 72% 半透（实色卡会把磨砂全挡住）；玻璃关/低内存/
+    // Android<12 回近实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
         val ctx = requireContext()
@@ -1084,7 +1085,15 @@ class ConfigurationFragment @JvmOverloads constructor(
         val secondary = androidx.core.graphics.ColorUtils
             .setAlphaComponent(textColor, 0x99)
         val pageBg = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
-        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
+        val lowRam = (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as? android.app.ActivityManager)?.isLowRamDevice == true
+        val glass = DataStore.glassEffect && !lowRam
+        // 卡片 72% 半透与抽屉分组卡同档，底下磨砂光影透得出来；
+        // 玻璃关回实色。叠在 82% 弹窗填充上复合仍近实，文字不抢。
+        val cardBg = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt(),
+            if (glass) 0xB8 else 0xFF, // 72%
+        )
         val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
         // 卡描边与菜单分割线同一套暖灰语言。
         val stroke = if (night) 0x24FFFFFF else 0x1A2C2218
@@ -1238,9 +1247,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         // 暖白磨砂底：截窗口 1/4 缩略图垫底模糊 22dp（同抽屉），
         // 暖白填充覆其上；无快照时填充近实色，不透字。
-        val lowRam = (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE)
-            as? android.app.ActivityManager)?.isLowRamDevice == true
-        val glass = DataStore.glassEffect && !lowRam
         val backdropBitmap =
             if (glass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 val decor = requireActivity().window.decorView

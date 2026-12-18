@@ -278,9 +278,10 @@
     <!-- 工具页图标（2026-12-18）：与菜单/抽屉统一近黑，夜间暖白，不留彩色特例。 -->
     <color name="color_rift_icon">#2C2621</color>
     <color name="color_rift_accent">#D97706</color>
-    <!-- 实心按钮焦糖橙（2026-12-18 设计图）：比强调琥珀 #D97706 沉稳，
-         泄露/网络/路由/备份的色块按钮共用，白字。 -->
-    <color name="color_rift_button_caramel">#BE7428</color>
+    <!-- 淡焦糖小按钮（2026-12-18 全软件统一）：浅焦糖底 + 深焦糖字，
+         替代全宽实心色块；主操作小药丸靠右，次操作用灰药丸。 -->
+    <color name="color_rift_button_light_bg">#F6E0C2</color>
+    <color name="color_rift_button_light_text">#9C5510</color>
     <color name="color_rift_group_dot">#C2703D</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>

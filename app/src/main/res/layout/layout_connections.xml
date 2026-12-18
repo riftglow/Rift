@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <!-- 状态行 + 全部断开（2026-11-15，0.2.29）：计数在左，描边药丸在右；
+    <!-- 状态行 + 全部断开：计数在左，淡焦糖小药丸在右（全软件统一）；
          只在有实时连接时显示，有 0 条、VPN 关、Clash API 关时都隐藏。 -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -33,15 +33,16 @@
             android:id="@+id/close_all"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_amber_outline_pill"
+            android:background="@drawable/bg_caramel_light_pill"
             android:clickable="true"
             android:focusable="true"
-            android:paddingStart="18dp"
-            android:paddingEnd="18dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
+            android:gravity="center"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
             android:text="@string/connections_close_all"
-            android:textColor="@color/color_rift_accent"
+            android:textColor="@color/color_rift_button_light_text"
             android:textSize="14sp"
             android:visibility="gone" />
 

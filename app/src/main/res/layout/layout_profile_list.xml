@@ -109,14 +109,22 @@
                 android:textAppearance="?attr/textAppearanceBody1"
                 android:textColor="?android:attr/textColorSecondary" />
 
-            <Button
+            <TextView
                 android:id="@+id/empty_state_add"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:backgroundTint="@color/color_rift_accent"
+                android:background="@drawable/bg_caramel_light_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
                 android:text="@string/home_empty_add"
-                android:textColor="@android:color/white" />
+                android:textColor="@color/color_rift_button_light_text"
+                android:textSize="14sp" />
 
         </LinearLayout>
     </FrameLayout>

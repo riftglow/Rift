@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 设置总表单项卡片（2026-11-11 -9）：一个分类一张小卡，跟备份页卡片同款
      （全局 Widget.Rift.CardView：20dp 圆角、白卡底、1dp 描边）。
-     卡片内容上下 18dp 内边距，比 -8 的行高一点，让七张卡把页面撑满一些。 -->
+     2026-12-18 全软件统一：黑细线图标浅暖底小方块，上下 14dp 内边距，卡片压矮。 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -17,18 +17,21 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="18dp"
-        android:paddingBottom="18dp">
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp">
 
         <!-- 分类图标（201 第 5 批图标梳理）：SettingsHubFragment 按分类绑定，
-             与子页内图标不重；tint 跟主文字色，夜间自动跟随。 -->
+             与子页内图标不重；tint 近黑、夜间暖白，与工具页统一。 -->
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/hub_icon"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginEnd="16dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/bg_icon_tile"
             android:contentDescription="@null"
-            android:tint="?attr/colorControlNormal" />
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:tint="@color/color_rift_icon" />
 
         <TextView
             android:id="@+id/hub_title"

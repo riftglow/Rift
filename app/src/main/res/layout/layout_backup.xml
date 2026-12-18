@@ -2,7 +2,7 @@
 <!-- 备份页：按设计图（bei-fen-ye-gai-ban-she-ji-tu）严格实施。
      首屏三张卡只露关键信息，细节藏在四个入口后面。
      远程卡：图标 + 远程备份 / WebDAV · 坚果云 + 编辑；连通性圆点 + 状态；
-     备份文件；立即备份（琥珀按钮 + 上次状态）；从云端恢复 >。
+     备份文件；上次状态 + 立即备份淡焦糖小按钮靠右；从云端恢复 >。
      点“编辑”才展开服务器/账号/密码字段。
      本地卡：图标 + 本地备份 / 导出成本机文件，或从文件导回；
      备份到文件 >（点开是勾选 + 导出/分享）、从文件恢复 >（直接选文件导入）。
@@ -33,7 +33,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <!-- 卡头：图标 + 标题/副标题 + 编辑。 -->
                 <LinearLayout
@@ -43,11 +43,11 @@
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="10dp"
                         android:background="@drawable/bg_icon_tile"
-                        android:padding="12dp"
+                        android:padding="10dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_file_cloud_queue"
                         android:tint="@color/color_rift_icon"
@@ -161,36 +161,35 @@
                     android:layout_height="1dp"
                     android:background="@color/color_rift_card_stroke" />
 
-                <!-- 立即备份：琥珀实心按钮 + 右端上次状态。 -->
+                <!-- 立即备份：上次状态在左，淡焦糖小按钮靠右（全软件统一）。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingVertical="12dp">
-
-                    <TextView
-                        android:id="@+id/webdav_upload_button"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_amber_pill"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingVertical="10dp"
-                        android:paddingHorizontal="18dp"
-                        android:text="@string/webdav_backup_now"
-                        android:textColor="@android:color/white"
-                        android:textSize="14sp" />
+                    android:paddingVertical="10dp">
 
                     <TextView
                         android:id="@+id/webdav_last_backup"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
                         android:layout_weight="1"
-                        android:gravity="end"
                         android:textColor="?android:textColorTertiary" />
+
+                    <TextView
+                        android:id="@+id/webdav_upload_button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_caramel_light_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:paddingHorizontal="18dp"
+                        android:text="@string/webdav_backup_now"
+                        android:textColor="@color/color_rift_button_light_text"
+                        android:textSize="14sp" />
 
                 </LinearLayout>
 
@@ -277,7 +276,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <!-- 卡头：图标 + 标题/副标题。 -->
                 <LinearLayout
@@ -288,11 +287,11 @@
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="10dp"
                         android:background="@drawable/bg_icon_tile"
-                        android:padding="12dp"
+                        android:padding="10dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_action_description"
                         android:tint="@color/color_rift_icon"
@@ -395,14 +394,21 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                    <Button
+                    <TextView
                         android:id="@+id/reset_settings"
-                        style="@style/Widget.AppCompat.Button.Colored"
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="end"
                         android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_grey_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:paddingHorizontal="18dp"
                         android:text="@string/reset_settings"
-                        android:textColor="?whiteOrTextPrimary" />
+                        android:textColor="?android:textColorPrimary"
+                        android:textSize="14sp" />
 
                     <CheckBox
                         android:id="@+id/backup_configurations"
@@ -460,21 +466,42 @@
 
                     </RadioGroup>
 
-                    <Button
-                        android:id="@+id/action_export"
-                        style="@style/Widget.AppCompat.Button.Colored"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/action_export"
-                        android:textColor="?whiteOrTextPrimary" />
+                        android:layout_marginTop="8dp"
+                        android:gravity="end"
+                        android:orientation="horizontal">
 
-                    <Button
-                        android:id="@+id/action_share"
-                        style="@style/Widget.AppCompat.Button.Colored"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/share"
-                        android:textColor="?whiteOrTextPrimary" />
+                        <TextView
+                            android:id="@+id/action_share"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_grey_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingVertical="8dp"
+                            android:paddingHorizontal="18dp"
+                            android:text="@string/share"
+                            android:textColor="?android:textColorPrimary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/action_export"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_caramel_light_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingVertical="8dp"
+                            android:paddingHorizontal="18dp"
+                            android:text="@string/action_export"
+                            android:textColor="@color/color_rift_button_light_text"
+                            android:textSize="14sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -502,7 +529,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <!-- 卡头：图标 + 标题/摘要 + 箭头，点卡头展开/收起。 -->
                 <LinearLayout
@@ -516,11 +543,11 @@
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="10dp"
                         android:background="@drawable/bg_icon_tile"
-                        android:padding="12dp"
+                        android:padding="10dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_tune"
                         android:tint="@color/color_rift_icon"

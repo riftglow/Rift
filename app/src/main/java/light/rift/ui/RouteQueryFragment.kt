@@ -97,6 +97,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         val activity = requireActivity() as MainActivity
         busy = true
         binding.routeQueryButton.isEnabled = false
+        binding.routeQueryButton.alpha = 0.5f
         showStatus(binding, getString(R.string.egress_check_testing))
         job = runOnLifecycleDispatcher {
           try {
@@ -117,7 +118,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             busy = false
             withContext(NonCancellable) {
                 onMainDispatcher {
-                    if (isAdded) binding.routeQueryButton.isEnabled = true
+                    if (isAdded) { binding.routeQueryButton.isEnabled = true; binding.routeQueryButton.alpha = 1f }
                 }
             }
           }
@@ -171,8 +172,8 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 text = port.toString()
                 gravity = Gravity.CENTER
                 setPadding(dp(14), dp(6), dp(14), dp(6))
-                setBackgroundResource(R.drawable.bg_grey_pill)
-                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_accent_dark))
+                setBackgroundResource(R.drawable.bg_caramel_light_pill)
+                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_button_light_text))
                 isClickable = true; isFocusable = true
                 setOnClickListener { binding.routeQueryPort.setText(port.toString()) }
             }
@@ -209,13 +210,15 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 val content = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
                 }
                 content.addView(ImageView(ctx).apply {
                     setImageResource(icon)
                     imageTintList = ContextCompat.getColorStateList(ctx, R.color.color_rift_icon)
+                    setBackgroundResource(R.drawable.bg_icon_tile)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
                     contentDescription = null
-                }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                }, LinearLayout.LayoutParams(dp(36), dp(36)))
                 content.addView(TextView(ctx).apply {
                     text = getString(title)
                     textSize = 15f
@@ -253,6 +256,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         if (busy) return
         busy = true
         binding.routeQueryButton.isEnabled = false
+        binding.routeQueryButton.alpha = 0.5f
         showStatus(binding, getString(R.string.egress_check_testing))
         job = runOnLifecycleDispatcher {
           try {
@@ -270,7 +274,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             busy = false
             withContext(NonCancellable) {
                 onMainDispatcher {
-                    if (isAdded) binding.routeQueryButton.isEnabled = true
+                    if (isAdded) { binding.routeQueryButton.isEnabled = true; binding.routeQueryButton.alpha = 1f }
                 }
             }
           }

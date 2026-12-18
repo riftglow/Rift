@@ -5,7 +5,7 @@
      只靠空行隔开，看不清楚，WebRTC 那项九行更混。汇总 + 开始按钮放顶上，
      不用滑到底才找得到。出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角，
      下面再排地区、运营商、模式、来源耗时、点 IP 测速。探针见 ui/LeakChecks.kt。
-     卡片样式沿用 layout_network.xml：白圆角卡 + 描边药丸“开始”按钮（TextView，
+     卡片样式与全软件统一：白圆角卡 + 黑细线图标浅暖底小方块 + 淡焦糖小药丸（TextView，
      Button 加自定义背景会变灰）。 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -18,7 +18,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 全宽橙色主按钮；汇总在其下。 -->
+    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 范围一行；开始小按钮靠右淡焦糖底（全软件统一），汇总在其下。 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -26,12 +26,12 @@
         android:layout_marginEnd="8dp"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="12dp">
 
         <!-- 细线盾牌 + 圆环，无色块底（设计图，2026-12-18）。 -->
         <ImageView
-            android:layout_width="72dp"
-            android:layout_height="72dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_leak_shield_line" />
@@ -41,7 +41,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:gravity="center"
             android:text="@string/leak_check_header_title"
             android:textAppearance="?attr/textAppearanceHeadline6" />
@@ -58,18 +58,21 @@
 
         <TextView
             android:id="@+id/leakCheckStart"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_amber_pill"
+            android:layout_gravity="end"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_caramel_light_pill"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingTop="14dp"
-            android:paddingBottom="14dp"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
             android:text="@string/leak_check_start_all"
-            android:textColor="@android:color/white"
-            android:textSize="15sp" />
+            android:textColor="@color/color_rift_button_light_text"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/leakSummary"
@@ -95,7 +98,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -104,9 +107,12 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_icon_tile"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_action_dns"
                     android:tint="@color/color_rift_icon" />
 
@@ -168,7 +174,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -177,9 +183,12 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_icon_tile"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_action_lock"
                     android:tint="@color/color_rift_icon" />
 
@@ -241,7 +250,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -250,9 +259,12 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_icon_tile"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/baseline_public_24"
                     android:tint="@color/color_rift_icon" />
 
@@ -315,7 +327,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -324,9 +336,12 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_icon_tile"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_baseline_wifi_24"
                     android:tint="@color/color_rift_icon" />
 

@@ -116,13 +116,24 @@
 
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
+            <TextView
                 android:id="@+id/group_update"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
                 android:layout_marginEnd="8dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_caramel_light_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
                 android:text="@string/group_update"
-                android:textColor="?android:attr/textColorPrimary" />
+                android:textColor="@color/color_rift_button_light_text"
+                android:textSize="14sp" />
         </LinearLayout>
 
     </LinearLayout>

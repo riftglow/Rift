@@ -8,8 +8,9 @@
     <color name="color_rift_icon">#F3EDE4</color>
     <color name="color_rift_primary_dark">#121212</color>
     <color name="color_rift_accent">#E8A33D</color>
-    <!-- 实心按钮焦糖橙夜间：降饱和不刺眼，白字仍可辨。 -->
-    <color name="color_rift_button_caramel">#B97F36</color>
+    <!-- 淡焦糖小按钮夜间：深暖底 + 琥珀字，黑底不刺眼。 -->
+    <color name="color_rift_button_light_bg">#3A2C16</color>
+    <color name="color_rift_button_light_text">#E8A33D</color>
     <color name="color_rift_group_dot">#D08A54</color>
     <color name="color_rift_accent_dark">#E8A33D</color>
     <!-- 淡底夜色：审计批深暖色 #2A2113。 -->

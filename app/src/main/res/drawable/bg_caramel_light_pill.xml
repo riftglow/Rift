@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 淡焦糖小药丸（2026-12-18 全软件统一）：浅焦糖底 + 深焦糖字，
+     主操作小按钮共用（工具四页/分组更新/资源更新/全部断开等），
+     按压有水波纹。用 TextView 做按钮（Button 加自定义背景会变灰）。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <solid android:color="@color/color_rift_button_light_bg" />
+        </shape>
+    </item>
+</ripple>

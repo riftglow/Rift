@@ -91,6 +91,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         startMs = SystemClock.elapsedRealtime()
         shownElapsedMs = 0L
         binding.nqTest.isEnabled = false
+        binding.nqTest.alpha = 0.5f
         binding.waitLayout.isVisible = true
         clearResults()
         updateStatus()
@@ -124,6 +125,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         ticker?.cancel()
         ticker = null
         binding.nqTest.isEnabled = true
+        binding.nqTest.alpha = 1f
         binding.waitLayout.isVisible = false
         updateStatus()
         val obj = outcome.getOrNull()

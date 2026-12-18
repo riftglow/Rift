@@ -17,15 +17,20 @@
         android:textColor="?attr/colorOnBackground"
         android:textSize="16sp" />
 
-    <!-- 字色必须是深色：MaterialButton 默认字色是 colorOnPrimary（白色），
-         而本应用 colorPrimary 是近白 #F2F4F3，按钮底也是浅色，白字在浅底上
-         几乎看不见（2026-12-09 用户红圈截图）。字色可改、底色改不动
-         （见 AGENTS.md MaterialButton 攻坚），所以只改字色；用应用主文字色，
-         白天深色、夜间浅色，随主题走。 -->
-    <com.google.android.material.button.MaterialButton
+    <!-- 淡焦糖小药丸（全软件统一）：TextView 做按钮，不用 MaterialButton。 -->
+    <TextView
         android:id="@+id/open_settings"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_caramel_light_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
         android:text="@string/open_app_settings"
-        android:textColor="@color/color_rift_primary_text" />
+        android:textColor="@color/color_rift_button_light_text"
+        android:textSize="14sp" />
 </LinearLayout>

@@ -25,6 +25,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -171,6 +172,11 @@ class ConfigurationFragment @JvmOverloads constructor(
     lateinit var adapter: GroupPagerAdapter
     lateinit var tabLayout: TabLayout
     lateinit var groupPager: ViewPager2
+
+    // 玻璃菜单 / 协议弹窗引用：onDestroyView 时主动 dismiss，
+    // 不留悬空窗口（子菜单换层时 GlassMenu 经 onPopup 回传最新弹窗）。
+    private var glassPopup: PopupWindow? = null
+    private var protocolDialog: BottomSheetDialog? = null
 
     // 列表顶状态卡（201 第6批首页改版）：左圆形电源开关，右已连接 +
     // 节点名 + 出口 IP（国家/城市）+ 延时徽章，下排速度/波形/已用流量。
@@ -863,6 +869,16 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    override fun onDestroyView() {
+        // 视图销毁先关玻璃菜单与协议弹窗，避免窗口悬空/泄漏；
+        // dismiss 回调会把引用置空，这里再兜底清一遍。
+        glassPopup?.dismiss()
+        glassPopup = null
+        protocolDialog?.dismiss()
+        protocolDialog = null
+        super.onDestroyView()
+    }
+
     override fun onDestroy() {
         DataStore.profileCacheStore.unregisterChangeListener(this)
 
@@ -1026,13 +1042,19 @@ class ConfigurationFragment @JvmOverloads constructor(
     private fun setupGlassMenus(root: View) {
         toolbar.post {
             toolbar.menuItemView(R.id.action_add)?.setOnClickListener { anchor ->
-                showGlassMenu(anchor, addMenuSections()) { id ->
+                showGlassMenu(
+                    anchor, addMenuSections(),
+                    onPopup = { glassPopup = it },
+                ) { id ->
                     toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
             }
             toolbar.menuItemView(R.id.action_misc)?.setOnClickListener { anchor ->
                 refreshSelectionMenu()
-                showGlassMenu(anchor, miscMenuSections()) { id ->
+                showGlassMenu(
+                    anchor, miscMenuSections(),
+                    onPopup = { glassPopup = it },
+                ) { id ->
                     toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
             }
@@ -1053,7 +1075,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             ?.let { sub ->
                 (0 until sub.size()).map { sub.getItem(it) }
                     .firstOrNull { it.hasSubMenu() }
-            }
+            }?.takeIf { it.isVisible }
         val items = listOfNotNull(
             glassItem(R.id.action_scan_qr_code, R.drawable.ic_image_camera_alt),
             glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
@@ -1061,6 +1083,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             manual?.let {
                 GlassMenuItem(
                     0, it.title ?: "", R.drawable.ic_image_edit,
+                    enabled = it.isEnabled,
                     onClick = { showProtocolSheet(it) }
                 )
             },
@@ -1078,6 +1101,12 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 白块（224 真机）。玻璃关/低内存回实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
+        // 入口守卫：fragment 已脱离或 activity 正在结束时不弹，
+        // 避免 BadToken / requireContext 抛错；已有弹窗在显示也不重复弹。
+        if (!isAdded) return
+        val act = activity ?: return
+        if (act.isFinishing || act.isDestroyed) return
+        if (protocolDialog?.isShowing == true) return
         val ctx = requireContext()
         val night = resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -1098,7 +1127,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
         val byId = manual.subMenu?.let { sub ->
             (0 until sub.size()).map { sub.getItem(it) }
-                .filter { it.isVisible }.associateBy { it.itemId }
+                .filter { it.isVisible && it.isEnabled }.associateBy { it.itemId }
         } ?: emptyMap()
         // Triple(菜单 id, 图标, 描述字符串)
         val groups = listOf(
@@ -1165,6 +1194,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             setTextColor(secondary)
             setPadding(0, dp(2), 0, 0)
         })
+        // 防重复点击：dismiss 动画期间连点多张卡，只处理第一下。
+        var handled = false
         for ((index, group) in groups.withIndex()) {
             val (titleRes, protocols) = group
             val all = if (index == groups.lastIndex) protocols + extras else protocols
@@ -1196,6 +1227,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                         isClickable = true
                         isFocusable = true
                         setOnClickListener {
+                            if (handled) return@setOnClickListener
+                            handled = true
                             dialog.dismiss()
                             onMenuItemClick(item)
                         }
@@ -1323,6 +1356,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 ancestor = ancestor.parent as? View
             }
         }
+        protocolDialog = dialog
+        dialog.setOnDismissListener {
+            if (protocolDialog === dialog) protocolDialog = null
+        }
         dialog.show()
     }
 
@@ -1366,25 +1403,44 @@ class ConfigurationFragment @JvmOverloads constructor(
             ),
             section(
                 R.string.settings, listOf(
-                    toolbar.menu.findItemDeep(R.id.action_order)?.let { order ->
-                        GlassMenuItem(
-                            R.id.action_order, order.title ?: "",
-                            R.drawable.ic_baseline_swap_vert_24, submenu = {
-                                val options = order.subMenu?.let { sub ->
-                                    (0 until sub.size()).mapNotNull { i ->
-                                        val o = sub.getItem(i)
-                                        if (o.isVisible) GlassMenuItem(
-                                            o.itemId, o.title ?: "", checked = o.isChecked
-                                        ) else null
-                                    }
-                                } ?: emptyList()
-                                listOf(GlassMenuSection(getString(R.string.group_order), options))
-                            }
-                        )
-                    },
+                    toolbar.menu.findItemDeep(R.id.action_order)
+                        ?.takeIf { it.isVisible }?.let { order ->
+                            GlassMenuItem(
+                                R.id.action_order, order.title ?: "",
+                                R.drawable.ic_baseline_swap_vert_24,
+                                enabled = order.isEnabled, submenu = {
+                                    val options = order.subMenu?.let { sub ->
+                                        (0 until sub.size()).mapNotNull { i ->
+                                            val o = sub.getItem(i)
+                                            if (o.isVisible) GlassMenuItem(
+                                                o.itemId, o.title ?: "",
+                                                enabled = o.isEnabled, checked = o.isChecked
+                                            ) else null
+                                        }
+                                    } ?: emptyList()
+                                    listOf(
+                                        GlassMenuSection(
+                                            getString(R.string.group_order), options
+                                        )
+                                    )
+                                }
+                            )
+                        },
                 )
             ),
         )
+    }
+
+    // 排序落盘：用当前页 GroupFragment 的 proxyGroup（lateinit 守卫），
+    // 先置 isChecked 再 updateGroup（groupUpdated 通知刷新列表排序）。
+    private fun applyGroupOrder(item: MenuItem, order: Int) {
+        val group = getCurrentGroupFragment()?.proxyGroupOrNull() ?: return
+        item.isChecked = true
+        if (group.order == order) return
+        group.order = order
+        runOnDefaultDispatcher {
+            GroupManager.updateGroup(group)
+        }
     }
 
     override fun onMenuItemClick(item: MenuItem): Boolean {
@@ -1633,6 +1689,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 }
             }
+
+            // 排序：玻璃菜单点击直达这里，不经过 checkOrderMenu 挂在
+            // MenuItem 上的监听（那条路只在系统子菜单时走），必须在此
+            // 落盘，否则 ⋮→排序点了静默失效。
+            R.id.action_order_origin -> applyGroupOrder(item, GroupOrder.ORIGIN)
+
+            R.id.action_order_by_name -> applyGroupOrder(item, GroupOrder.BY_NAME)
+
+            R.id.action_order_by_delay -> applyGroupOrder(item, GroupOrder.BY_DELAY)
 
             R.id.action_cancel_selection -> {
                 getCurrentGroupFragment()?.adapter?.exitSelectionMode()
@@ -2633,6 +2698,11 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         lateinit var proxyGroup: ProxyGroup
         var selected = false
+
+        // lateinit 守卫：::proxyGroup.isInitialized 只能在声明类里用，
+        // 外层 ConfigurationFragment 经此取，未初始化返回 null 不抛。
+        fun proxyGroupOrNull(): ProxyGroup? =
+            if (::proxyGroup.isInitialized) proxyGroup else null
 
         override fun onCreateView(
             inflater: LayoutInflater,

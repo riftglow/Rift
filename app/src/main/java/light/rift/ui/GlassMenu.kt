@@ -29,6 +29,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import light.rift.database.DataStore
+import light.rift.ktx.Logs
 
 /**
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
@@ -76,14 +77,27 @@ fun Menu.findItemDeep(id: Int): MenuItem? {
     return null
 }
 
+// 全局只允许一个玻璃弹窗（仅主线程访问）：新开先 dismiss 旧的，
+// 避免 +/⋮ 连点叠两层、旧快照 bitmap 与锚点底块无人回收。
+private var activeGlassPopup: PopupWindow? = null
+
 /**
  * 弹出磨砂菜单。[onItem] 收到被点项 id。子菜单在同一锚点换一层新弹窗。
+ * [onPopup] 回传当前弹窗（显示时为弹窗本身、dismiss/失败时为 null），
+ * 供持有方在视图销毁时主动 dismiss；子菜单换层也会回传最新一层。
  */
 fun showGlassMenu(
     anchor: View,
     sections: List<GlassMenuSection>,
+    onPopup: ((PopupWindow?) -> Unit)? = null,
     onItem: (Int) -> Unit,
 ) {
+    // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
+    // 否则 showAtLocation 拿不到有效 window token 会抛 BadToken。
+    if (!anchor.isAttachedToWindow) return
+    activeGlassPopup?.let { old ->
+        if (old.isShowing) old.dismiss() else activeGlassPopup = null
+    }
     val context = anchor.context
     val night = context.isNight
     val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
@@ -156,7 +170,13 @@ fun showGlassMenu(
                             item.onClick.invoke()
                         } else if (sub != null) {
                             popup?.dismiss()
-                            anchor.post { showGlassMenu(anchor, sub(), onItem) }
+                            // post 间隙里用户已开别的菜单时，不让这层
+                            // 过期子菜单把新菜单顶掉（全局单例）。
+                            anchor.post {
+                                if (activeGlassPopup == null) {
+                                    showGlassMenu(anchor, sub(), onPopup, onItem)
+                                }
+                            }
                         } else {
                             popup?.dismiss()
                             onItem(item.id)
@@ -206,10 +226,16 @@ fun showGlassMenu(
         }
     }
 
-    val screenW = context.resources.displayMetrics.widthPixels
-    val screenH = context.resources.displayMetrics.heightPixels
+    // 定位用 window 坐标、尺寸用窗口大小（分屏时窗口不占满屏幕，
+    // 用屏幕坐标/屏宽会把菜单推偏、backdrop 也对不齐）。
+    val rootView = anchor.rootView
+    val windowW = rootView.width.takeIf { it > 0 }
+        ?: context.resources.displayMetrics.widthPixels
+    val windowH = rootView.height.takeIf { it > 0 }
+        ?: context.resources.displayMetrics.heightPixels
     // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
-    val maxWidth = minOf(context.dp(320f), screenW - context.dp(16f))
+    val maxWidth = minOf(context.dp(320f), windowW - context.dp(16f))
+        .coerceAtLeast(1)
     list.measure(
         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
         View.MeasureSpec.UNSPECIFIED
@@ -226,38 +252,47 @@ fun showGlassMenu(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         )
     }
-    // 高度封顶 72% 屏高，长菜单内部滚动。
+    // 靠右对齐：菜单右缘贴窗口右留 8dp（RTL 贴左），锚点下方 6dp。
+    // PopupWindow 是父窗口的子窗口，x/y 按 window 坐标解释。
+    val loc = IntArray(2)
+    anchor.getLocationInWindow(loc)
+    val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    val x = if (rtl) context.dp(8f)
+    else (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
+    val y = loc[1] + anchor.height + context.dp(6f)
+
+    // 高度封顶：72% 窗口高与锚点下方剩余窗口高取小者，长菜单
+    // 内部滚动；剩余不够放（锚点已贴窗口底）直接不弹。
+    val remainingH = windowH - y - context.dp(8f)
+    if (remainingH <= 0) return
     list.measure(
         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.UNSPECIFIED
     )
-    val height = minOf(list.measuredHeight, screenH * 72 / 100)
-
-    // 靠右对齐：菜单右缘贴屏右留 8dp（RTL 贴左），锚点下方 6dp。
-    val loc = IntArray(2)
-    anchor.getLocationOnScreen(loc)
-    val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
-    val x = if (rtl) context.dp(8f)
-    else (screenW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
-    val y = loc[1] + anchor.height + context.dp(6f)
+    val height = minOf(list.measuredHeight, windowH * 72 / 100, remainingH)
+        .coerceAtLeast(1)
 
     // 真磨砂：截锚点所在窗口 1/4 缩略图垫在菜单底下模糊（同抽屉
     // 做法），暖白填充覆其上——透出底下色块、字糊掉不叠。玻璃
     // 关/低内存/Android<12/截不到时无快照，填充改近实色不透字。
     val backdropBitmap = if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val root = anchor.rootView
-        if (root.width > 0 && root.height > 0) runCatching {
+        if (rootView.width > 0 && rootView.height > 0) runCatching {
             Bitmap.createBitmap(
-                (root.width / 4).coerceAtLeast(1),
-                (root.height / 4).coerceAtLeast(1),
+                (rootView.width / 4).coerceAtLeast(1),
+                (rootView.height / 4).coerceAtLeast(1),
                 Bitmap.Config.ARGB_8888,
             ).also { bmp ->
                 val canvas = Canvas(bmp)
                 canvas.scale(0.25f, 0.25f)
-                root.draw(canvas)
+                rootView.draw(canvas)
             }
         }.getOrNull() else null
     } else null
+    // 快照根视图在窗口中的偏移：backdrop 平移须扣掉它，分屏/窗口
+    // 不贴屏幕原点时透出的色块才与底下真实内容对齐。
+    val rootLoc = IntArray(2)
+    rootView.getLocationInWindow(rootLoc)
+    var backdropView: ImageView? = null
     val fillAlpha = when {
         !glass -> 0xFF
         backdropBitmap != null -> 0xD9 // 85%，有模糊垫底不叠字（协议/抽屉无模糊留 92%）
@@ -284,18 +319,30 @@ fun showGlassMenu(
             outlineAmbientShadowColor = shadow
         }
         if (backdropBitmap != null) {
-            addView(ImageView(context).apply {
+            backdropView = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.MATRIX
                 setImageBitmap(backdropBitmap)
-                // 快照放大回窗口尺寸再按菜单位置反向平移，透出的
-                // 色块与底下真实内容对齐，超出部分被圆角裁掉。
+                // backdrop 自身圆角 outline 裁剪：带 RenderEffect 的
+                // 硬件层会绕过父级 clipToOutline，只靠容器裁剪会在
+                // 圆角外露直角（协议弹窗 223 教训）。
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radius)
+                    }
+                }
+                clipToOutline = true
+                // 快照放大回窗口尺寸再按菜单在窗口中的位置反向平移
+                // （扣快照根视图自身偏移），透出的色块与底下真实
+                // 内容对齐，超出部分被圆角裁掉。
                 imageMatrix = Matrix().apply {
-                    val root = anchor.rootView
                     setScale(
-                        root.width.toFloat() / backdropBitmap.width,
-                        root.height.toFloat() / backdropBitmap.height,
+                        rootView.width.toFloat() / backdropBitmap.width,
+                        rootView.height.toFloat() / backdropBitmap.height,
                     )
-                    postTranslate(-x.toFloat(), -y.toFloat())
+                    postTranslate(
+                        -(x - rootLoc[0]).toFloat(),
+                        -(y - rootLoc[1]).toFloat(),
+                    )
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val blur = context.dp(18f).toFloat()
@@ -307,7 +354,8 @@ fun showGlassMenu(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-            })
+            }
+            backdropView?.let { addView(it) }
         }
         addView(View(context).apply {
             background = GradientDrawable().apply {
@@ -344,12 +392,48 @@ fun showGlassMenu(
         },
         context.dp(4f),
     )
-    popup.setOnDismissListener {
+    // 清理只跑一次：还原锚点底块、backdrop 先摘 bitmap 再 recycle
+    //（直接 recycle 仍挂在 ImageView 上的 bitmap 会画已回收图），
+    // 并清全局单例引用。dismiss 与 show 异常共用这一条路。
+    var cleaned = false
+    fun cleanup() {
+        if (cleaned) return
+        cleaned = true
         anchor.background = anchorBg
-        backdropBitmap?.recycle()
+        backdropView?.setImageBitmap(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            backdropView?.setRenderEffect(null)
+        }
+        backdropBitmap?.takeIf { !it.isRecycled }?.recycle()
+        if (activeGlassPopup === popup) activeGlassPopup = null
+    }
+    popup.setOnDismissListener {
+        cleanup()
+        onPopup?.invoke(null)
     }
 
-    popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+    activeGlassPopup = popup
+    try {
+        // 构建期间 anchor 可能已脱离（页面切走），show 前再查一次。
+        if (!anchor.isAttachedToWindow) {
+            cleanup()
+            onPopup?.invoke(null)
+            return
+        }
+        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+        onPopup?.invoke(popup)
+    } catch (e: Exception) {
+        // show 异常（如 activity 正在结束的 BadToken）：清理快照与
+        // 底块、不把异常抛给点击处理，菜单没弹出来但不崩。
+        Logs.w(e)
+        try {
+            popup.dismiss()
+        } catch (_: Exception) {
+            // dismiss 再抛也不挡下面的清理。
+        }
+        cleanup()
+        onPopup?.invoke(null)
+    }
 }
 
 /** 工具栏上某个菜单项的实际按钮 view（拦截点击用）。 */

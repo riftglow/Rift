@@ -119,8 +119,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                             )
                     }
                 }
-                val result = runCatching(block).getOrElse {
-                    getString(R.string.egress_check_error, it.readableMessage)
+                val result = try {
+                    block()
+                } catch (e: Exception) {
+                    getString(R.string.egress_check_error, e.readableMessage)
                 }
                 out.appendLine("【" + getString(titleRes) + "】")
                 out.appendLine(result)

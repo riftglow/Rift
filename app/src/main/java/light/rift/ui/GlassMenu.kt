@@ -4,8 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
@@ -28,13 +26,13 @@ import light.rift.database.DataStore
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
  * 高不透明度毛玻璃：填充 #FFFDF9 84%（夜间 #1E1E1E 84%），圆角 18dp，
- * 1dp 描边（白 70% / 夜间白 18%），暖深灰柔和阴影；底层内容实时
- * 高斯模糊 18dp（复用抽屉景深虚化的 RenderEffect 路子，虚化工具栏
- * 以下的首页内容，工具栏与触发按钮保持清晰）。触发按钮展开时加
- * 圆角 11dp 暖琥珀 20% 底块标明归属。
+ * 1dp 描边（白 70% / 夜间白 18%），暖深灰柔和阴影。只菜单一块
+ * 磨砂，边上保持清楚——不做整屏模糊（2026-12-18 用户定）。
+ * 宽度按最长一项收窄贴右上角，不留大片空白。图标统一近黑
+ * （与抽屉设置同色），不用彩色。触发按钮展开时加圆角 11dp
+ * 暖琥珀 20% 底块标明归属。
  *
- * 玻璃开关关、Android <12 或低内存机：不模糊、底色改实色（半透明
- * 无模糊会透字重叠，2026-12-02 弹窗真机结论），形状/图标/分组不变。
+ * 玻璃开关关或低内存机：底色改实色，形状/图标/分组不变。
  * 菜单项点击仍走原 MenuItem 与 onMenuItemClick，行为不变。
  */
 class GlassMenuItem(
@@ -66,12 +64,10 @@ fun Menu.findItemDeep(id: Int): MenuItem? {
 }
 
 /**
- * 弹出磨砂菜单。[blurTargets] 为菜单底下要虚化的首页内容（工具栏
- * 以下）；[onItem] 收到被点项 id。子菜单在同一锚点换一层新弹窗。
+ * 弹出磨砂菜单。[onItem] 收到被点项 id。子菜单在同一锚点换一层新弹窗。
  */
 fun showGlassMenu(
     anchor: View,
-    blurTargets: List<View>,
     sections: List<GlassMenuSection>,
     onItem: (Int) -> Unit,
 ) {
@@ -79,16 +75,15 @@ fun showGlassMenu(
     val night = context.isNight
     val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
         ?.isLowRamDevice == true
-    val blur = DataStore.glassEffect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !lowRam
+    val glass = DataStore.glassEffect && !lowRam
 
     val fillBase = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
-    val fill = if (blur) ColorUtils.setAlphaComponent(fillBase, 0xD6) else fillBase
+    val fill = if (glass) ColorUtils.setAlphaComponent(fillBase, 0xD6) else fillBase
     val stroke = if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
     else ColorUtils.setAlphaComponent(Color.WHITE, 0xB3)
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val headerColor = ColorUtils.setAlphaComponent(textColor, 0x8C) // 55%
     val dividerColor = if (night) 0x1FFFFFFF else 0x14000000
-    val amber = if (night) 0xFFE8A33D.toInt() else 0xFFC47A2B.toInt()
     val brick = if (night) 0xFFE08A7A.toInt() else 0xFFB8543F.toInt()
 
     val list = LinearLayout(context).apply {
@@ -130,7 +125,7 @@ fun showGlassMenu(
                         val sub = item.submenu
                         if (sub != null) {
                             popup?.dismiss()
-                            anchor.post { showGlassMenu(anchor, blurTargets, sub(), onItem) }
+                            anchor.post { showGlassMenu(anchor, sub(), onItem) }
                         } else {
                             popup?.dismiss()
                             onItem(item.id)
@@ -141,9 +136,7 @@ fun showGlassMenu(
             if (item.iconRes != 0) {
                 row.addView(ImageView(context).apply {
                     setImageResource(item.iconRes)
-                    imageTintList = android.content.res.ColorStateList.valueOf(
-                        if (item.danger) brick else amber
-                    )
+                    imageTintList = android.content.res.ColorStateList.valueOf(textColor)
                     layoutParams = LinearLayout.LayoutParams(context.dp(20f), context.dp(20f))
                         .apply { marginEnd = context.dp(12f) }
                 })
@@ -153,20 +146,23 @@ fun showGlassMenu(
                 textSize = 15f
                 setTextColor(if (item.danger) brick else textColor)
                 layoutParams = LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             })
             if (item.checked) {
                 row.addView(TextView(context).apply {
                     text = "✓"
                     textSize = 15f
-                    setTextColor(amber)
+                    setTextColor(textColor)
+                    setPadding(context.dp(12f), 0, 0, 0)
                 })
             } else if (item.submenu != null) {
                 row.addView(TextView(context).apply {
                     text = "›"
                     textSize = 18f
                     setTextColor(headerColor)
+                    setPadding(context.dp(12f), 0, 0, 0)
                 })
             }
             list.addView(row)
@@ -192,7 +188,13 @@ fun showGlassMenu(
 
     val screenW = context.resources.displayMetrics.widthPixels
     val screenH = context.resources.displayMetrics.heightPixels
-    val width = minOf(context.dp(284f), screenW - context.dp(24f))
+    // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
+    val maxWidth = minOf(context.dp(272f), screenW - context.dp(24f))
+    list.measure(
+        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+        View.MeasureSpec.UNSPECIFIED
+    )
+    val width = list.measuredWidth.coerceIn(context.dp(168f), maxWidth)
     popup = PopupWindow(scroll, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
         isOutsideTouchable = true
         elevation = context.dp(14f).toFloat()
@@ -207,25 +209,14 @@ fun showGlassMenu(
         popup.height = screenH * 72 / 100
     }
 
-    // 触发按钮底块 + 底层虚化，关闭时还原。
+    // 触发按钮底块，关闭时还原。
     val anchorBg = anchor.background
     anchor.background = GradientDrawable().apply {
         cornerRadius = context.dp(11f).toFloat()
         setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
     }
-    if (blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val radius = context.dp(18f).toFloat()
-        blurTargets.forEach {
-            it.setRenderEffect(
-                RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-            )
-        }
-    }
     popup.setOnDismissListener {
         anchor.background = anchorBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            blurTargets.forEach { it.setRenderEffect(null) }
-        }
     }
 
     // 右对齐锚点右缘（留 8dp 边距），锚点下方 6dp。

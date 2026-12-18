@@ -1024,17 +1024,14 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 找不到就保持系统子菜单，不硬拦。
     private fun setupGlassMenus(root: View) {
         toolbar.post {
-            val blurTargets = (root as? ViewGroup)?.let { group ->
-                (1 until group.childCount).map { group.getChildAt(it) }
-            } ?: emptyList()
             toolbar.menuItemView(R.id.action_add)?.setOnClickListener { anchor ->
-                showGlassMenu(anchor, blurTargets, addMenuSections()) { id ->
+                showGlassMenu(anchor, addMenuSections()) { id ->
                     toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
             }
             toolbar.menuItemView(R.id.action_misc)?.setOnClickListener { anchor ->
                 refreshSelectionMenu()
-                showGlassMenu(anchor, blurTargets, miscMenuSections()) { id ->
+                showGlassMenu(anchor, miscMenuSections()) { id ->
                     toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
             }

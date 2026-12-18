@@ -1248,7 +1248,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
-        // 真半透明暖白 92%（与菜单/抽屉填充统一），直接透出
+        // 真半透明暖白 92%（与抽屉统一；菜单有模糊垫底为 85%），直接透出
         // 底下压暗的主界面；玻璃关/低内存回实色。
         val fillAlpha = if (glass) 0xEB else 0xFF // 92%
         val sheetFill = androidx.core.graphics.ColorUtils

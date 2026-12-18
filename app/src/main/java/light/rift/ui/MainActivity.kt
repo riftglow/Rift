@@ -75,12 +75,13 @@ import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
 
 // 抽屉毛玻璃方案二（2026-12-18 设计文稿）：毛玻璃给抽屉本体，
-// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 85%
-// 不透明（夜间深暖 #171410 同档），内部分组卡 #FFFDF9 90%，快照层模糊
+// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 75%
+// 不透明（夜间深暖 #171410 同档），内部分组卡 #FFFDF9 82%，透出底下
+// 快照，快照层模糊
 // 22dp，右缘 1dp 亮边（白天白 65%、夜间白 18% 防刺眼）
-// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 92% + 陶土棕字标。
-private const val DRAWER_GLASS_FILL_ALPHA = 0xD6 // 84%（82-85%）
-private const val DRAWER_GLASS_CARD_ALPHA = 0xE6 // 90%（88-92%）
+// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 85% + 陶土棕字标。
+private const val DRAWER_GLASS_FILL_ALPHA = 0xBF // 75%
+private const val DRAWER_GLASS_CARD_ALPHA = 0xD1 // 82%（原 90% 降一档）
 private const val DRAWER_GLASS_BLUR_DP = 22f
 private const val DRAWER_SCRIM_DAY = 0x2E2C2621 // 暖深棕 18%（16-20%）
 private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
@@ -691,7 +692,7 @@ class MainActivity : ThemedActivity(),
             if (isNightMode) {
                 ContextCompat.getColor(this, R.color.color_rift_drawer_selected)
             } else {
-                ColorUtils.setAlphaComponent(0xFFFFEBD4.toInt(), 0xEB) // 92%
+                ColorUtils.setAlphaComponent(0xFFFFEBD4.toInt(), 0xD9) // 85%
             }
         } else {
             Color.TRANSPARENT

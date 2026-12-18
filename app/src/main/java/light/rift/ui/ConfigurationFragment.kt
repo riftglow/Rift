@@ -26,6 +26,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.PopupMenu
@@ -44,6 +45,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import light.rift.ktx.RiftAlertDialogBuilder
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
@@ -1057,18 +1059,121 @@ class ConfigurationFragment @JvmOverloads constructor(
             glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
             glassItem(R.id.action_import_file, R.drawable.ic_baseline_rule_folder_24),
             manual?.let {
-                GlassMenuItem(0, it.title ?: "", R.drawable.ic_image_edit, submenu = {
-                    val protocols = it.subMenu?.let { sub ->
-                        (0 until sub.size()).mapNotNull { i ->
-                            val p = sub.getItem(i)
-                            if (p.isVisible) GlassMenuItem(p.itemId, p.title ?: "") else null
-                        }
-                    } ?: emptyList()
-                    listOf(GlassMenuSection(null, protocols))
-                })
+                GlassMenuItem(
+                    0, it.title ?: "", R.drawable.ic_image_edit,
+                    onClick = { showProtocolSheet(it) }
+                )
             },
         )
         return listOf(GlassMenuSection(null, items))
+    }
+
+    // 手动输入底部弹窗（2026-12-18）：双列协议卡片，推荐/隧道拓展
+    // （含链式）/基础传统三组，图标黑白浅暖底。点卡走原 MenuItem。
+    private fun showProtocolSheet(manual: MenuItem) {
+        val ctx = requireContext()
+        val night = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
+        val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
+        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        val byId = manual.subMenu?.let { sub ->
+            (0 until sub.size()).map { sub.getItem(it) }
+                .filter { it.isVisible }.associateBy { it.itemId }
+        } ?: emptyMap()
+        val groups = listOf(
+            R.string.protocol_group_recommended to listOf(
+                R.id.action_new_vless to R.drawable.ic_baseline_bolt_24,
+                R.id.action_new_hysteria to R.drawable.ic_baseline_rocket_launch_24,
+                R.id.action_new_anytls to R.drawable.ic_baseline_encrypted_24,
+                R.id.action_new_tuic to R.drawable.ic_baseline_network_check_24,
+            ),
+            R.string.protocol_group_tunnel to listOf(
+                R.id.action_new_shadowtls to R.drawable.ic_baseline_layers_24,
+                R.id.action_new_masque to R.drawable.ic_baseline_domain_24,
+                R.id.action_new_snell to R.drawable.ic_baseline_near_me_24,
+                R.id.action_new_ssh to R.drawable.ic_baseline_code_24,
+                R.id.action_new_chain to R.drawable.ic_baseline_link_24,
+                R.id.action_new_config to R.drawable.ic_baseline_route_24,
+            ),
+            R.string.protocol_group_basic to listOf(
+                R.id.action_new_socks to R.drawable.ic_baseline_input_24,
+                R.id.action_new_http to R.drawable.baseline_public_24,
+                R.id.action_new_ss to R.drawable.ic_action_lock,
+                R.id.action_new_vmess to R.drawable.ic_baseline_alt_route_24,
+                R.id.action_new_trojan to R.drawable.ic_baseline_fingerprint_24,
+            ),
+        )
+        val dialog = BottomSheetDialog(ctx)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(24))
+            setBackgroundColor(cardBg)
+        }
+        root.addView(TextView(ctx).apply {
+            text = manual.title
+            textSize = 17f
+            setTextColor(textColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        for ((titleRes, protocols) in groups) {
+            val present = protocols.filter { byId.containsKey(it.first) }
+            if (present.isEmpty()) continue
+            root.addView(TextView(ctx).apply {
+                text = getString(titleRes)
+                textSize = 12f
+                setTextColor(androidx.core.graphics.ColorUtils
+                    .setAlphaComponent(textColor, 0x8C))
+                setPadding(0, dp(18), 0, dp(8))
+            })
+            for (row in present.chunked(2)) {
+                val line = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                for ((id, iconRes) in row) {
+                    val item = byId.getValue(id)
+                    val card = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(dp(14), dp(14), dp(14), dp(14))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = dp(16).toFloat()
+                            setColor(tileBg)
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            dialog.dismiss()
+                            onMenuItemClick(item)
+                        }
+                    }
+                    card.addView(ImageView(ctx).apply {
+                        setImageResource(iconRes)
+                        imageTintList = ColorStateList.valueOf(textColor)
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                            .apply { marginEnd = dp(10) }
+                    })
+                    card.addView(TextView(ctx).apply {
+                        text = item.title
+                        textSize = 15f
+                        setTextColor(textColor)
+                    })
+                    line.addView(card, LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+                }
+                if (row.size == 1) {
+                    line.addView(View(ctx), LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ))
+                }
+                root.addView(line)
+            }
+        }
+        dialog.setContentView(ScrollView(ctx).apply { addView(root) })
+        dialog.show()
     }
 
     private fun miscMenuSections(): List<GlassMenuSection> {

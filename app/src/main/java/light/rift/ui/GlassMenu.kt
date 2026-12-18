@@ -43,6 +43,7 @@ class GlassMenuItem(
     val enabled: Boolean = true,
     val checked: Boolean = false,
     val submenu: (() -> List<GlassMenuSection>)? = null,
+    val onClick: (() -> Unit)? = null,
 )
 
 class GlassMenuSection(val title: String?, val items: List<GlassMenuItem>)
@@ -123,7 +124,10 @@ fun showGlassMenu(
                     isClickable = true
                     setOnClickListener {
                         val sub = item.submenu
-                        if (sub != null) {
+                        if (item.onClick != null) {
+                            popup?.dismiss()
+                            item.onClick.invoke()
+                        } else if (sub != null) {
                             popup?.dismiss()
                             anchor.post { showGlassMenu(anchor, sub(), onItem) }
                         } else {

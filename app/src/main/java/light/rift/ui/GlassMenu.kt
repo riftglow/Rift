@@ -89,7 +89,7 @@ fun showGlassMenu(
 
     val list = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, context.dp(6f), 0, context.dp(6f))
+        setPadding(0, context.dp(4f), 0, context.dp(4f))
     }
     var popup: PopupWindow? = null
     sections.forEachIndexed { index, section ->
@@ -97,21 +97,21 @@ fun showGlassMenu(
             setBackgroundColor(dividerColor)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, context.dp(0.75f)
-            ).apply { topMargin = context.dp(4f); bottomMargin = context.dp(4f) }
+            ).apply { topMargin = context.dp(2f); bottomMargin = context.dp(2f) }
         })
         section.title?.let { title ->
             list.addView(TextView(context).apply {
                 text = title
                 textSize = 12f
                 setTextColor(headerColor)
-                setPadding(context.dp(16f), context.dp(8f), context.dp(16f), context.dp(2f))
+                setPadding(context.dp(16f), context.dp(5f), context.dp(16f), context.dp(1f))
             })
         }
         section.items.forEach { item ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = context.dp(46f)
+                minimumHeight = context.dp(44f)
                 setPadding(context.dp(16f), 0, context.dp(16f), 0)
                 isEnabled = item.enabled
                 alpha = if (item.enabled) 1f else 0.4f

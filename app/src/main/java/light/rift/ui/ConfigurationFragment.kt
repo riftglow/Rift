@@ -1072,7 +1072,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 85% 覆其上透光影不叠字；玻璃关/
+    // 窗口缩略图垫底模糊、暖白 82% 覆其上透光影不叠字；玻璃关/
     // 低内存/Android<12 回近实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
@@ -1258,7 +1258,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else null
         val fillAlpha = when {
             !glass -> 0xFF
-            backdropBitmap != null -> 0xD9 // 85%，与菜单同档设计图透明度透光影
+            backdropBitmap != null -> 0xD1 // 82%，与菜单同档适当透光影
             else -> 0xF2 // 95%，无模糊时不透字
         }
         val sheetFill = androidx.core.graphics.ColorUtils
@@ -1365,7 +1365,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             section(
                 R.string.glass_menu_speed, listOf(
                     glassItem(R.id.action_connection_tcp_ping, R.drawable.ic_baseline_bolt_24),
-                    glassItem(R.id.action_connection_url_test, R.drawable.ic_baseline_language_24),
+                    glassItem(R.id.action_connection_url_test, R.drawable.ic_baseline_speed_24),
                     glassItem(R.id.action_connection_download_test, R.drawable.ic_baseline_download_24),
                 )
             ),

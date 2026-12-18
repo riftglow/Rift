@@ -649,16 +649,11 @@ class MainActivity : ThemedActivity(),
     // 切页（displayFragmentWithId）与 Activity 重建后都调这里。
     private fun updateDrawerItemSelection(@IdRes selectedId: Int) {
         selectedDrawerId = selectedId
-        // 图标/文字色沿用抽屉旧选择器（navigation_icon.xml）：选中用主文字色，
-        // 未选中用 textColorPrimary，与 NavigationView 时代一致。
+        // 选中行只靠浅橙底区分，图标/文字与全软件统一黑（夜间暖白，
+        // color_rift_icon），不再用陶土棕（2026-12-18 用户拍板）。
+        // 未选中沿用抽屉旧选择器（navigation_icon.xml）的 textColorPrimary。
         val rowColors = ContextCompat.getColorStateList(this, R.color.navigation_icon)
-        val selectedColor = if (isNightMode) {
-            rowColors?.getColorForState(
-                intArrayOf(android.R.attr.state_checked), Color.BLACK
-            ) ?: Color.BLACK
-        } else {
-            0xFF9C5228.toInt() // 陶土棕，配暖杏选中底
-        }
+        val selectedColor = ContextCompat.getColor(this, R.color.color_rift_icon)
         val unselectedColor = rowColors?.getColorForState(intArrayOf(), Color.BLACK) ?: Color.BLACK
         for (row in drawerRows()) {
             val selected = row.id == selectedId

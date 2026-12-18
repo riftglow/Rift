@@ -36,7 +36,8 @@
          不另起结构、不挤现有页面。 -->
     <!-- 抽屉毛玻璃方案二（2026-12-18）：毛玻璃给抽屉本体，右侧只留
          轻暗遮罩。drawer_backdrop 是主内容快照层（MainActivity 抽屉
-         拉开时截 coordinator、模糊 22dp、随滑动反向平移对齐屏坐标），
+         拉开时截 coordinator、模糊 22dp、矩阵放大平移对齐屏坐标，
+         快照层保持抽屉宽靠边界裁剪，不得设全屏宽撑宽抽屉），
          上面盖 85% 暖白填充（drawer_glass_fill，代码按玻璃开关切换，
          关时实色且快照层隐藏）；drawer_glass_edge 为右缘 1dp 亮边。 -->
     <FrameLayout
@@ -52,7 +53,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:importantForAccessibility="no"
-            android:scaleType="fitXY"
+            android:scaleType="matrix"
             android:visibility="gone" />
 
         <!-- 暖白填充层：须在快照层之上、内容之下（FrameLayout 背景

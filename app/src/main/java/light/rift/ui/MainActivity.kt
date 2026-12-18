@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.os.Bundle
 import android.os.RemoteException
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -817,9 +819,9 @@ class MainActivity : ThemedActivity(),
             override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
                 if (slideOffset <= 0f) return
                 captureDrawerBackdrop()
-                // 快照层与屏坐标对齐：抽屉左移多少，快照右移多少，
+                // 快照与屏坐标对齐：抽屉左移多少，快照矩阵右移多少，
                 // 透出的色块位置与底下真实内容一致（RTL 同理）。
-                binding.drawerBackdrop.translationX = -drawerView.left.toFloat()
+                updateDrawerBackdropMatrix(drawerView.left)
             }
 
             override fun onDrawerOpened(drawerView: View) = Unit
@@ -850,11 +852,15 @@ class MainActivity : ThemedActivity(),
         }.getOrNull() ?: return
         drawerBackdropBitmap = bitmap
         binding.drawerBackdrop.apply {
+            // 快照层必须保持 match_parent（抽屉宽）：nav_view 是
+            // wrap_content，把快照设成全屏宽会把抽屉撑到近全屏。
+            // 全屏快照靠 imageMatrix 放大平移对齐、view 边界裁剪。
             layoutParams = layoutParams.apply {
-                width = content.width
-                height = content.height
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.MATCH_PARENT
             }
             setImageBitmap(bitmap)
+            updateDrawerBackdropMatrix(binding.navView.left)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val radius = DRAWER_GLASS_BLUR_DP * resources.displayMetrics.density
                 setRenderEffect(
@@ -865,12 +871,28 @@ class MainActivity : ThemedActivity(),
         }
     }
 
+    // 快照是主内容 1/4 缩略图：矩阵放大回主内容尺寸，再按抽屉
+    // 当前 left 反向平移，屏坐标 x 的内容落在抽屉内 x-left 处；
+    // 超出抽屉宽的部分被 view 边界裁掉。LTR/RTL 公式一致。
+    private fun updateDrawerBackdropMatrix(drawerLeft: Int) {
+        val bitmap = drawerBackdropBitmap ?: return
+        val content = binding.coordinator
+        if (bitmap.width <= 0 || bitmap.height <= 0) return
+        binding.drawerBackdrop.imageMatrix = Matrix().apply {
+            setScale(
+                content.width.toFloat() / bitmap.width,
+                content.height.toFloat() / bitmap.height,
+            )
+            postTranslate(-drawerLeft.toFloat(), 0f)
+        }
+    }
+
     private fun clearDrawerBackdrop() {
         binding.drawerBackdrop.apply {
             isVisible = false
             setImageBitmap(null)
+            imageMatrix = Matrix()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRenderEffect(null)
-            translationX = 0f
         }
         drawerBackdropBitmap?.recycle()
         drawerBackdropBitmap = null

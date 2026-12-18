@@ -563,8 +563,6 @@
     <string name="route_query_resolved_ip">解析后 IP</string>
     <string name="route_query_not_connected">请先连接</string>
     <string name="route_query_empty_target">请输入域名或 IP</string>
-    <string name="tools_coming_later">后续批次加入</string>
-    <string name="tools_later_badge">后续</string>
     <string name="protocol_group_recommended">推荐 / 主流</string>
     <string name="protocol_group_tunnel">隧道与拓展</string>
     <string name="protocol_group_basic">基础与传统</string>
@@ -602,6 +600,12 @@
     <string name="dns_system_note">DoH 失败，改系统解析（不经节点）</string>
     <string name="dns_no_records">%1$s：无 A/AAAA 记录</string>
     <string name="dns_query_failed">%1$s 查询失败：%2$s</string>
+    <string name="traceroute_direct_note">路由追踪，直连（不经节点）</string>
+    <string name="traceroute_unavailable">系统 ping 不可用，无法路由追踪</string>
+    <string name="traceroute_not_reached">未到达目标（%1$d 跳内）</string>
+    <string name="port_scan_direct_note">端口扫描（TCP），直连（不经节点）</string>
+    <string name="port_scan_none">常用端口无开放（共扫 %1$d 个）</string>
+    <string name="port_scan_summary">共扫 %1$d 个，开放 %2$d，关闭 %3$d，无响应 %4$d</string>
     <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>
     <string name="backup">备份</string>

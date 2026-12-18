@@ -12,12 +12,16 @@ import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
 import android.graphics.Typeface
 import android.view.Gravity
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import light.rift.ktx.snackbar
+import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
@@ -25,10 +29,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -176,31 +183,48 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
     }
 
-    // 常用工具：Ping/DNS 已是真实功能（目标取上方输入框，空则 example.com）；
-    // 路由追踪/端口扫描仍占位，标明后续不做假功能。
+    // 常用工具：四项都是真实功能（目标取上方输入框，空则 example.com）。
+    // 卡片与工具页一套语言：MaterialCardView + 黑细线图标 + 名称，紧凑两列。
     private fun buildUtilities(binding: LayoutRouteQueryBinding) {
         val ctx = requireContext()
-        val items = listOf(R.string.ping_test, R.string.traceroute_test,
-            R.string.dns_query_test, R.string.port_scan_test)
+        val items = listOf(
+            R.string.ping_test to R.drawable.ic_baseline_network_check_24,
+            R.string.traceroute_test to R.drawable.ic_baseline_route_24,
+            R.string.dns_query_test to R.drawable.ic_baseline_domain_24,
+            R.string.port_scan_test to R.drawable.ic_baseline_settings_ethernet_24,
+        )
         for (row in items.chunked(2)) {
             val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            for (title in row) {
-                val real = title == R.string.ping_test || title == R.string.dns_query_test
-                val card = TextView(ctx).apply {
-                    text = if (real) getString(title)
-                        else getString(title) + "  ·  " + getString(R.string.tools_later_badge)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(16), dp(18), dp(16), dp(18))
-                    setBackgroundResource(R.drawable.bg_grey_pill)
+            for ((title, icon) in row) {
+                val card = MaterialCardView(ctx).apply {
                     isClickable = true; isFocusable = true
                     setOnClickListener {
                         when (title) {
                             R.string.ping_test -> doPing(binding)
+                            R.string.traceroute_test -> doTraceroute(binding)
                             R.string.dns_query_test -> doDnsQuery(binding)
-                            else -> snackbar(R.string.tools_coming_later).show()
+                            R.string.port_scan_test -> doPortScan(binding)
                         }
                     }
                 }
+                val content = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                }
+                content.addView(ImageView(ctx).apply {
+                    setImageResource(icon)
+                    imageTintList = ContextCompat.getColorStateList(ctx, R.color.color_rift_icon)
+                    contentDescription = null
+                }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                content.addView(TextView(ctx).apply {
+                    text = getString(title)
+                    textSize = 15f
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(10) })
+                card.addView(content)
                 line.addView(card, LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(dp(4), dp(4), dp(4), dp(4)) })
@@ -210,9 +234,19 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
     private fun utilityTarget(binding: LayoutRouteQueryBinding): String {
-        val target = normalizeTarget(binding.routeQueryTarget.text.toString())
+        var target = normalizeTarget(binding.routeQueryTarget.text.toString())
+        // 粘贴的 host:port / [ipv6]:port 只取主机部分；裸 IPv6 多个冒号不动。
+        if (target.startsWith("[")) {
+            target = target.substringAfter('[').substringBefore(']')
+        } else if (target.count { it == ':' } == 1) {
+            target = target.substringBefore(':')
+        }
         return target.ifBlank { "example.com" }
     }
+
+    // 目标最终进 ping 命令行参数：不许以 - 开头冒充选项。
+    private fun validUtilityTarget(target: String) =
+        !target.startsWith("-") && target.matches(Regex("[A-Za-z0-9._:\\-]+"))
 
     private fun runUtility(
         binding: LayoutRouteQueryBinding, block: suspend () -> String
@@ -248,7 +282,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     // 不经节点，界面注明）；ping 二进制不可用时改 TCP 连接探活并注明。
     private fun doPing(binding: LayoutRouteQueryBinding) {
         val target = utilityTarget(binding)
-        if (!target.matches(Regex("[A-Za-z0-9._:\\-]+"))) {
+        if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
         val port = parsePort(binding.routeQueryPort.text.toString()) ?: 443
@@ -321,7 +355,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     // DoH 失败改系统解析并注明。IP 输入直接说明无需解析。
     private fun doDnsQuery(binding: LayoutRouteQueryBinding) {
         val target = utilityTarget(binding)
-        if (!target.matches(Regex("[A-Za-z0-9._:\\-]+"))) {
+        if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
         runUtility(binding) {
@@ -391,6 +425,166 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             }
         }
         return out
+    }
+
+    // 解析目标，优先 IPv4（追踪/扫描一跳一个地址，不混 v4/v6）。
+    private fun resolveUtility(target: String): InetAddress {
+        val all = InetAddress.getAllByName(target)
+        return all.firstOrNull { it is Inet4Address } ?: all.firstOrNull() ?: error(target)
+    }
+
+    // 路由追踪：系统 ping 逐跳加 TTL（App 流量不进 TUN，直连不经节点，
+    // 界面注明）。中间跳回 ICMP 超时、目标回 echo reply 即到达；逐跳刷新
+    // 结果区，不等 30 跳跑完才显示。ping 二进制起不来明说，不做假路径。
+    private fun doTraceroute(binding: LayoutRouteQueryBinding) {
+        val target = utilityTarget(binding)
+        if (!validUtilityTarget(target)) {
+            showStatus(binding, getString(R.string.ping_invalid_target)); return
+        }
+        runUtility(binding) {
+            val addr = resolveUtility(target)
+            val ip = addr.hostAddress ?: target
+            val header = getString(R.string.traceroute_direct_note) + "\n" +
+                if (ip == target) target else "$target ($ip)"
+            val lines = mutableListOf(header)
+            var reached = false
+            var silent = 0
+            for (ttl in 1..30) {
+                coroutineContext[Job]?.let { if (it.isCancelled) throw CancellationException() }
+                val hop = pingHop(ip, ttl, coroutineContext[Job])
+                    ?: return@runUtility getString(R.string.traceroute_unavailable)
+                if (hop.first == null) {
+                    lines += "$ttl  *"
+                    // 连续 6 跳无响应多半是中间网关不回 ICMP，再等下去
+                    // 只是把用户晾着；停下并明说未到达。
+                    if (++silent >= 6) break
+                } else {
+                    silent = 0
+                    val ms = String.format(Locale.US, "%.1f", hop.second)
+                    lines += "$ttl  ${hop.first}  $ms ms"
+                    if (hop.third) { reached = true; break }
+                }
+                val snapshot = lines.joinToString("\n")
+                onMainDispatcher { if (isAdded) showStatus(binding, snapshot) }
+            }
+            if (!reached) lines += getString(R.string.traceroute_not_reached, lines.size - 1)
+            lines.joinToString("\n")
+        }
+    }
+
+    /**
+     * 一跳：ping -c 1 -t ttl。返回 (回复地址, 毫秒, 是否目标)；
+     * 超时无回复地址为 null；ping 二进制起不来返回 null（外层明说）。
+     */
+    private fun pingHop(ip: String, ttl: Int, job: Job?): Triple<String?, Double, Boolean>? {
+        val binary = if (ip.contains(':')) "/system/bin/ping6" else "/system/bin/ping"
+        val start = System.nanoTime()
+        val process = runCatching {
+            ProcessBuilder(binary, "-c", "1", "-W", "1", "-t", ttl.toString(), ip)
+                .redirectErrorStream(true).start()
+        }.getOrNull() ?: return null
+        job?.invokeOnCompletion { cause -> if (cause != null) process.destroy() }
+        var from: String? = null
+        var reached = false
+        var replyMs: Double? = null
+        try {
+            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                reader.lineSequence().forEach { line ->
+                    // 目标回复：64 bytes from 1.2.3.4: icmp_seq=1 ttl=.. time=.. ms
+                    Regex("""bytes from (?:[^ (]+ \()?([0-9a-fA-F.:]+)\)?:""")
+                        .find(line)?.let {
+                            from = it.groupValues[1]; reached = true
+                            Regex("""time[=<]([0-9.]+) ?ms""").find(line)
+                                ?.groupValues?.get(1)?.toDoubleOrNull()?.let { t -> replyMs = t }
+                        }
+                    // 中间跳：From 1.2.3.4 icmp_seq=1 Time to live exceeded
+                    // （也可能带主机名：From host (1.2.3.4) ...）
+                    if (from == null) {
+                        Regex("""^[Ff]rom (?:[^ (]+ \()?([0-9a-fA-F.:]+)\)? """)
+                            .find(line)?.let { from = it.groupValues[1] }
+                    }
+                }
+            }
+            process.waitFor()
+        } catch (_: Exception) {
+            process.destroy()
+        }
+        val elapsed = (System.nanoTime() - start) / 1_000_000.0
+        return Triple(from, replyMs ?: elapsed, reached)
+    }
+
+    // 端口扫描：常用端口 TCP 连接探活，直连不经节点（界面注明）。
+    // 并行扫、单端口 1.5 秒超时；开放列出，关闭/无响应只计数不刷屏。
+    // 上方输入的端口不在常用表里时一并扫，排在最前。
+    private fun doPortScan(binding: LayoutRouteQueryBinding) {
+        val target = utilityTarget(binding)
+        if (!validUtilityTarget(target)) {
+            showStatus(binding, getString(R.string.ping_invalid_target)); return
+        }
+        val extra = parsePort(binding.routeQueryPort.text.toString())
+        runUtility(binding) {
+            val addr = resolveUtility(target)
+            val ip = addr.hostAddress ?: target
+            val common = listOf(
+                21, 22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995,
+                1080, 1194, 1723, 3306, 3389, 5060, 5222, 5432, 5900,
+                6379, 8080, 8443, 8888, 10000, 27017
+            )
+            val ports = if (extra != null && extra !in common)
+                listOf(extra) + common else common
+            // 0=开放 1=关闭(拒绝) 2=无响应(超时/其它)
+            val results = coroutineScope {
+                ports.map { port ->
+                    async(Dispatchers.IO) {
+                        val start = System.nanoTime()
+                        val state = try {
+                            Socket().use {
+                                it.connect(InetSocketAddress(addr, port), 1500)
+                            }
+                            0
+                        } catch (_: ConnectException) {
+                            1
+                        } catch (_: SocketTimeoutException) {
+                            2
+                        } catch (_: Exception) {
+                            2
+                        }
+                        Triple(port, state, (System.nanoTime() - start) / 1_000_000)
+                    }
+                }.map { it.await() }
+            }
+            val open = results.filter { it.second == 0 }
+            val lines = mutableListOf(
+                getString(R.string.port_scan_direct_note),
+                if (ip == target) target else "$target ($ip)"
+            )
+            if (open.isEmpty()) {
+                lines += getString(R.string.port_scan_none, ports.size)
+            } else {
+                for ((port, _, ms) in open) {
+                    val service = portService(port)
+                    lines += if (service != null) "$port  $service  ·  $ms ms"
+                        else "$port  ·  $ms ms"
+                }
+            }
+            lines += getString(
+                R.string.port_scan_summary, ports.size, open.size,
+                results.count { it.second == 1 }, results.count { it.second == 2 }
+            )
+            lines.joinToString("\n")
+        }
+    }
+
+    private fun portService(port: Int): String? = when (port) {
+        21 -> "FTP"; 22 -> "SSH"; 23 -> "Telnet"; 25 -> "SMTP"
+        53 -> "DNS"; 80 -> "HTTP"; 110 -> "POP3"; 143 -> "IMAP"
+        443 -> "HTTPS"; 465 -> "SMTPS"; 587 -> "SMTP"; 993 -> "IMAPS"
+        995 -> "POP3S"; 1080 -> "SOCKS"; 1194 -> "OpenVPN"; 1723 -> "PPTP"
+        3306 -> "MySQL"; 3389 -> "RDP"; 5060 -> "SIP"; 5222 -> "XMPP"
+        5432 -> "PostgreSQL"; 5900 -> "VNC"; 6379 -> "Redis"
+        8080 -> "HTTP-alt"; 8443 -> "HTTPS-alt"; 8888 -> "HTTP-alt"
+        10000 -> "Webmin"; 27017 -> "MongoDB"
+        else -> null
     }
 
     // 最近查询：只记真实查过的目标/端口/时间，不显示延时（设计图假延时已去掉）。

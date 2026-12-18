@@ -614,8 +614,6 @@
     <string name="route_query_resolved_ip">Resolved IP</string>
     <string name="route_query_not_connected">Please connect first</string>
     <string name="route_query_empty_target">Enter a domain or IP</string>
-    <string name="tools_coming_later">Coming in a later batch</string>
-    <string name="tools_later_badge">Later</string>
     <string name="protocol_group_recommended">Recommended / Mainstream</string>
     <string name="protocol_group_tunnel">Tunnels &amp; Extensions</string>
     <string name="protocol_group_basic">Basic &amp; Classic</string>
@@ -653,6 +651,12 @@
     <string name="dns_system_note">DoH failed, system resolver (not via node)</string>
     <string name="dns_no_records">%1$s: no A/AAAA records</string>
     <string name="dns_query_failed">%1$s query failed: %2$s</string>
+    <string name="traceroute_direct_note">Traceroute, direct (not via node)</string>
+    <string name="traceroute_unavailable">System ping unavailable, cannot traceroute</string>
+    <string name="traceroute_not_reached">Destination not reached within %1$d hops</string>
+    <string name="port_scan_direct_note">Port scan (TCP), direct (not via node)</string>
+    <string name="port_scan_none">No common port open (%1$d scanned)</string>
+    <string name="port_scan_summary">%1$d scanned, %2$d open, %3$d closed, %4$d no response</string>
     <string name="leak_check_start_all">Start full check</string>
     <string name="route_query_invalid_port">Invalid port (1–65535)</string>
     <string name="mtu" translatable="false">MTU</string>

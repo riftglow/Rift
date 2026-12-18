@@ -90,13 +90,15 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="12dp">
 
                 <TextView
                     android:id="@+id/route_query_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBody2"
+                    android:lineSpacingMultiplier="1.15"
+                    android:textIsSelectable="true"
+                    android:textSize="13sp"
                     android:visibility="gone" />
 
                 <LinearLayout
@@ -219,7 +221,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:text="@string/route_query_utilities"
             android:textAppearance="?attr/textAppearanceSubtitle2" />
 

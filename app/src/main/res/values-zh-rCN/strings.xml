@@ -115,7 +115,7 @@
     <!-- alert category -->
     <string name="profile_empty">请选择一个服务器配置</string>
     <string name="connect">连接</string>
-    <string name="clipboard_empty">剪切板没有内容</string>
+    <string name="clipboard_empty">剪贴板没有内容</string>
     <string name="paste_from_clipboard">从剪贴板粘贴</string>
     <string name="paste_type_mismatch">粘贴的链接与当前节点协议不同</string>
     <!-- menu category -->
@@ -124,8 +124,8 @@
     <string name="share">分享</string>
     <string name="add_profile">添加服务器配置</string>
     <string name="action_export_file">导出到文件</string>
-    <string name="action_export_clipboard">导出到剪切板</string>
-    <string name="action_import">从剪切板导入</string>
+    <string name="action_export_clipboard">导出到剪贴板</string>
+    <string name="action_import">从剪贴板导入</string>
     <string name="action_import_file">从文件中导入</string>
     <string name="action_export_msg">导出成功!</string>
     <string name="copy_share_links">复制分享链接</string>
@@ -213,7 +213,7 @@
     <string name="route_bypass_domain">%s 域名规则</string>
     <string name="route_bypass_ip">%s IP 规则</string>
     <string name="no_proxies_found_in_file">未在此文件内找到服务器配置</string>
-    <string name="no_proxies_found_in_clipboard">未在剪切板内找到服务器配置</string>
+    <string name="no_proxies_found_in_clipboard">未在剪贴板内找到服务器配置</string>
     <string name="route_reset">重置</string>
     <string name="clear_profiles">清空</string>
     <string name="file_manager_missing">您的设备缺少 Android 标准文件选择器, 请安装一个, 如 Material Files.</string>

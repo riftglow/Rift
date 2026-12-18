@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.png?v=2" alt="Rift — sing-box Android 代理客户端" width="100%">
+<img src="docs/banner.png?v=3" alt="Rift — sing-box Android 代理客户端" width="100%">
 
 # 🌌 Rift
 

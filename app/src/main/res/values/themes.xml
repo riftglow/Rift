@@ -98,6 +98,30 @@
 
     </style>
 
+    <!-- 协议弹窗（2026-12-18）：design_bottom_sheet 默认带
+         MaterialShapeDrawable + colorSurface backgroundTint，只清
+         background 会被 tint 刷回不透明矩形，半透明失效且顶角圆角外
+         露直角白块。主题层先把实底/tint/阴影全关，代码 onShow 再
+         兜底清一遍。Material 1.8 用 MaterialComponents 等价父主题。 -->
+    <style name="Theme.Rift.TransparentBottomSheetDialog"
+        parent="Theme.MaterialComponents.DayNight.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Rift.TransparentBottomSheet</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Widget.Rift.TransparentBottomSheet"
+        parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="android:elevation">0dp</item>
+        <item name="shapeAppearance">@null</item>
+        <item name="shapeAppearanceOverlay">@null</item>
+    </style>
+
     <style name="AppearanceFoundation.Title" parent="TextAppearance.AppCompat.Title">
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textStyle">bold</item>

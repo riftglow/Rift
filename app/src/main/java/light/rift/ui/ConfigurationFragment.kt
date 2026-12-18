@@ -1146,7 +1146,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         val extras = byId.keys.filter { it !in groupedIds }.map {
             Triple(it, R.drawable.ic_baseline_route_24, R.string.protocol_desc_generic)
         }
-        val dialog = BottomSheetDialog(ctx)
+        // 透明主题：bottomSheetStyle 实底/backgroundTint 在主题层
+        // 先关掉，否则 design_bottom_sheet 的 surface tint 会把
+        // 半透明底刷回不透明矩形（225 真机）。
+        val dialog = BottomSheetDialog(
+            ctx, R.style.Theme_Rift_TransparentBottomSheetDialog
+        )
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(16))
@@ -1252,122 +1257,76 @@ class ConfigurationFragment @JvmOverloads constructor(
         val sheetFill = androidx.core.graphics.ColorUtils
             .setAlphaComponent(pageBg, fillAlpha)
         // BottomSheet 须 NestedScrollView，普通 ScrollView 会吞掉
-        // 下拉关闭的手势嵌套滚动。容器顶部圆角裁剪，填充/内容
-        // 两层叠放，内容滚动时半透明底不动。
-        // 自定义测量：MATCH_PARENT 的填充层会按 AT_MOST 上限量高、
-        // 把 sheet 撑满屏；先量内容层定高，填充层再铺满同高。
-        val container = object : android.widget.FrameLayout(ctx) {
-            // 顶角硬裁剪：只靠 clipToOutline 在 BottomSheet 里
-            // 裁不住，左右上角会露出直角白块（2026-12-18 真机）。
-            // draw 里用 Path 按顶部圆角裁全部子层，圆角外透出
-            // 底下压暗的主界面。
-            override fun draw(canvas: android.graphics.Canvas) {
+        // 下拉关闭的手势嵌套滚动。最外层容器直接挂仅顶角圆角的
+        // GradientDrawable 半透明底 + ViewOutlineProvider 硬件裁剪
+        // （底边伸出圆角半径，底部两角保持直角贴屏底），不再手动
+        // Path 裁剪；内层滚动容器与根布局背景置空，不盖半透明底。
+        val container = android.widget.FrameLayout(ctx).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
                 val r = dp(24).toFloat()
-                val path = android.graphics.Path().apply {
-                    addRoundRect(
-                        android.graphics.RectF(
-                            0f, 0f, width.toFloat(), height + r
-                        ),
-                        floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f),
-                        android.graphics.Path.Direction.CW
-                    )
-                }
-                val save = canvas.save()
-                canvas.clipPath(path)
-                super.draw(canvas)
-                canvas.restoreToCount(save)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(sheetFill)
+                // 顶部暖灰描边，与菜单描边同一套语言；侧/底贴屏边不可见。
+                setStroke(
+                    dp(1),
+                    if (night) androidx.core.graphics.ColorUtils
+                        .setAlphaComponent(android.graphics.Color.WHITE, 0x2E)
+                    else androidx.core.graphics.ColorUtils
+                        .setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+                )
             }
-
-            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                val content = getChildAt(childCount - 1)
-                measureChild(content, widthSpec, heightSpec)
-                val w = resolveSize(content.measuredWidth, widthSpec)
-                val h = resolveSize(content.measuredHeight, heightSpec)
-                for (i in 0 until childCount - 1) {
-                    getChildAt(i).measure(
-                        android.view.View.MeasureSpec.makeMeasureSpec(
-                            w, android.view.View.MeasureSpec.EXACTLY
-                        ),
-                        android.view.View.MeasureSpec.makeMeasureSpec(
-                            h, android.view.View.MeasureSpec.EXACTLY
-                        )
-                    )
-                }
-                setMeasuredDimension(w, h)
-            }
-        }.apply {
+            backgroundTintList = null
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
                     val r = dp(24).toFloat()
-                    // 底边伸出圆角半径，底部两角保持直角贴屏底。
                     outline.setRoundRect(0, 0, view.width, view.height + dp(24), r)
                 }
             }
             clipToOutline = true
-            addView(View(ctx).apply {
-                // 顶部圆角 + 暖灰描边，与菜单描边同一套语言；
-                // 侧/底描边贴屏边不可见。
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    val r = dp(24).toFloat()
-                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                    setColor(sheetFill)
-                    setStroke(
-                        dp(1),
-                        if (night) androidx.core.graphics.ColorUtils
-                            .setAlphaComponent(android.graphics.Color.WHITE, 0x2E)
-                        else androidx.core.graphics.ColorUtils
-                            .setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
-                    )
-                }
-                layoutParams = android.widget.FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            })
             addView(
-                androidx.core.widget.NestedScrollView(ctx).apply { addView(root) },
+                androidx.core.widget.NestedScrollView(ctx).apply {
+                    background = null
+                    backgroundTintList = null
+                    root.background = null
+                    root.backgroundTintList = null
+                    addView(root)
+                },
                 android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
         }
-        // 每层子 view 再各自按顶部圆角裁一遍，双保险。
-        for (i in 0 until container.childCount) {
-            container.getChildAt(i).apply {
-                outlineProvider = object : android.view.ViewOutlineProvider() {
-                    override fun getOutline(
-                        view: View, outline: android.graphics.Outline
-                    ) {
-                        val r = dp(24).toFloat()
-                        outline.setRoundRect(
-                            0, 0, view.width, view.height + dp(24), r
-                        )
-                    }
-                }
-                clipToOutline = true
+        dialog.setContentView(container)
+        // 挂载后兜底：design_bottom_sheet 及其祖先链、decor 的
+        // background 与 backgroundTintList 一并清掉（只 setBackgroundColor
+        // 透明会被残留 tint 刷回不透明矩形，顶角外露直角白块）。
+        dialog.setOnShowListener {
+            dialog.window?.apply {
+                setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(
+                        android.graphics.Color.TRANSPARENT
+                    )
+                )
+                setDimAmount(if (night) 0.5f else 0.3f)
+                decorView.background = null
+                decorView.backgroundTintList = null
+            }
+            dialog.findViewById<View>(
+                com.google.android.material.R.id.design_bottom_sheet
+            )?.apply {
+                background = null
+                backgroundTintList = null
+                elevation = 0f
+            }
+            var ancestor = container.parent as? View
+            while (ancestor != null) {
+                ancestor.background = null
+                ancestor.backgroundTintList = null
+                ancestor = ancestor.parent as? View
             }
         }
-        dialog.setContentView(container)
-        dialog.window?.apply {
-            setBackgroundDrawable(
-                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            )
-            setDimAmount(if (night) 0.5f else 0.3f)
-        }
         dialog.show()
-        // sheet 容器自带实色底会挡住半透明并在圆角外露白，置透明；
-        // 祖先链（CoordinatorLayout 等）一并置透明，顶角圆角外
-        // 只透出压暗的主界面，不留直角白块。
-        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        var ancestor = container.parent as? View
-        while (ancestor != null) {
-            ancestor.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            ancestor = ancestor.parent as? View
-        }
-        dialog.window?.decorView
-            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
     }
 
     private fun miscMenuSections(): List<GlassMenuSection> {

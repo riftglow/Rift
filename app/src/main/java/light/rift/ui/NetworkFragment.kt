@@ -22,9 +22,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import libcore.Libcore
-import org.json.JSONObject
-import java.util.Locale
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -53,123 +50,23 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding.streamingTest.setOnClickListener {
             doStreamingCheck(binding)
         }
-        binding.toolsRunAll.setOnClickListener { doRunAll(binding) }
         // 切页回来时按钮态与在跑任务对齐，不出现看着能点点了没反应。
         setTestsEnabled(binding, !testRunning)
     }
 
     override fun onPause() {
-        // 长任务（最长半分钟起）切页即取消，不在后台空跑占流量。
+        // 长任务切页即取消，不在后台空跑占流量。
         testJob?.cancel()
         super.onPause()
     }
 
-    // 一键与单项共用一把锁：并发会互相覆盖结果、重复打流量。
+    // 单项检测共用一把锁：并发会互相覆盖结果、重复打流量。
     private var testRunning = false
     private var testJob: Job? = null
 
     private fun setTestsEnabled(binding: LayoutNetworkBinding, enabled: Boolean) {
         setStartEnabled(binding.urlCheckTest, enabled)
         setStartEnabled(binding.streamingTest, enabled)
-        setStartEnabled(binding.toolsRunAll, enabled)
-    }
-
-    // 一键全部：依次串联 STUN / 网络质量 / URL / 流媒体四项真实检测，
-    // 结果汇总在一处；未连接时网络质量跳过并注明，其余照常（直连口径
-    // 各卡已有注明）。任一项失败不中断后面的。
-    private fun doRunAll(binding: LayoutNetworkBinding) {
-        if (testRunning) return
-        testRunning = true
-        setTestsEnabled(binding, false)
-        binding.toolsRunAllResult.isVisible = true
-        val mainActivity = requireActivity() as MainActivity
-        val out = StringBuilder()
-        val steps: List<Pair<Int, suspend () -> String>> = listOf(
-            R.string.stun_test to {
-                // STUN 从 UI 进程直连 UDP，不经节点，注明口径（同 Ping/DNS）。
-                val probe = Libcore.stunTest("stun.voipgate.com:3478")
-                val note = getString(R.string.stun_direct_note)
-                if (probe!!.success) note + "\n" + probe.text
-                else error(note + "\n" + probe.text)
-            },
-            R.string.network_quality_diagnosis to {
-                if (!DataStore.serviceState.connected) {
-                    getString(R.string.tools_run_all_skipped)
-                } else {
-                    val obj = JSONObject(
-                        mainActivity.networkQualityTest("", "", true, 20, false)
-                    )
-                    getString(R.string.network_quality_ms, obj.optInt("idle_latency_ms")) +
-                        " · ↓ " + String.format(
-                            Locale.US, "%.2f Mbps",
-                            obj.optLong("download_capacity_bps") / 1_000_000.0
-                        ) + " · ↑ " + String.format(
-                            Locale.US, "%.2f Mbps",
-                            obj.optLong("upload_capacity_bps") / 1_000_000.0
-                        )
-                }
-            },
-            R.string.url_check_test to { checkUrlCheck() },
-            R.string.streaming_test to {
-                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
-                    getString(R.string.streaming_node_down)
-                } else {
-                    val results = StreamingUnlock.checkAll()
-                    val available =
-                        results.count { it.state == StreamingUnlock.State.AVAILABLE }
-                    val restricted =
-                        results.count { it.state == StreamingUnlock.State.RESTRICTED }
-                    val mode = getString(
-                        if (DataStore.serviceState.connected) R.string.url_check_via_node
-                        else R.string.url_check_direct
-                    )
-                    getString(
-                        R.string.streaming_summary, available, restricted,
-                        results.size - available - restricted, mode
-                    )
-                }
-            },
-        )
-        testJob = runOnLifecycleDispatcher {
-          try {
-            for ((titleRes, block) in steps) {
-                coroutineContext[Job]!!.ensureActive()
-                onMainDispatcher {
-                    if (isAdded) {
-                        binding.toolsRunAllResult.text =
-                            out.toString() + getString(
-                                R.string.tools_run_all_running, getString(titleRes)
-                            )
-                    }
-                }
-                val result = try {
-                    block()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    getString(R.string.egress_check_error, e.readableMessage)
-                }
-                out.appendLine("【" + getString(titleRes) + "】")
-                out.appendLine(result)
-                out.appendLine()
-                onMainDispatcher {
-                    if (isAdded) binding.toolsRunAllResult.text = out.toString()
-                }
-            }
-            onMainDispatcher {
-                if (isAdded) {
-                    binding.toolsRunAllResult.text =
-                        out.toString() + getString(R.string.tools_run_all_done)
-                    scrollCardBottomIntoView(binding.toolsRunAll)
-                }
-            }
-          } finally {
-            testRunning = false
-            withContext(NonCancellable) {
-                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
-            }
-          }
-        }
     }
 
     // 诊断结果填进去、卡片变高后，把卡片底部滚到可见区（2026-11-21 -44，2026-11-22 -49/-50）：

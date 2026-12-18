@@ -565,13 +565,9 @@
     <string name="route_query_empty_target">请输入域名或 IP</string>
     <string name="tools_coming_later">后续批次加入</string>
     <string name="tools_later_badge">后续</string>
-    <string name="tools_run_all">一键全部测试</string>
     <string name="protocol_group_recommended">推荐</string>
     <string name="protocol_group_tunnel">隧道拓展</string>
     <string name="protocol_group_basic">基础传统</string>
-    <string name="tools_run_all_running">正在测 %1$s…</string>
-    <string name="tools_run_all_done">全部测试完成</string>
-    <string name="tools_run_all_skipped">跳过（未连接）</string>
     <string name="route_query_start">开始查询</string>
     <string name="route_query_recent">最近查询</string>
     <string name="route_query_utilities">常用诊断工具</string>
@@ -587,7 +583,6 @@
     <string name="dns_doh_note">DoH（阿里公共 DNS），直连（不经节点）</string>
     <string name="dns_system_note">DoH 失败，改系统解析（不经节点）</string>
     <string name="dns_no_records">%1$s：无 A/AAAA 记录</string>
-    <string name="stun_direct_note">直连（不经节点）</string>
     <string name="dns_query_failed">%1$s 查询失败：%2$s</string>
     <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>

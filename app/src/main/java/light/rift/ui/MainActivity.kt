@@ -69,13 +69,12 @@ import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
 
 // 抽屉磨砂（2026-12-18）：右侧遮罩只留暖深棕轻暗。抽屉填充
-// 暖白 #F7F3EC 85% 真半透明（夜间深暖 #171410 同档，与菜单/协议
-// 弹窗填充统一 85%），内部分组卡 #FFFDF9 72%。不截主内容快照
+// 暖白 #F7F3EC 92% 真半透明（夜间深暖 #171410 同档，与菜单/协议
+// 弹窗填充统一 92%），内部分组卡 #FFFDF9 100% 实色。不截主内容快照
 // 垫底——快照是画上去的假磨砂、看着不透（226 真机）；真半透明
 // 直接透出底下主界面。右缘 1dp 亮边（白天白 65%、夜间白 18%
 // 防刺眼）+ 暖深棕柔和阴影。选中行暖杏底 + 黑字标。
-private const val DRAWER_GLASS_FILL_ALPHA = 0xD9 // 85%（菜单/协议/抽屉填充统一）
-private const val DRAWER_GLASS_CARD_ALPHA = 0xB8 // 72%（与协议卡同档，光影透得出）
+private const val DRAWER_GLASS_FILL_ALPHA = 0xEB // 92%（菜单/协议/抽屉填充统一）
 private const val DRAWER_SCRIM_DAY = 0x2E2C2621 // 暖深棕 18%（16-20%）
 private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
 
@@ -771,8 +770,8 @@ class MainActivity : ThemedActivity(),
 
     // 抽屉磨砂（2026-12-18）：去掉主内容快照垫底（画上去的假
     // 磨砂，看着不透），改真半透明：玻璃开时 nav_view 实色底置
-    // 透明、填充层暖白 85%（与菜单/协议弹窗统一），直接透出底下
-    // 主界面，分组卡 72% 叠其上复合近实、文字不抢；右侧只留暖
+    // 透明、填充层暖白 92%（与菜单/协议弹窗统一），直接透出底下
+    // 主界面，分组卡 100% 实色、文字不抢；右侧只留暖
     // 深棕轻暗遮罩。玻璃开关关或低内存机：恢复 nav_view 实色底、
     // 填充层透明、卡片实色。真半透明不依赖 RenderEffect，
     // Android <12 同样生效。
@@ -800,11 +799,11 @@ class MainActivity : ThemedActivity(),
     }
 
     // 填充/卡片/亮边随玻璃开关与夜间切换；开关在抽屉开着时拨动
-    // 也即时生效（关：恢复实色底；开：真半透明 85%）。
+    // 也即时生效（关：恢复实色底；开：真半透明 92%）。
     private fun applyDrawerGlass() {
         val enabled = drawerGlassEnabled
         val fillBase = if (isNightMode) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
-        // 玻璃开时 nav_view 实色底必须置透明，否则 85% 填充叠在
+        // 玻璃开时 nav_view 实色底必须置透明，否则 92% 填充叠在
         // 实色底上仍是不透明（抽屉一直不透的根源）；关时恢复实色。
         binding.navView.setBackgroundColor(
             if (enabled) Color.TRANSPARENT
@@ -819,9 +818,7 @@ class MainActivity : ThemedActivity(),
         } else {
             0xFFFFFDF9.toInt()
         }
-        val cardColor = ColorUtils.setAlphaComponent(
-            cardBase, if (enabled) DRAWER_GLASS_CARD_ALPHA else 0xFF,
-        )
+        val cardColor = cardBase // 分组卡 100% 实色（与协议卡同档）
         for (i in 0 until binding.drawerMenuItems.childCount) {
             (binding.drawerMenuItems.getChildAt(i) as? MaterialCardView)
                 ?.setCardBackgroundColor(cardColor)

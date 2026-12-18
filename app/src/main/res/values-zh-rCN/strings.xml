@@ -609,6 +609,7 @@
     <string name="backup_import_refs_cleaned">已清理 %1$d 处指向不存在节点/分组的引用（前置、链式、分组前后置、选中）。</string>
     <string name="backup_import_merge_skipped">合并模式跳过 %1$d 条同 id 记录（节点 %2$d、分组 %3$d、规则 %4$d），本机原有记录保留。</string>
     <string name="backup_import_items_skipped">这份备份里有 %1$d 条损坏或重复记录已跳过，其余已正常导入。</string>
+    <string name="backup_import_section_unreadable">这份备份的「%1$s」段大多无法恢复（%3$d 条里 %2$d 条读不了），恢复已在改动本机数据前中止。可改用兼容（合并）恢复，或换一份备份。</string>
     <string name="restore_strategy_title">恢复策略</string>
     <string name="restore_strategy_overwrite">覆盖（先清空再恢复）</string>
     <string name="restore_strategy_merge">兼容（合并，保留已有内容）</string>

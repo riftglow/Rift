@@ -661,6 +661,7 @@
     <string name="backup_import_refs_cleaned">Cleaned %1$d reference(s) pointing at missing profiles/groups (front proxy, chain, group front/landing, selection).</string>
     <string name="backup_import_merge_skipped">Merge skipped %1$d existing record(s) (profiles %2$d, groups %3$d, rules %4$d); the copies already on this device were kept.</string>
     <string name="backup_import_items_skipped">Skipped %1$d damaged or duplicate item(s) in this backup; everything else was imported.</string>
+    <string name="backup_import_section_unreadable">Most of the \"%1$s\" section of this backup could not be restored (%2$d of %3$d item(s)), so the restore was stopped before anything on this device was changed. Try merge restore instead, or use another backup.</string>
     <string name="restore_strategy_title">Restore strategy</string>
     <string name="restore_strategy_overwrite">Overwrite (clear existing data first)</string>
     <string name="restore_strategy_merge">Merge (keep existing, add what is missing)</string>

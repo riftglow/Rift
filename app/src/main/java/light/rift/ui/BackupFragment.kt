@@ -1241,11 +1241,17 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 这一段（v3 旧备份/未导节点段），不动本机旁路；非 null
         // （含空 map）在写库后按覆盖/合并语义应用，见文末。
         var subscriptionExtras: Map<Long, JSONObject>? = null
+        // H1：逐段记原始条数与解析跳过数，写库前过
+        // BackupContainer.sectionLossIsSuspicious 守卫——整段
+        // 损坏/未来版本全跳过时中止，不让覆盖 reset 清本机。
+        val sectionRawCounts = mutableMapOf<String, Int>()
+        val sectionSkippedCounts = mutableMapOf<String, Int>()
         fun <T> parseSection(
             name: String, create: (Parcel) -> T
         ): List<T>? {
             val items = BackupContainer.sectionItems(content, name)
                 ?: return null
+            sectionRawCounts[name] = items.length()
             val parsed = BackupContainer.parseItems(items) { encoded ->
                 val data = Util.b64Decode(encoded)
                 val parcel = Parcel.obtain()
@@ -1258,6 +1264,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
             }
             skippedItems += parsed.skipped
+            sectionSkippedCounts[name] = parsed.skipped
             if (parsed.skipped > 0) {
                 Logs.w(
                     "Backup import: skipped ${parsed.skipped} bad " +
@@ -1285,6 +1292,12 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 if (extras != null) {
                     subscriptionExtras = extras.items
                     skippedItems += extras.skipped
+                    // H1：旁路段同过守卫——全坏时覆盖应用会清掉
+                    // 导入分组的本机镜像/过滤，中止保本机。
+                    sectionRawCounts[BackupContainer.SECTION_SUBSCRIPTION_EXTRAS] =
+                        extras.items.size + extras.skipped
+                    sectionSkippedCounts[BackupContainer.SECTION_SUBSCRIPTION_EXTRAS] =
+                        extras.skipped
                 }
             }
         }
@@ -1548,6 +1561,53 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 cleanedRefs += resetCount
             }
         }
+        // H1（2026-12-18 正式版前审核）：覆盖恢复写库前守卫。
+        // 任一段原始 >0 而最终能恢复的为 0、或解析跳过数多于
+        // 保留数（整段损坏/未来版本全跳过），在此抛错中止——
+        // 此时还没 reset 任何表，本机数据原样保留，调用方弹窗
+        // 报错并尝试拉回 VPN。合并模式不清本机，残缺段只少加
+        // 不丢数据，不拦，用户可改用合并导入残缺备份。
+        if (!merge) {
+            val keptCounts = listOf(
+                BackupContainer.SECTION_PROFILES to profiles?.size,
+                BackupContainer.SECTION_GROUPS to groups?.size,
+                BackupContainer.SECTION_RULES to rules?.size,
+                BackupContainer.SECTION_SETTINGS to settings?.size,
+                BackupContainer.SECTION_SUBSCRIPTION_EXTRAS to
+                    subscriptionExtras?.size
+            )
+            for ((name, kept) in keptCounts) {
+                if (kept == null) continue
+                val raw = sectionRawCounts[name] ?: continue
+                val skipped = sectionSkippedCounts[name] ?: 0
+                if (BackupContainer.sectionLossIsSuspicious(
+                        raw, kept, skipped
+                    )
+                ) {
+                    Logs.w(
+                        "Backup import aborted: section $name " +
+                            "kept $kept of $raw item(s), " +
+                            "skipped $skipped; nothing written"
+                    )
+                    val label = app.getString(
+                        when (name) {
+                            BackupContainer.SECTION_RULES ->
+                                R.string.backup_rules
+                            BackupContainer.SECTION_SETTINGS ->
+                                R.string.settings
+                            else ->
+                                R.string.backup_groups_and_configurations
+                        }
+                    )
+                    throw IllegalStateException(
+                        app.getString(
+                            R.string.backup_import_section_unreadable,
+                            label, raw - kept, raw
+                        )
+                    )
+                }
+            }
+        }
         // S-B7 (cross-library honesty): RiftDatabase and
         // PublicDatabase are two Room databases and cannot share one
         // transaction. Each section above is fully parsed and
@@ -1677,6 +1737,35 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 // 下一次自动备份变明文上云。合并模式不 reset 且导入
                 // 列表里没有这个键，本来就不会动它。
                 val passphrasePair = PublicDatabase.kvPairDao[Key.BACKUP_PASSPHRASE]
+                // H2（2026-12-18 正式版前审核）：订阅旁路
+                // subExtras_* 也在 kv 表里，只恢复设置（覆盖）
+                // 时 reset 会把它一并清掉，而旁路段只在勾节点
+                // 段时才解析回填——镜像/过滤开关静默丢失。旁路
+                // 属于节点/分组、不属于设置：设置事务保留本机
+                // 旁路对（同密码/WebDAV 的保留路，导入 settings
+                // 里 subExtras_ 已在上面过滤掉，不会撞键）。分组
+                // 同时被覆盖时只留导入分组的（已删分组不留孤
+                // 儿；导入分组最终值随后由旁路段应用覆盖/清除，
+                // 备份无旁路段时保留同 id 分组的本机值）。
+                val importedGroupIds = groups?.map { it.id }?.toSet()
+                val preservedExtrasPairs = PublicDatabase.kvPairDao.all()
+                    .filter { pair ->
+                        if (!pair.key.startsWith(
+                                DataStore.SUB_EXTRAS_PREFIX
+                            )
+                        ) {
+                            false
+                        } else {
+                            val groupId = pair.key
+                                .removePrefix(DataStore.SUB_EXTRAS_PREFIX)
+                                .toLongOrNull()
+                            groupId != null &&
+                                BackupContainer
+                                    .preserveLocalSubscriptionExtras(
+                                        groupId, importedGroupIds
+                                    )
+                        }
+                    }
                 val settingsToInsert = if (shouldRestore) {
                     // The settings transaction resets the whole table
                     // first, so "keep current" cannot mean "leave the keys
@@ -1687,14 +1776,15 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         PublicDatabase.kvPairDao[Key.WEBDAV_USERNAME],
                         PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD],
                         passphrasePair
-                    )
+                    ) + preservedExtrasPairs
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
                             it.key == Key.WEBDAV_USERNAME ||
                             it.key == Key.WEBDAV_PASSWORD
                     } + currentPairs
                 } else {
-                    settings + listOfNotNull(passphrasePair)
+                    settings + listOfNotNull(passphrasePair) +
+                        preservedExtrasPairs
                 }
                 PublicDatabase.instance.runInTransaction {
                     PublicDatabase.kvPairDao.reset()

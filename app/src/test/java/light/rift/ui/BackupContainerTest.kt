@@ -238,6 +238,62 @@ class BackupContainerTest {
     }
 
     @Test
+    fun sectionLoss_allBadOrMajoritySkipped_isSuspicious() {
+        // H1：原始 >0 全损坏（解析 0）——覆盖恢复必须中止，
+        // 不能 reset 本机后插入空表。
+        assertTrue(BackupContainer.sectionLossIsSuspicious(5, 0, 5))
+        assertTrue(BackupContainer.sectionLossIsSuspicious(1, 0, 1))
+        // 解析后全被过滤/无处可落（跳过 0 但保留 0）同样拦。
+        assertTrue(BackupContainer.sectionLossIsSuspicious(3, 0, 0))
+        // 跳过比保留多（丢的比留的多）：比例异常，中止。
+        assertTrue(BackupContainer.sectionLossIsSuspicious(5, 2, 3))
+        assertTrue(BackupContainer.sectionLossIsSuspicious(3, 1, 2))
+    }
+
+    @Test
+    fun sectionLoss_emptyOrMinoritySkipped_passes() {
+        // 原始为空段：备份本身就没有，覆盖清空是勾选本意。
+        assertFalse(BackupContainer.sectionLossIsSuspicious(0, 0, 0))
+        // 少数损坏：容忍跳过 + 事后计数告知，照常恢复。
+        assertFalse(BackupContainer.sectionLossIsSuspicious(10, 9, 1))
+        assertFalse(BackupContainer.sectionLossIsSuspicious(4, 2, 2))
+        assertFalse(BackupContainer.sectionLossIsSuspicious(2, 1, 1))
+        // 全部完好。
+        assertFalse(BackupContainer.sectionLossIsSuspicious(7, 7, 0))
+    }
+
+    @Test
+    fun preserveLocalExtras_settingsOnlyKeepsAll() {
+        // H2：只恢复设置（分组未被覆盖，importedGroupIds 为
+        // null）时本机旁路全保留，镜像/过滤不被设置 reset 清。
+        assertTrue(
+            BackupContainer.preserveLocalSubscriptionExtras(7L, null)
+        )
+        assertTrue(
+            BackupContainer.preserveLocalSubscriptionExtras(99L, null)
+        )
+    }
+
+    @Test
+    fun preserveLocalExtras_groupsOverwrittenKeepsImportedOnly() {
+        // 分组同时被覆盖：只留导入分组的旁路（随后由旁路段
+        // 应用定最终值），已删分组的旁路不留孤儿。
+        val imported = setOf(7L, 8L)
+        assertTrue(
+            BackupContainer.preserveLocalSubscriptionExtras(7L, imported)
+        )
+        assertFalse(
+            BackupContainer.preserveLocalSubscriptionExtras(9L, imported)
+        )
+        // 导入分组为空集（分组段覆盖为空）：本机旁路全不留。
+        assertFalse(
+            BackupContainer.preserveLocalSubscriptionExtras(
+                7L, emptySet()
+            )
+        )
+    }
+
+    @Test
     fun unrecognizedContainer_rejected() {
         assertFalse(
             BackupContainer.isRecognized(JSONObject("""{"version":4}"""))

@@ -164,6 +164,43 @@ object BackupContainer {
         return ParseResult(out, skipped)
     }
 
+    /**
+     * H1 守卫（2026-12-18 正式版前审核）：容忍解析下单条坏只
+     * 跳过，但覆盖恢复是先 reset 本机表再插入——整段损坏或
+     * 未来版本条目全被跳过时，空/残缺结果会把本机数据清掉，
+     * 事后报跳过数也救不回来。判定：段原始条数 >0，而最终
+     * 能恢复的为 0（全损坏、或解析后全被过滤/无处可落），或
+     * 解析跳过数多于保留数（丢的比留的多，比例异常），即
+     * 视为整段不可信，调用方须在写库前中止并报错。原始为 0
+     * 的空段不拦：那是备份本身就没有，覆盖清空是用户勾选的
+     * 本意。合并恢复不清本机，残缺段只少加、不丢本机数据，
+     * 调用方不对合并模式套此守卫，用户可改用合并导入残缺段。
+     * [keptCount] 传去重/过滤后的最终条数，[skippedCount] 只
+     * 传解析跳过数——重复条去重后数据还在，不算丢失。
+     */
+    fun sectionLossIsSuspicious(
+        rawCount: Int, keptCount: Int, skippedCount: Int
+    ): Boolean =
+        rawCount > 0 && (keptCount == 0 || skippedCount > keptCount)
+
+    /**
+     * H2 守卫（2026-12-18 正式版前审核）：订阅旁路存在 kv 表
+     * 的 subExtras_* 键里，只恢复设置（覆盖）时 settings 事务
+     * reset 全表会把本机旁路一并清掉，而旁路段只在勾节点段
+     * 时才解析回填——镜像/过滤开关静默丢失。修法：设置覆盖
+     * 事务保留本机 subExtras_*（同备份密码/WebDAV 的保留
+     * 路）。分组段同时被覆盖时只保留导入分组的旁路：已删
+     * 分组的旁路不留孤儿，导入分组的最终值随后由旁路段
+     * 应用覆盖/清除（备份无旁路段时保留同 id 分组的本机
+     * 值）；分组未被覆盖（[importedGroupIds] 为 null，如只
+     * 恢复设置）则全保留，旁路属于节点/分组、不属于设置，
+     * 不该被设置恢复动到。
+     */
+    fun preserveLocalSubscriptionExtras(
+        groupId: Long, importedGroupIds: Set<Long>?
+    ): Boolean =
+        importedGroupIds == null || groupId in importedGroupIds
+
     // ---- subscriptionExtras 旁路段 ----
 
     /** 写旁路段：按 subscriptionId 升序，data 原样放入。 */

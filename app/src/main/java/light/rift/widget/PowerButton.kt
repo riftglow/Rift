@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 首页状态卡右侧的圆形电源开关（201 第6批，UI 批修正 2026-12-17 定版）：
- * 50dp 深底圆 + 细线条电源图标，深底圆内两圈同心细纹 + 外圈橙描边
+ * 50dp 深底圆 + 细线条电源图标，深底圆内一圈同心细纹 + 外圈橙描边
  * + 柔和光晕（开关细节批，参照驿站层次用 Rift 橙）；已连橙图标 +
  * 两圈橙色波纹环从开关边缘一圈圈向外扩散并淡出（错相位），
  * 断开灰静止且纹理/描边/光晕变灰。
@@ -44,7 +44,7 @@ class PowerButton @JvmOverloads constructor(
     private lateinit var progress: BaseProgressIndicator<*>
     private var ripples: List<View> = emptyList()
     private var rippleAnimators: List<ObjectAnimator> = emptyList()
-    // 开关细节层：光晕 / 外圈描边 / 同心细纹×2，按状态 tint 橙或灰。
+    // 开关细节层：光晕 / 外圈描边 / 同心细纹一圈，按状态 tint 橙或灰。
     private var decor: List<View> = emptyList()
     private var lastState: BaseService.State = BaseService.State.Idle
 

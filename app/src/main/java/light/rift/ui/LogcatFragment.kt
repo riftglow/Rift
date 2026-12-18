@@ -104,6 +104,9 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     private var keyword = ""
     private var autoScroll = true
     private val filterGeneration = AtomicInteger(0)
+    // reload 代次：刷新在途时清空（或连点刷新），旧一轮读到的日志回来
+    // 不能把已清的列表复活、也不能盖掉新一轮结果，回来先对代次。
+    private val reloadGeneration = AtomicInteger(0)
     private val searchHandler = Handler(Looper.getMainLooper())
     private var searchRunnable: Runnable? = null
     private lateinit var adapter: LogAdapter
@@ -147,6 +150,10 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         )
         val uncheckedBg = ContextCompat.getColor(requireContext(), R.color.color_rift_card)
         val uncheckedText = ContextCompat.getColor(requireContext(), R.color.color_rift_primary_text)
+        // 选中底白天是深色、白字可辨；夜间选中底是浅色（亮橙/浅绿/浅蓝等），
+        // 白字对比只有 2.0-2.4:1 基本糊，夜间须深字——走昼夜颜色资源切换。
+        val selectedText =
+            ContextCompat.getColor(requireContext(), R.color.color_log_chip_selected_text)
         for ((chip, colorRes) in chipColors) {
             val selectedBg = ContextCompat.getColor(requireContext(), colorRes)
             chip.chipBackgroundColor = ColorStateList(
@@ -156,7 +163,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             chip.setTextColor(
                 ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(0xFFFFFFFF.toInt(), uncheckedText),
+                    intArrayOf(selectedText, uncheckedText),
                 )
             )
             chip.chipStrokeWidth = 0f
@@ -317,11 +324,13 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     // 50KB 日志读文件＋逐行解析放后台线程；期间 Fragment 可能已退出，
     // 回主线程先判 isAdded。
     private fun reloadSession() {
+        val generation = reloadGeneration.incrementAndGet()
         runOnDefaultDispatcher {
             val raw = String(SendLog.getRiftLog(50 * 1024), Charsets.UTF_8)
             val parsed = parseEntries(raw)
             onMainDispatcher {
-                if (!isAdded) return@onMainDispatcher
+                // 代次对不上说明期间清空过或已有更新一轮刷新，本轮作废。
+                if (!isAdded || generation != reloadGeneration.get()) return@onMainDispatcher
                 allEntries = parsed
                 applyFilter()
             }
@@ -334,7 +343,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             override fun areContentsTheSame(a: Entry, b: Entry) = a == b
         }) {
 
-        // 标签底色按分类缓存 drawable，bind 时不反复建。
+        // 标签底色按分类缓存 drawable 模板，bind 时克隆（见 onBindViewHolder）。
         private val tagBackgrounds = HashMap<Category, GradientDrawable>()
         private val tagTextColors = HashMap<Category, Int>()
         private val levelColors = HashMap<LogLevel?, Int>()
@@ -405,7 +414,12 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
             } else {
                 holder.tag.visibility = View.VISIBLE
                 holder.tag.text = entry.tag
-                holder.tag.background = tagBackground(entry.category)
+                // 缓存的 drawable 只是模板：同一实例挂多个 TextView 会共享
+                // bounds，后绑的行把先绑的药丸宽度顶错位。每行克隆一份
+                // （constantState 新建 + mutate 与模板断开共享状态）。
+                holder.tag.background =
+                    tagBackground(entry.category).constantState?.newDrawable()?.mutate()
+                        ?: tagBackground(entry.category)
                 holder.tag.setTextColor(tagTextColor(entry.category))
             }
             if (entry.highlights.isEmpty()) {
@@ -488,6 +502,9 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                     }
                     onMainDispatcher {
                         if (!isAdded) return@onMainDispatcher
+                        // 顶掉在途 reload 的代次：它读的是清空前的日志，
+                        // 回来不能把已清列表复活。
+                        reloadGeneration.incrementAndGet()
                         allEntries = emptyList()
                         filterGeneration.incrementAndGet()
                         adapter.submitList(emptyList())

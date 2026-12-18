@@ -16,8 +16,6 @@
     <color name="color_rift_300">#121212</color>
     <color name="color_rift_primary_text">#A7BBC0</color>
     <color name="color_rift_secondary_text">#8A9BA8</color>
-    <color name="color_rift_fab">#B45309</color>
-    <color name="color_rift_power_off">#3A3F44</color>
     <color name="color_rift_tab_text">#99FFFFFF</color>
     <color name="color_rift_tab_selected">#FFFFFF</color>
     <color name="color_rift_stats_text">#FFFFFF</color>
@@ -75,4 +73,6 @@
     <color name="color_log_tag_other_bg">#2A2A2A</color>
     <color name="color_log_tag_other_text">#8A9BA8</color>
     <color name="color_log_highlight">#8FB4E8</color>
+    <!-- 分类 chip 选中字夜间深字：选中底是浅色，白字对比不足。 -->
+    <color name="color_log_chip_selected_text">#1C1C1C</color>
 </resources>

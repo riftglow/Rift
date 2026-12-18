@@ -283,9 +283,6 @@
     <color name="color_rift_300">#F4F2EE</color>
     <color name="color_rift_primary_text">#16224A</color>
     <color name="color_rift_secondary_text">#5B6B7A</color>
-    <color name="color_rift_fab">#D97706</color>
-    <!-- 首页电源开关未连底色（201 第6批）：中灰，与已连琥珀区分。 -->
-    <color name="color_rift_power_off">#9AA5B1</color>
     <color name="color_rift_tab_text">#9916224A</color>
     <color name="color_rift_tab_selected">#16224A</color>
     <color name="color_rift_stats_text">#16224A</color>
@@ -356,4 +353,6 @@
     <color name="color_log_tag_other_bg">#E7E2DA</color>
     <color name="color_log_tag_other_text">#5B6B7A</color>
     <color name="color_log_highlight">#2F5DA3</color>
+    <!-- 分类 chip 选中字：白天选中底是深色用白字，夜间选中底是浅色改深字。 -->
+    <color name="color_log_chip_selected_text">#FFFFFF</color>
 </resources>

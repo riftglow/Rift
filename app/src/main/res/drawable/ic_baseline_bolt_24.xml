@@ -1,10 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tabler Icons (MIT) outline "bolt", stroke 1.75, converted 2026-12-18. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-  <path
-      android:fillColor="@android:color/white"
-      android:pathData="M11,21h-1l1,-7H7.5c-0.58,0 -1.04,-0.46 -1.04,-1.04l0.06,-0.42L11,3h1l-1,7h3.5c0.58,0 1.04,0.46 1.04,1.04l-0.06,0.42L11,21z"/>
+    <path
+        android:pathData="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
 </vector>

@@ -1,13 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tabler Icons (MIT) outline "tool", stroke 1.75, converted 2026-12-18. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- 抽屉细线性图标（2026-12-18）：1.6dp 描边、圆头，颜色由
-         MainActivity 按选中态 tint。 -->
     <path
-        android:pathData="M14.8,4.2 L19.8,9.2 L17.6,11.4 L12.6,6.4 Z M12.6,9.4 L5.2,16.8 a2,2 0 1,0 2.8,2.8 L15.4,12.2"
-        android:strokeWidth="1.6"
+        android:pathData="M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5"
+        android:strokeWidth="1.75"
         android:strokeColor="#FF000000"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

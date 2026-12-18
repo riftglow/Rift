@@ -1318,6 +1318,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             settings = settings?.filterNot {
                 it.key == Key.SUBSCRIPTION_HWID_UUID ||
                     it.key == Key.BACKUP_PASSPHRASE ||
+                    // 路由查询历史是本机使用痕迹，导出本就不带（见
+                    // BackupContent）；手改/旧备份里塞入的也丢弃——
+                    // 合并模式不会被导入覆盖，覆盖模式在下面单独
+                    // 保留本机那对（同备份密码做法）。
+                    it.key == "routeQueryHistoryJson" ||
                     // v4 旁路键只认 subscriptionExtras 段，settings
                     // 段里手改塞入的 subExtras_ 丢弃，防两路打架。
                     it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX) ||
@@ -1737,6 +1742,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 // 下一次自动备份变明文上云。合并模式不 reset 且导入
                 // 列表里没有这个键，本来就不会动它。
                 val passphrasePair = PublicDatabase.kvPairDao[Key.BACKUP_PASSPHRASE]
+                // 路由查询历史同理：不进备份、导入已过滤，覆盖
+                // reset 全表时把本机那对带回来，不静默清掉历史。
+                val routeHistoryPair =
+                    PublicDatabase.kvPairDao["routeQueryHistoryJson"]
                 // H2（2026-12-18 正式版前审核）：订阅旁路
                 // subExtras_* 也在 kv 表里，只恢复设置（覆盖）
                 // 时 reset 会把它一并清掉，而旁路段只在勾节点
@@ -1775,7 +1784,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         PublicDatabase.kvPairDao[Key.WEBDAV_SERVER],
                         PublicDatabase.kvPairDao[Key.WEBDAV_USERNAME],
                         PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD],
-                        passphrasePair
+                        passphrasePair,
+                        routeHistoryPair
                     ) + preservedExtrasPairs
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
@@ -1783,7 +1793,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                             it.key == Key.WEBDAV_PASSWORD
                     } + currentPairs
                 } else {
-                    settings + listOfNotNull(passphrasePair) +
+                    settings + listOfNotNull(passphrasePair, routeHistoryPair) +
                         preservedExtrasPairs
                 }
                 PublicDatabase.instance.runInTransaction {

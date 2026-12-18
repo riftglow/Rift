@@ -77,6 +77,11 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     private var testRunning = false
     private var testJob: Job? = null
 
+    // 轮次号：旧一轮 finally 清 testRunning 后、排队的主线程启用
+    // 按钮块执行前，用户可能已点开新一轮——启用前核对轮次，
+    // 不把新一轮刚禁用的按钮又启用。
+    private var testGeneration = 0
+
     // 在跑的是哪一项 + 两项已出的结果：view 重建时 syncResults 按此同步，
     // 完成/取消落在无 view 的间隙里也不丢。
     private enum class RunningTest { URL, STREAMING }
@@ -84,6 +89,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     private var urlResultText: String? = null
     private var streamingResults: List<StreamingUnlock.Result>? = null
     private var streamingErrorText: String? = null
+    // 流媒体结果是在哪种模式下测的，随结果一起存：重渲染时
+    // VPN 可能已开关，按当前状态现算会把旧结果标错模式。
+    private var streamingModeText: String? = null
 
     /** 把在跑/已出的结果同步到（重建后的）当前 view，不滚动。 */
     private fun syncResults(binding: LayoutNetworkBinding) {
@@ -104,7 +112,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 binding.streamingResultList.isVisible = false
             }
             streamingResults != null || streamingErrorText != null ->
-                renderStreaming(binding, streamingResults, streamingErrorText)
+                renderStreaming(
+                    binding, streamingResults, streamingErrorText, streamingModeText
+                )
         }
     }
 
@@ -158,6 +168,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         if (testRunning) return
         val binding = currentBinding ?: return
         testRunning = true
+        val generation = ++testGeneration
         runningTest = RunningTest.URL
         urlResultText = null
         setTestsEnabled(binding, false)
@@ -182,9 +193,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             }
           } catch (e: CancellationException) {
             // onPause 取消：结果区写已取消，不停在“检测中”。
-            if (isAdded) {
-                urlResultText = getString(R.string.route_query_cancelled)
-            }
+            // 后台取文案走 app.getString：fragment 可能已 detach，
+            // getString 会抛错把取消文案吞掉。
+            urlResultText = app.getString(R.string.route_query_cancelled)
             withContext(NonCancellable) {
                 onMainDispatcher {
                     val current = currentBinding ?: return@onMainDispatcher
@@ -195,10 +206,17 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             }
             throw e
           } finally {
-            testRunning = false
-            runningTest = null
+            // 只收自己这一轮：新一轮已开跑时不清除它的在跑标记、
+            // 不启用它刚禁用的按钮。
+            if (generation == testGeneration) {
+                testRunning = false
+                runningTest = null
+            }
             withContext(NonCancellable) {
                 onMainDispatcher {
+                    if (generation != testGeneration || testRunning) {
+                        return@onMainDispatcher
+                    }
                     val current = currentBinding ?: return@onMainDispatcher
                     if (isAdded) setTestsEnabled(current, true)
                 }
@@ -320,9 +338,16 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         if (testRunning) return
         val binding = currentBinding ?: return
         testRunning = true
+        val generation = ++testGeneration
         runningTest = RunningTest.STREAMING
         streamingResults = null
         streamingErrorText = null
+        streamingModeText = null
+        // 本轮实际走的模式先记下，结果出来时随结果一起存。
+        val modeText = app.getString(
+            if (DataStore.serviceState.connected) R.string.url_check_via_node
+            else R.string.url_check_direct
+        )
         setTestsEnabled(binding, false)
         binding.streamingResult.isVisible = true
         binding.streamingResult.text = getString(R.string.egress_check_testing)
@@ -346,31 +371,41 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             }
             streamingResults = result.first
             streamingErrorText = result.second
+            streamingModeText = if (result.first != null) modeText else null
             onMainDispatcher {
                 val current = currentBinding ?: return@onMainDispatcher
                 if (!isAdded) return@onMainDispatcher
-                renderStreaming(current, result.first, result.second)
+                renderStreaming(
+                    current, result.first, result.second, streamingModeText
+                )
                 scrollCardBottomIntoView(current.streamingTest)
             }
           } catch (e: CancellationException) {
             // onPause 取消：结果区写已取消，不停在“检测中”（同 doUrlCheck）。
+            // 后台取文案走 app.getString，防 detach 竞态吞掉取消文案。
             streamingResults = null
-            if (isAdded) {
-                streamingErrorText = getString(R.string.route_query_cancelled)
-            }
+            streamingModeText = null
+            streamingErrorText = app.getString(R.string.route_query_cancelled)
             withContext(NonCancellable) {
                 onMainDispatcher {
                     val current = currentBinding ?: return@onMainDispatcher
                     if (!isAdded) return@onMainDispatcher
-                    renderStreaming(current, null, streamingErrorText)
+                    renderStreaming(current, null, streamingErrorText, null)
                 }
             }
             throw e
           } finally {
-            testRunning = false
-            runningTest = null
+            // 只收自己这一轮（同 doUrlCheck）：新一轮已开跑时
+            // 不清除它的在跑标记、不启用它刚禁用的按钮。
+            if (generation == testGeneration) {
+                testRunning = false
+                runningTest = null
+            }
             withContext(NonCancellable) {
                 onMainDispatcher {
+                    if (generation != testGeneration || testRunning) {
+                        return@onMainDispatcher
+                    }
                     val current = currentBinding ?: return@onMainDispatcher
                     if (isAdded) setTestsEnabled(current, true)
                 }
@@ -384,6 +419,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding: LayoutNetworkBinding,
         results: List<StreamingUnlock.Result>?,
         error: String?,
+        modeText: String?,
     ) {
         binding.streamingResult.isVisible = true
         binding.streamingResultList.removeAllViews()
@@ -395,8 +431,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         val available = results.count { it.state == StreamingUnlock.State.AVAILABLE }
         val restricted = results.count { it.state == StreamingUnlock.State.RESTRICTED }
         val unavailable = results.size - available - restricted
-        val mode = getString(
-            if (DataStore.serviceState.connected) R.string.url_check_via_node else R.string.url_check_direct
+        // 用随结果存下的 mode，不按当前连接状态现算。
+        val mode = modeText ?: app.getString(
+            if (DataStore.serviceState.connected) R.string.url_check_via_node
+            else R.string.url_check_direct
         )
         binding.streamingResult.text = getString(
             R.string.streaming_summary, available, restricted, unavailable, mode

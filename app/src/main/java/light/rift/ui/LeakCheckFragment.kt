@@ -46,6 +46,11 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
 
     private var checking = false
 
+    // 已完成的四项结果（或失败态）：完成落在无 view 间隙里也不丢，
+    // view 重建时 onViewCreated 同步渲染回来，不停在初始空白。
+    private var lastItems: List<LeakChecks.Item>? = null
+    private var lastCheckFailed = false
+
     // 当前 view 的 binding：检测跑在 fragment 生命周期里，view 可先销毁重建，
     // 完成只渲染当前 view。写旧 binding 看不见，新页按钮还会停在禁用/可点错态。
     private var currentBinding: LayoutLeakCheckBinding? = null
@@ -73,10 +78,13 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         binding.leakCheckStart.setOnClickListener { runChecks() }
         updateScopeStatus(binding)
         // 检测中 view 重建：新页按钮同步禁用、四项状态同步“检测中”，
-        // checking 完成渲染当前 view 时才恢复。
+        // checking 完成渲染当前 view 时才恢复。非检测中则把已存的
+        // 上一轮结果同步渲染回来（完成落在无 view 间隙时靠这条）。
         if (checking) {
             setStartEnabled(binding, false)
             renderChecking(binding)
+        } else {
+            renderStored(binding)
         }
     }
 
@@ -203,10 +211,45 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         egressReady = false
     }
 
+    /** 把已存的上一轮结果（或失败态）渲染到给定 view；无存量不动。 */
+    private fun renderStored(binding: LayoutLeakCheckBinding) {
+        val items = lastItems
+        if (items == null) {
+            if (lastCheckFailed) {
+                binding.leakSummary.isVisible = true
+                binding.leakSummary.text = getString(R.string.leak_check_failed)
+            }
+            return
+        }
+        for ((row, item) in rows(binding).zip(items.take(3))) {
+            renderRow(row, item)
+        }
+        renderEgressCard(binding, items[3], preserveSpeedLine = true)
+        val pass = items.count { it.status == LeakChecks.Status.PASS }
+        val fail = items.count { it.status == LeakChecks.Status.FAIL }
+        binding.leakSummary.isVisible = true
+        binding.leakSummary.text = if (fail == 0 && pass == items.size) {
+            getString(R.string.leak_summary_all_pass)
+        } else {
+            getString(R.string.leak_summary, pass, items.size, fail)
+        }
+        binding.leakSummary.setTextColor(
+            ContextCompat.getColor(
+                binding.root.context,
+                if (fail == 0 && pass == items.size) R.color.color_rift_success
+                else R.color.color_rift_accent
+            )
+        )
+    }
+
     private fun runChecks() {
         if (checking) return
         val binding = currentBinding ?: return
         checking = true
+        // 新一轮覆盖上一轮存量：取消后重建不摆旧结果冒充本轮。
+        lastItems = null
+        lastCheckFailed = false
+        egressSpeedLine = null
         updateScopeStatus(binding)
         setStartEnabled(binding, false)
         renderChecking(binding)
@@ -265,45 +308,30 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             } catch (_: Exception) {
                 null
             }
+            // 先存结果再渲染：完成落在无 view 间隙里，下一页
+            // onViewCreated 靠存量同步渲染，不丢这一轮。
+            lastItems = items
+            lastCheckFailed = items == null
+            // 上一轮 IP 的测速行不带到这一轮（测速可能在本轮
+            // 检测期间才完成、把旧结果写回来）。
+            egressSpeedLine = null
             onMainDispatcher {
                 // checking 先无条件清掉：完成落在无 view 间隙里也不能把
                 // 下一页按钮永久禁用。渲染只写当前 view。
                 checking = false
                 val current = currentBinding ?: return@onMainDispatcher
-                if (!isAdded) return@onMainDispatcher
                 setStartEnabled(current, true)
-                if (items == null) {
-                    current.leakSummary.isVisible = true
-                    current.leakSummary.text = getString(R.string.leak_check_failed)
-                    return@onMainDispatcher
-                }
-                for ((row, item) in rows(current).zip(items.take(3))) {
-                    renderRow(row, item)
-                }
-                renderEgressCard(current, items[3])
-                val pass = items.count { it.status == LeakChecks.Status.PASS }
-                val fail = items.count { it.status == LeakChecks.Status.FAIL }
-                current.leakSummary.isVisible = true
-                current.leakSummary.text = if (fail == 0 && pass == items.size) {
-                    getString(R.string.leak_summary_all_pass)
-                } else {
-                    getString(R.string.leak_summary, pass, items.size, fail)
-                }
-                current.leakSummary.setTextColor(
-                    ContextCompat.getColor(
-                        current.root.context,
-                        if (fail == 0 && pass == items.size) R.color.color_rift_success
-                        else R.color.color_rift_accent
-                    )
-                )
+                if (!isAdded) return@onMainDispatcher
+                renderStored(current)
             }
           } catch (e: CancellationException) {
             // 被取消也要恢复 checking 与当前 view 按钮，不留永久禁用。
             checking = false
             withContext(NonCancellable) {
                 onMainDispatcher {
-                    val current = currentBinding ?: return@onMainDispatcher
-                    if (isAdded) setStartEnabled(current, true)
+                    // 按钮恢复不被 isAdded 门控：detach 间隙里
+                    // currentBinding 还在却不恢复，回来按钮永久禁用。
+                    currentBinding?.let { setStartEnabled(it, true) }
                 }
             }
             throw e
@@ -345,7 +373,10 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     /** 出口 IP 卡：结构化展示（旧出口自检卡摆法）——国旗 + 大 IP 做主角，
      * 下面再排地区、运营商、模式、来源耗时、点 IP 测速。查不到结构化数据
      *（查询失败）时详情原文兜底显示。 */
-    private fun renderEgressCard(binding: LayoutLeakCheckBinding, item: LeakChecks.Item) {
+    private fun renderEgressCard(
+        binding: LayoutLeakCheckBinding, item: LeakChecks.Item,
+        preserveSpeedLine: Boolean = false
+    ) {
         setStatus(binding.leakEgressStatus, item.status)
         binding.leakEgressHint.isVisible = !item.hint.isNullOrBlank()
         binding.leakEgressHint.text = item.hint
@@ -369,7 +400,11 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         binding.leakEgressMode.text = info.modeLine
         binding.leakEgressSource.isVisible = info.sourceLine != null
         binding.leakEgressSource.text = info.sourceLine
-        egressSpeedLine = getString(R.string.egress_speed_tap_hint)
+        // 重建同步渲染时保留已有测速行（结果/测速中）；新一轮
+        // 开始时已清掉，存量渲染落到这里仍是「点 IP 测速」。
+        if (!preserveSpeedLine || egressSpeedLine == null) {
+            egressSpeedLine = getString(R.string.egress_speed_tap_hint)
+        }
         binding.leakEgressSpeed.isVisible = true
         binding.leakEgressSpeed.text = egressSpeedLine
         egressReady = true

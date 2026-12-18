@@ -426,6 +426,11 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 val samples = mutableListOf<Long>()
                 var failureRes: Int? = null
                 repeat(3) {
+                    // 每轮连接前查取消：切页取消后不再发新连接
+                    // （Socket.connect 本身不响应协程取消）。
+                    coroutineContext[Job]?.let {
+                        if (it.isCancelled) throw CancellationException()
+                    }
                     try {
                         val start = System.nanoTime()
                         Socket().use { it.connect(InetSocketAddress(target, port), 3000) }
@@ -555,10 +560,15 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
      * DoH 查 A/AAAA，按类型独立成败：一个类型失败只记一行失败，
      * 保留另一个类型的结果；两个都抛异常才返回 null（改系统解析）。
      */
-    private fun dohQuery(target: String): List<String>? {
+    private suspend fun dohQuery(target: String): List<String>? {
         val out = mutableListOf<String>()
         var anyResponse = false
         for (type in listOf("A", "AAAA")) {
+            // 每类请求前查取消：A 查完被取消就不再发 AAAA
+            // （HttpURLConnection 不响应协程取消）。
+            coroutineContext[Job]?.let {
+                if (it.isCancelled) throw CancellationException()
+            }
             try {
                 out += dohQueryType(target, type)
                 anyResponse = true
@@ -889,7 +899,8 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     // 渲染同样过滤空目标、大小写不敏感去重、截断 5 条；无效时间
     // （缺失/为 0/远未来）不显 1970，留空。
     private fun renderHistory(binding: LayoutRouteQueryBinding) {
-        val arr = runCatching { JSONArray(DataStore.routeQueryHistoryJson) }.getOrElse { JSONArray() }
+        val stored = DataStore.routeQueryHistoryJson
+        val arr = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
         val entries = mutableListOf<Triple<String, Int, Long>>()
         val seen = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
@@ -900,6 +911,16 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             val port = o.optInt("p", 443).takeIf { it in 1..65535 } ?: 443
             if (!seen.add(target.lowercase(Locale.US) + ":" + port)) continue
             entries += Triple(target, port, o.optLong("at"))
+        }
+        // 清洗结果与存量不同就回写：旧版本存下的带凭据目标
+        // （user:pass@）不能只在渲染时剥掉、原样长期躺在 kv 里。
+        val cleaned = JSONArray().apply {
+            for ((target, port, at) in entries) {
+                put(JSONObject().put("t", target).put("p", port).put("at", at))
+            }
+        }.toString()
+        if (cleaned != stored && !(stored.isBlank() && entries.isEmpty())) {
+            DataStore.routeQueryHistoryJson = cleaned
         }
         binding.routeQueryRecentTitle.isVisible = entries.isNotEmpty()
         binding.routeQueryRecentCard.isVisible = entries.isNotEmpty()

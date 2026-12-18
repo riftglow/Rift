@@ -282,6 +282,9 @@
          替代全宽实心色块；主操作小药丸靠右，次操作用灰药丸。 -->
     <color name="color_rift_button_light_bg">#F6E0C2</color>
     <color name="color_rift_button_light_text">#9C5510</color>
+    <!-- 图标小方块底（2026-12-18）：灰底，与淡焦糖开始按钮区分主次，
+         不再同色抢眼；夜间深灰。无底色的图标不加底。 -->
+    <color name="color_rift_icon_tile">#EAE6DF</color>
     <color name="color_rift_group_dot">#C2703D</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>

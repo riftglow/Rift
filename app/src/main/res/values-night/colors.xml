@@ -39,6 +39,7 @@
     <color name="color_rift_card">#1E1E1E</color>
     <!-- 分流切换组底色（2026-11-12 首页重设计 -4）：整排一块灰底，夜间深灰。 -->
     <color name="color_rift_pills_track">#2A2A2A</color>
+    <color name="color_rift_icon_tile">#2A2A2A</color>
     <!-- 实时连接徽章与图标底（2026-11-15，0.2.29）：夜间对应深色。 -->
     <color name="color_conn_rule_bg">#262B33</color>
     <color name="color_conn_rule_text">#CBD5E1</color>

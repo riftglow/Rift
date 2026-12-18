@@ -1094,7 +1094,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt(),
             if (glass) 0xB8 else 0xFF, // 72%
         )
-        val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
+        val tileBg = if (night) 0xFF2A2A2A.toInt() else 0xFFEAE6DF.toInt() // 图标底灰，与淡焦糖按钮区分
         // 卡描边与菜单分割线同一套暖灰语言。
         val stroke = if (night) 0x24FFFFFF else 0x1A2C2218
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

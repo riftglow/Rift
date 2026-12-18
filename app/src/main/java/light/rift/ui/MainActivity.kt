@@ -6,6 +6,9 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -68,13 +71,16 @@ import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
-import kotlin.math.roundToInt
 
-// 抽屉景深虚化（2026-11-19 -36）：抽屉全开时主内容区的最大模糊半径（px）。
-private const val DRAWER_DEPTH_BLUR_MAX = 20f
-
-// 抽屉玻璃（2026-11-19 -37）：抽屉底 + 卡片的不透明度（75%，-38 从 85% 降下来）。
-private const val DRAWER_GLASS_ALPHA = 0xBF
+// 抽屉毛玻璃方案二（2026-12-18 设计文稿）：毛玻璃给抽屉本体，
+// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 85%
+// 不透明（夜间深暖 #171410 同档），内部分组卡 94%，快照层模糊
+// 22dp，右缘 1dp 亮边（白天白 60%、夜间白 18% 防刺眼）。
+private const val DRAWER_GLASS_FILL_ALPHA = 0xD9 // 85%
+private const val DRAWER_GLASS_CARD_ALPHA = 0xF0 // 94%
+private const val DRAWER_GLASS_BLUR_DP = 22f
+private const val DRAWER_SCRIM_DAY = 0x332C2621 // 暖深棕 20%
+private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
 
 class MainActivity : ThemedActivity(),
     RiftConnection.Callback,
@@ -119,9 +125,10 @@ class MainActivity : ThemedActivity(),
     @Volatile
     var currentFailoverMemberId: Long? = null
 
-    // 抽屉景深虚化（2026-11-19 -36）：上次已设的模糊半径（px），-1 = 未设/已清。
-    // onDrawerSlide 每帧都来，只在半径变了才重建 RenderEffect。
-    private var drawerBlurRadius = -1
+    // 抽屉毛玻璃快照（方案二）：抽屉拉开时截的主内容 1/4 缩略图，
+    // 模糊后垫在抽屉填充下；关抽屉即释放，不常驻。
+    private var drawerBackdropBitmap: Bitmap? = null
+    private var drawerBackdropTried = false
 
     // 延时重测进行中标记（状态卡徽章点按）：防连点并发测两次。
     private var retestInFlight = false
@@ -212,7 +219,7 @@ class MainActivity : ThemedActivity(),
         }
 
         setContentView(binding.root)
-        setupDrawerDepthBlur()
+        setupDrawerGlass()
         applyDrawerGlass()
         changeState(BaseService.State.Idle)
         connection.connect(this, this)
@@ -767,71 +774,117 @@ class MainActivity : ThemedActivity(),
         }
     }
 
-    // 抽屉景深虚化（2026-11-19 -36）：抽屉拉开时，主内容区（coordinator）
-    // 随 slideOffset 渐糊（0→20px），收起时清掉。只在玻璃开关开、
-    // Android 12+、非低内存时生效；其余一律不糊。RenderEffect 只在抽屉
-    // 滑动时建一层，关抽屉即清，零常驻开销。抽屉本身是 DrawerLayout 的
-    // 兄弟，不参与模糊，保持实心卡片。
-    private fun setupDrawerDepthBlur() {
+    // 抽屉毛玻璃方案二（2026-12-18）：旧景深虚化把整个主内容区
+    // 糊掉，右侧遮罩又叠纯黑，整体发灰发闷。新方案模糊只给抽屉
+    // 本体：拉开时截主内容（coordinator，不含抽屉与遮罩）1/4
+    // 缩略图垫进抽屉、模糊 22dp，随滑动反向平移对齐屏坐标，上面
+    // 盖 85% 暖白填充与 94% 分组卡；右侧只留暖深棕轻暗遮罩、
+    // 不模糊。快照在抽屉打开期间静止（填充+卡片已遮大半，看不出
+    // 流量数字不动），关抽屉即释放。玻璃开关关、Android <12 或
+    // 低内存机：不截快照，抽屉实色（半透明无模糊会透字重叠）。
+    private val drawerGlassEnabled: Boolean
+        get() = DataStore.glassEffect &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRamDevice
+
+    private val isNightMode: Boolean
+        get() = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    private fun setupDrawerGlass() {
+        binding.drawerLayout.setScrimColor(
+            if (isNightMode) DRAWER_SCRIM_NIGHT else DRAWER_SCRIM_DAY
+        )
         binding.drawerLayout.addDrawerListener(object : DrawerLayout.DrawerListener {
             override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
-                applyDrawerDepthBlur(slideOffset)
+                if (slideOffset <= 0f) return
+                captureDrawerBackdrop()
+                // 快照层与屏坐标对齐：抽屉左移多少，快照右移多少，
+                // 透出的色块位置与底下真实内容一致（RTL 同理）。
+                binding.drawerBackdrop.translationX = -drawerView.left.toFloat()
             }
 
             override fun onDrawerOpened(drawerView: View) = Unit
 
             override fun onDrawerClosed(drawerView: View) {
-                clearDrawerDepthBlur()
+                clearDrawerBackdrop()
             }
 
             override fun onDrawerStateChanged(newState: Int) = Unit
         })
     }
 
-    private fun applyDrawerDepthBlur(slideOffset: Float) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        if (!DataStore.glassEffect) return
-        if (isLowRamDevice) return
-        val radius = (slideOffset * DRAWER_DEPTH_BLUR_MAX).roundToInt()
-        if (radius == drawerBlurRadius) return
-        drawerBlurRadius = radius
-        binding.coordinator.setRenderEffect(
-            if (radius <= 0) null
-            else RenderEffect.createBlurEffect(
-                radius.toFloat(), radius.toFloat(), Shader.TileMode.CLAMP
-            )
-        )
-    }
-
-    private fun clearDrawerDepthBlur() {
-        if (drawerBlurRadius == -1) return
-        drawerBlurRadius = -1
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            binding.coordinator.setRenderEffect(null)
+    private fun captureDrawerBackdrop() {
+        if (!drawerGlassEnabled || drawerBackdropTried) return
+        val content = binding.coordinator
+        if (content.width <= 0 || content.height <= 0) return
+        drawerBackdropTried = true
+        val bitmap = runCatching {
+            Bitmap.createBitmap(
+                (content.width / 4).coerceAtLeast(1),
+                (content.height / 4).coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            ).also { bmp ->
+                val canvas = Canvas(bmp)
+                canvas.scale(0.25f, 0.25f)
+                content.draw(canvas)
+            }
+        }.getOrNull() ?: return
+        drawerBackdropBitmap = bitmap
+        binding.drawerBackdrop.apply {
+            layoutParams = layoutParams.apply {
+                width = content.width
+                height = content.height
+            }
+            setImageBitmap(bitmap)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val radius = DRAWER_GLASS_BLUR_DP * resources.displayMetrics.density
+                setRenderEffect(
+                    RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                )
+            }
+            isVisible = true
         }
     }
 
-    // 抽屉玻璃（2026-11-19 -37）：抽屉底 + 三张卡变透（75% 不透明，-38 从 85% 降下来），
-    // 后面 -36 糊好的主界面从抽屉里透出来，轻微磨砂。只在玻璃开关开、
-    // Android 12+、非低内存时生效（糊只在这些条件下才有）；开关关了
-    // 抽屉回实色。卡片描边（stroke）不受影响，仍在；选中行淡底仍实色，
-    // 在磨砂上更显眼。卡片没有 id，沿用 drawerRows() 的遍历方式取卡片。
+    private fun clearDrawerBackdrop() {
+        binding.drawerBackdrop.apply {
+            isVisible = false
+            setImageBitmap(null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRenderEffect(null)
+            translationX = 0f
+        }
+        drawerBackdropBitmap?.recycle()
+        drawerBackdropBitmap = null
+        drawerBackdropTried = false
+    }
+
+    // 填充/卡片/亮边随玻璃开关与夜间切换；开关在抽屉开着时拨动
+    // 也即时生效（关：清快照回实色；开：下一次滑动补截快照）。
     private fun applyDrawerGlass() {
-        val enabled = DataStore.glassEffect &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRamDevice
-        val alpha = if (enabled) DRAWER_GLASS_ALPHA else 0xFF
-        binding.navView.setBackgroundColor(
-            ColorUtils.setAlphaComponent(
-                ContextCompat.getColor(this, R.color.color_rift_drawer_bg), alpha
-            )
+        val enabled = drawerGlassEnabled
+        val fillBase = if (isNightMode) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+        // 填充层在快照之上；关时透明，露出 nav_view 实色底。
+        binding.drawerGlassFill.setBackgroundColor(
+            if (enabled) ColorUtils.setAlphaComponent(fillBase, DRAWER_GLASS_FILL_ALPHA)
+            else Color.TRANSPARENT
         )
         val cardColor = ColorUtils.setAlphaComponent(
-            ContextCompat.getColor(this, R.color.color_rift_card), alpha
+            ContextCompat.getColor(this, R.color.color_rift_card),
+            if (enabled) DRAWER_GLASS_CARD_ALPHA else 0xFF,
         )
         for (i in 0 until binding.drawerMenuItems.childCount) {
             (binding.drawerMenuItems.getChildAt(i) as? MaterialCardView)
                 ?.setCardBackgroundColor(cardColor)
         }
+        binding.drawerGlassEdge.apply {
+            isVisible = enabled
+            setBackgroundColor(
+                ColorUtils.setAlphaComponent(
+                    Color.WHITE, if (isNightMode) 0x2E else 0x99 // 夜 18% / 昼 60%
+                )
+            )
+        }
+        if (!enabled) clearDrawerBackdrop()
     }
 
     @SuppressLint("CommitTransaction")
@@ -1068,9 +1121,9 @@ class MainActivity : ThemedActivity(),
             // 不会自动跟上，这里推给当前节点页重刷选中态。
             Key.ROUTE_MODE -> currentConfigurationFragment()?.refreshRouteMode()
             Key.GLASS_EFFECT -> {
-                // 玻璃开关只剩抽屉景深/抽屉玻璃/弹窗（底栏已去掉）。
+                // 玻璃开关管抽屉毛玻璃/首页菜单/弹窗；关时
+                // applyDrawerGlass 内清快照回实色。
                 applyDrawerGlass()
-                if (!DataStore.glassEffect) clearDrawerDepthBlur()
             }
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {
                 if (DataStore.serviceState.canStop) {

@@ -34,15 +34,41 @@
          跟当前页更新（updateDrawerItemSelection，下钻卡片收行），不只标一次。
          预留位置（a）：以后工具类新功能（诊断独立页、批量测速等）进第二组，
          不另起结构、不挤现有页面。 -->
-    <LinearLayout
+    <!-- 抽屉毛玻璃方案二（2026-12-18）：毛玻璃给抽屉本体，右侧只留
+         轻暗遮罩。drawer_backdrop 是主内容快照层（MainActivity 抽屉
+         拉开时截 coordinator、模糊 22dp、随滑动反向平移对齐屏坐标），
+         上面盖 85% 暖白填充（drawer_glass_fill，代码按玻璃开关切换，
+         关时实色且快照层隐藏）；drawer_glass_edge 为右缘 1dp 亮边。 -->
+    <FrameLayout
         android:id="@+id/nav_view"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@color/color_rift_drawer_bg"
-        android:clickable="true"
-        android:fitsSystemWindows="true"
-        android:orientation="vertical">
+        android:clickable="true">
+
+        <ImageView
+            android:id="@+id/drawer_backdrop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:visibility="gone" />
+
+        <!-- 暖白填充层：须在快照层之上、内容之下（FrameLayout 背景
+             在所有子 view 之下，盖不住快照）；玻璃关时透明，露出
+             nav_view 实色底。 -->
+        <View
+            android:id="@+id/drawer_glass_fill"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fitsSystemWindows="true"
+            android:orientation="vertical">
 
         <include
             android:id="@+id/nav_header"
@@ -460,6 +486,15 @@
 
             </LinearLayout>
         </ScrollView>
-    </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:id="@+id/drawer_glass_edge"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="end"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </FrameLayout>
 
 </androidx.drawerlayout.widget.DrawerLayout>

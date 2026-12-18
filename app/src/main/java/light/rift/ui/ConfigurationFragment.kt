@@ -1138,7 +1138,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val dialog = BottomSheetDialog(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(24))
+            setPadding(dp(20), dp(16), dp(20), dp(20))
         }
         root.addView(TextView(ctx).apply {
             text = getString(R.string.protocol_sheet_title)
@@ -1162,7 +1162,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 textSize = 13f
                 setTextColor(secondary)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(20), 0, dp(8))
+                setPadding(0, dp(16), 0, dp(6))
             })
             for (row in present.chunked(2)) {
                 val line = LinearLayout(ctx).apply {
@@ -1173,8 +1173,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val card = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = android.view.Gravity.CENTER_VERTICAL
-                        minimumHeight = dp(68)
-                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        minimumHeight = dp(60)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = dp(16).toFloat()
                             setColor(cardBg)

@@ -100,7 +100,7 @@ fun showGlassMenu(
 
     val list = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, context.dp(4f), 0, context.dp(4f))
+        setPadding(0, context.dp(2f), 0, context.dp(2f))
     }
     var popup: PopupWindow? = null
     val dividers = mutableListOf<View>()
@@ -110,7 +110,7 @@ fun showGlassMenu(
         if (index > 0) list.addView(View(context).apply {
             setBackgroundColor(dividerColor)
             layoutParams = LinearLayout.LayoutParams(0, context.dp(0.75f))
-                .apply { topMargin = context.dp(2f); bottomMargin = context.dp(2f) }
+                .apply { topMargin = context.dp(1f); bottomMargin = context.dp(1f) }
             dividers += this
         })
         section.title?.let { title ->
@@ -118,7 +118,7 @@ fun showGlassMenu(
                 text = title
                 textSize = 12f
                 setTextColor(headerColor)
-                setPadding(context.dp(16f), context.dp(5f), context.dp(16f), context.dp(1f))
+                setPadding(context.dp(16f), context.dp(4f), context.dp(16f), 0)
             })
         }
         section.items.forEachIndexed { itemIndex, item ->
@@ -135,7 +135,7 @@ fun showGlassMenu(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = context.dp(44f)
+                minimumHeight = context.dp(40f)
                 setPadding(context.dp(16f), 0, context.dp(16f), 0)
                 isEnabled = item.enabled
                 alpha = if (item.enabled) 1f else 0.4f
@@ -174,6 +174,8 @@ fun showGlassMenu(
             row.addView(TextView(context).apply {
                 text = item.title
                 textSize = 15f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(
                     when {
                         !item.enabled -> headerColor
@@ -208,13 +210,13 @@ fun showGlassMenu(
     val screenW = context.resources.displayMetrics.widthPixels
     val screenH = context.resources.displayMetrics.heightPixels
     // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
-    val maxWidth = minOf(context.dp(272f), screenW - context.dp(24f))
+    val maxWidth = minOf(context.dp(320f), screenW - context.dp(16f))
     list.measure(
         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
         View.MeasureSpec.UNSPECIFIED
     )
     // 窄屏/分屏时 maxWidth 可能小于 168dp，coerceIn 下限大于上限会抛。
-    val width = list.measuredWidth.coerceIn(minOf(context.dp(168f), maxWidth), maxWidth)
+    val width = list.measuredWidth.coerceIn(minOf(context.dp(200f), maxWidth), maxWidth)
     dividers.forEach {
         val lp = it.layoutParams as LinearLayout.LayoutParams
         lp.width = (width - lp.marginStart - lp.marginEnd).coerceAtLeast(0)

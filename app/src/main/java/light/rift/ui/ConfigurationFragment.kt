@@ -1039,12 +1039,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
-    private fun glassItem(
-        id: Int, iconRes: Int, danger: Boolean = false,
-    ): GlassMenuItem? {
+    private fun glassItem(id: Int, iconRes: Int): GlassMenuItem? {
         val item = toolbar.menu.findItemDeep(id) ?: return null
         if (!item.isVisible) return null
-        return GlassMenuItem(id, item.title ?: "", iconRes, danger, item.isEnabled, item.isChecked)
+        return GlassMenuItem(
+            id, item.title ?: "", iconRes,
+            enabled = item.isEnabled, checked = item.isChecked
+        )
     }
 
     private fun addMenuSections(): List<GlassMenuSection> {
@@ -1071,7 +1072,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 92% 覆其上，没那么透不叠字；玻璃关/
+    // 窗口缩略图垫底模糊、暖白 85% 覆其上透光影不叠字；玻璃关/
     // 低内存/Android<12 回近实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
@@ -1257,7 +1258,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else null
         val fillAlpha = when {
             !glass -> 0xFF
-            backdropBitmap != null -> 0xEB // 92%，与菜单同档没那么透
+            backdropBitmap != null -> 0xD9 // 85%，与菜单同档设计图透明度透光影
             else -> 0xF2 // 95%，无模糊时不透字
         }
         val sheetFill = androidx.core.graphics.ColorUtils
@@ -1372,7 +1373,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 R.string.glass_menu_manage, listOf(
                     glassItem(R.id.action_cancel_selection, R.drawable.ic_navigation_close),
                     glassItem(R.id.action_copy_share_links, R.drawable.ic_baseline_link_24),
-                    glassItem(R.id.action_delete_selected, R.drawable.ic_action_delete, danger = true),
+                    glassItem(R.id.action_delete_selected, R.drawable.ic_action_delete),
                     glassItem(R.id.action_update_subscription, R.drawable.ic_baseline_refresh_24),
                     glassItem(R.id.action_clear_traffic_statistics, R.drawable.ic_baseline_bar_chart_24),
                     glassItem(R.id.action_remove_duplicate, R.drawable.ic_baseline_people_24),
@@ -1382,15 +1383,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                 R.string.glass_menu_clean, listOf(
                     glassItem(
                         R.id.action_connection_test_clear_results,
-                        R.drawable.ic_baseline_cleaning_services_24, danger = true
+                        R.drawable.ic_baseline_cleaning_services_24
                     ),
                     glassItem(
                         R.id.action_connection_test_delete_unavailable,
-                        R.drawable.ic_baseline_block_24, danger = true
+                        R.drawable.ic_baseline_block_24
                     ),
                     glassItem(
                         R.id.action_connection_test_delete_slow,
-                        R.drawable.ic_baseline_hourglass_empty_24, danger = true
+                        R.drawable.ic_baseline_hourglass_empty_24
                     ),
                 )
             ),

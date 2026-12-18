@@ -28,14 +28,13 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <!-- 细线盾牌 + 圆环，无色块底（设计图，2026-12-18）。 -->
         <ImageView
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:background="@drawable/bg_icon_tile"
-            android:padding="12dp"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:contentDescription="@null"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_baseline_security_24"
-            android:tint="@color/color_rift_accent" />
+            android:src="@drawable/ic_leak_shield_line" />
 
         <!-- 设计图头部原样：中英文标题 + 一行真实状态（范围 · Private DNS，
              LeakCheckFragment.updateScopeStatus 填，警告时多一行红字）。 -->

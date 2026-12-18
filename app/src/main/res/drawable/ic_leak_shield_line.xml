@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 泄露页头部主视觉（2026-12-18 设计图）：细线盾牌 + 双圆环，
+     无色块底座。焦糖金描边随主题 accent 走（白天 #D97706、
+     夜间 #E8A33D），圆环降透明度透气，盾内对勾。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- 外环 -->
+    <path
+        android:pathData="M24,3.5 a20.5,20.5 0 1,0 0.01,0 Z"
+        android:strokeWidth="0.8"
+        android:strokeColor="@color/color_rift_accent"
+        android:strokeAlpha="0.35"
+        android:fillColor="#00000000" />
+    <!-- 内环 -->
+    <path
+        android:pathData="M24,7.5 a16.5,16.5 0 1,0 0.01,0 Z"
+        android:strokeWidth="0.8"
+        android:strokeColor="@color/color_rift_accent"
+        android:strokeAlpha="0.55"
+        android:fillColor="#00000000" />
+    <!-- 对角刻度（设计图靶心式斜线） -->
+    <path
+        android:pathData="M8.5,8.5 L14,14 M34,34 L39.5,39.5"
+        android:strokeWidth="0.8"
+        android:strokeColor="@color/color_rift_accent"
+        android:strokeAlpha="0.55"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- 细线盾牌 -->
+    <path
+        android:pathData="M24,14 L32,17 L32,24 C32,29.5 28.5,33 24,35 C19.5,33 16,29.5 16,24 L16,17 Z"
+        android:strokeWidth="1.1"
+        android:strokeColor="@color/color_rift_accent"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- 盾内对勾 -->
+    <path
+        android:pathData="M20.5,24.5 L23,27 L28,20.5"
+        android:strokeWidth="1.1"
+        android:strokeColor="@color/color_rift_accent"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

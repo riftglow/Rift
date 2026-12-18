@@ -34,13 +34,14 @@ import light.rift.database.DataStore
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
  * 暖白磨砂：底色暖白 #F7F3EC（夜间深暖 #171410），非纯白。
- * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 92% 覆其上，
- * 透出底下色块但字糊掉不叠；只菜单一块磨砂，边上保持清楚
+ * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 85% 覆其上，
+ * 透出底下光影色块但字糊掉不叠（2026-12-18 用户定设计图
+ * 透明度；92% 太实没光影）；只菜单一块磨砂，边上保持清楚
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
- * 宽度按最长一项收窄贴右上角，不留大片空白。图标统一近黑
- * （与抽屉设置同色），不用彩色。触发按钮展开时加圆角 11dp
+ * 宽度按最长一项收窄贴右上角，不留大片空白。图标与文字
+ * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加圆角 11dp
  * 暖琥珀 20% 底块标明归属。
  *
  * 玻璃开关关或低内存机：底色改实色，形状/图标/分组不变。
@@ -50,7 +51,6 @@ class GlassMenuItem(
     val id: Int,
     val title: CharSequence,
     val iconRes: Int = 0,
-    val danger: Boolean = false,
     val enabled: Boolean = true,
     val checked: Boolean = false,
     val submenu: (() -> List<GlassMenuSection>)? = null,
@@ -96,7 +96,6 @@ fun showGlassMenu(
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val headerColor = ColorUtils.setAlphaComponent(textColor, 0x8C) // 55%
     val dividerColor = if (night) 0x24FFFFFF else 0x1A2C2218
-    val brick = if (night) 0xFFE08A7A.toInt() else 0xFFB8543F.toInt()
 
     val list = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -176,13 +175,7 @@ fun showGlassMenu(
                 textSize = 15f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(
-                    when {
-                        !item.enabled -> headerColor
-                        item.danger -> brick
-                        else -> textColor
-                    }
-                )
+                setTextColor(if (item.enabled) textColor else headerColor)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -255,7 +248,7 @@ fun showGlassMenu(
     } else null
     val fillAlpha = when {
         !glass -> 0xFF
-        backdropBitmap != null -> 0xEB // 92%，没那么透，底下已模糊
+        backdropBitmap != null -> 0xD9 // 85%，设计图透明度透光影，底下已模糊不叠字
         else -> 0xF2 // 95%，无模糊时不透字
     }
     val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)

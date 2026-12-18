@@ -1,10 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tabler Icons (MIT) outline "topology-star", stroke 1.75, converted 2026-12-18. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-  <path
-      android:fillColor="@android:color/white"
-      android:pathData="M9,2h6v5h-6zM10.6,5.4h2.8v-1.7999999999999998h-2.8zM2,17h6v5h-6zM3.6,20.4h2.8v-1.7999999999999998h-2.8zM16,17h6v5h-6zM17.6,20.4h2.8v-1.7999999999999998h-2.8zM11,7h2v4h-2zM5,11h14v2H5zM4,13h2v4H4zM18,13h2v4h-2z"/>
+    <path
+        android:pathData="M8 18a2 2 0 1 0 -4 0a2 2 0 0 0 4 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M20 6a2 2 0 1 0 -4 0a2 2 0 0 0 4 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M8 6a2 2 0 1 0 -4 0a2 2 0 0 0 4 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M20 18a2 2 0 1 0 -4 0a2 2 0 0 0 4 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M14 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M7.5 7.5l3 3"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M7.5 16.5l3 -3"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M13.5 13.5l3 3"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M16.5 7.5l-3 3"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
 </vector>

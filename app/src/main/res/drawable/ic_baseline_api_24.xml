@@ -1,10 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tabler Icons (MIT) outline "api", stroke 1.75, converted 2026-12-18. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-  <path
-      android:fillColor="@android:color/white"
-      android:pathData="M8.8,12a3.2,3.2 0 1,1 6.4,0a3.2,3.2 0 1,1 -6.4,0zM9.4,4a2.6,2.6 0 1,1 5.2,0a2.6,2.6 0 1,1 -5.2,0zM1.9,19a2.6,2.6 0 1,1 5.2,0a2.6,2.6 0 1,1 -5.2,0zM16.9,19a2.6,2.6 0 1,1 5.2,0a2.6,2.6 0 1,1 -5.2,0zM11,9.5V6.2h2v3.3zM9.6,13.8L6.2,17l1.5,1.4 3.3,-3.2zM14.4,13.8l3.4,3.2 -1.5,1.4 -3.3,-3.2z"/>
+    <path
+        android:pathData="M4 13h5"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M12 16v-8h3a2 2 0 0 1 2 2v1a2 2 0 0 1 -2 2h-3"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M20 8v8"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M9 16v-5.5a2.5 2.5 0 0 0 -5 0v5.5"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
 </vector>

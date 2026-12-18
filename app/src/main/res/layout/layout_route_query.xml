@@ -211,11 +211,21 @@
             android:textAppearance="?attr/textAppearanceSubtitle2"
             android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/route_query_recent_list"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/route_query_recent_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="8dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/route_query_recent_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </com.google.android.material.card.MaterialCardView>
 
         <TextView
             android:layout_width="wrap_content"

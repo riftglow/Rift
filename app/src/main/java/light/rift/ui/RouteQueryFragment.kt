@@ -10,7 +10,6 @@ import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
-import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -602,24 +601,50 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         renderHistory(binding)
     }
 
+    // 最近查询紧凑卡片行：域名:端口左、时间右，行间分割线，点行回填。
     private fun renderHistory(binding: LayoutRouteQueryBinding) {
         val arr = runCatching { JSONArray(DataStore.routeQueryHistoryJson) }.getOrElse { JSONArray() }
         binding.routeQueryRecentTitle.isVisible = arr.length() > 0
+        binding.routeQueryRecentCard.isVisible = arr.length() > 0
         binding.routeQueryRecentList.removeAllViews()
+        val ctx = requireContext()
         val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+        var first = true
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val target = o.optString("t"); val port = o.optInt("p", 443)
-            val row = TextView(requireContext()).apply {
-                text = "$target : $port    " + fmt.format(Date(o.optLong("at")))
-                setPadding(dp(16), dp(12), dp(16), dp(12))
-                setTypeface(typeface, Typeface.NORMAL)
+            if (!first) {
+                binding.routeQueryRecentList.addView(View(ctx).apply {
+                    setBackgroundColor(ContextCompat.getColor(ctx, R.color.color_rift_card_stroke))
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                ).apply { marginStart = dp(14); marginEnd = dp(14) })
+            }
+            first = false
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(14), dp(11))
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     binding.routeQueryTarget.setText(target)
                     binding.routeQueryPort.setText(port.toString())
                 }
             }
+            row.addView(TextView(ctx).apply {
+                text = "$target : $port"
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(ctx).apply {
+                text = fmt.format(Date(o.optLong("at")))
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_secondary_text))
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(12) })
             binding.routeQueryRecentList.addView(row)
         }
     }

@@ -31,10 +31,15 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
 
     override fun name0() = app.getString(R.string.tools_network)
 
+    // 当前 view 的 binding：检测跑在 fragment 生命周期里，view 可先销毁重建，
+    // 完成/取消只渲染当前 view。写旧 binding 看不见，还会让新页按钮永久禁用。
+    private var currentBinding: LayoutNetworkBinding? = null
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val binding = LayoutNetworkBinding.bind(view)
+        currentBinding = binding
         binding.stunTest.setOnClickListener {
             startActivity(Intent(requireContext(), StunActivity::class.java))
         }
@@ -45,13 +50,21 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             startActivity(Intent(requireContext(), NetworkQualityActivity::class.java))
         }
         binding.urlCheckTest.setOnClickListener {
-            doUrlCheck(binding)
+            doUrlCheck()
         }
         binding.streamingTest.setOnClickListener {
-            doStreamingCheck(binding)
+            doStreamingCheck()
         }
-        // 切页回来时按钮态与在跑任务对齐，不出现看着能点点了没反应。
+        // 切页回来/view 重建时按钮与结果区跟在跑任务对齐：
+        // 在跑就禁用 + 结果区“检测中”，已出结果（完成/已取消）就把结果摆回来，
+        // 不出现看着能点点了没反应、或结果停在“检测中”。
         setTestsEnabled(binding, !testRunning)
+        syncResults(binding)
+    }
+
+    override fun onDestroyView() {
+        currentBinding = null
+        super.onDestroyView()
     }
 
     override fun onPause() {
@@ -63,6 +76,37 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     // 单项检测共用一把锁：并发会互相覆盖结果、重复打流量。
     private var testRunning = false
     private var testJob: Job? = null
+
+    // 在跑的是哪一项 + 两项已出的结果：view 重建时 syncResults 按此同步，
+    // 完成/取消落在无 view 的间隙里也不丢。
+    private enum class RunningTest { URL, STREAMING }
+    private var runningTest: RunningTest? = null
+    private var urlResultText: String? = null
+    private var streamingResults: List<StreamingUnlock.Result>? = null
+    private var streamingErrorText: String? = null
+
+    /** 把在跑/已出的结果同步到（重建后的）当前 view，不滚动。 */
+    private fun syncResults(binding: LayoutNetworkBinding) {
+        when {
+            runningTest == RunningTest.URL -> {
+                binding.urlCheckResult.isVisible = true
+                binding.urlCheckResult.text = getString(R.string.egress_check_testing)
+            }
+            urlResultText != null -> {
+                binding.urlCheckResult.isVisible = true
+                binding.urlCheckResult.text = urlResultText
+            }
+        }
+        when {
+            runningTest == RunningTest.STREAMING -> {
+                binding.streamingResult.isVisible = true
+                binding.streamingResult.text = getString(R.string.egress_check_testing)
+                binding.streamingResultList.isVisible = false
+            }
+            streamingResults != null || streamingErrorText != null ->
+                renderStreaming(binding, streamingResults, streamingErrorText)
+        }
+    }
 
     private fun setTestsEnabled(binding: LayoutNetworkBinding, enabled: Boolean) {
         setStartEnabled(binding.urlCheckTest, enabled)
@@ -96,7 +140,7 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         button.isEnabled = enabled
         button.setTextColor(
             ContextCompat.getColor(
-                requireContext(),
+                button.context,
                 if (enabled) R.color.color_rift_button_light_text else android.R.color.darker_gray
             )
         )
@@ -110,9 +154,12 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     // 204 空响应，不下载整页），与首页同属一个 CDN。
     // 注意：App 自身流量默认不进 TUN，所以“连接”这一步不能拿裸 Socket
     // 直连目标 IP 测（那样走直连，还会被 Fake-IP 误导），必须经代理。
-    private fun doUrlCheck(binding: LayoutNetworkBinding) {
+    private fun doUrlCheck() {
         if (testRunning) return
+        val binding = currentBinding ?: return
         testRunning = true
+        runningTest = RunningTest.URL
+        urlResultText = null
         setTestsEnabled(binding, false)
         binding.urlCheckResult.isVisible = true
         binding.urlCheckResult.text = getString(R.string.egress_check_testing)
@@ -125,15 +172,36 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             } catch (e: Exception) {
                 getString(R.string.egress_check_error, e.readableMessage)
             }
+            urlResultText = result
             onMainDispatcher {
+                val current = currentBinding ?: return@onMainDispatcher
                 if (!isAdded) return@onMainDispatcher
-                binding.urlCheckResult.text = result
-                scrollCardBottomIntoView(binding.urlCheckTest)
+                current.urlCheckResult.isVisible = true
+                current.urlCheckResult.text = result
+                scrollCardBottomIntoView(current.urlCheckTest)
             }
+          } catch (e: CancellationException) {
+            // onPause 取消：结果区写已取消，不停在“检测中”。
+            if (isAdded) {
+                urlResultText = getString(R.string.route_query_cancelled)
+            }
+            withContext(NonCancellable) {
+                onMainDispatcher {
+                    val current = currentBinding ?: return@onMainDispatcher
+                    if (!isAdded) return@onMainDispatcher
+                    current.urlCheckResult.isVisible = true
+                    current.urlCheckResult.text = urlResultText
+                }
+            }
+            throw e
           } finally {
             testRunning = false
+            runningTest = null
             withContext(NonCancellable) {
-                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
+                onMainDispatcher {
+                    val current = currentBinding ?: return@onMainDispatcher
+                    if (isAdded) setTestsEnabled(current, true)
+                }
             }
           }
         }
@@ -248,9 +316,13 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     }
 
     // 流媒体解锁（0.2.29 -26）：11 个服务并行探，结果按表顺序排。
-    private fun doStreamingCheck(binding: LayoutNetworkBinding) {
+    private fun doStreamingCheck() {
         if (testRunning) return
+        val binding = currentBinding ?: return
         testRunning = true
+        runningTest = RunningTest.STREAMING
+        streamingResults = null
+        streamingErrorText = null
         setTestsEnabled(binding, false)
         binding.streamingResult.isVisible = true
         binding.streamingResult.text = getString(R.string.egress_check_testing)
@@ -272,61 +344,92 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             } catch (e: Exception) {
                 null to getString(R.string.egress_check_error, e.readableMessage)
             }
+            streamingResults = result.first
+            streamingErrorText = result.second
             onMainDispatcher {
+                val current = currentBinding ?: return@onMainDispatcher
                 if (!isAdded) return@onMainDispatcher
-                val (results, error) = result
-                if (results == null) {
-                    binding.streamingResult.text = error
-                    scrollCardBottomIntoView(binding.streamingTest)
-                    return@onMainDispatcher
-                }
-                val available = results.count { it.state == StreamingUnlock.State.AVAILABLE }
-                val restricted = results.count { it.state == StreamingUnlock.State.RESTRICTED }
-                val unavailable = results.size - available - restricted
-                val mode = getString(
-                    if (DataStore.serviceState.connected) R.string.url_check_via_node else R.string.url_check_direct
-                )
-                binding.streamingResult.text = getString(
-                    R.string.streaming_summary, available, restricted, unavailable, mode
-                )
-                binding.streamingResultList.isVisible = true
-                for (r in results) {
-                    val row = TextView(requireContext()).apply {
-                        text = getString(
-                            R.string.streaming_row,
-                            r.service.name,
-                            stateText(r.state),
-                            r.latencyMs,
-                            when (r.verdict) {
-                                StreamingUnlock.Verdict.PRIMARY_ISSUE ->
-                                    getString(R.string.streaming_primary_issue, r.fallbackCode)
-                                StreamingUnlock.Verdict.ADDRESS_UNREACHABLE ->
-                                    getString(R.string.streaming_node_ok_address_down)
-                                StreamingUnlock.Verdict.NONE -> r.detail
-                            },
-                        )
-                        textSize = 13f
-                        setTextColor(
-                            ContextCompat.getColor(
-                                requireContext(),
-                                when (r.state) {
-                                    StreamingUnlock.State.AVAILABLE -> R.color.color_rift_success
-                                    StreamingUnlock.State.RESTRICTED -> R.color.color_rift_accent
-                                    StreamingUnlock.State.UNAVAILABLE -> R.color.color_rift_danger
-                                }
-                            )
-                        )
-                    }
-                    binding.streamingResultList.addView(row)
-                }
-                scrollCardBottomIntoView(binding.streamingTest)
+                renderStreaming(current, result.first, result.second)
+                scrollCardBottomIntoView(current.streamingTest)
             }
+          } catch (e: CancellationException) {
+            // onPause 取消：结果区写已取消，不停在“检测中”（同 doUrlCheck）。
+            streamingResults = null
+            if (isAdded) {
+                streamingErrorText = getString(R.string.route_query_cancelled)
+            }
+            withContext(NonCancellable) {
+                onMainDispatcher {
+                    val current = currentBinding ?: return@onMainDispatcher
+                    if (!isAdded) return@onMainDispatcher
+                    renderStreaming(current, null, streamingErrorText)
+                }
+            }
+            throw e
           } finally {
             testRunning = false
+            runningTest = null
             withContext(NonCancellable) {
-                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
+                onMainDispatcher {
+                    val current = currentBinding ?: return@onMainDispatcher
+                    if (isAdded) setTestsEnabled(current, true)
+                }
             }
           }
+        }
+    }
+
+    /** 流媒体结果渲染到给定 view（完成时是当前 view，重建同步时是新 view）。 */
+    private fun renderStreaming(
+        binding: LayoutNetworkBinding,
+        results: List<StreamingUnlock.Result>?,
+        error: String?,
+    ) {
+        binding.streamingResult.isVisible = true
+        binding.streamingResultList.removeAllViews()
+        if (results == null) {
+            binding.streamingResult.text = error
+            binding.streamingResultList.isVisible = false
+            return
+        }
+        val available = results.count { it.state == StreamingUnlock.State.AVAILABLE }
+        val restricted = results.count { it.state == StreamingUnlock.State.RESTRICTED }
+        val unavailable = results.size - available - restricted
+        val mode = getString(
+            if (DataStore.serviceState.connected) R.string.url_check_via_node else R.string.url_check_direct
+        )
+        binding.streamingResult.text = getString(
+            R.string.streaming_summary, available, restricted, unavailable, mode
+        )
+        binding.streamingResultList.isVisible = true
+        for (r in results) {
+            val row = TextView(binding.root.context).apply {
+                text = getString(
+                    R.string.streaming_row,
+                    r.service.name,
+                    stateText(r.state),
+                    r.latencyMs,
+                    when (r.verdict) {
+                        StreamingUnlock.Verdict.PRIMARY_ISSUE ->
+                            getString(R.string.streaming_primary_issue, r.fallbackCode)
+                        StreamingUnlock.Verdict.ADDRESS_UNREACHABLE ->
+                            getString(R.string.streaming_node_ok_address_down)
+                        StreamingUnlock.Verdict.NONE -> r.detail
+                    },
+                )
+                textSize = 13f
+                setTextColor(
+                    ContextCompat.getColor(
+                        binding.root.context,
+                        when (r.state) {
+                            StreamingUnlock.State.AVAILABLE -> R.color.color_rift_success
+                            StreamingUnlock.State.RESTRICTED -> R.color.color_rift_accent
+                            StreamingUnlock.State.UNAVAILABLE -> R.color.color_rift_danger
+                        }
+                    )
+                )
+            }
+            binding.streamingResultList.addView(row)
         }
     }
 

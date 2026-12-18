@@ -165,22 +165,24 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
 
-    // 设计图端口胶囊：点选填入端口框。
+    // 端口胶囊：等宽一排、灰底（次操作），与下方淡焦糖开始按钮区分
+    // 主次（2026-12-18 真机：同色分不清、宽度不齐）。点选填入端口框。
     private fun buildPortChips(binding: LayoutRouteQueryBinding) {
         val ctx = requireContext()
-        for (port in listOf(80, 443, 8080, 22, 1080)) {
+        val ports = listOf(80, 443, 8080, 22, 1080)
+        for ((index, port) in ports.withIndex()) {
             val chip = TextView(ctx).apply {
                 text = port.toString()
                 gravity = Gravity.CENTER
-                setPadding(dp(14), dp(6), dp(14), dp(6))
-                setBackgroundResource(R.drawable.bg_caramel_light_pill)
-                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_button_light_text))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                setBackgroundResource(R.drawable.bg_grey_pill)
+                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_icon))
                 isClickable = true; isFocusable = true
                 setOnClickListener { binding.routeQueryPort.setText(port.toString()) }
             }
             binding.routeQueryPortChips.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) })
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { if (index < ports.lastIndex) marginEnd = dp(8) })
         }
     }
 
@@ -376,7 +378,8 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
         runUtility(binding) {
             if (target.matches(Regex("[0-9.]+")) || target.contains(':')) {
-                return@runUtility getString(R.string.dns_no_records, target)
+                return@runUtility getString(R.string.dns_direct_note) + "\n" +
+                    getString(R.string.dns_no_records, target)
             }
             val doh = runCatching { dohQuery(target) }.getOrNull()
             if (doh != null) {

@@ -647,6 +647,7 @@
     <string name="ping_result">%1$s: %2$d/%3$d replies, loss %4$d%%, avg %5$s ms</string>
     <string name="ping_no_reply">%1$s: no reply</string>
     <string name="ping_invalid_target">Invalid domain or IP</string>
+    <string name="dns_direct_note">DNS query, direct (not via node)</string>
     <string name="dns_doh_note">DoH via AliDNS, direct (not via node)</string>
     <string name="dns_system_note">DoH failed, system resolver (not via node)</string>
     <string name="dns_no_records">%1$s: no A/AAAA records</string>

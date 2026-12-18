@@ -1275,6 +1275,27 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 自定义测量：MATCH_PARENT 的填充层会按 AT_MOST 上限量高、
         // 把 sheet 撑满屏；先量内容层定高，磨砂层再铺满同高。
         val container = object : android.widget.FrameLayout(ctx) {
+            // 顶角硬裁剪：磨砂快照层是矩形，只靠 clipToOutline
+            // 在 BottomSheet 里裁不住，左右上角会露出直角白块
+            // （2026-12-18 真机）。dispatchDraw 里用 Path 按顶部
+            // 圆角裁全部子层，圆角外透出底下压暗的主界面。
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                val r = dp(24).toFloat()
+                val path = android.graphics.Path().apply {
+                    addRoundRect(
+                        android.graphics.RectF(
+                            0f, 0f, width.toFloat(), height + r
+                        ),
+                        floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f),
+                        android.graphics.Path.Direction.CW
+                    )
+                }
+                val save = canvas.save()
+                canvas.clipPath(path)
+                super.dispatchDraw(canvas)
+                canvas.restoreToCount(save)
+            }
+
             override fun onMeasure(widthSpec: Int, heightSpec: Int) {
                 val content = getChildAt(childCount - 1)
                 measureChild(content, widthSpec, heightSpec)
@@ -1349,6 +1370,23 @@ class ConfigurationFragment @JvmOverloads constructor(
                 )
             )
         }
+        // 每层子 view 再各自按顶部圆角裁一遍：带 RenderEffect
+        // 的快照层可能绕过父级 canvas 裁剪，双保险。
+        for (i in 0 until container.childCount) {
+            container.getChildAt(i).apply {
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(
+                        view: View, outline: android.graphics.Outline
+                    ) {
+                        val r = dp(24).toFloat()
+                        outline.setRoundRect(
+                            0, 0, view.width, view.height + dp(24), r
+                        )
+                    }
+                }
+                clipToOutline = true
+            }
+        }
         dialog.setContentView(container)
         dialog.setOnDismissListener { backdropBitmap?.recycle() }
         dialog.window?.apply {
@@ -1358,8 +1396,17 @@ class ConfigurationFragment @JvmOverloads constructor(
             setDimAmount(if (night) 0.5f else 0.3f)
         }
         dialog.show()
-        // sheet 容器自带实色底会挡住磨砂并在圆角外露白，置透明。
+        // sheet 容器自带实色底会挡住磨砂并在圆角外露白，置透明；
+        // 祖先链（CoordinatorLayout 等）一并置透明，顶角圆角外
+        // 只透出压暗的主界面，不留直角白块。
         dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        var ancestor = container.parent as? View
+        while (ancestor != null) {
+            ancestor.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            ancestor = ancestor.parent as? View
+        }
+        dialog.window?.decorView
             ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
     }
 

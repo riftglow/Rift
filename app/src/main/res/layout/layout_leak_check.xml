@@ -18,7 +18,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 范围一行；开始小按钮靠右淡焦糖底（全软件统一），汇总在其下。 -->
+    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 范围一行；开始按钮居中、缩小版稍加长、淡焦糖底，汇总在其下。 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -60,14 +60,14 @@
             android:id="@+id/leakCheckStart"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="end"
+            android:layout_gravity="center_horizontal"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_caramel_light_pill"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
+            android:paddingStart="40dp"
+            android:paddingEnd="40dp"
             android:paddingTop="8dp"
             android:paddingBottom="8dp"
             android:text="@string/leak_check_start_all"

@@ -601,6 +601,8 @@
     <string name="dns_no_records">%1$s：无 A/AAAA 记录</string>
     <string name="dns_query_failed">%1$s 查询失败：%2$s</string>
     <string name="traceroute_direct_note">路由追踪，直连（不经节点）</string>
+    <string name="traceroute_vpn_on">VPN 已开启，路由追踪结果不真实。请断开 VPN 后再测。</string>
+    <string name="port_scan_vpn_on">VPN 已开启，端口扫描结果不真实。请断开 VPN 后再测。</string>
     <string name="traceroute_unavailable">系统 ping 不可用，无法路由追踪</string>
     <string name="traceroute_not_reached">未到达目标（%1$d 跳内）</string>
     <string name="port_scan_direct_note">端口扫描（TCP），直连（不经节点）</string>

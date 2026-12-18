@@ -3,6 +3,7 @@ package light.rift.ui
 import android.os.Bundle
 import android.view.View
 import androidx.core.view.isVisible
+import light.rift.Key
 import light.rift.R
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutRouteQueryBinding
@@ -250,6 +251,18 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     private fun validUtilityTarget(target: String) =
         !target.startsWith("-") && target.matches(Regex("[A-Za-z0-9._:\\-]+"))
 
+    // VPN 开着时 TUN 会接管追踪/扫描的探针：追踪只剩一跳、端口全开放，
+    // 都是假结果（2026-12-18 真机）。不跑，提示断开 VPN 再测；
+    // 仅代理模式没有 TUN，直连结果真实，照常测。连接中（canStop）TUN
+    // 可能已起，一并拦。
+    private fun vpnBlocksDirectTest(binding: LayoutRouteQueryBinding, msgRes: Int): Boolean {
+        if (busy) return true
+        val vpnOn = DataStore.serviceState.canStop &&
+            DataStore.serviceMode == Key.MODE_VPN
+        if (vpnOn) showStatus(binding, getString(msgRes))
+        return vpnOn
+    }
+
     private fun runUtility(
         binding: LayoutRouteQueryBinding, block: suspend () -> String
     ) {
@@ -436,10 +449,12 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         return all.firstOrNull { it is Inet4Address } ?: all.firstOrNull() ?: error(target)
     }
 
-    // 路由追踪：系统 ping 逐跳加 TTL（App 流量不进 TUN，直连不经节点，
-    // 界面注明）。中间跳回 ICMP 超时、目标回 echo reply 即到达；逐跳刷新
-    // 结果区，不等 30 跳跑完才显示。ping 二进制起不来明说，不做假路径。
+    // 路由追踪：系统 ping 逐跳加 TTL（直连不经节点，界面注明；VPN 开着
+    // 时探针被 TUN 接管只剩假一跳，先提示断开，见 vpnBlocksDirectTest）。
+    // 中间跳回 ICMP 超时、目标回 echo reply 即到达；逐跳刷新结果区，
+    // 不等 30 跳跑完才显示。ping 二进制起不来明说，不做假路径。
     private fun doTraceroute(binding: LayoutRouteQueryBinding) {
+        if (vpnBlocksDirectTest(binding, R.string.traceroute_vpn_on)) return
         val target = utilityTarget(binding)
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
@@ -516,10 +531,12 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         return Triple(from, replyMs ?: elapsed, reached)
     }
 
-    // 端口扫描：常用端口 TCP 连接探活，直连不经节点（界面注明）。
+    // 端口扫描：常用端口 TCP 连接探活，直连不经节点（界面注明；VPN 开着
+    // 时 TUN 全接、端口全开放是假的，先提示断开，见 vpnBlocksDirectTest）。
     // 并行扫、单端口 1.5 秒超时；开放列出，关闭/无响应只计数不刷屏。
     // 上方输入的端口不在常用表里时一并扫，排在最前。
     private fun doPortScan(binding: LayoutRouteQueryBinding) {
+        if (vpnBlocksDirectTest(binding, R.string.port_scan_vpn_on)) return
         val target = utilityTarget(binding)
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return

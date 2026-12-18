@@ -652,6 +652,8 @@
     <string name="dns_no_records">%1$s: no A/AAAA records</string>
     <string name="dns_query_failed">%1$s query failed: %2$s</string>
     <string name="traceroute_direct_note">Traceroute, direct (not via node)</string>
+    <string name="traceroute_vpn_on">VPN is on, traceroute results would not be real. Disconnect the VPN and try again.</string>
+    <string name="port_scan_vpn_on">VPN is on, port scan results would not be real. Disconnect the VPN and try again.</string>
     <string name="traceroute_unavailable">System ping unavailable, cannot traceroute</string>
     <string name="traceroute_not_reached">Destination not reached within %1$d hops</string>
     <string name="port_scan_direct_note">Port scan (TCP), direct (not via node)</string>

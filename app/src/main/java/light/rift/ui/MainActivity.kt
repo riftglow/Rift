@@ -74,12 +74,13 @@ import light.rift.core.utils.Util
 
 // 抽屉毛玻璃方案二（2026-12-18 设计文稿）：毛玻璃给抽屉本体，
 // 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 85%
-// 不透明（夜间深暖 #171410 同档），内部分组卡 94%，快照层模糊
-// 22dp，右缘 1dp 亮边（白天白 60%、夜间白 18% 防刺眼）。
-private const val DRAWER_GLASS_FILL_ALPHA = 0xD9 // 85%
-private const val DRAWER_GLASS_CARD_ALPHA = 0xF0 // 94%
+// 不透明（夜间深暖 #171410 同档），内部分组卡 #FFFDF9 90%，快照层模糊
+// 22dp，右缘 1dp 亮边（白天白 65%、夜间白 18% 防刺眼）
+// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 92% + 陶土棕字标。
+private const val DRAWER_GLASS_FILL_ALPHA = 0xD6 // 84%（82-85%）
+private const val DRAWER_GLASS_CARD_ALPHA = 0xE6 // 90%（88-92%）
 private const val DRAWER_GLASS_BLUR_DP = 22f
-private const val DRAWER_SCRIM_DAY = 0x332C2621 // 暖深棕 20%
+private const val DRAWER_SCRIM_DAY = 0x2E2C2621 // 暖深棕 18%（16-20%）
 private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
 
 class MainActivity : ThemedActivity(),
@@ -648,9 +649,13 @@ class MainActivity : ThemedActivity(),
         // 图标/文字色沿用抽屉旧选择器（navigation_icon.xml）：选中用主文字色，
         // 未选中用 textColorPrimary，与 NavigationView 时代一致。
         val rowColors = ContextCompat.getColorStateList(this, R.color.navigation_icon)
-        val selectedColor = rowColors?.getColorForState(
-            intArrayOf(android.R.attr.state_checked), Color.BLACK
-        ) ?: Color.BLACK
+        val selectedColor = if (isNightMode) {
+            rowColors?.getColorForState(
+                intArrayOf(android.R.attr.state_checked), Color.BLACK
+            ) ?: Color.BLACK
+        } else {
+            0xFF9C5228.toInt() // 陶土棕，配暖杏选中底
+        }
         val unselectedColor = rowColors?.getColorForState(intArrayOf(), Color.BLACK) ?: Color.BLACK
         for (row in drawerRows()) {
             val selected = row.id == selectedId
@@ -677,11 +682,15 @@ class MainActivity : ThemedActivity(),
         return rows
     }
 
-    // 选中行 12dp 圆角淡底（color_rift_drawer_selected，白天 #FDEBD6、夜间 #2A2113），
+    // 选中行 12dp 圆角暖杏底（白天 #FFEBD4 92%、夜间 #2A2113），
     // 未选中透明；按压水波纹限制在圆角内。12dp 是嵌在 16dp 卡片内的内层圆角。
     private fun drawerRowBackground(selected: Boolean): RippleDrawable {
         val fillColor = if (selected) {
-            ContextCompat.getColor(this, R.color.color_rift_drawer_selected)
+            if (isNightMode) {
+                ContextCompat.getColor(this, R.color.color_rift_drawer_selected)
+            } else {
+                ColorUtils.setAlphaComponent(0xFFFFEBD4.toInt(), 0xEB) // 92%
+            }
         } else {
             Color.TRANSPARENT
         }
@@ -791,6 +800,16 @@ class MainActivity : ThemedActivity(),
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     private fun setupDrawerGlass() {
+        // 抽屉右缘暖深棕柔和阴影（#2C2218 约 10%）：elevation 投影，
+        // 只落在右侧内容上，与亮边一起勾层级。
+        binding.navView.apply {
+            elevation = 16f * resources.displayMetrics.density
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val shadow = ColorUtils.setAlphaComponent(0xFF2C2218.toInt(), 0x1A)
+                outlineSpotShadowColor = shadow
+                outlineAmbientShadowColor = shadow
+            }
+        }
         binding.drawerLayout.setScrimColor(
             if (isNightMode) DRAWER_SCRIM_NIGHT else DRAWER_SCRIM_DAY
         )
@@ -868,9 +887,13 @@ class MainActivity : ThemedActivity(),
             if (enabled) ColorUtils.setAlphaComponent(fillBase, DRAWER_GLASS_FILL_ALPHA)
             else Color.TRANSPARENT
         )
+        val cardBase = if (isNightMode) {
+            ContextCompat.getColor(this, R.color.color_rift_card)
+        } else {
+            0xFFFFFDF9.toInt()
+        }
         val cardColor = ColorUtils.setAlphaComponent(
-            ContextCompat.getColor(this, R.color.color_rift_card),
-            if (enabled) DRAWER_GLASS_CARD_ALPHA else 0xFF,
+            cardBase, if (enabled) DRAWER_GLASS_CARD_ALPHA else 0xFF,
         )
         for (i in 0 until binding.drawerMenuItems.childCount) {
             (binding.drawerMenuItems.getChildAt(i) as? MaterialCardView)
@@ -880,7 +903,7 @@ class MainActivity : ThemedActivity(),
             isVisible = enabled
             setBackgroundColor(
                 ColorUtils.setAlphaComponent(
-                    Color.WHITE, if (isNightMode) 0x2E else 0x99 // 夜 18% / 昼 60%
+                    Color.WHITE, if (isNightMode) 0x2E else 0xA6 // 夜 18% / 昼 65%
                 )
             )
         }

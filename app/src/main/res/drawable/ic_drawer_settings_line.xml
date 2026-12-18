@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 抽屉细线性图标（2026-12-18）：1.6dp 描边、圆头，颜色由
+         MainActivity 按选中态 tint。 -->
+    <path
+        android:pathData="M12,12 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 M12,3.5 L12,6.2 M12,17.8 L12,20.5 M3.5,12 L6.2,12 M17.8,12 L20.5,12 M6,6 L7.9,7.9 M16.1,16.1 L18,18 M18,6 L16.1,7.9 M7.9,16.1 L6,18"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

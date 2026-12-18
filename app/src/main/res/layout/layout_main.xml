@@ -132,7 +132,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_action_description" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_config_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -165,7 +166,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_baseline_view_list_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_group_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -198,7 +200,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_maps_directions" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_route_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -254,7 +257,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_baseline_bug_report_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_log_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -287,7 +291,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_baseline_compare_arrows_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_dashboard_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -320,7 +325,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_baseline_transform_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_connections_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -353,7 +359,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_device_data_usage" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_usage_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -386,7 +393,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/baseline_construction_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_tools_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -419,7 +427,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_baseline_info_24" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_about_line" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -466,7 +475,8 @@
                             android:layout_width="32dp"
                             android:layout_height="32dp"
                             android:scaleType="fitCenter"
-                            android:src="@drawable/ic_action_settings" />
+                            android:padding="4dp"
+                            android:src="@drawable/ic_drawer_settings_line" />
 
                         <TextView
                             android:layout_width="0dp"

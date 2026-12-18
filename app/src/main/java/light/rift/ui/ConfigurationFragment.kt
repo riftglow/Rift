@@ -26,7 +26,6 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.PopupMenu
@@ -1172,7 +1171,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
-        dialog.setContentView(ScrollView(ctx).apply { addView(root) })
+        // BottomSheet 须 NestedScrollView，普通 ScrollView 会吞掉
+        // 下拉关闭的手势嵌套滚动。
+        dialog.setContentView(
+            androidx.core.widget.NestedScrollView(ctx).apply { addView(root) }
+        )
         dialog.show()
     }
 

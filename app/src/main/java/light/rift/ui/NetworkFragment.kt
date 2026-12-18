@@ -16,6 +16,12 @@ import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import libcore.Libcore
 import org.json.JSONObject
 import java.util.Locale
@@ -48,28 +54,43 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
             doStreamingCheck(binding)
         }
         binding.toolsRunAll.setOnClickListener { doRunAll(binding) }
+        // 切页回来时按钮态与在跑任务对齐，不出现看着能点点了没反应。
+        setTestsEnabled(binding, !testRunning)
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
+    override fun onPause() {
+        // 长任务（最长半分钟起）切页即取消，不在后台空跑占流量。
+        testJob?.cancel()
+        super.onPause()
     }
 
-    private var runAllRunning = false
+    // 一键与单项共用一把锁：并发会互相覆盖结果、重复打流量。
+    private var testRunning = false
+    private var testJob: Job? = null
+
+    private fun setTestsEnabled(binding: LayoutNetworkBinding, enabled: Boolean) {
+        setStartEnabled(binding.urlCheckTest, enabled)
+        setStartEnabled(binding.streamingTest, enabled)
+        setStartEnabled(binding.toolsRunAll, enabled)
+    }
 
     // 一键全部：依次串联 STUN / 网络质量 / URL / 流媒体四项真实检测，
     // 结果汇总在一处；未连接时网络质量跳过并注明，其余照常（直连口径
     // 各卡已有注明）。任一项失败不中断后面的。
     private fun doRunAll(binding: LayoutNetworkBinding) {
-        if (runAllRunning) return
-        runAllRunning = true
-        binding.toolsRunAll.isEnabled = false
+        if (testRunning) return
+        testRunning = true
+        setTestsEnabled(binding, false)
         binding.toolsRunAllResult.isVisible = true
         val mainActivity = requireActivity() as MainActivity
         val out = StringBuilder()
         val steps: List<Pair<Int, suspend () -> String>> = listOf(
             R.string.stun_test to {
+                // STUN 从 UI 进程直连 UDP，不经节点，注明口径（同 Ping/DNS）。
                 val probe = Libcore.stunTest("stun.voipgate.com:3478")
-                if (probe!!.success) probe.text else error(probe.text)
+                val note = getString(R.string.stun_direct_note)
+                if (probe!!.success) note + "\n" + probe.text
+                else error(note + "\n" + probe.text)
             },
             R.string.network_quality_diagnosis to {
                 if (!DataStore.serviceState.connected) {
@@ -109,8 +130,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 }
             },
         )
-        runOnLifecycleDispatcher {
+        testJob = runOnLifecycleDispatcher {
+          try {
             for ((titleRes, block) in steps) {
+                ensureActive()
                 onMainDispatcher {
                     if (isAdded) {
                         binding.toolsRunAllResult.text =
@@ -121,6 +144,8 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 }
                 val result = try {
                     block()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     getString(R.string.egress_check_error, e.readableMessage)
                 }
@@ -132,14 +157,18 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 }
             }
             onMainDispatcher {
-                runAllRunning = false
                 if (isAdded) {
-                    binding.toolsRunAll.isEnabled = true
                     binding.toolsRunAllResult.text =
                         out.toString() + getString(R.string.tools_run_all_done)
                     scrollCardBottomIntoView(binding.toolsRunAll)
                 }
             }
+          } finally {
+            testRunning = false
+            withContext(NonCancellable) {
+                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
+            }
+          }
         }
     }
 
@@ -185,25 +214,36 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
     // 注意：App 自身流量默认不进 TUN，所以“连接”这一步不能拿裸 Socket
     // 直连目标 IP 测（那样走直连，还会被 Fake-IP 误导），必须经代理。
     private fun doUrlCheck(binding: LayoutNetworkBinding) {
-        setStartEnabled(binding.urlCheckTest, false)
+        if (testRunning) return
+        testRunning = true
+        setTestsEnabled(binding, false)
         binding.urlCheckResult.isVisible = true
         binding.urlCheckResult.text = getString(R.string.egress_check_testing)
-        runOnLifecycleDispatcher {
+        testJob = runOnLifecycleDispatcher {
+          try {
             val result = try {
                 checkUrlCheck()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 getString(R.string.egress_check_error, e.readableMessage)
             }
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
-                setStartEnabled(binding.urlCheckTest, true)
                 binding.urlCheckResult.text = result
                 scrollCardBottomIntoView(binding.urlCheckTest)
             }
+          } finally {
+            testRunning = false
+            withContext(NonCancellable) {
+                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
+            }
+          }
         }
     }
 
-    private fun checkUrlCheck(): String {
+    private suspend fun checkUrlCheck(): String {
+        currentCoroutineContext().ensureActive()
         val host = "www.youtube.com"
         val url = "https://$host/generate_204"
         val connected = DataStore.serviceState.connected
@@ -312,12 +352,15 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
 
     // 流媒体解锁（0.2.29 -26）：11 个服务并行探，结果按表顺序排。
     private fun doStreamingCheck(binding: LayoutNetworkBinding) {
-        setStartEnabled(binding.streamingTest, false)
+        if (testRunning) return
+        testRunning = true
+        setTestsEnabled(binding, false)
         binding.streamingResult.isVisible = true
         binding.streamingResult.text = getString(R.string.egress_check_testing)
         binding.streamingResultList.isVisible = false
         binding.streamingResultList.removeAllViews()
-        runOnLifecycleDispatcher {
+        testJob = runOnLifecycleDispatcher {
+          try {
             val result: Pair<List<StreamingUnlock.Result>?, String?> = try {
                 // VPN 连着时先探节点活否：不通则整卡判节点连不上，不再逐个探服务。
                 // 直连模式无节点可判，跳过这一步（cp.cloudflare.com 不通即无网，
@@ -327,12 +370,13 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 } else {
                     StreamingUnlock.checkAll() to null
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 null to getString(R.string.egress_check_error, e.readableMessage)
             }
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
-                setStartEnabled(binding.streamingTest, true)
                 val (results, error) = result
                 if (results == null) {
                     binding.streamingResult.text = error
@@ -380,6 +424,12 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 }
                 scrollCardBottomIntoView(binding.streamingTest)
             }
+          } finally {
+            testRunning = false
+            withContext(NonCancellable) {
+                onMainDispatcher { if (isAdded) setTestsEnabled(binding, true) }
+            }
+          }
         }
     }
 

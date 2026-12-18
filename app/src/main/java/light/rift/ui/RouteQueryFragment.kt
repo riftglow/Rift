@@ -16,6 +16,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import light.rift.ktx.snackbar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -48,7 +54,15 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
 
     override fun name0() = app.getString(R.string.route_query)
 
-    private var querying = false
+    // 路由查询与 Ping/DNS 共用一把锁：都写同一结果卡，并发会互相覆盖。
+    private var busy = false
+    private var job: Job? = null
+
+    override fun onPause() {
+        // 长任务切页即取消（ping 进程一并杀掉，见 systemPing）。
+        job?.cancel()
+        super.onPause()
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -60,7 +74,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
     private fun doQuery(binding: LayoutRouteQueryBinding) {
-        if (querying) return
+        if (busy) return
         val target = normalizeTarget(binding.routeQueryTarget.text.toString())
         if (target.isBlank()) {
             showStatus(binding, getString(R.string.route_query_empty_target))
@@ -76,17 +90,16 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             return
         }
         val activity = requireActivity() as MainActivity
-        querying = true
+        busy = true
         binding.routeQueryButton.isEnabled = false
         showStatus(binding, getString(R.string.egress_check_testing))
-        runOnLifecycleDispatcher {
+        job = runOnLifecycleDispatcher {
+          try {
             val result = runCatching {
                 JSONObject(activity.routeMatch(target, port))
             }
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
-                querying = false
-                binding.routeQueryButton.isEnabled = true
                 result.onSuccess { showResult(binding, it); recordHistory(binding, target, port) }
                     .onFailure {
                         showStatus(
@@ -95,6 +108,14 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                         )
                     }
             }
+          } finally {
+            busy = false
+            withContext(NonCancellable) {
+                onMainDispatcher {
+                    if (isAdded) binding.routeQueryButton.isEnabled = true
+                }
+            }
+          }
         }
     }
 
@@ -194,20 +215,33 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         return target.ifBlank { "example.com" }
     }
 
-    private var utilityRunning = false
-
-    private fun runUtility(binding: LayoutRouteQueryBinding, block: () -> String) {
-        if (utilityRunning) return
-        utilityRunning = true
+    private fun runUtility(
+        binding: LayoutRouteQueryBinding, block: suspend () -> String
+    ) {
+        if (busy) return
+        busy = true
+        binding.routeQueryButton.isEnabled = false
         showStatus(binding, getString(R.string.egress_check_testing))
-        runOnLifecycleDispatcher {
-            val result = runCatching(block).getOrElse {
-                getString(R.string.egress_check_error, it.readableMessage)
+        job = runOnLifecycleDispatcher {
+          try {
+            val result = try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                getString(R.string.egress_check_error, e.readableMessage)
             }
             onMainDispatcher {
-                utilityRunning = false
                 if (isAdded) showStatus(binding, result)
             }
+          } finally {
+            busy = false
+            withContext(NonCancellable) {
+                onMainDispatcher {
+                    if (isAdded) binding.routeQueryButton.isEnabled = true
+                }
+            }
+          }
         }
     }
 
@@ -220,7 +254,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
         val port = parsePort(binding.routeQueryPort.text.toString()) ?: 443
         runUtility(binding) {
-            val times = systemPing(target)
+            val times = systemPing(target, currentCoroutineContext().job)
             if (times != null) {
                 if (times.isEmpty()) {
                     getString(R.string.ping_direct_note) + "\n" +
@@ -257,12 +291,14 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
     /** 4 次系统 ping 的往返毫秒；二进制起不来返回 null（走 TCP 兜底）。 */
-    private fun systemPing(target: String): List<Double>? {
+    private fun systemPing(target: String, job: Job? = null): List<Double>? {
         val binary = if (target.contains(':')) "/system/bin/ping6" else "/system/bin/ping"
         val process = runCatching {
             ProcessBuilder(binary, "-c", "4", "-W", "2", target)
                 .redirectErrorStream(true).start()
         }.getOrNull() ?: return null
+        // 切页取消时杀掉 ping，不让它在后台跑满 4 次。
+        job?.invokeOnCancellation { process.destroy() }
         val times = mutableListOf<Double>()
         try {
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
@@ -298,7 +334,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                         getString(R.string.dns_no_records, target)
                 } else {
                     getString(R.string.dns_doh_note) + "\n" + target + "\n" +
-                        doh.joinToString("\n")
+                        doh.distinct().joinToString("\n")
                 }
             } else {
                 val addrs = InetAddress.getAllByName(target)
@@ -324,13 +360,30 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             try {
                 if (conn.responseCode != 200) error("HTTP " + conn.responseCode)
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val answers = JSONObject(body).optJSONArray("Answer") ?: continue
+                val json = JSONObject(body)
+                // Status 非 0（SERVFAIL/NXDOMAIN 等）不是「无记录」，要明说，
+                // 不然查失败看着像域名没解析。
+                val status = json.optInt("Status", 0)
+                if (status != 0) {
+                    val name = when (status) {
+                        1 -> "FORMERR"; 2 -> "SERVFAIL"; 3 -> "NXDOMAIN"
+                        4 -> "NOTIMP"; 5 -> "REFUSED"; else -> "Status $status"
+                    }
+                    out += getString(R.string.dns_query_failed, type, name)
+                    continue
+                }
+                val answers = json.optJSONArray("Answer") ?: continue
                 for (i in 0 until answers.length()) {
                     val a = answers.optJSONObject(i) ?: continue
                     val data = a.optString("data")
-                    if (data.isNotBlank()) {
-                        out += type + "  " + data + "  TTL " + a.optInt("TTL")
+                    if (data.isBlank()) continue
+                    // Answer 里混 CNAME（type 5），按实际类型标注，
+                    // 不能把别名目标标成 A/AAAA 地址。
+                    val label = when (a.optInt("type")) {
+                        1 -> "A"; 5 -> "CNAME"; 28 -> "AAAA"
+                        else -> "TYPE" + a.optInt("type")
                     }
+                    out += label + "  " + data + "  TTL " + a.optInt("TTL")
                 }
             } finally {
                 conn.disconnect()

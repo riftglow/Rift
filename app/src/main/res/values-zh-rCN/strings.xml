@@ -586,6 +586,8 @@
     <string name="dns_doh_note">DoH（阿里公共 DNS），直连（不经节点）</string>
     <string name="dns_system_note">DoH 失败，改系统解析（不经节点）</string>
     <string name="dns_no_records">%1$s：无 A/AAAA 记录</string>
+    <string name="stun_direct_note">直连（不经节点）</string>
+    <string name="dns_query_failed">%1$s 查询失败：%2$s</string>
     <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>
     <string name="backup">备份</string>

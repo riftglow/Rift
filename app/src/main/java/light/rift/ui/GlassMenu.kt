@@ -92,12 +92,15 @@ fun showGlassMenu(
         setPadding(0, context.dp(4f), 0, context.dp(4f))
     }
     var popup: PopupWindow? = null
+    val dividers = mutableListOf<View>()
     sections.forEachIndexed { index, section ->
+        // 分隔线先宽 0：MATCH_PARENT 会在 AT_MOST 测量时把菜单撑到
+        // 最大宽，收窄失效；量完定宽后再拉满（见下方）。
         if (index > 0) list.addView(View(context).apply {
             setBackgroundColor(dividerColor)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(0.75f)
-            ).apply { topMargin = context.dp(2f); bottomMargin = context.dp(2f) }
+            layoutParams = LinearLayout.LayoutParams(0, context.dp(0.75f))
+                .apply { topMargin = context.dp(2f); bottomMargin = context.dp(2f) }
+            dividers += this
         })
         section.title?.let { title ->
             list.addView(TextView(context).apply {
@@ -140,7 +143,9 @@ fun showGlassMenu(
             if (item.iconRes != 0) {
                 row.addView(ImageView(context).apply {
                     setImageResource(item.iconRes)
-                    imageTintList = android.content.res.ColorStateList.valueOf(textColor)
+                    imageTintList = android.content.res.ColorStateList.valueOf(
+                        if (item.enabled) textColor else headerColor
+                    )
                     layoutParams = LinearLayout.LayoutParams(context.dp(20f), context.dp(20f))
                         .apply { marginEnd = context.dp(12f) }
                 })
@@ -148,7 +153,13 @@ fun showGlassMenu(
             row.addView(TextView(context).apply {
                 text = item.title
                 textSize = 15f
-                setTextColor(if (item.danger) brick else textColor)
+                setTextColor(
+                    when {
+                        !item.enabled -> headerColor
+                        item.danger -> brick
+                        else -> textColor
+                    }
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -198,7 +209,9 @@ fun showGlassMenu(
         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
         View.MeasureSpec.UNSPECIFIED
     )
-    val width = list.measuredWidth.coerceIn(context.dp(168f), maxWidth)
+    // 窄屏/分屏时 maxWidth 可能小于 168dp，coerceIn 下限大于上限会抛。
+    val width = list.measuredWidth.coerceIn(minOf(context.dp(168f), maxWidth), maxWidth)
+    dividers.forEach { it.layoutParams.width = width }
     popup = PopupWindow(scroll, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
         isOutsideTouchable = true
         elevation = context.dp(14f).toFloat()
@@ -226,7 +239,8 @@ fun showGlassMenu(
     // 右对齐锚点右缘（留 8dp 边距），锚点下方 6dp。
     val loc = IntArray(2)
     anchor.getLocationOnScreen(loc)
-    val x = (loc[0] + anchor.width - width).coerceIn(context.dp(8f), screenW - width - context.dp(8f))
+    val x = (loc[0] + anchor.width - width)
+        .coerceIn(context.dp(8f), maxOf(context.dp(8f), screenW - width - context.dp(8f)))
     val y = loc[1] + anchor.height + context.dp(6f)
     popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
 }

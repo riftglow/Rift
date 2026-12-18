@@ -1348,7 +1348,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     glassItem(R.id.action_delete_selected, R.drawable.ic_action_delete),
                     glassItem(R.id.action_update_subscription, R.drawable.ic_baseline_refresh_24),
                     glassItem(R.id.action_clear_traffic_statistics, R.drawable.ic_baseline_bar_chart_24),
-                    glassItem(R.id.action_remove_duplicate, R.drawable.ic_baseline_people_24),
+                    glassItem(R.id.action_remove_duplicate, R.drawable.ic_baseline_layers_24),
                 )
             ),
             section(

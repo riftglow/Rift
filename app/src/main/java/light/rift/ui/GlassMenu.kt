@@ -41,8 +41,8 @@ import light.rift.database.DataStore
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
  * 宽度按最长一项收窄贴右上角，不留大片空白。图标与文字
- * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加圆角 11dp
- * 暖琥珀 20% 底块标明归属。
+ * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加内收 4dp、
+ * 圆角 9dp 暖琥珀 20% 底块标明归属。尾标 ✓/› 贴菜单右缘。
  *
  * 玻璃开关关或低内存机：底色改实色，形状/图标/分组不变。
  * 菜单项点击仍走原 MenuItem 与 onMenuItemClick，行为不变。
@@ -103,6 +103,9 @@ fun showGlassMenu(
     }
     var popup: PopupWindow? = null
     val dividers = mutableListOf<View>()
+    // 带尾标（✓/›）行的标题：定宽后再给权重把尾标推到右缘，
+    // 测量阶段带权重会把菜单撑到最大宽。
+    val trailingTitles = mutableListOf<TextView>()
     sections.forEachIndexed { index, section ->
         // 分隔线先宽 0：MATCH_PARENT 会在 AT_MOST 测量时把菜单撑到
         // 最大宽，收窄失效；量完定宽后再拉满（见下方）。
@@ -170,7 +173,7 @@ fun showGlassMenu(
                         .apply { marginEnd = context.dp(12f) }
                 })
             }
-            row.addView(TextView(context).apply {
+            val titleView = TextView(context).apply {
                 text = item.title
                 textSize = 15f
                 maxLines = 1
@@ -180,7 +183,9 @@ fun showGlassMenu(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
-            })
+            }
+            row.addView(titleView)
+            if (item.checked || item.submenu != null) trailingTitles += titleView
             if (item.checked) {
                 row.addView(TextView(context).apply {
                     text = "✓"
@@ -213,6 +218,12 @@ fun showGlassMenu(
     dividers.forEach {
         val lp = it.layoutParams as LinearLayout.LayoutParams
         lp.width = (width - lp.marginStart - lp.marginEnd).coerceAtLeast(0)
+    }
+    // 宽已定，标题权重撑满，✓/› 贴右缘（行尾 padding 16dp 内）。
+    trailingTitles.forEach {
+        it.layoutParams = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        )
     }
     // 高度封顶 72% 屏高，长菜单内部滚动。
     list.measure(
@@ -322,12 +333,16 @@ fun showGlassMenu(
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
-    // 触发按钮底块，关闭时还原并释放快照。
+    // 触发按钮底块，关闭时还原并释放快照。四周内收 4dp，
+    // 不贴满按钮格、底边不挨导航栏下缘（2026-12-18 细节）。
     val anchorBg = anchor.background
-    anchor.background = GradientDrawable().apply {
-        cornerRadius = context.dp(11f).toFloat()
-        setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
-    }
+    anchor.background = android.graphics.drawable.InsetDrawable(
+        GradientDrawable().apply {
+            cornerRadius = context.dp(9f).toFloat()
+            setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
+        },
+        context.dp(4f),
+    )
     popup.setOnDismissListener {
         anchor.background = anchorBg
         backdropBitmap?.recycle()

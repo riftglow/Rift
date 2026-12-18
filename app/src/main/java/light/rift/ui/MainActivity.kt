@@ -7,12 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -32,7 +27,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.preference.PreferenceDataStore
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.snackbar.Snackbar
@@ -74,15 +68,14 @@ import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
 
-// 抽屉毛玻璃方案二（2026-12-18 设计文稿）：毛玻璃给抽屉本体，
-// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 76%
-// 不透明（夜间深暖 #171410 同档），内部分组卡 #FFFDF9 72%，透出底下
-// 快照，快照层模糊
-// 22dp，右缘 1dp 亮边（白天白 65%、夜间白 18% 防刺眼）
-// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 80% + 陶土棕字标。
-private const val DRAWER_GLASS_FILL_ALPHA = 0xC2 // 76%（菜单/协议/抽屉填充同档）
+// 抽屉磨砂（2026-12-18）：右侧遮罩只留暖深棕轻暗。抽屉填充
+// 暖白 #F7F3EC 85% 真半透明（夜间深暖 #171410 同档，与菜单/协议
+// 弹窗填充统一 85%），内部分组卡 #FFFDF9 72%。不截主内容快照
+// 垫底——快照是画上去的假磨砂、看着不透（226 真机）；真半透明
+// 直接透出底下主界面。右缘 1dp 亮边（白天白 65%、夜间白 18%
+// 防刺眼）+ 暖深棕柔和阴影。选中行暖杏底 + 黑字标。
+private const val DRAWER_GLASS_FILL_ALPHA = 0xD9 // 85%（菜单/协议/抽屉填充统一）
 private const val DRAWER_GLASS_CARD_ALPHA = 0xB8 // 72%（与协议卡同档，光影透得出）
-private const val DRAWER_GLASS_BLUR_DP = 22f
 private const val DRAWER_SCRIM_DAY = 0x2E2C2621 // 暖深棕 18%（16-20%）
 private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
 
@@ -128,11 +121,6 @@ class MainActivity : ThemedActivity(),
     // 供状态卡 refreshStatusCard 用；非 failover 分组时忽略）。
     @Volatile
     var currentFailoverMemberId: Long? = null
-
-    // 抽屉毛玻璃快照（方案二）：抽屉拉开时截的主内容 1/4 缩略图，
-    // 模糊后垫在抽屉填充下；关抽屉即释放，不常驻。
-    private var drawerBackdropBitmap: Bitmap? = null
-    private var drawerBackdropTried = false
 
     // 延时重测进行中标记（状态卡徽章点按）：防连点并发测两次。
     private var retestInFlight = false
@@ -781,17 +769,15 @@ class MainActivity : ThemedActivity(),
         }
     }
 
-    // 抽屉毛玻璃方案二（2026-12-18）：旧景深虚化把整个主内容区
-    // 糊掉，右侧遮罩又叠纯黑，整体发灰发闷。新方案模糊只给抽屉
-    // 本体：拉开时截主内容（coordinator，不含抽屉与遮罩）1/4
-    // 缩略图垫进抽屉、模糊 22dp，随滑动反向平移对齐屏坐标，上面
-    // 盖 76% 暖白填充与 72% 分组卡；右侧只留暖深棕轻暗遮罩、
-    // 不模糊。快照在抽屉打开期间静止（填充+卡片已遮大半，看不出
-    // 流量数字不动），关抽屉即释放。玻璃开关关、Android <12 或
-    // 低内存机：不截快照，抽屉实色（半透明无模糊会透字重叠）。
+    // 抽屉磨砂（2026-12-18）：去掉主内容快照垫底（画上去的假
+    // 磨砂，看着不透），改真半透明：玻璃开时 nav_view 实色底置
+    // 透明、填充层暖白 85%（与菜单/协议弹窗统一），直接透出底下
+    // 主界面，分组卡 72% 叠其上复合近实、文字不抢；右侧只留暖
+    // 深棕轻暗遮罩。玻璃开关关或低内存机：恢复 nav_view 实色底、
+    // 填充层透明、卡片实色。真半透明不依赖 RenderEffect，
+    // Android <12 同样生效。
     private val drawerGlassEnabled: Boolean
-        get() = DataStore.glassEffect &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRamDevice
+        get() = DataStore.glassEffect && !isLowRamDevice
 
     private val isNightMode: Boolean
         get() = resources.configuration.uiMode and
@@ -811,96 +797,19 @@ class MainActivity : ThemedActivity(),
         binding.drawerLayout.setScrimColor(
             if (isNightMode) DRAWER_SCRIM_NIGHT else DRAWER_SCRIM_DAY
         )
-        binding.drawerLayout.addDrawerListener(object : DrawerLayout.DrawerListener {
-            override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
-                if (slideOffset <= 0f) return
-                captureDrawerBackdrop()
-                // 快照与屏坐标对齐：抽屉左移多少，快照矩阵右移多少，
-                // 透出的色块位置与底下真实内容一致（RTL 同理）。
-                updateDrawerBackdropMatrix(drawerView.left)
-            }
-
-            override fun onDrawerOpened(drawerView: View) = Unit
-
-            override fun onDrawerClosed(drawerView: View) {
-                clearDrawerBackdrop()
-            }
-
-            override fun onDrawerStateChanged(newState: Int) = Unit
-        })
-    }
-
-    private fun captureDrawerBackdrop() {
-        if (!drawerGlassEnabled || drawerBackdropTried) return
-        val content = binding.coordinator
-        if (content.width <= 0 || content.height <= 0) return
-        drawerBackdropTried = true
-        val bitmap = runCatching {
-            Bitmap.createBitmap(
-                (content.width / 4).coerceAtLeast(1),
-                (content.height / 4).coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888,
-            ).also { bmp ->
-                val canvas = Canvas(bmp)
-                canvas.scale(0.25f, 0.25f)
-                content.draw(canvas)
-            }
-        }.getOrNull() ?: return
-        drawerBackdropBitmap = bitmap
-        binding.drawerBackdrop.apply {
-            // 快照层必须保持 match_parent（抽屉宽）：nav_view 是
-            // wrap_content，把快照设成全屏宽会把抽屉撑到近全屏。
-            // 全屏快照靠 imageMatrix 放大平移对齐、view 边界裁剪。
-            layoutParams = layoutParams.apply {
-                width = ViewGroup.LayoutParams.MATCH_PARENT
-                height = ViewGroup.LayoutParams.MATCH_PARENT
-            }
-            setImageBitmap(bitmap)
-            updateDrawerBackdropMatrix(binding.navView.left)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val radius = DRAWER_GLASS_BLUR_DP * resources.displayMetrics.density
-                setRenderEffect(
-                    RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-                )
-            }
-            isVisible = true
-        }
-    }
-
-    // 快照是主内容 1/4 缩略图：矩阵放大回主内容尺寸，再按抽屉
-    // 当前 left 反向平移，屏坐标 x 的内容落在抽屉内 x-left 处；
-    // 超出抽屉宽的部分被 view 边界裁掉。LTR/RTL 公式一致。
-    private fun updateDrawerBackdropMatrix(drawerLeft: Int) {
-        val bitmap = drawerBackdropBitmap ?: return
-        val content = binding.coordinator
-        if (bitmap.width <= 0 || bitmap.height <= 0) return
-        binding.drawerBackdrop.imageMatrix = Matrix().apply {
-            setScale(
-                content.width.toFloat() / bitmap.width,
-                content.height.toFloat() / bitmap.height,
-            )
-            postTranslate(-drawerLeft.toFloat(), 0f)
-        }
-    }
-
-    private fun clearDrawerBackdrop() {
-        binding.drawerBackdrop.apply {
-            isVisible = false
-            setImageBitmap(null)
-            imageMatrix = Matrix()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRenderEffect(null)
-        }
-        drawerBackdropBitmap?.recycle()
-        drawerBackdropBitmap = null
-        drawerBackdropTried = false
     }
 
     // 填充/卡片/亮边随玻璃开关与夜间切换；开关在抽屉开着时拨动
-    // 也即时生效（关：清快照回实色；开：下一次滑动补截快照）。
+    // 也即时生效（关：恢复实色底；开：真半透明 85%）。
     private fun applyDrawerGlass() {
         val enabled = drawerGlassEnabled
         val fillBase = if (isNightMode) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
-        // 填充层在快照之上；关时透明，露出 nav_view 实色底。
+        // 玻璃开时 nav_view 实色底必须置透明，否则 85% 填充叠在
+        // 实色底上仍是不透明（抽屉一直不透的根源）；关时恢复实色。
+        binding.navView.setBackgroundColor(
+            if (enabled) Color.TRANSPARENT
+            else ContextCompat.getColor(this, R.color.color_rift_drawer_bg)
+        )
         binding.drawerGlassFill.setBackgroundColor(
             if (enabled) ColorUtils.setAlphaComponent(fillBase, DRAWER_GLASS_FILL_ALPHA)
             else Color.TRANSPARENT
@@ -925,7 +834,6 @@ class MainActivity : ThemedActivity(),
                 )
             )
         }
-        if (!enabled) clearDrawerBackdrop()
     }
 
     @SuppressLint("CommitTransaction")
@@ -1162,8 +1070,8 @@ class MainActivity : ThemedActivity(),
             // 不会自动跟上，这里推给当前节点页重刷选中态。
             Key.ROUTE_MODE -> currentConfigurationFragment()?.refreshRouteMode()
             Key.GLASS_EFFECT -> {
-                // 玻璃开关管抽屉毛玻璃/首页菜单/弹窗；关时
-                // applyDrawerGlass 内清快照回实色。
+                // 玻璃开关管抽屉磨砂/首页菜单/弹窗；关时
+                // applyDrawerGlass 内恢复实色底。
                 applyDrawerGlass()
             }
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {

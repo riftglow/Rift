@@ -3,7 +3,13 @@ package light.rift.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
@@ -11,6 +17,8 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -25,9 +33,11 @@ import light.rift.database.DataStore
 /**
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
- * 高不透明度毛玻璃：填充 #FFFDF9 84%（夜间 #1E1E1E 84%），圆角 18dp，
- * 1dp 描边（白 70% / 夜间白 18%），暖深灰柔和阴影。只菜单一块
- * 磨砂，边上保持清楚——不做整屏模糊（2026-12-18 用户定）。
+ * 暖白磨砂：底色暖白 #F7F3EC（夜间深暖 #171410），非纯白。
+ * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 82% 覆其上，
+ * 透出底下色块但字糊掉不叠；只菜单一块磨砂，边上保持清楚
+ * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
+ * （白 70% / 夜间白 18%），暖深灰柔和阴影。
  * 宽度按最长一项收窄贴右上角，不留大片空白。图标统一近黑
  * （与抽屉设置同色），不用彩色。触发按钮展开时加圆角 11dp
  * 暖琥珀 20% 底块标明归属。
@@ -78,8 +88,7 @@ fun showGlassMenu(
         ?.isLowRamDevice == true
     val glass = DataStore.glassEffect && !lowRam
 
-    val fillBase = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
-    val fill = if (glass) ColorUtils.setAlphaComponent(fillBase, 0xD6) else fillBase
+    val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
     val stroke = if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
     else ColorUtils.setAlphaComponent(Color.WHITE, 0xB3)
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
@@ -184,23 +193,6 @@ fun showGlassMenu(
         }
     }
 
-    val scroll = ScrollView(context).apply {
-        isVerticalScrollBarEnabled = false
-        addView(list)
-        background = GradientDrawable().apply {
-            cornerRadius = context.dp(18f).toFloat()
-            setColor(fill)
-            setStroke(context.dp(1f), stroke)
-        }
-        clipToOutline = true
-        elevation = context.dp(14f).toFloat()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val shadow = ColorUtils.setAlphaComponent(0xFF2C2218.toInt(), 0xFF)
-            outlineSpotShadowColor = shadow
-            outlineAmbientShadowColor = shadow
-        }
-    }
-
     val screenW = context.resources.displayMetrics.widthPixels
     val screenH = context.resources.displayMetrics.heightPixels
     // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
@@ -212,29 +204,12 @@ fun showGlassMenu(
     // 窄屏/分屏时 maxWidth 可能小于 168dp，coerceIn 下限大于上限会抛。
     val width = list.measuredWidth.coerceIn(minOf(context.dp(168f), maxWidth), maxWidth)
     dividers.forEach { it.layoutParams.width = width }
-    popup = PopupWindow(scroll, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-        isOutsideTouchable = true
-        elevation = context.dp(14f).toFloat()
-        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-    }
-    // 高度封顶 72% 屏高，长菜单（手动输入协议列表）内部滚动。
+    // 高度封顶 72% 屏高，长菜单内部滚动。
     list.measure(
         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.UNSPECIFIED
     )
-    if (list.measuredHeight > screenH * 72 / 100) {
-        popup.height = screenH * 72 / 100
-    }
-
-    // 触发按钮底块，关闭时还原。
-    val anchorBg = anchor.background
-    anchor.background = GradientDrawable().apply {
-        cornerRadius = context.dp(11f).toFloat()
-        setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
-    }
-    popup.setOnDismissListener {
-        anchor.background = anchorBg
-    }
+    val height = minOf(list.measuredHeight, screenH * 72 / 100)
 
     // 右对齐锚点右缘（留 8dp 边距），锚点下方 6dp。
     val loc = IntArray(2)
@@ -242,6 +217,111 @@ fun showGlassMenu(
     val x = (loc[0] + anchor.width - width)
         .coerceIn(context.dp(8f), maxOf(context.dp(8f), screenW - width - context.dp(8f)))
     val y = loc[1] + anchor.height + context.dp(6f)
+
+    // 真磨砂：截锚点所在窗口 1/4 缩略图垫在菜单底下模糊（同抽屉
+    // 做法），暖白填充覆其上——透出底下色块、字糊掉不叠。玻璃
+    // 关/低内存/Android<12/截不到时无快照，填充改近实色不透字。
+    val backdropBitmap = if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val root = anchor.rootView
+        if (root.width > 0 && root.height > 0) runCatching {
+            Bitmap.createBitmap(
+                (root.width / 4).coerceAtLeast(1),
+                (root.height / 4).coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            ).also { bmp ->
+                val canvas = Canvas(bmp)
+                canvas.scale(0.25f, 0.25f)
+                root.draw(canvas)
+            }
+        }.getOrNull() else null
+    } else null
+    val fillAlpha = when {
+        !glass -> 0xFF
+        backdropBitmap != null -> 0xD1 // 82%，底下已模糊
+        else -> 0xF2 // 95%，无模糊时不透字
+    }
+    val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)
+
+    val scroll = ScrollView(context).apply {
+        isVerticalScrollBarEnabled = false
+        addView(list)
+    }
+    val radius = context.dp(18f).toFloat()
+    val container = FrameLayout(context).apply {
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radius)
+            }
+        }
+        clipToOutline = true
+        elevation = context.dp(14f).toFloat()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val shadow = ColorUtils.setAlphaComponent(0xFF2C2218.toInt(), 0xFF)
+            outlineSpotShadowColor = shadow
+            outlineAmbientShadowColor = shadow
+        }
+        if (backdropBitmap != null) {
+            addView(ImageView(context).apply {
+                scaleType = ImageView.ScaleType.MATRIX
+                setImageBitmap(backdropBitmap)
+                // 快照放大回窗口尺寸再按菜单位置反向平移，透出的
+                // 色块与底下真实内容对齐，超出部分被圆角裁掉。
+                imageMatrix = Matrix().apply {
+                    val root = anchor.rootView
+                    setScale(
+                        root.width.toFloat() / backdropBitmap.width,
+                        root.height.toFloat() / backdropBitmap.height,
+                    )
+                    postTranslate(-x.toFloat(), -y.toFloat())
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val blur = context.dp(18f).toFloat()
+                    setRenderEffect(
+                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+                    )
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            })
+        }
+        addView(View(context).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = radius
+                setColor(fill)
+                setStroke(context.dp(1f), stroke)
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        })
+        addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+    popup = PopupWindow(container, width, height, true).apply {
+        isOutsideTouchable = true
+        elevation = context.dp(14f).toFloat()
+        setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+    }
+
+    // 触发按钮底块，关闭时还原并释放快照。
+    val anchorBg = anchor.background
+    anchor.background = GradientDrawable().apply {
+        cornerRadius = context.dp(11f).toFloat()
+        setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
+    }
+    popup.setOnDismissListener {
+        anchor.background = anchorBg
+        backdropBitmap?.recycle()
+    }
+
     popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
 }
 

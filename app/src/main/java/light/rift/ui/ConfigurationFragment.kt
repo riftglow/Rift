@@ -1069,8 +1069,11 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     // 手动输入底部弹窗（2026-12-18 设计图）：标题「选择协议类型」+
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
-    // 拓展、基础与传统三组；白卡 + 小图标底色块 + 协议名/描述，图标
-    // 黑白。点卡走原 MenuItem。未分组的新协议兜底进基础组，不静默丢。
+    // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
+    // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
+    // 窗口缩略图垫底模糊、暖白 84% 覆其上，透但不叠字；玻璃关/
+    // 低内存/Android<12 回近实色。点卡走原 MenuItem。未分组的新
+    // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
         val ctx = requireContext()
         val night = resources.configuration.uiMode and
@@ -1079,8 +1082,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
         val secondary = androidx.core.graphics.ColorUtils
             .setAlphaComponent(textColor, 0x99)
-        val pageBg = if (night) 0xFF121212.toInt() else 0xFFF4F2EE.toInt()
-        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFFFF.toInt()
+        val pageBg = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
         val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
         val stroke = if (night) 0x1FFFFFFF else 0x14000000
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -1135,7 +1138,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(24))
-            setBackgroundColor(pageBg)
         }
         root.addView(TextView(ctx).apply {
             text = getString(R.string.protocol_sheet_title)
@@ -1232,12 +1234,112 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
+        // 暖白磨砂底：截窗口 1/4 缩略图垫底模糊 22dp（同抽屉），
+        // 暖白填充覆其上；无快照时填充近实色，不透字。
+        val lowRam = (ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as? android.app.ActivityManager)?.isLowRamDevice == true
+        val glass = DataStore.glassEffect && !lowRam
+        val backdropBitmap =
+            if (glass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val decor = requireActivity().window.decorView
+                if (decor.width > 0 && decor.height > 0) runCatching {
+                    android.graphics.Bitmap.createBitmap(
+                        (decor.width / 4).coerceAtLeast(1),
+                        (decor.height / 4).coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    ).also { bmp ->
+                        val canvas = android.graphics.Canvas(bmp)
+                        canvas.scale(0.25f, 0.25f)
+                        decor.draw(canvas)
+                    }
+                }.getOrNull() else null
+            } else null
+        val fillAlpha = when {
+            !glass -> 0xFF
+            backdropBitmap != null -> 0xD6 // 84%，底下已模糊
+            else -> 0xF2 // 95%，无模糊时不透字
+        }
+        val sheetFill = androidx.core.graphics.ColorUtils
+            .setAlphaComponent(pageBg, fillAlpha)
         // BottomSheet 须 NestedScrollView，普通 ScrollView 会吞掉
-        // 下拉关闭的手势嵌套滚动。
-        dialog.setContentView(
-            androidx.core.widget.NestedScrollView(ctx).apply { addView(root) }
-        )
+        // 下拉关闭的手势嵌套滚动。容器顶部圆角裁剪，快照/填充/
+        // 内容三层叠放，内容滚动时磨砂底不动。
+        // 自定义测量：MATCH_PARENT 的填充层会按 AT_MOST 上限量高、
+        // 把 sheet 撑满屏；先量内容层定高，磨砂层再铺满同高。
+        val container = object : android.widget.FrameLayout(ctx) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val content = getChildAt(childCount - 1)
+                measureChild(content, widthSpec, heightSpec)
+                val w = resolveSize(content.measuredWidth, widthSpec)
+                val h = resolveSize(content.measuredHeight, heightSpec)
+                for (i in 0 until childCount - 1) {
+                    getChildAt(i).measure(
+                        android.view.View.MeasureSpec.makeMeasureSpec(
+                            w, android.view.View.MeasureSpec.EXACTLY
+                        ),
+                        android.view.View.MeasureSpec.makeMeasureSpec(
+                            h, android.view.View.MeasureSpec.EXACTLY
+                        )
+                    )
+                }
+                setMeasuredDimension(w, h)
+            }
+        }.apply {
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    val r = dp(24).toFloat()
+                    // 底边伸出圆角半径，底部两角保持直角贴屏底。
+                    outline.setRoundRect(0, 0, view.width, view.height + dp(24), r)
+                }
+            }
+            clipToOutline = true
+            if (backdropBitmap != null) {
+                addView(ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    setImageBitmap(backdropBitmap)
+                    if (android.os.Build.VERSION.SDK_INT >=
+                        android.os.Build.VERSION_CODES.S
+                    ) {
+                        val blur = dp(22).toFloat()
+                        setRenderEffect(
+                            android.graphics.RenderEffect.createBlurEffect(
+                                blur, blur, android.graphics.Shader.TileMode.CLAMP
+                            )
+                        )
+                    }
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                })
+            }
+            addView(View(ctx).apply {
+                setBackgroundColor(sheetFill)
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            })
+            addView(
+                androidx.core.widget.NestedScrollView(ctx).apply { addView(root) },
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        dialog.setContentView(container)
+        dialog.setOnDismissListener { backdropBitmap?.recycle() }
+        dialog.window?.apply {
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+            setDimAmount(if (night) 0.5f else 0.3f)
+        }
         dialog.show()
+        // sheet 容器自带实色底会挡住磨砂并在圆角外露白，置透明。
+        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
     }
 
     private fun miscMenuSections(): List<GlassMenuSection> {

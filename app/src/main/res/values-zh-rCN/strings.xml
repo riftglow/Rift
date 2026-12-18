@@ -565,6 +565,9 @@
     <string name="tools_coming_later">后续批次加入</string>
     <string name="tools_later_badge">后续</string>
     <string name="tools_run_all">一键全部测试</string>
+    <string name="tools_run_all_running">正在测 %1$s…</string>
+    <string name="tools_run_all_done">全部测试完成</string>
+    <string name="tools_run_all_skipped">跳过（未连接）</string>
     <string name="route_query_start">开始查询</string>
     <string name="route_query_recent">最近查询</string>
     <string name="route_query_utilities">常用诊断工具</string>

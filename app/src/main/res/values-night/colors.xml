@@ -7,6 +7,7 @@
     <color name="color_rift_topbar_icon">#D8CDBB</color>
     <color name="color_rift_primary_dark">#121212</color>
     <color name="color_rift_accent">#E8A33D</color>
+    <color name="color_rift_group_dot">#D08A54</color>
     <color name="color_rift_accent_dark">#E8A33D</color>
     <!-- 淡底夜色：审计批深暖色 #2A2113。 -->
     <color name="color_rift_100">#2A2113</color>

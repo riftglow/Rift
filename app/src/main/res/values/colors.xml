@@ -276,6 +276,7 @@
          一个视觉锚点；夜间对应暖浅灰。 -->
     <color name="color_rift_topbar_icon">#4A3F33</color>
     <color name="color_rift_accent">#D97706</color>
+    <color name="color_rift_group_dot">#C2703D</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>
     <!-- 节点筛选 chip 选中底（-97）：浅橙，白天 #FDF0E0。 -->

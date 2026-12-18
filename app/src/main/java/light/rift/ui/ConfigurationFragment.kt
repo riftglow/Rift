@@ -796,7 +796,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             val desired: CharSequence = if (group.id == connectedGroupId && index != currentIndex) {
                 SpannableStringBuilder(name).append(" ●").apply {
                     setSpan(
-                        ForegroundColorSpan(requireContext().getColor(R.color.material_amber_800)),
+                        ForegroundColorSpan(requireContext().getColor(R.color.color_rift_group_dot)),
                         length - 1, length, SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                 }

@@ -219,6 +219,10 @@ object BackupContent {
                                 // 审核 #25：防抖首排时间是本机记账，不跨机。
                                 it.key == Key.AUTO_BACKUP_FIRST_PENDING
                         }
+                        // 路由查询历史是本机使用痕迹（查过哪些域名/IP），
+                        // 完整档与匿名档都不带（匿名档白名单本就不放行，
+                        // 这里点名拦住完整档）。
+                        .filterNot { it.key == "routeQueryHistoryJson" }
                         // v4 旁路键不进 settings 段：它走
                         // subscriptionExtras 段，两处都带会让恢复
                         // 顺序决定谁赢、匿名档也多一条漏路。

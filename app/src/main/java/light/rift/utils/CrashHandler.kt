@@ -23,7 +23,9 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
 
     /** 报告头里绝不能出现的设置键（点名拦，不靠子串匹配）。 */
     private val SENSITIVE_HEADER_KEYS = setOf(
-        Key.MIXED_INBOUND_PASS, Key.CLASH_API_SECRET, Key.GLOBAL_CUSTOM_CONFIG
+        Key.MIXED_INBOUND_PASS, Key.CLASH_API_SECRET, Key.GLOBAL_CUSTOM_CONFIG,
+        // 路由查询历史：查过哪些域名/IP 是使用痕迹，不进导出日志。
+        "routeQueryHistoryJson"
     )
 
     @Suppress("UNNECESSARY_SAFE_CALL")

@@ -662,6 +662,13 @@
     <string name="port_scan_summary">%1$d scanned, %2$d open, %3$d closed, %4$d no response</string>
     <string name="leak_check_start_all">Start full check</string>
     <string name="route_query_invalid_port">Invalid port (1–65535)</string>
+    <string name="route_query_cancelled">Cancelled</string>
+    <string name="route_query_busy">A check is already running, please wait</string>
+    <string name="ping_resolve_failed">%1$s: cannot resolve host</string>
+    <string name="ping_unreachable">%1$s: destination unreachable</string>
+    <string name="traceroute_destination_unreachable">destination unreachable</string>
+    <string name="traceroute_vpn_changed">VPN state changed during traceroute, the results above are void. Disconnect the VPN and try again.</string>
+    <string name="dns_ip_no_resolve">%1$s is already an IP address, no resolution needed</string>
     <string name="mtu" translatable="false">MTU</string>
 
     <string name="backup">Backup</string>

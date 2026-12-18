@@ -5,6 +5,7 @@ import android.view.View
 import androidx.core.view.isVisible
 import light.rift.Key
 import light.rift.R
+import light.rift.bg.BaseService
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutRouteQueryBinding
 import light.rift.ktx.app
@@ -28,16 +29,20 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,23 +69,100 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     private var busy = false
     private var job: Job? = null
 
+    // 当前 view 的 binding：异步完成/取消只写它，不写启动任务时捕获的
+    // 旧 binding（切页后 view 可能已重建，旧 binding 是脱离窗口的死 view，
+    // 写它用户看不见、结果区还停在「检测中」）。onDestroyView 清空。
+    private var currentBinding: LayoutRouteQueryBinding? = null
+
+    // 取消时若当前没有 view（已销毁未重建），记下待新 view 出现时显示
+    // 「已取消」，不让结果区空白或停在检测中。
+    private var cancelledPending = false
+
     override fun onPause() {
-        // 长任务切页即取消（ping 进程一并杀掉，见 systemPing）。
-        job?.cancel()
+        // 长任务切页即取消（ping 进程一并杀掉，见 systemPing），结果区
+        // 明说已取消，不永远停在「检测中」。
+        if (job?.isActive == true) {
+            job?.cancel()
+            cancelledPending = true
+            currentBinding?.let {
+                showStatus(it, app.getString(R.string.route_query_cancelled))
+            }
+        }
         super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 同一 view 回来时「已取消」已经显示在结果区，待显示标记作废；
+        // view 重建的情形已在 onViewCreated 消费掉。
+        cancelledPending = false
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutRouteQueryBinding.bind(view)
+        currentBinding = binding
         binding.routeQueryButton.setOnClickListener { doQuery(binding) }
         buildPortChips(binding)
         buildUtilities(binding)
         renderHistory(binding)
+        if (cancelledPending) {
+            cancelledPending = false
+            showStatus(binding, getString(R.string.route_query_cancelled))
+        }
+        if (busy) {
+            binding.routeQueryButton.isEnabled = false
+            binding.routeQueryButton.alpha = 0.5f
+        }
+    }
+
+    override fun onDestroyView() {
+        currentBinding = null
+        super.onDestroyView()
+    }
+
+    /** busy 时再点查询/工具：给状态提示，不静默吞掉点击。 */
+    private fun busyPrompt(binding: LayoutRouteQueryBinding): Boolean {
+        if (!busy) return false
+        showStatus(binding, getString(R.string.route_query_busy))
+        return true
+    }
+
+    private fun beginBusy(binding: LayoutRouteQueryBinding) {
+        busy = true
+        cancelledPending = false
+        binding.routeQueryButton.isEnabled = false
+        binding.routeQueryButton.alpha = 0.5f
+        showStatus(binding, getString(R.string.egress_check_testing))
+    }
+
+    /**
+     * 任务收尾（完成或取消）：只写当前 view 的 binding 并恢复按钮；
+     * 取消且当前无 view 时留待新 view 显示。busy 在主线程清，
+     * 与点击读 busy 同线程，不留竞态窗口。
+     */
+    private suspend fun finishBusy(cancelled: Boolean) {
+        withContext(NonCancellable) {
+            onMainDispatcher {
+                val binding = currentBinding
+                if (cancelled) {
+                    if (binding != null) {
+                        showStatus(binding, app.getString(R.string.route_query_cancelled))
+                    } else {
+                        cancelledPending = true
+                    }
+                }
+                if (binding != null) {
+                    binding.routeQueryButton.isEnabled = true
+                    binding.routeQueryButton.alpha = 1f
+                }
+                busy = false
+            }
+        }
     }
 
     private fun doQuery(binding: LayoutRouteQueryBinding) {
-        if (busy) return
+        // 先验目标/端口，再看 busy 与连接状态，错误不被其它提示盖住。
         val target = normalizeTarget(binding.routeQueryTarget.text.toString())
         if (target.isBlank()) {
             showStatus(binding, getString(R.string.route_query_empty_target))
@@ -91,38 +173,40 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             showStatus(binding, getString(R.string.route_query_invalid_port))
             return
         }
+        if (busyPrompt(binding)) return
         if (!DataStore.serviceState.connected) {
             showStatus(binding, getString(R.string.route_query_not_connected))
             return
         }
         val activity = requireActivity() as MainActivity
-        busy = true
-        binding.routeQueryButton.isEnabled = false
-        binding.routeQueryButton.alpha = 0.5f
-        showStatus(binding, getString(R.string.egress_check_testing))
+        beginBusy(binding)
         job = runOnLifecycleDispatcher {
-          try {
-            val result = runCatching {
-                JSONObject(activity.routeMatch(target, port))
-            }
-            onMainDispatcher {
-                if (!isAdded) return@onMainDispatcher
-                result.onSuccess { showResult(binding, it); recordHistory(binding, target, port) }
-                    .onFailure {
+            var cancelled = false
+            try {
+                val result = runCatching {
+                    JSONObject(activity.routeMatch(target, port))
+                }
+                // runCatching 会吞取消：切页取消后不把结果写进新 view。
+                coroutineContext[Job]?.let {
+                    if (it.isCancelled) throw CancellationException()
+                }
+                onMainDispatcher {
+                    val current = currentBinding ?: return@onMainDispatcher
+                    result.onSuccess {
+                        showResult(current, it); recordHistory(current, target, port)
+                    }.onFailure {
                         showStatus(
-                            binding,
-                            getString(R.string.egress_check_error, it.readableMessage)
+                            current,
+                            app.getString(R.string.egress_check_error, it.readableMessage)
                         )
                     }
-            }
-          } finally {
-            busy = false
-            withContext(NonCancellable) {
-                onMainDispatcher {
-                    if (isAdded) { binding.routeQueryButton.isEnabled = true; binding.routeQueryButton.alpha = 1f }
                 }
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            } finally {
+                finishBusy(cancelled)
             }
-          }
         }
     }
 
@@ -146,13 +230,25 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             json.optString("resolved_ip").ifBlank { "-" }
     }
 
-    // Pasted URLs are common input: strip scheme and path, keep host only.
+    // Pasted URLs are common input: keep host only. Strip scheme, path,
+    // query and fragment, userinfo (user:pass@ — credentials must never
+    // reach the history) and a trailing :port (host:port / [ipv6]:port;
+    // the port has its own field). A bare IPv6 has several colons and
+    // is kept whole.
     private fun normalizeTarget(raw: String): String {
         var target = raw.trim()
         val scheme = target.indexOf("://")
         if (scheme >= 0) target = target.substring(scheme + 3)
-        val slash = target.indexOf('/')
-        if (slash >= 0) target = target.substring(0, slash)
+        val cut = target.indexOfFirst { it == '/' || it == '?' || it == '#' }
+        if (cut >= 0) target = target.substring(0, cut)
+        val at = target.lastIndexOf('@')
+        if (at >= 0) target = target.substring(at + 1)
+        target = when {
+            target.startsWith("[") ->
+                target.substringAfter('[').substringBefore(']')
+            target.count { it == ':' } == 1 -> target.substringBefore(':')
+            else -> target
+        }
         return target.trim().trimEnd('.')
     }
 
@@ -238,16 +334,11 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
     }
 
-    private fun utilityTarget(binding: LayoutRouteQueryBinding): String {
-        var target = normalizeTarget(binding.routeQueryTarget.text.toString())
-        // 粘贴的 host:port / [ipv6]:port 只取主机部分；裸 IPv6 多个冒号不动。
-        if (target.startsWith("[")) {
-            target = target.substringAfter('[').substringBefore(']')
-        } else if (target.count { it == ':' } == 1) {
-            target = target.substringBefore(':')
-        }
-        return target.ifBlank { "example.com" }
-    }
+    private fun utilityTarget(binding: LayoutRouteQueryBinding): String =
+        // normalizeTarget 已剥 scheme/userinfo/query/fragment 与
+        // host:port / [ipv6]:port，这里只剩主机部分。
+        normalizeTarget(binding.routeQueryTarget.text.toString())
+            .ifBlank { "example.com" }
 
     // 目标最终进 ping 命令行参数：不许以 - 开头冒充选项。
     private fun validUtilityTarget(target: String) =
@@ -255,44 +346,45 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
 
     // VPN 开着时 TUN 会接管追踪/扫描的探针：追踪只剩一跳、端口全开放，
     // 都是假结果（2026-12-18 真机）。不跑，提示断开 VPN 再测；
-    // 仅代理模式没有 TUN，直连结果真实，照常测。连接中（canStop）TUN
-    // 可能已起，一并拦。
-    private fun vpnBlocksDirectTest(binding: LayoutRouteQueryBinding, msgRes: Int): Boolean {
-        if (busy) return true
-        val vpnOn = DataStore.serviceState.canStop &&
+    // 仅代理模式没有 TUN，直连结果真实，照常测。连接中（canStop）与
+    // 停止中（Stopping，TUN 可能还没拆干净）一并拦。调用方须先验
+    // 目标/端口、再查这里，输入错误不被 VPN 提示盖住。
+    private fun vpnOn(): Boolean {
+        val state = DataStore.serviceState
+        return (state.canStop || state == BaseService.State.Stopping) &&
             DataStore.serviceMode == Key.MODE_VPN
-        if (vpnOn) showStatus(binding, getString(msgRes))
-        return vpnOn
+    }
+
+    private fun vpnBlocksDirectTest(binding: LayoutRouteQueryBinding, msgRes: Int): Boolean {
+        val blocked = vpnOn()
+        if (blocked) showStatus(binding, getString(msgRes))
+        return blocked
     }
 
     private fun runUtility(
         binding: LayoutRouteQueryBinding, block: suspend () -> String
     ) {
-        if (busy) return
-        busy = true
-        binding.routeQueryButton.isEnabled = false
-        binding.routeQueryButton.alpha = 0.5f
-        showStatus(binding, getString(R.string.egress_check_testing))
+        if (busyPrompt(binding)) return
+        beginBusy(binding)
         job = runOnLifecycleDispatcher {
-          try {
-            val result = try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                getString(R.string.egress_check_error, e.readableMessage)
-            }
-            onMainDispatcher {
-                if (isAdded) showStatus(binding, result)
-            }
-          } finally {
-            busy = false
-            withContext(NonCancellable) {
-                onMainDispatcher {
-                    if (isAdded) { binding.routeQueryButton.isEnabled = true; binding.routeQueryButton.alpha = 1f }
+            var cancelled = false
+            try {
+                val result = try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    app.getString(R.string.egress_check_error, e.readableMessage)
                 }
+                onMainDispatcher {
+                    currentBinding?.let { showStatus(it, result) }
+                }
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            } finally {
+                finishBusy(cancelled)
             }
-          }
         }
     }
 
@@ -303,46 +395,74 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
-        val port = parsePort(binding.routeQueryPort.text.toString()) ?: 443
+        // 非法端口明说，不静默改成 443 换个意思测。
+        val port = parsePort(binding.routeQueryPort.text.toString())
+        if (port == null) {
+            showStatus(binding, getString(R.string.route_query_invalid_port)); return
+        }
+        if (busyPrompt(binding)) return
         runUtility(binding) {
-            val times = systemPing(target, coroutineContext[Job])
-            if (times != null) {
-                if (times.isEmpty()) {
-                    getString(R.string.ping_direct_note) + "\n" +
-                        getString(R.string.ping_no_reply, target)
-                } else {
-                    val avg = String.format(Locale.US, "%.1f", times.average())
-                    getString(R.string.ping_direct_note) + "\n" + getString(
-                        R.string.ping_result, target, times.size, 4,
-                        (4 - times.size) * 100 / 4, avg
-                    )
+            val ping = systemPing(target, coroutineContext[Job])
+            if (ping != null) {
+                when {
+                    ping.times.isNotEmpty() -> {
+                        val avg = String.format(Locale.US, "%.1f", ping.times.average())
+                        app.getString(R.string.ping_direct_note) + "\n" + app.getString(
+                            R.string.ping_result, target, ping.times.size, 4,
+                            (4 - ping.times.size) * 100 / 4, avg
+                        )
+                    }
+                    // 解析失败/不可达与无回复是三回事，看输出错误行区分，
+                    // 不一律报「无回复」误导排查方向。
+                    ping.failureRes != null ->
+                        app.getString(R.string.ping_direct_note) + "\n" +
+                            app.getString(ping.failureRes!!, target)
+                    else ->
+                        app.getString(R.string.ping_direct_note) + "\n" +
+                            app.getString(R.string.ping_no_reply, target)
                 }
             } else {
                 // TCP 探活兜底：连 3 次取平均，域名在本地解析。
                 val samples = mutableListOf<Long>()
+                var failureRes: Int? = null
                 repeat(3) {
-                    runCatching {
+                    try {
                         val start = System.nanoTime()
                         Socket().use { it.connect(InetSocketAddress(target, port), 3000) }
                         samples += (System.nanoTime() - start) / 1_000_000
+                    } catch (_: UnknownHostException) {
+                        failureRes = R.string.ping_resolve_failed
+                    } catch (_: NoRouteToHostException) {
+                        failureRes = R.string.ping_unreachable
+                    } catch (_: Exception) {
+                        // 拒绝/超时只算无回复，不冒充不可达。
                     }
                 }
-                if (samples.isEmpty()) {
-                    getString(R.string.ping_tcp_fallback, port) + "\n" +
-                        getString(R.string.ping_no_reply, target)
-                } else {
-                    val avg = String.format(Locale.US, "%.1f", samples.average())
-                    getString(R.string.ping_tcp_fallback, port) + "\n" + getString(
-                        R.string.ping_result, target, samples.size, 3,
-                        (3 - samples.size) * 100 / 3, avg
-                    )
+                when {
+                    samples.isNotEmpty() -> {
+                        val avg = String.format(Locale.US, "%.1f", samples.average())
+                        app.getString(R.string.ping_tcp_fallback, port) + "\n" +
+                            app.getString(
+                                R.string.ping_result, target, samples.size, 3,
+                                (3 - samples.size) * 100 / 3, avg
+                            )
+                    }
+                    failureRes != null ->
+                        app.getString(R.string.ping_tcp_fallback, port) + "\n" +
+                            app.getString(failureRes!!, target)
+                    else ->
+                        app.getString(R.string.ping_tcp_fallback, port) + "\n" +
+                            app.getString(R.string.ping_no_reply, target)
                 }
             }
         }
     }
 
-    /** 4 次系统 ping 的往返毫秒；二进制起不来返回 null（走 TCP 兜底）。 */
-    private fun systemPing(target: String, job: Job? = null): List<Double>? {
+    /** 系统 ping 结果：往返毫秒 + 失败分类（解析失败/不可达，null=无回复）。 */
+    private class SystemPing(val times: List<Double>, val failureRes: Int?)
+
+    /** 4 次系统 ping；二进制起不来返回 null（走 TCP 兜底）。 */
+    private fun systemPing(target: String, job: Job? = null): SystemPing? {
         val binary = if (target.contains(':')) "/system/bin/ping6" else "/system/bin/ping"
         val process = runCatching {
             ProcessBuilder(binary, "-c", "4", "-W", "2", target)
@@ -353,20 +473,37 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         // 用 invokeOnCompletion 带 cause 判断取消。
         job?.invokeOnCompletion { cause -> if (cause != null) process.destroy() }
         val times = mutableListOf<Double>()
+        var failureRes: Int? = null
         try {
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
                 reader.lineSequence().forEach { line ->
                     Regex("time[=<]([0-9.]+) ?ms").find(line)?.let {
                         it.groupValues[1].toDoubleOrNull()?.let(times::add)
                     }
+                    val lower = line.lowercase(Locale.US)
+                    when {
+                        // ping: unknown host x / cannot resolve x: Unknown host /
+                        // Name or service not known
+                        "unknown host" in lower || "cannot resolve" in lower ||
+                            "name or service not known" in lower ||
+                            "temporary failure in name resolution" in lower ->
+                            failureRes = R.string.ping_resolve_failed
+                        // From x icmp_seq=1 Destination Host Unreachable /
+                        // connect: Network is unreachable
+                        "unreachable" in lower ->
+                            if (failureRes == null) {
+                                failureRes = R.string.ping_unreachable
+                            }
+                    }
                 }
             }
             process.waitFor()
         } catch (_: Exception) {
             process.destroy()
-            return if (times.isEmpty()) null else times
+            return if (times.isEmpty() && failureRes == null) null
+            else SystemPing(times, failureRes)
         }
-        return times
+        return SystemPing(times, failureRes)
     }
 
     // DNS 查询：DoH（阿里公共 DNS）直连查 A/AAAA 并注明不经节点；
@@ -376,74 +513,124 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
+        if (busyPrompt(binding)) return
         runUtility(binding) {
-            if (target.matches(Regex("[0-9.]+")) || target.contains(':')) {
-                return@runUtility getString(R.string.dns_direct_note) + "\n" +
-                    getString(R.string.dns_no_records, target)
+            if (isIpLiteral(target)) {
+                return@runUtility app.getString(R.string.dns_direct_note) + "\n" +
+                    app.getString(R.string.dns_ip_no_resolve, target)
             }
-            val doh = runCatching { dohQuery(target) }.getOrNull()
+            val doh = dohQuery(target)
             if (doh != null) {
                 if (doh.isEmpty()) {
-                    getString(R.string.dns_doh_note) + "\n" +
-                        getString(R.string.dns_no_records, target)
+                    app.getString(R.string.dns_doh_note) + "\n" +
+                        app.getString(R.string.dns_no_records, target)
                 } else {
-                    getString(R.string.dns_doh_note) + "\n" + target + "\n" +
+                    app.getString(R.string.dns_doh_note) + "\n" + target + "\n" +
                         doh.distinct().joinToString("\n")
                 }
             } else {
                 val addrs = InetAddress.getAllByName(target)
                     .mapNotNull { it.hostAddress }.distinct()
-                getString(R.string.dns_system_note) + "\n" + target + "\n" +
-                    if (addrs.isEmpty()) getString(R.string.dns_no_records, target)
+                app.getString(R.string.dns_system_note) + "\n" + target + "\n" +
+                    if (addrs.isEmpty()) app.getString(R.string.dns_no_records, target)
                     else addrs.joinToString("\n")
             }
         }
     }
 
-    private fun dohQuery(target: String): List<String> {
+    // IP 字面量判断：IPv4 逐段验 0–255（999.999 不是 IP，不能说无需解析），
+    // IPv6 含冒号且能按字面量解析。
+    private fun isIpLiteral(target: String): Boolean {
+        if (target.contains(':')) {
+            return runCatching { InetAddress.getByName(target) }.isSuccess
+        }
+        val parts = target.split('.')
+        return parts.size == 4 && parts.all {
+            it.isNotEmpty() && it.all(Char::isDigit) &&
+                (it.toIntOrNull() ?: -1) in 0..255
+        }
+    }
+
+    /**
+     * DoH 查 A/AAAA，按类型独立成败：一个类型失败只记一行失败，
+     * 保留另一个类型的结果；两个都抛异常才返回 null（改系统解析）。
+     */
+    private fun dohQuery(target: String): List<String>? {
         val out = mutableListOf<String>()
+        var anyResponse = false
         for (type in listOf("A", "AAAA")) {
-            val url = URL(
-                "https://dns.alidns.com/resolve?name=" +
-                    URLEncoder.encode(target, "UTF-8") + "&type=" + type
-            )
-            val conn = url.openConnection() as HttpURLConnection
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
-            conn.setRequestProperty("Accept", "application/dns-json")
             try {
-                if (conn.responseCode != 200) error("HTTP " + conn.responseCode)
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                // Status 非 0（SERVFAIL/NXDOMAIN 等）不是「无记录」，要明说，
-                // 不然查失败看着像域名没解析。
-                val status = json.optInt("Status", 0)
-                if (status != 0) {
-                    val name = when (status) {
-                        1 -> "FORMERR"; 2 -> "SERVFAIL"; 3 -> "NXDOMAIN"
-                        4 -> "NOTIMP"; 5 -> "REFUSED"; else -> "Status $status"
-                    }
-                    out += getString(R.string.dns_query_failed, type, name)
-                    continue
-                }
-                val answers = json.optJSONArray("Answer") ?: continue
-                for (i in 0 until answers.length()) {
-                    val a = answers.optJSONObject(i) ?: continue
-                    val data = a.optString("data")
-                    if (data.isBlank()) continue
-                    // Answer 里混 CNAME（type 5），按实际类型标注，
-                    // 不能把别名目标标成 A/AAAA 地址。
-                    val label = when (a.optInt("type")) {
-                        1 -> "A"; 5 -> "CNAME"; 28 -> "AAAA"
-                        else -> "TYPE" + a.optInt("type")
-                    }
-                    out += label + "  " + data + "  TTL " + a.optInt("TTL")
-                }
-            } finally {
-                conn.disconnect()
+                out += dohQueryType(target, type)
+                anyResponse = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                out += app.getString(
+                    R.string.dns_query_failed, type, e.readableMessage
+                )
             }
         }
+        return if (anyResponse) out else null
+    }
+
+    private fun dohQueryType(target: String, type: String): List<String> {
+        val out = mutableListOf<String>()
+        val url = URL(
+            "https://dns.alidns.com/resolve?name=" +
+                URLEncoder.encode(target, "UTF-8") + "&type=" + type
+        )
+        val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 5000
+        conn.readTimeout = 5000
+        conn.setRequestProperty("Accept", "application/dns-json")
+        try {
+            if (conn.responseCode != 200) error("HTTP " + conn.responseCode)
+            val json = JSONObject(readLimited(conn.inputStream, 64 * 1024))
+            // Status 非 0（SERVFAIL/NXDOMAIN 等）不是「无记录」，要明说，
+            // 不然查失败看着像域名没解析。
+            val status = json.optInt("Status", 0)
+            if (status != 0) {
+                val name = when (status) {
+                    1 -> "FORMERR"; 2 -> "SERVFAIL"; 3 -> "NXDOMAIN"
+                    4 -> "NOTIMP"; 5 -> "REFUSED"; else -> "Status $status"
+                }
+                out += app.getString(R.string.dns_query_failed, type, name)
+                return out
+            }
+            val answers = json.optJSONArray("Answer") ?: return out
+            for (i in 0 until answers.length()) {
+                val a = answers.optJSONObject(i) ?: continue
+                val data = a.optString("data")
+                if (data.isBlank()) continue
+                // Answer 里混 CNAME（type 5），按实际类型标注，
+                // 不能把别名目标标成 A/AAAA 地址。
+                val label = when (a.optInt("type")) {
+                    1 -> "A"; 5 -> "CNAME"; 28 -> "AAAA"
+                    else -> "TYPE" + a.optInt("type")
+                }
+                // TTL 缺失不编造 TTL 0（0 是真实值，意为不缓存）。
+                val ttl = a.optInt("TTL", -1)
+                out += label + "  " + data + if (ttl >= 0) "  TTL $ttl" else ""
+            }
+        } finally {
+            conn.disconnect()
+        }
         return out
+    }
+
+    /** 限读响应体：DoH 应答正常远小于上限，超限按该类型失败处理。 */
+    private fun readLimited(input: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        input.use {
+            while (true) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                if (out.size() + n > maxBytes) error("response too large")
+                out.write(buffer, 0, n)
+            }
+        }
+        return out.toString("UTF-8")
     }
 
     // 解析目标，优先 IPv4（追踪/扫描一跳一个地址，不混 v4/v6）。
@@ -457,56 +644,99 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     // 中间跳回 ICMP 超时、目标回 echo reply 即到达；逐跳刷新结果区，
     // 不等 30 跳跑完才显示。ping 二进制起不来明说，不做假路径。
     private fun doTraceroute(binding: LayoutRouteQueryBinding) {
-        if (vpnBlocksDirectTest(binding, R.string.traceroute_vpn_on)) return
+        // 先验目标，再查 busy 与 VPN。
         val target = utilityTarget(binding)
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
+        if (busyPrompt(binding)) return
+        if (vpnBlocksDirectTest(binding, R.string.traceroute_vpn_on)) return
         runUtility(binding) {
             val addr = resolveUtility(target)
             val ip = addr.hostAddress ?: target
-            val header = getString(R.string.traceroute_direct_note) + "\n" +
+            val header = app.getString(R.string.traceroute_direct_note) + "\n" +
                 if (ip == target) target else "$target ($ip)"
             val lines = mutableListOf(header)
             var reached = false
+            var stopped = false
             var silent = 0
             for (ttl in 1..30) {
                 coroutineContext[Job]?.let { if (it.isCancelled) throw CancellationException() }
+                // 逐跳复检 VPN：追踪途中 VPN 开起来，后面的跳全是 TUN
+                // 假象，整份结果作废明说，不把假路径当真路径交出去。
+                if (vpnOn()) {
+                    lines += app.getString(R.string.traceroute_vpn_changed)
+                    stopped = true
+                    break
+                }
                 val hop = pingHop(ip, ttl, coroutineContext[Job])
-                    ?: return@runUtility getString(R.string.traceroute_unavailable)
-                if (hop.first == null) {
-                    lines += "$ttl  *"
-                    // 连续 6 跳无响应多半是中间网关不回 ICMP，再等下去
-                    // 只是把用户晾着；停下并明说未到达。
-                    if (++silent >= 6) break
-                } else {
-                    silent = 0
-                    val ms = String.format(Locale.US, "%.1f", hop.second)
-                    lines += "$ttl  ${hop.first}  $ms ms"
-                    if (hop.third) { reached = true; break }
+                    ?: return@runUtility app.getString(R.string.traceroute_unavailable)
+                if (vpnOn()) {
+                    lines += app.getString(R.string.traceroute_vpn_changed)
+                    stopped = true
+                    break
+                }
+                when {
+                    hop.unreachable -> {
+                        // ICMP 不可达：再往后探没有意义，停并标注。
+                        lines += "$ttl  ${hop.from ?: "*"}  " +
+                            app.getString(R.string.traceroute_destination_unreachable)
+                        stopped = true
+                    }
+                    hop.from == null -> {
+                        lines += "$ttl  *"
+                        // 连续 6 跳无响应多半是中间网关不回 ICMP，再等下去
+                        // 只是把用户晾着；停下并明说未到达。
+                        if (++silent >= 6) stopped = true
+                    }
+                    else -> {
+                        silent = 0
+                        // 没有真实 RTT（中间跳 ICMP 不带 time=）就不显 ms，
+                        // 不拿进程墙钟时间编造延时。
+                        lines += if (hop.ms != null) {
+                            val ms = String.format(Locale.US, "%.1f", hop.ms)
+                            "$ttl  ${hop.from}  $ms ms"
+                        } else {
+                            "$ttl  ${hop.from}"
+                        }
+                        if (hop.reached) { reached = true; stopped = true }
+                    }
                 }
                 val snapshot = lines.joinToString("\n")
-                onMainDispatcher { if (isAdded) showStatus(binding, snapshot) }
+                onMainDispatcher { currentBinding?.let { showStatus(it, snapshot) } }
+                if (stopped) break
             }
-            if (!reached) lines += getString(R.string.traceroute_not_reached, lines.size - 1)
+            // 未到达且不是被不可达/VPN 变化截停（那两种已标注）才补未到达行：
+            // 30 跳走完或连续 6 跳无响应。
+            if (!reached && (!stopped || silent >= 6)) {
+                lines += app.getString(R.string.traceroute_not_reached, lines.size - 1)
+            }
             lines.joinToString("\n")
         }
     }
 
+    /** 一跳结果：回复地址、真实 RTT（无则 null）、是否到达目标、是否不可达。 */
+    private class Hop(
+        val from: String?, val ms: Double?,
+        val reached: Boolean, val unreachable: Boolean
+    )
+
     /**
-     * 一跳：ping -c 1 -t ttl。返回 (回复地址, 毫秒, 是否目标)；
-     * 超时无回复地址为 null；ping 二进制起不来返回 null（外层明说）。
+     * 一跳：ping -c 1 -t ttl。超时无回复 from 为 null；
+     * ping 二进制起不来返回 null（外层明说）。
+     * 到达须校验回复地址就是目标 IP：echo reply 来自别的地址
+     * （NAT/任播改写等）不当到达，继续往后探。
      */
-    private fun pingHop(ip: String, ttl: Int, job: Job?): Triple<String?, Double, Boolean>? {
+    private fun pingHop(ip: String, ttl: Int, job: Job?): Hop? {
         val binary = if (ip.contains(':')) "/system/bin/ping6" else "/system/bin/ping"
-        val start = System.nanoTime()
         val process = runCatching {
             ProcessBuilder(binary, "-c", "1", "-W", "1", "-t", ttl.toString(), ip)
                 .redirectErrorStream(true).start()
         }.getOrNull() ?: return null
         job?.invokeOnCompletion { cause -> if (cause != null) process.destroy() }
         var from: String? = null
-        var reached = false
+        var echoFrom: String? = null
+        var unreachable = false
         var replyMs: Double? = null
         try {
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
@@ -514,15 +744,20 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                     // 目标回复：64 bytes from 1.2.3.4: icmp_seq=1 ttl=.. time=.. ms
                     Regex("""bytes from (?:[^ (]+ \()?([0-9a-fA-F.:]+)\)?:""")
                         .find(line)?.let {
-                            from = it.groupValues[1]; reached = true
+                            echoFrom = it.groupValues[1]
+                            if (from == null) from = echoFrom
                             Regex("""time[=<]([0-9.]+) ?ms""").find(line)
                                 ?.groupValues?.get(1)?.toDoubleOrNull()?.let { t -> replyMs = t }
                         }
                     // 中间跳：From 1.2.3.4 icmp_seq=1 Time to live exceeded
                     // （也可能带主机名：From host (1.2.3.4) ...）
+                    // 不可达同形：From 1.2.3.4 icmp_seq=1 Destination Host Unreachable
                     if (from == null) {
                         Regex("""^[Ff]rom (?:[^ (]+ \()?([0-9a-fA-F.:]+)\)? """)
                             .find(line)?.let { from = it.groupValues[1] }
+                    }
+                    if ("unreachable" in line.lowercase(Locale.US)) {
+                        unreachable = true
                     }
                 }
             }
@@ -530,8 +765,16 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         } catch (_: Exception) {
             process.destroy()
         }
-        val elapsed = (System.nanoTime() - start) / 1_000_000.0
-        return Triple(from, replyMs ?: elapsed, reached)
+        val reached = echoFrom != null && sameIp(echoFrom!!, ip)
+        return Hop(from, replyMs, reached, unreachable && !reached)
+    }
+
+    // IP 字面量等值比较（IPv6 写法不一，先规范化再比）。
+    private fun sameIp(a: String, b: String): Boolean {
+        if (a.equals(b, ignoreCase = true)) return true
+        val na = runCatching { InetAddress.getByName(a).hostAddress }.getOrNull()
+        val nb = runCatching { InetAddress.getByName(b).hostAddress }.getOrNull()
+        return na != null && na.equals(nb, ignoreCase = true)
     }
 
     // 端口扫描：常用端口 TCP 连接探活，直连不经节点（界面注明；VPN 开着
@@ -539,12 +782,19 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     // 并行扫、单端口 1.5 秒超时；开放列出，关闭/无响应只计数不刷屏。
     // 上方输入的端口不在常用表里时一并扫，排在最前。
     private fun doPortScan(binding: LayoutRouteQueryBinding) {
-        if (vpnBlocksDirectTest(binding, R.string.port_scan_vpn_on)) return
+        // 先验目标/端口，再查 busy 与 VPN；非法端口明说，不静默丢掉
+        // 用户填的端口只扫常用表（那是换个意思测）。
         val target = utilityTarget(binding)
         if (!validUtilityTarget(target)) {
             showStatus(binding, getString(R.string.ping_invalid_target)); return
         }
-        val extra = parsePort(binding.routeQueryPort.text.toString())
+        val portText = binding.routeQueryPort.text.toString()
+        val extra = if (portText.isBlank()) null else parsePort(portText)
+        if (portText.isNotBlank() && extra == null) {
+            showStatus(binding, getString(R.string.route_query_invalid_port)); return
+        }
+        if (busyPrompt(binding)) return
+        if (vpnBlocksDirectTest(binding, R.string.port_scan_vpn_on)) return
         runUtility(binding) {
             val addr = resolveUtility(target)
             val ip = addr.hostAddress ?: target
@@ -578,11 +828,11 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             }
             val open = results.filter { it.second == 0 }
             val lines = mutableListOf(
-                getString(R.string.port_scan_direct_note),
+                app.getString(R.string.port_scan_direct_note),
                 if (ip == target) target else "$target ($ip)"
             )
             if (open.isEmpty()) {
-                lines += getString(R.string.port_scan_none, ports.size)
+                lines += app.getString(R.string.port_scan_none, ports.size)
             } else {
                 for ((port, _, ms) in open) {
                     val service = portService(port)
@@ -590,7 +840,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                         else "$port  ·  $ms ms"
                 }
             }
-            lines += getString(
+            lines += app.getString(
                 R.string.port_scan_summary, ports.size, open.size,
                 results.count { it.second == 1 }, results.count { it.second == 2 }
             )
@@ -611,32 +861,54 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
     // 最近查询：只记真实查过的目标/端口/时间，不显示延时（设计图假延时已去掉）。
+    // 目标进来前已 normalize（无凭据）；旧存量也重新 normalize 并按
+    // 大小写不敏感去重，空目标丢弃，最多留 5 条。
     private fun recordHistory(binding: LayoutRouteQueryBinding, target: String, port: Int) {
         val arr = runCatching { JSONArray(DataStore.routeQueryHistoryJson) }.getOrElse { JSONArray() }
         val out = JSONArray()
+        val seen = mutableSetOf<String>()
         out.put(JSONObject().put("t", target).put("p", port).put("at", System.currentTimeMillis()))
+        seen += target.lowercase(Locale.US) + ":" + port
         for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("t") == target && o.optInt("p") == port) continue
             if (out.length() >= 5) break
-            out.put(o)
+            val o = arr.optJSONObject(i) ?: continue
+            val oldTarget = normalizeTarget(o.optString("t"))
+            if (oldTarget.isBlank()) continue
+            val oldPort = o.optInt("p", 443).takeIf { it in 1..65535 } ?: 443
+            if (!seen.add(oldTarget.lowercase(Locale.US) + ":" + oldPort)) continue
+            out.put(
+                JSONObject().put("t", oldTarget).put("p", oldPort)
+                    .put("at", o.optLong("at"))
+            )
         }
         DataStore.routeQueryHistoryJson = out.toString()
         renderHistory(binding)
     }
 
     // 最近查询紧凑卡片行：域名:端口左、时间右，行间分割线，点行回填。
+    // 渲染同样过滤空目标、大小写不敏感去重、截断 5 条；无效时间
+    // （缺失/为 0/远未来）不显 1970，留空。
     private fun renderHistory(binding: LayoutRouteQueryBinding) {
         val arr = runCatching { JSONArray(DataStore.routeQueryHistoryJson) }.getOrElse { JSONArray() }
-        binding.routeQueryRecentTitle.isVisible = arr.length() > 0
-        binding.routeQueryRecentCard.isVisible = arr.length() > 0
+        val entries = mutableListOf<Triple<String, Int, Long>>()
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            if (entries.size >= 5) break
+            val o = arr.optJSONObject(i) ?: continue
+            val target = normalizeTarget(o.optString("t"))
+            if (target.isBlank()) continue
+            val port = o.optInt("p", 443).takeIf { it in 1..65535 } ?: 443
+            if (!seen.add(target.lowercase(Locale.US) + ":" + port)) continue
+            entries += Triple(target, port, o.optLong("at"))
+        }
+        binding.routeQueryRecentTitle.isVisible = entries.isNotEmpty()
+        binding.routeQueryRecentCard.isVisible = entries.isNotEmpty()
         binding.routeQueryRecentList.removeAllViews()
         val ctx = requireContext()
         val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+        val now = System.currentTimeMillis()
         var first = true
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val target = o.optString("t"); val port = o.optInt("p", 443)
+        for ((target, port, at) in entries) {
             if (!first) {
                 binding.routeQueryRecentList.addView(View(ctx).apply {
                     setBackgroundColor(ContextCompat.getColor(ctx, R.color.color_rift_card_stroke))
@@ -662,7 +934,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(ctx).apply {
-                text = fmt.format(Date(o.optLong("at")))
+                text = if (at in 1..now + 60_000) fmt.format(Date(at)) else ""
                 textSize = 12f
                 setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_secondary_text))
             }, LinearLayout.LayoutParams(

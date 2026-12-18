@@ -611,6 +611,13 @@
     <string name="port_scan_summary">共扫 %1$d 个，开放 %2$d，关闭 %3$d，无响应 %4$d</string>
     <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>
+    <string name="route_query_cancelled">已取消</string>
+    <string name="route_query_busy">正在检测，请稍候</string>
+    <string name="ping_resolve_failed">%1$s：域名解析失败</string>
+    <string name="ping_unreachable">%1$s：目标不可达</string>
+    <string name="traceroute_destination_unreachable">目标不可达</string>
+    <string name="traceroute_vpn_changed">追踪途中 VPN 状态变化，以上结果作废。请断开 VPN 后再测。</string>
+    <string name="dns_ip_no_resolve">%1$s 已是 IP 地址，无需解析</string>
     <string name="backup">备份</string>
     <string name="backup_groups_and_configurations">分组和配置</string>
     <string name="backup_import">导入</string>

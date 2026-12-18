@@ -25,7 +25,7 @@
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>
         <item name="tabIndicatorColor">@color/color_rift_accent</item>
-        <item name="tabRippleColor">@color/color_rift_accent</item>
+        <item name="tabRippleColor">@android:color/transparent</item>
         <item name="whiteOrTextPrimary">@color/color_rift_stats_text</item>
         <item name="itemShapeFillColor">@color/color_rift_drawer_selected</item>
         <item name="topbarColor">@color/color_rift_topbar</item>

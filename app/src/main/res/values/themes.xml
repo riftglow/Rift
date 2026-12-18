@@ -23,7 +23,7 @@
         <item name="tabTextColor">#99FFFFFF</item>
         <item name="tabSelectedTextColor">@color/white</item>
         <item name="tabIndicatorColor">@color/white</item>
-        <item name="tabRippleColor">@color/white</item>
+        <item name="tabRippleColor">@android:color/transparent</item>
         <item name="whiteOrTextPrimary">@color/white</item>
 
         <item name="windowActionModeOverlay">true</item>
@@ -71,7 +71,7 @@
         <item name="tabTextColor">#99FFFFFF</item>
         <item name="tabSelectedTextColor">@color/white</item>
         <item name="tabIndicatorColor">@color/white</item>
-        <item name="tabRippleColor">@color/white</item>
+        <item name="tabRippleColor">@android:color/transparent</item>
         <item name="whiteOrTextPrimary">@color/white</item>
 
         <item name="windowActionModeOverlay">true</item>
@@ -165,7 +165,9 @@
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>
         <item name="tabIndicatorColor">@color/color_rift_accent</item>
-        <item name="tabRippleColor">@color/color_rift_accent</item>
+        <!-- 标签选中只留下划线，不再叠整块涟漪色块（2026-12-18 用户拍板，
+             首页分组标签与工具页标签同此；夜间主题同值）。 -->
+        <item name="tabRippleColor">@android:color/transparent</item>
         <item name="whiteOrTextPrimary">@color/color_rift_stats_text</item>
         <item name="topbarColor">@color/color_rift_topbar</item>
         <item name="actionBarTheme">@style/ThemeOverlay.Rift.ActionBar</item>
@@ -221,7 +223,7 @@
         <item name="tabTextColor">@color/color_rift_tab_text</item>
         <item name="tabSelectedTextColor">@color/color_rift_tab_selected</item>
         <item name="tabIndicatorColor">@color/color_rift_accent</item>
-        <item name="tabRippleColor">@color/color_rift_accent</item>
+        <item name="tabRippleColor">@android:color/transparent</item>
         <item name="topbarColor">@color/color_rift_topbar</item>
     </style>
 

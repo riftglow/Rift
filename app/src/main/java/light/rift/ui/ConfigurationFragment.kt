@@ -3600,7 +3600,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
 
-            // 选中高亮（-97）：卡片背景 + 描边与左侧竖条同步。默认值只在
+            // 选中高亮：极淡暖底与左侧竖条同步，不再叠整圈橙色描边
+            // （三重高亮太满，2026-12-18 减重），描边始终是普通卡片的
+            // 细描边。默认值只在
             // 第一次绑定时从刚 inflate 的卡片上取（此时尚未涂过选中态），
             // 未选中时原样恢复——不写死白色，夜间深色卡片不受影响。
             // 注意：Material 1.8.0 的 strokeColor / cardBackgroundColor
@@ -3632,10 +3634,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     card.setCardBackgroundColor(
                         requireContext().getColour(R.color.color_rift_selected_card_bg)
                     )
-                    card.setStrokeColor(
-                        requireContext().getColour(R.color.color_rift_selected_card_border)
-                    )
-                    card.strokeWidth = dp2px(1)
+                    if (stroke != null && width >= 0) {
+                        card.setStrokeColor(stroke)
+                        card.strokeWidth = width
+                    }
                 } else if (bg != null && stroke != null && width >= 0) {
                     card.setCardBackgroundColor(bg)
                     card.setStrokeColor(stroke)

@@ -10,7 +10,7 @@
      点卡头展开自动备份开关、文件名、备份密码、保留策略、最近备份。
      恢复策略（覆盖/合并）不在选项卡，改到导入对话框里选（恢复时才 relevant）。
      卡片样式来自全局 Widget.Rift.CardView；页面底色跟随主题
-     windowBackground（白天暖灰 #EAE6DF、夜间 #121212）。 -->
+     windowBackground（白天暖米灰 #F4F1EB、夜间 #121212）。 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"

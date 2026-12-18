@@ -47,11 +47,9 @@
     <!-- 首页悬浮感（2026-11-13）：夜间两值与现有夜间底/卡同色，夜间不动。 -->
     <color name="color_rift_page_bg">#121212</color>
     <color name="color_rift_status_card_bg">#1E1E1E</color>
-    <!-- 选中节点卡（-97）：深暖底 + 暗琥珀描边。底比夜间卡片 #1E1E1E 亮一档、
-         比抽屉选中 #2A2113 略亮；描边比夜间强调色 #E8A33D 暗两档，
-         夜间不刺眼、在深暖底上仍可辨，琥珀竖线（selected_view）不受影响。 -->
+    <!-- 选中节点卡（2026-12-18 减重）：只留左侧竖条 + 深暖底，去掉整圈
+         橙色描边。底比夜间卡片 #1E1E1E 亮一档、比抽屉选中 #2A2113 略亮。 -->
     <color name="color_rift_selected_card_bg">#332A1A</color>
-    <color name="color_rift_selected_card_border">#B07E3F</color>
     <!-- UI 专门批夜间：橙降饱和，黑底不刺眼。 -->
     <color name="color_rift_power_on_bg">#33465E</color>
     <color name="color_rift_power_on_icon">#D99A4E</color>

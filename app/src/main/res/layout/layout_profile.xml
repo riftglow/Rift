@@ -18,9 +18,8 @@
         android:focusable="true"
         android:orientation="horizontal">
 
-        <!-- 选中态左侧橙色小竖条（UI 三处修整）：与选中描边并存，
-             上下内缩 10dp + 圆角两端，不溢出卡片圆角；
-             原全高方角竖线与描边糊在一起、看着像描边加粗。 -->
+        <!-- 选中态左侧橙色小竖条：与极淡暖底一起表示选中，不再叠整圈
+             橙色描边；上下内缩 10dp + 圆角两端，不溢出卡片圆角。 -->
         <LinearLayout
             android:id="@+id/selected_view"
             android:layout_width="4dp"

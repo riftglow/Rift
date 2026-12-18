@@ -149,7 +149,7 @@
         <item name="colorPrimary">@color/color_rift_primary</item>
         <item name="colorPrimaryDark">@color/color_rift_primary_dark</item>
         <item name="colorAccent">@color/color_rift_accent</item>
-        <!-- 内页底统一暖灰：窗口底用 color_rift_page_bg（白天 #EAE6DF、夜间 #121212），
+        <!-- 内页底统一暖灰：窗口底用 color_rift_page_bg（白天 #F4F1EB、夜间 #121212），
              抽屉外所有页（分组/路由/日志/连接/用量/工具/关于/设置）都继承它，不再逐布局设。 -->
         <item name="android:windowBackground">@color/color_rift_page_bg</item>
         <!-- 小字号次级文字用深琥珀（#B45309，白底约 5:1），不用亮琥珀 #D97706（约 3.5:1）。 -->

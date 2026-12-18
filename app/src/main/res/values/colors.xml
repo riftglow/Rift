@@ -314,7 +314,7 @@
     <color name="color_rift_danger">#C62828</color>
     <!-- 无加密/明文标记底（-115 A10）：淡红，白天 #FFEBEE，红字 #C62828 对比度 4.92；夜间 #3D1F1F。 -->
     <color name="color_rift_danger_pill_bg">#FFEBEE</color>
-    <!-- 协议标签底（2026-11-13，0.2.23 -6）：暖灰，白天比页面底 #EAE6DF 略深一点，
+    <!-- 协议标签底（2026-11-13，0.2.23 -6）：暖灰，白天比页面底 #F4F1EB 略深一点，
          在白卡上看得出是个标签；夜间深灰。 -->
     <color name="color_rift_protocol_pill_bg">#E7E2DA</color>
     <!-- 卡片底色：白天纯白，夜间略亮于页面底（#121212），卡片才分得清。 -->
@@ -324,14 +324,15 @@
     <color name="color_conn_rule_bg">#E9EDF2</color>
     <color name="color_conn_rule_text">#334155</color>
     <color name="color_conn_icon_bg">#E8E4DC</color>
-    <!-- 首页悬浮感（2026-11-13）：页面底换暖灰，卡片才浮得起来；状态卡带一点暖色、阴影加重，是主角。
-         白天底 #EAE6DF、状态卡 #FFFBF0；夜间两值与现有夜间底/卡同色，夜间不动。 -->
-    <color name="color_rift_page_bg">#EAE6DF</color>
+    <!-- 页面底（2026-12-18 提亮）：原暖灰 #EAE6DF 在暖杏状态卡反衬下
+         略发青发暗，提亮并往暖米灰微调到 #F4F1EB，通透感更好；
+         状态卡 #FFFBF0；夜间两值与现有夜间底/卡同色，夜间不动。 -->
+    <color name="color_rift_page_bg">#F4F1EB</color>
     <color name="color_rift_status_card_bg">#FFFBF0</color>
-    <!-- 选中节点卡（-97）：极浅暖橙底 + 淡琥珀描边，
-         ConfigurationFragment.applySelectedCard 引用（底色 + 1dp 描边）。 -->
+    <!-- 选中节点卡（2026-12-18 减重）：只留左侧粗橙条 + 极淡暖底，
+         去掉整圈橙色描边（三重高亮太满）；描边恢复普通卡片的细描边。
+         ConfigurationFragment.applySelectedCard 只引用底色。 -->
     <color name="color_rift_selected_card_bg">#FFF8EE</color>
-    <color name="color_rift_selected_card_border">#E5A04E</color>
     <!-- UI 专门批（2026-12-17）：电源开关深底（略提亮）细线条 + 橙色波纹环；
          模式选中浅橙底橙字，层级低于开关。 -->
     <color name="color_rift_power_on_bg">#2C4470</color>

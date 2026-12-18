@@ -16,7 +16,9 @@ import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnLifecycleDispatcher
-import light.rift.ktx.snackbar
+import libcore.Libcore
+import org.json.JSONObject
+import java.util.Locale
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -45,14 +47,98 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding.streamingTest.setOnClickListener {
             doStreamingCheck(binding)
         }
-        // 一键全部测试：设计图入口先占位，后续批次串联四项，不做假功能。
-        binding.toolsRunAll.setOnClickListener {
-            snackbar(R.string.tools_coming_later).show()
-        }
+        binding.toolsRunAll.setOnClickListener { doRunAll(binding) }
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
+    }
+
+    private var runAllRunning = false
+
+    // 一键全部：依次串联 STUN / 网络质量 / URL / 流媒体四项真实检测，
+    // 结果汇总在一处；未连接时网络质量跳过并注明，其余照常（直连口径
+    // 各卡已有注明）。任一项失败不中断后面的。
+    private fun doRunAll(binding: LayoutNetworkBinding) {
+        if (runAllRunning) return
+        runAllRunning = true
+        binding.toolsRunAll.isEnabled = false
+        binding.toolsRunAllResult.isVisible = true
+        val activity = requireActivity() as MainActivity
+        val out = StringBuilder()
+        val steps: List<Pair<Int, () -> String>> = listOf(
+            R.string.stun_test to {
+                val probe = Libcore.stunTest("stun.voipgate.com:3478")
+                if (probe!!.success) probe.text else error(probe.text)
+            },
+            R.string.network_quality_diagnosis to {
+                if (!DataStore.serviceState.connected) {
+                    getString(R.string.tools_run_all_skipped)
+                } else {
+                    val obj = JSONObject(
+                        activity.networkQualityTest("", "", true, 20, false)
+                    )
+                    getString(R.string.network_quality_ms, obj.optInt("idle_latency_ms")) +
+                        " · ↓ " + String.format(
+                            Locale.US, "%.2f Mbps",
+                            obj.optLong("download_capacity_bps") / 1_000_000.0
+                        ) + " · ↑ " + String.format(
+                            Locale.US, "%.2f Mbps",
+                            obj.optLong("upload_capacity_bps") / 1_000_000.0
+                        )
+                }
+            },
+            R.string.url_check_test to { checkUrlCheck() },
+            R.string.streaming_test to {
+                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
+                    getString(R.string.streaming_node_down)
+                } else {
+                    val results = StreamingUnlock.checkAll()
+                    val available =
+                        results.count { it.state == StreamingUnlock.State.AVAILABLE }
+                    val restricted =
+                        results.count { it.state == StreamingUnlock.State.RESTRICTED }
+                    val mode = getString(
+                        if (DataStore.serviceState.connected) R.string.url_check_via_node
+                        else R.string.url_check_direct
+                    )
+                    getString(
+                        R.string.streaming_summary, available, restricted,
+                        results.size - available - restricted, mode
+                    )
+                }
+            },
+        )
+        runOnLifecycleDispatcher {
+            for ((titleRes, block) in steps) {
+                onMainDispatcher {
+                    if (isAdded) {
+                        binding.toolsRunAllResult.text =
+                            out.toString() + getString(
+                                R.string.tools_run_all_running, getString(titleRes)
+                            )
+                    }
+                }
+                val result = runCatching(block).getOrElse {
+                    getString(R.string.egress_check_error, it.readableMessage)
+                }
+                out.appendLine("【" + getString(titleRes) + "】")
+                out.appendLine(result)
+                out.appendLine()
+                onMainDispatcher {
+                    if (isAdded) binding.toolsRunAllResult.text = out.toString()
+                }
+            }
+            onMainDispatcher {
+                runAllRunning = false
+                if (isAdded) {
+                    binding.toolsRunAll.isEnabled = true
+                    binding.toolsRunAllResult.text =
+                        out.toString() + getString(R.string.tools_run_all_done)
+                    scrollCardBottomIntoView(binding.toolsRunAll)
+                }
+            }
+        }
     }
 
     // 诊断结果填进去、卡片变高后，把卡片底部滚到可见区（2026-11-21 -44，2026-11-22 -49/-50）：

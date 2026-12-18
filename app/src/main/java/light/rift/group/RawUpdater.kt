@@ -645,21 +645,44 @@ object RawUpdater : GroupUpdater() {
                 emptyList()
             } else {
                 val candidateIds = candidates.map { it.id }.toSet()
-                val referenced = HashSet<Long>()
+                val candidateById = candidates.associateBy { it.id }
+                // 传递引用：两个不安全节点成前置链（存活节点→A→B）
+                // 时，A 被引用保留，B 只被 A 引用——引用方若把全部
+                // 候选都排除，B 会被删、A 的前置悬空。引用判断迭代
+                // 到不动点：先收非候选与分组直接引用的候选，再反复
+                // 收已被保留候选（前置/链式成员）引用的候选，直到
+                // 不再新增。无外部引用的候选环仍整环可删。
+                val keptIds = HashSet<Long>()
+                fun collectRefs(entity: ProxyEntity) {
+                    if (entity.frontProxyId in candidateIds) {
+                        keptIds.add(entity.frontProxyId)
+                    }
+                    entity.chainBean?.proxies?.forEach { id ->
+                        if (id in candidateIds) keptIds.add(id)
+                    }
+                }
                 RiftDatabase.proxyDao.getAll()
                     .filter { it.id !in candidateIds }
-                    .forEach { entity ->
-                        if (entity.frontProxyId != 0L) {
-                            referenced.add(entity.frontProxyId)
-                        }
-                        entity.chainBean?.proxies?.let { referenced.addAll(it) }
-                    }
+                    .forEach { collectRefs(it) }
                 RiftDatabase.groupDao.allGroups().forEach { group ->
-                    referenced.add(group.frontProxy)
-                    referenced.add(group.landingProxy)
+                    if (group.frontProxy in candidateIds) {
+                        keptIds.add(group.frontProxy)
+                    }
+                    if (group.landingProxy in candidateIds) {
+                        keptIds.add(group.landingProxy)
+                    }
+                }
+                var expanded = true
+                while (expanded) {
+                    expanded = false
+                    for (id in keptIds.toList()) {
+                        val before = keptIds.size
+                        candidateById[id]?.let { collectRefs(it) }
+                        if (keptIds.size > before) expanded = true
+                    }
                 }
                 val (blocked, deletable) =
-                    candidates.partition { it.id in referenced }
+                    candidates.partition { it.id in keptIds }
                 if (blocked.isNotEmpty()) {
                     Logs.w(
                         "Subscription unsafe filter kept ${blocked.size} " +

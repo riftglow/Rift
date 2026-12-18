@@ -628,7 +628,7 @@
     <string name="protocol_desc_snell">Lightweight encrypted proxy</string>
     <string name="protocol_desc_ssh">Secure shell tunnel</string>
     <string name="protocol_desc_chain">Relay through multiple nodes</string>
-    <string name="protocol_desc_config">Hand-written sing-box config</string>
+    <string name="protocol_desc_config">sing-box config</string>
     <string name="protocol_desc_socks">General-purpose proxy</string>
     <string name="protocol_desc_http">Web proxy protocol</string>
     <string name="protocol_desc_ss">Classic encrypted proxy</string>

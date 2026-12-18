@@ -577,7 +577,7 @@
     <string name="protocol_desc_snell">轻量加密代理</string>
     <string name="protocol_desc_ssh">安全外壳隧道</string>
     <string name="protocol_desc_chain">多节点串联转发</string>
-    <string name="protocol_desc_config">手写 sing-box 配置</string>
+    <string name="protocol_desc_config">sing-box 配置</string>
     <string name="protocol_desc_socks">通用代理协议</string>
     <string name="protocol_desc_http">网页代理协议</string>
     <string name="protocol_desc_ss">经典加密代理</string>

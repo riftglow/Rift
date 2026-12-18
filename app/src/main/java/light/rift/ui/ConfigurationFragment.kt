@@ -1148,19 +1148,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         val dialog = BottomSheetDialog(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(20))
+            setPadding(dp(16), dp(14), dp(16), dp(16))
         }
         root.addView(TextView(ctx).apply {
             text = getString(R.string.protocol_sheet_title)
-            textSize = 19f
+            textSize = 17f
             setTextColor(textColor)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(ctx).apply {
             text = getString(R.string.protocol_sheet_subtitle, byId.size)
-            textSize = 13f
+            textSize = 12f
             setTextColor(secondary)
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         })
         for ((index, group) in groups.withIndex()) {
             val (titleRes, protocols) = group
@@ -1169,10 +1169,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (present.isEmpty()) continue
             root.addView(TextView(ctx).apply {
                 text = getString(titleRes)
-                textSize = 13f
+                textSize = 12f
                 setTextColor(secondary)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(16), 0, dp(6))
+                setPadding(0, dp(10), 0, dp(4))
             })
             for (row in present.chunked(2)) {
                 val line = LinearLayout(ctx).apply {
@@ -1183,10 +1183,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val card = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = android.view.Gravity.CENTER_VERTICAL
-                        minimumHeight = dp(60)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        minimumHeight = dp(52)
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = dp(16).toFloat()
+                            cornerRadius = dp(14).toFloat()
                             setColor(cardBg)
                             setStroke(dp(1), stroke)
                         }
@@ -1201,24 +1201,24 @@ class ConfigurationFragment @JvmOverloads constructor(
                     card.addView(LinearLayout(ctx).apply {
                         gravity = android.view.Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
+                            cornerRadius = dp(9).toFloat()
                             setColor(tileBg)
                         }
                         addView(ImageView(ctx).apply {
                             setImageResource(iconRes)
                             imageTintList = ColorStateList.valueOf(textColor)
-                            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
                         })
-                        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                        layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
                     })
                     card.addView(LinearLayout(ctx).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                        ).apply { marginStart = dp(10) }
+                        ).apply { marginStart = dp(8) }
                         addView(TextView(ctx).apply {
                             text = item.title
-                            textSize = 15f
+                            textSize = 14f
                             setTextColor(textColor)
                             setTypeface(typeface, android.graphics.Typeface.BOLD)
                             maxLines = 1
@@ -1226,16 +1226,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                         })
                         addView(TextView(ctx).apply {
                             text = getString(descRes)
-                            textSize = 12f
+                            textSize = 11f
                             setTextColor(secondary)
-                            maxLines = 2
+                            maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             setPadding(0, dp(2), 0, 0)
                         })
                     })
                     line.addView(card, LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                    ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+                    ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
                 }
                 if (row.size == 1) {
                     line.addView(View(ctx), LinearLayout.LayoutParams(
@@ -1245,19 +1245,19 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
-        // 暖白磨砂底：截窗口 1/4 缩略图垫底模糊 22dp（同抽屉），
+        // 暖白磨砂底：截窗口 1/16 缩略图垫底放大即磨砂，
         // 暖白填充覆其上；无快照时填充近实色，不透字。
         val backdropBitmap =
             if (glass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 val decor = requireActivity().window.decorView
                 if (decor.width > 0 && decor.height > 0) runCatching {
                     android.graphics.Bitmap.createBitmap(
-                        (decor.width / 4).coerceAtLeast(1),
-                        (decor.height / 4).coerceAtLeast(1),
+                        (decor.width / 16).coerceAtLeast(1),
+                        (decor.height / 16).coerceAtLeast(1),
                         android.graphics.Bitmap.Config.ARGB_8888,
                     ).also { bmp ->
                         val canvas = android.graphics.Canvas(bmp)
-                        canvas.scale(0.25f, 0.25f)
+                        canvas.scale(0.0625f, 0.0625f)
                         decor.draw(canvas)
                     }
                 }.getOrNull() else null
@@ -1279,7 +1279,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 在 BottomSheet 里裁不住，左右上角会露出直角白块
             // （2026-12-18 真机）。dispatchDraw 里用 Path 按顶部
             // 圆角裁全部子层，圆角外透出底下压暗的主界面。
-            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            override fun draw(canvas: android.graphics.Canvas) {
                 val r = dp(24).toFloat()
                 val path = android.graphics.Path().apply {
                     addRoundRect(
@@ -1292,7 +1292,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 val save = canvas.save()
                 canvas.clipPath(path)
-                super.dispatchDraw(canvas)
+                super.draw(canvas)
                 canvas.restoreToCount(save)
             }
 
@@ -1326,16 +1326,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 addView(ImageView(ctx).apply {
                     scaleType = ImageView.ScaleType.FIT_XY
                     setImageBitmap(backdropBitmap)
-                    if (android.os.Build.VERSION.SDK_INT >=
-                        android.os.Build.VERSION_CODES.S
-                    ) {
-                        val blur = dp(22).toFloat()
-                        setRenderEffect(
-                            android.graphics.RenderEffect.createBlurEffect(
-                                blur, blur, android.graphics.Shader.TileMode.CLAMP
-                            )
-                        )
-                    }
+                    // 不用 RenderEffect 模糊：带 RenderEffect 的硬件层
+                    // 会绕过父级 clipPath 与 clipToOutline，顶角圆角外
+                    // 露出直角白块（223 真机仍在）。快照已 1/16
+                    // 缩小，放大双线性过滤即磨砂，普通 view 受裁剪。
                     layoutParams = android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -1370,8 +1364,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 )
             )
         }
-        // 每层子 view 再各自按顶部圆角裁一遍：带 RenderEffect
-        // 的快照层可能绕过父级 canvas 裁剪，双保险。
+        // 每层子 view 再各自按顶部圆角裁一遍，双保险。
         for (i in 0 until container.childCount) {
             container.getChildAt(i).apply {
                 outlineProvider = object : android.view.ViewOutlineProvider() {

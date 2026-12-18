@@ -394,6 +394,8 @@
     <string name="subscription_mirror_used">Main link failed; updated via mirror %1$d</string>
     <string name="subscription_unsafe_filtered">Filtered unsafe profiles: %1$d</string>
     <string name="subscription_unsafe_all_kept">All %1$d profiles are unsafe; kept</string>
+    <string name="subscription_unsafe_kept_referenced">%1$d unsafe profile(s) kept: still referenced as front/chain/group proxy</string>
+    <string name="subscription_mirror_local_ignored">Main link is a local file; mirror links are not used</string>
     <string name="subscription_regex_filtered">Filtered by regex: %1$d</string>
     <string name="subscription_regex_all_kept">Regex matched all %1$d profiles; kept</string>
     <string name="update_settings">Update Settings</string>

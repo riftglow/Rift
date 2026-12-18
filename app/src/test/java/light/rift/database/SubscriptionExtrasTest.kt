@@ -109,6 +109,19 @@ class SubscriptionExtrasTest {
     }
 
     @Test
+    fun candidateLinks_schemeCaseInsensitive() {
+        // M7：HTTPS:// 主链接此前被静默跳过、只剩镜像，来源
+        // 序号与校验头全错位。
+        assertEquals(
+            listOf("HTTPS://main.example/sub", "Http://mirror.example/sub"),
+            SubscriptionExtras.candidateLinks(
+                "HTTPS://main.example/sub",
+                listOf("Http://mirror.example/sub")
+            )
+        )
+    }
+
+    @Test
     fun unsafe口径_matchesBadge判定() {
         // SOCKS 全算无加密
         assertEquals(

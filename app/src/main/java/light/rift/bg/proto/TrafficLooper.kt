@@ -139,6 +139,15 @@ class TrafficLooper
     var selectorNowFakeTag = ""
 
     fun selectMain(id: Long) {
+        // M6：组模式（failover/urltest/balancer）下 "proxy" 组 tag
+        // 已由 groupItems 单独记组，selectMain 再把某成员的查询
+        // tag 改成 "proxy" 会把组流量全记到该成员、且与组项重
+        // 复计。纯 selector 模式 groupItems 里没有 TAG_PROXY，
+        // 不受影响。
+        if (groupItems.any { it.tag == TAG_PROXY }) {
+            Logs.d("selectMain skipped: group traffic counted as group")
+            return
+        }
         Logs.d("select traffic count $TAG_PROXY to $id, old id is $selectorNowId")
         val oldData = idMap[selectorNowId]
         val newData = idMap[id] ?: return

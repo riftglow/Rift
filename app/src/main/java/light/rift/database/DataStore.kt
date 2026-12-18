@@ -156,6 +156,13 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 整段不带（见 BackupContainer.sanitizeSubscriptionExtras）。
     const val SUB_EXTRAS_PREFIX = "subExtras_"
 
+    // 旁路读-改-写锁：更新线程记 lastGoodSource 与设置页改镜像
+    // 可能并发，无锁时后写者拿旧快照整段覆盖，先写者的键静默
+    // 丢失。update/set 共用一把（synchronized 可重入，update
+    // 锁内调 set 不自死锁）；整段覆盖的 set 也进锁，免得它插进
+    // 别人的读-改之间。
+    private val subscriptionExtrasLock = Any()
+
     /** 某订阅的旁路数据；无数据或存值损坏返回 null，不抛错。 */
     fun subscriptionExtras(groupId: Long): JSONObject? {
         val raw = configurationStore.getString("$SUB_EXTRAS_PREFIX$groupId", "")
@@ -169,12 +176,14 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     /** 写旁路数据；null 或空对象即删除该订阅的旁路。 */
     fun setSubscriptionExtras(groupId: Long, extras: JSONObject?) {
-        if (extras == null || extras.length() == 0) {
-            configurationStore.remove("$SUB_EXTRAS_PREFIX$groupId")
-        } else {
-            configurationStore.putString(
-                "$SUB_EXTRAS_PREFIX$groupId", extras.toString()
-            )
+        synchronized(subscriptionExtrasLock) {
+            if (extras == null || extras.length() == 0) {
+                configurationStore.remove("$SUB_EXTRAS_PREFIX$groupId")
+            } else {
+                configurationStore.putString(
+                    "$SUB_EXTRAS_PREFIX$groupId", extras.toString()
+                )
+            }
         }
     }
 
@@ -182,13 +191,17 @@ object DataStore : OnPreferenceDataStoreChangeListener {
      * 读-改-写旁路数据：[mutate] 拿到现有对象（无则空对象）
      * 就地改，改完自动存回；改成空对象则删除。只动自己认领
      * 的键，不清别人的键——新旧版本共存时未知键得以保留。
+     * 全程持 subscriptionExtrasLock：并发的另一处读-改-写
+     * （更新记来源/设置页改镜像）排队，不互相覆盖。
      */
     fun updateSubscriptionExtras(
         groupId: Long, mutate: (JSONObject) -> Unit
     ) {
-        val extras = subscriptionExtras(groupId) ?: JSONObject()
-        mutate(extras)
-        setSubscriptionExtras(groupId, extras)
+        synchronized(subscriptionExtrasLock) {
+            val extras = subscriptionExtras(groupId) ?: JSONObject()
+            mutate(extras)
+            setSubscriptionExtras(groupId, extras)
+        }
     }
 
     /** 全部订阅旁路数据（备份导出用）；单条损坏只跳过该条。 */

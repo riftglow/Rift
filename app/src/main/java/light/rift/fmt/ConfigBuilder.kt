@@ -275,6 +275,10 @@ fun buildConfig(
             rule.outbound.takeIf { it > 0 && it != proxy.id }
         }.toHashSet().toList()).associateBy { it.id }
     val buildSelector = !forTest && group?.isSelector == true && !forExport
+    // 主分组出站模式（apply 块外算，结尾 ConfigBuildResult 的
+    // selectorGroupId 也要用：M6 见下方）。
+    val mainGroupMode =
+        if (group != null) DataStore.groupOutboundMode(group.id) else "selector"
     val userDNSRuleList = mutableListOf<DNSRule_DefaultOptions>()
     val domainListDNSDirectForce = mutableListOf<String>()
     val bypassDNSBeans = hashSetOf<AbstractBean>()
@@ -980,17 +984,20 @@ fun buildConfig(
         // 流量根本不进 urltest 组，-141/-143 修的都是 urltest 内部，自然全不生效。
         // 修法：只要模式是 failover 或 urltest，就按分组建出站（与 isSelector 无关）；
         // 只有纯 selector 模式才继续要求 isSelector。
-        val mainMode = if (group != null) DataStore.groupOutboundMode(group.id) else "selector"
+        val mainMode = mainGroupMode
         if (group != null && (buildSelector || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
             val list = group.id.let { RiftDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
             }
-            // 组模式且非 selector：没人查 "proxy" 组 tag（selector 模式
-            // 由 TrafficLooper.selectMain 把选中成员的查询 tag 改成
-            // "proxy"，已覆盖，再加会重复计）。登记给 TrafficLooper
-            // 单独查并计入主流量。
-            if (!buildSelector && mainMode != "selector") {
+            // 组模式（failover/urltest/balancer）：登记 "proxy" 组
+            // tag 给 TrafficLooper 单独查、计入主流量、不归属单个
+            // 节点。M6：此前 buildSelector（分组开了 selector 开
+            // 关）时不登记，靠 selectMain 把选中成员的查询 tag 改
+            // 成 "proxy"——组流量全记到选中节点头上，实际出口是
+            // 核心挑的成员，用量全失真。纯 selector 模式流量确实
+            // 只走选中成员，仍走 selectMain 那条路、不登记。
+            if (mainMode != "selector") {
                 groupTrafficTags.add(TAG_PROXY)
             }
             // -131 D2：当前分组是 failover 模式时，主代理（tag "proxy"）
@@ -1720,7 +1727,11 @@ fun buildConfig(
             proxy.id,
             trafficMap,
             tagMap,
-            if (buildSelector) group.id else -1L,
+            // M6：只有纯 selector 模式才让 TrafficLooper 走
+            // selectMain（组 tag 流量记选中成员）；组模式下
+            // selectorGroupId 给 -1，成员项不 ignore、组 tag 走
+            // groupTrafficTags 单独记组，不全记选中节点。
+            if (buildSelector && mainGroupMode == "selector") group.id else -1L,
             groupTrafficTags
         )
     }

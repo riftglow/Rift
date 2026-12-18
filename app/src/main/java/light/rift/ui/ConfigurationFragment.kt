@@ -141,7 +141,10 @@ import java.util.zip.ZipInputStream
 // 当前成员时用成员 id，否则用选中节点。顶层函数：ConfigurationHolder 在
 // GroupFragment 里，GroupFragment 是静态嵌套类（无 inner），Holder 够不着
 // ConfigurationFragment 的实例方法，只能传 activity 进来算。
-private fun failoverDisplayNodeId(activity: Activity?): Long {
+// 非 private：MainActivity 延时重测写回也要用同一个 displayId
+// （M5：徽章读 displayId、写回 selectedProxy，failover 时测的
+// 是实际成员、延时却记到选中节点头上）。
+fun failoverDisplayNodeId(activity: Activity?): Long {
     val selected = ProfileManager.getProfile(DataStore.selectedProxy)
     return if (selected != null
         && DataStore.groupOutboundMode(selected.groupId) == "failover"

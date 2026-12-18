@@ -273,16 +273,30 @@ class GroupSettingsActivity(
                     val lines = (newValue as String).lineSequence()
                         .map { it.trim() }.filter { it.isNotEmpty() }
                         .toList()
+                    // M7：scheme 大小写不敏感，HTTPS:// 不再被
+                    // 判非法（更新侧 candidateLinks 同口径）。
                     val valid = lines.size <= SubscriptionExtras.MAX_MIRRORS &&
                         lines.all {
-                            it.startsWith("http://") ||
-                                it.startsWith("https://")
+                            it.startsWith("http://", ignoreCase = true) ||
+                                it.startsWith("https://", ignoreCase = true)
                         }
                     if (!valid) {
                         Toast.makeText(
                             this@GroupSettingsActivity,
                             R.string.subscription_mirror_links_invalid,
                             Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (lines.isNotEmpty() &&
+                        DataStore.subscriptionLink.trim()
+                            .startsWith("content://", ignoreCase = true)
+                    ) {
+                        // M7：主链接是本地文件时镜像不生效，此前
+                        // 静默无效。允许保存（以后换回 http 主链
+                        // 接还能用），但当场明说。
+                        Toast.makeText(
+                            this@GroupSettingsActivity,
+                            R.string.subscription_mirror_local_ignored,
+                            Toast.LENGTH_LONG
                         ).show()
                     }
                     valid

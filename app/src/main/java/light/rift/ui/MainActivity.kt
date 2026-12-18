@@ -719,13 +719,18 @@ class MainActivity : ThemedActivity(),
     fun retestCurrentNode() {
         if (!DataStore.serviceState.connected || retestInFlight) return
         retestInFlight = true
+        // M5：徽章显示的是 displayId（failover 时是实际在跑的
+        // 成员），测的也是当前出口；写回必须写同一个 id，写
+        // selectedProxy 会把成员的延时记到选中节点、徽章不变。
+        // 点击时捕获，测速期间 failover 切成员也不串账。
+        val targetId = failoverDisplayNodeId(this)
         currentConfigurationFragment()?.setPingTesting(true)
         runOnDefaultDispatcher {
             try {
                 val elapsed = urlTest()
-                // 延时同步：把重测结果写回当前节点，徽章/卡片才跟着变。
+                // 延时同步：把重测结果写回显示节点，徽章/卡片才跟着变。
                 // 与批量测成功分支一致：status = 1、ping = 结果。
-                val profile = ProfileManager.getProfile(DataStore.selectedProxy)
+                val profile = ProfileManager.getProfile(targetId)
                 if (profile != null) {
                     profile.status = 1
                     profile.ping = elapsed

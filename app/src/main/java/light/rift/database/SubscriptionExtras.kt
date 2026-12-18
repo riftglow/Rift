@@ -68,12 +68,17 @@ object SubscriptionExtras {
     }
 
     /** 更新时的候选来源：主链接在前，镜像依次在后，去重，
-     *  只保留 http(s)（content:// 本地文件订阅不走镜像）。 */
+     *  只保留 http(s)（content:// 本地文件订阅不走镜像）。
+     *  scheme 大小写不敏感（HTTPS:// 是合法写法，机场面板复制
+     *  出来常见；此前大小写敏感会把主链接静默跳过、只剩镜像
+     *  或候选为空回退原链接，lastGoodSource 序号全错位）。 */
     fun candidateLinks(mainLink: String, mirrors: List<String>): List<String> {
         val out = ArrayList<String>()
         for (link in listOf(mainLink) + mirrors) {
             val trimmed = link.trim()
-            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true)
+            ) {
                 continue
             }
             if (trimmed !in out) out.add(trimmed)
@@ -102,8 +107,11 @@ object SubscriptionExtras {
      */
     fun applySettings(groupId: Long, mirrors: List<String>, filterUnsafe: Boolean) {
         if (groupId == 0L) return
-        val oldMirrors = mirrorLinks(groupId)
+        // 旧镜像列表在 updateSubscriptionExtras 的锁内从同一份
+        // 快照读：锁外先读再进锁写，中间更新线程记的
+        // lastGoodSource/另一处改的镜像会让比对失真。
         DataStore.updateSubscriptionExtras(groupId) { extras ->
+            val oldMirrors = mirrorsFrom(extras)
             if (mirrors.isEmpty()) {
                 extras.remove(KEY_MIRROR_LINKS)
             } else {

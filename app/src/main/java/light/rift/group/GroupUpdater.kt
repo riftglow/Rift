@@ -163,9 +163,11 @@ abstract class GroupUpdater {
 
                     // 201：镜像里有明文 http 也要警告——主链接挂了
                     // 会自动切过去，用户得先知道。
-                    val hasPlaintextLink = subscription.link?.startsWith("http://") == true ||
+                    // M7：scheme 大小写不敏感，HTTP:// 同样是明文。
+                    val hasPlaintextLink =
+                        subscription.link?.startsWith("http://", ignoreCase = true) == true ||
                         SubscriptionExtras.mirrorLinks(proxyGroup.id)
-                            .any { it.startsWith("http://") }
+                            .any { it.startsWith("http://", ignoreCase = true) }
                     if (byUser && (hasPlaintextLink || subscription.updateWhenConnectedOnly) && !connected) {
                         if (userInterface == null || !userInterface.confirm(app.getString(R.string.update_subscription_warning))) {
                             finishUpdate(proxyGroup)

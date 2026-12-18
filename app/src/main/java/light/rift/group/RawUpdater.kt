@@ -99,10 +99,15 @@ object RawUpdater : GroupUpdater() {
         var newEtag = ""
         var newLastModified = ""
         var gotValidators = false
+        // M1：成功来源序号与校验头同规矩——先只记本地，入库事务
+        // 提交后才写旁路。抓取成功就记的话，后面过滤/写库失败时
+        // lastGoodSource 已指向新来源、校验头还属于旧来源，下次
+        // 自动更新拿旧头问新来源可能假 304，节点永远不刷新。
+        var pendingSourceIndex = -1
         // 201 第 2 批：更新过程明示行（镜像切换、过滤计数），
         // 随 onUpdateSuccess 弹窗，不静默。
         val notices = mutableListOf<String>()
-        if (link.startsWith("content://")) {
+        if (link.startsWith("content://", ignoreCase = true)) {
             val contentText = app.contentResolver.openInputStream(link.toUri())
                 ?.use { it.bufferedReader().readText() }
 
@@ -115,6 +120,14 @@ object RawUpdater : GroupUpdater() {
             proxies = parseResult.proxies
             skipped = parseResult.skipped
             frontLinks = parseResult.frontLinks
+            // M7：本地文件订阅配了镜像也不走镜像（candidateLinks
+            // 只收 http(s)），此前静默无效、用户以为有兜底。更新
+            // 结果里明示，不静默。
+            if (SubscriptionExtras.mirrorLinks(proxyGroup.id).isNotEmpty()) {
+                notices.add(
+                    app.getString(R.string.subscription_mirror_local_ignored)
+                )
+            }
             if (proxies.isEmpty()) {
                 error(
                     noProxiesMessage(
@@ -279,9 +292,9 @@ object RawUpdater : GroupUpdater() {
                                 }
                             }
                         }
-                        SubscriptionExtras.recordLastGoodSource(
-                            proxyGroup.id, sourceIndex
-                        )
+                        // M1：不立即记来源，入库事务后与校验头
+                        // 一起落盘（见事务后）。
+                        pendingSourceIndex = sourceIndex
                         if (sourceIndex > 0) {
                             notices.add(
                                 app.getString(
@@ -300,6 +313,7 @@ object RawUpdater : GroupUpdater() {
                         gotValidators = false
                         newEtag = ""
                         newLastModified = ""
+                        pendingSourceIndex = -1
                         if (sourceIndex < candidates.lastIndex) {
                             Logs.w(
                                 "Subscription source ${sourceIndex + 1}/" +
@@ -396,9 +410,15 @@ object RawUpdater : GroupUpdater() {
         // 之前执行，两条取数分支一处覆盖。跳过计数进更新结果
         // 明示；全部不安全时与正则同规矩：保留全部并明示，不让
         // 一次更新清空订阅。
+        // M3：过滤只挡本次拉取不够——已入库的旧不安全节点（开
+        // 开关前入库的、机场已下架被 retained 保留的）还在列表
+        // 里，提示说已过滤、列表却没变。过滤生效（非全不安全
+        // 保留全部）时，下方 diff 一并删掉组内旧不安全节点。
+        var unsafeFilterActive = false
         if (SubscriptionExtras.filterUnsafe(proxyGroup.id)) {
             val kept = proxies.filter { it.insecureReason() == null }
             val removed = proxies.size - kept.size
+            unsafeFilterActive = kept.isNotEmpty()
             if (removed > 0) {
                 if (kept.isEmpty()) {
                     Logs.w(
@@ -544,20 +564,58 @@ object RawUpdater : GroupUpdater() {
         val nameMatched = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<ProxyEntity, Boolean>()
         ).apply { addAll(toReplace.values) }
-        // 旧池按认领键排队：同参数多个旧节点时按库里顺序一对一
-        // 认领，不抢不重。旧 bean 读不出的不进池（照常保留）。
-        val claimPool = HashMap<Protocols.Deduplication, ArrayDeque<ProxyEntity>>()
+        // M4：认领键只有连接参数时，同参数、仅前置/按节点 DNS
+        // 不同的多个旧节点改名换序会按库里顺序乱认领——id、覆
+        // 写、前置、DNS 串到另一个节点身上。消歧规则：
+        // - 该参数下旧、新各只有一个：无歧义，直接认领（手设
+        //   前置/DNS 的单节点改名照常保留，不因新节点没带这两
+        //   项就误判成新节点、留一份重复）；
+        // - 多对多：再按（前置， DNS）精确对上才认领。旧前置
+        //   是 id、解析成当前名字与新节点的前置名比（前置本身
+        //   也被改名时对不上，宁可不认领留重复，不串身份）；
+        //   新节点不带按节点 DNS（那是用户在 entity 上设的），
+        //   带 DNS 的旧节点在多对多时对不上、保留不动。
+        // 旧 bean 读不出的不进池（照常保留）。
+        val newFrontKeys = frontKeyByBean(frontLinks)
+        fun oldFrontKey(entity: ProxyEntity): String =
+            if (entity.frontProxyId == 0L) ""
+            else "name:" + (runCatching {
+                RiftDatabase.proxyDao
+                    .getById(entity.frontProxyId)?.displayName()
+            }.getOrNull() ?: "id:${entity.frontProxyId}")
+        val oldByKey =
+            LinkedHashMap<Protocols.Deduplication, MutableList<ProxyEntity>>()
         for (entity in exists) {
             if (entity in nameMatched) continue
             val key = runCatching { claimKey(entity.requireBean()) }.getOrNull()
                 ?: continue
-            claimPool.getOrPut(key) { ArrayDeque() }.addLast(entity)
+            oldByKey.getOrPut(key) { mutableListOf() }.add(entity)
         }
-        val claimed = LinkedHashMap<String, ProxyEntity>()
+        val newByKey = LinkedHashMap<
+            Protocols.Deduplication, MutableList<Pair<String, AbstractBean>>>()
         for ((name, bean) in nameMap.entries) {
             if (toReplace.contains(name)) continue
-            val queue = claimPool[claimKey(bean)] ?: continue
-            if (queue.isNotEmpty()) claimed[name] = queue.removeFirst()
+            newByKey.getOrPut(claimKey(bean)) { mutableListOf() }
+                .add(name to bean)
+        }
+        val claimed = LinkedHashMap<String, ProxyEntity>()
+        for ((key, news) in newByKey) {
+            val olds = oldByKey[key] ?: continue
+            if (olds.size == 1 && news.size == 1) {
+                claimed[news[0].first] = olds[0]
+                continue
+            }
+            val subPool = HashMap<Pair<String, String>, ArrayDeque<ProxyEntity>>()
+            for (entity in olds) {
+                subPool.getOrPut(oldFrontKey(entity) to entity.dnsServer.trim()) {
+                    ArrayDeque()
+                }.addLast(entity)
+            }
+            for ((name, bean) in news) {
+                val queue = subPool[(newFrontKeys[bean] ?: "") to ""]
+                    ?: continue
+                if (queue.isNotEmpty()) claimed[name] = queue.removeFirst()
+            }
         }
         // 本次对上的全部旧 entity（按名 + 认领），下面算保留/缺失
         // 都按 identity 判，不按名字——同名重复旧节点里没对上的那
@@ -568,7 +626,57 @@ object RawUpdater : GroupUpdater() {
             addAll(toReplace.values)
             addAll(claimed.values)
         }
-        val retained = exists.size - matched.size
+        // M3：过滤生效时清组内已入库的旧不安全节点（没对上本次
+        // 安全列表的那些；按名对上安全新节点的 entity 会被更新
+        // 成安全 bean，不删）。被存活节点当作前置/链式成员、或
+        // 被分组前后置引用的不删——删了会静默拆掉用户配好的链，
+        // 保留并明示计数。选中节点照删：事务后已有「选中失效
+        // 自动选本组第一个」的兜底。规则引用照删、计数明示
+        // （与手动删节点同口径，规则本身不动）。
+        val toDeleteUnsafe: List<ProxyEntity> = if (!unsafeFilterActive) {
+            emptyList()
+        } else {
+            val candidates = exists.filter { entity ->
+                entity !in matched && runCatching {
+                    entity.requireBean().insecureReason() != null
+                }.getOrDefault(false)
+            }
+            if (candidates.isEmpty()) {
+                emptyList()
+            } else {
+                val candidateIds = candidates.map { it.id }.toSet()
+                val referenced = HashSet<Long>()
+                RiftDatabase.proxyDao.getAll()
+                    .filter { it.id !in candidateIds }
+                    .forEach { entity ->
+                        if (entity.frontProxyId != 0L) {
+                            referenced.add(entity.frontProxyId)
+                        }
+                        entity.chainBean?.proxies?.let { referenced.addAll(it) }
+                    }
+                RiftDatabase.groupDao.allGroups().forEach { group ->
+                    referenced.add(group.frontProxy)
+                    referenced.add(group.landingProxy)
+                }
+                val (blocked, deletable) =
+                    candidates.partition { it.id in referenced }
+                if (blocked.isNotEmpty()) {
+                    Logs.w(
+                        "Subscription unsafe filter kept ${blocked.size} " +
+                            "referenced unsafe profiles"
+                    )
+                    notices.add(
+                        app.getString(
+                            R.string.subscription_unsafe_kept_referenced,
+                            blocked.size
+                        )
+                    )
+                }
+                deletable
+            }
+        }
+        val toDeleteIds = toDeleteUnsafe.map { it.id }.toSet()
+        val retained = exists.size - matched.size - toDeleteUnsafe.size
         // 恢复判定：按名回来的看新名，认领回来的看旧名（新名是机
         // 场刚改的，不在上次缺失名单里）。
         val restored = nameMap.keys.filter { it in lastMissing } +
@@ -661,29 +769,63 @@ object RawUpdater : GroupUpdater() {
         val newMissing = mutableSetOf<String>()
         for (entity in exists) {
             // 按 identity 判没对上（按名/认领都不算缺失）；真正下架
-            // 的仍保留在组里、重排到新列表之后。
-            if (entity !in matched) {
+            // 的仍保留在组里、重排到新列表之后。M3 待删的旧不安全
+            // 节点不算缺失、不重排，事务里直接删。
+            if (entity !in matched && entity.id !in toDeleteIds) {
                 newMissing.add(entity.displayName())
                 entity.userOrder = userOrder++
                 toUpdate.add(entity)
             }
+        }
+        // M3：删除计入 changed 并进 deleted 明示清单（弹窗
+        // 「删除：」段），不静默删。
+        val deletedUnsafe = toDeleteUnsafe.map { it.displayName() }
+        if (deletedUnsafe.isNotEmpty()) {
+            changed += deletedUnsafe.size
+            Logs.i(
+                "Subscription unsafe filter deleted " +
+                    "${deletedUnsafe.size} stored unsafe profiles"
+            )
         }
 
         // S-B2: the whole write — inserts, updates and the group's
         // lastUpdated — goes through one Room transaction, so a
         // crash mid-update cannot leave a half-new, half-old group.
         subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
+        var orphanedRules = 0
         RiftDatabase.instance.runInTransaction {
             if (toAdd.isNotEmpty()) RiftDatabase.proxyDao.insert(toAdd)
             if (toUpdate.isNotEmpty()) RiftDatabase.proxyDao.updateProxy(toUpdate)
+            // M3：旧不安全节点与本次写入同一事务删，崩溃不留半截。
+            if (toDeleteUnsafe.isNotEmpty()) {
+                orphanedRules = toDeleteIds.sumOf {
+                    RiftDatabase.rulesDao.countByOutbound(it)
+                }
+                RiftDatabase.proxyDao.deleteProxy(toDeleteUnsafe)
+            }
             RiftDatabase.groupDao.updateGroup(proxyGroup)
+        }
+        if (toDeleteUnsafe.isNotEmpty()) {
+            // 与手动删节点同清理：节点动态 key、本组主节点 key；
+            // 选中节点若被删，下方自动选第一个兜底接住。
+            toDeleteIds.forEach { DataStore.removeNodeKeys(it) }
+            if (DataStore.groupPrimaryProfile(proxyGroup.id) in toDeleteIds) {
+                DataStore.clearGroupPrimaryProfile(proxyGroup.id)
+            }
+            ProfileManager.toastOrphanedRules(orphanedRules)
         }
         // I15：parseRaw 成功且入库事务已提交，才把 200 的校验头存下；
         // 解析失败/空订阅/事务失败都在前面抛错，走不到这里，下次更新
         // 仍全量拉取，不会 304 假成功。
+        // M1：成功来源序号同理，事务后才记，与校验头配同一来源。
         if (gotValidators) {
             DataStore.setSubEtag(proxyGroup.id, newEtag)
             DataStore.setSubLastModified(proxyGroup.id, newLastModified)
+        }
+        if (pendingSourceIndex >= 0) {
+            SubscriptionExtras.recordLastGoodSource(
+                proxyGroup.id, pendingSourceIndex
+            )
         }
         Logs.d("Inserted profiles: ${toAdd.size}")
         Logs.d("Updated profiles: ${toUpdate.size}")
@@ -730,7 +872,7 @@ object RawUpdater : GroupUpdater() {
         AutoBackup.schedule()
 
         userInterface?.onUpdateSuccess(
-            proxyGroup, changed, added, updated, emptyList(), duplicate,
+            proxyGroup, changed, added, updated, deletedUnsafe, duplicate,
             byUser, skipped, restored, notices
         )
     }

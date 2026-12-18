@@ -75,13 +75,13 @@ import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
 
 // 抽屉毛玻璃方案二（2026-12-18 设计文稿）：毛玻璃给抽屉本体，
-// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 72%
+// 右侧遮罩取消模糊、只留暖深棕轻暗。抽屉填充暖白 #F7F3EC 76%
 // 不透明（夜间深暖 #171410 同档），内部分组卡 #FFFDF9 72%，透出底下
 // 快照，快照层模糊
 // 22dp，右缘 1dp 亮边（白天白 65%、夜间白 18% 防刺眼）
-// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 76% + 陶土棕字标。
-private const val DRAWER_GLASS_FILL_ALPHA = 0xB8 // 72%
-private const val DRAWER_GLASS_CARD_ALPHA = 0xB8 // 72%（与填充同档，光影透得出）
+// + 暖深棕柔和阴影。选中行暖杏 #FFEBD4 80% + 陶土棕字标。
+private const val DRAWER_GLASS_FILL_ALPHA = 0xC2 // 76%（菜单/协议/抽屉填充同档）
+private const val DRAWER_GLASS_CARD_ALPHA = 0xB8 // 72%（与协议卡同档，光影透得出）
 private const val DRAWER_GLASS_BLUR_DP = 22f
 private const val DRAWER_SCRIM_DAY = 0x2E2C2621 // 暖深棕 18%（16-20%）
 private const val DRAWER_SCRIM_NIGHT = 0x4D2C2621 // 夜间加深一档 30%
@@ -685,14 +685,14 @@ class MainActivity : ThemedActivity(),
         return rows
     }
 
-    // 选中行 12dp 圆角暖杏底（白天 #FFEBD4 76%、夜间 #2A2113），
+    // 选中行 12dp 圆角暖杏底（白天 #FFEBD4 80%、夜间 #2A2113），
     // 未选中透明；按压水波纹限制在圆角内。12dp 是嵌在 16dp 卡片内的内层圆角。
     private fun drawerRowBackground(selected: Boolean): RippleDrawable {
         val fillColor = if (selected) {
             if (isNightMode) {
                 ContextCompat.getColor(this, R.color.color_rift_drawer_selected)
             } else {
-                ColorUtils.setAlphaComponent(0xFFFFEBD4.toInt(), 0xC2) // 76%，高卡片一档
+                ColorUtils.setAlphaComponent(0xFFFFEBD4.toInt(), 0xCC) // 80%，高卡片一档
             }
         } else {
             Color.TRANSPARENT
@@ -790,7 +790,7 @@ class MainActivity : ThemedActivity(),
     // 糊掉，右侧遮罩又叠纯黑，整体发灰发闷。新方案模糊只给抽屉
     // 本体：拉开时截主内容（coordinator，不含抽屉与遮罩）1/4
     // 缩略图垫进抽屉、模糊 22dp，随滑动反向平移对齐屏坐标，上面
-    // 盖 72% 暖白填充与 72% 分组卡；右侧只留暖深棕轻暗遮罩、
+    // 盖 76% 暖白填充与 72% 分组卡；右侧只留暖深棕轻暗遮罩、
     // 不模糊。快照在抽屉打开期间静止（填充+卡片已遮大半，看不出
     // 流量数字不动），关抽屉即释放。玻璃开关关、Android <12 或
     // 低内存机：不截快照，抽屉实色（半透明无模糊会透字重叠）。

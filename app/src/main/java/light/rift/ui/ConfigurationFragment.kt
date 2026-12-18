@@ -1072,7 +1072,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 82% 覆其上透光影不叠字，卡片同
+    // 窗口缩略图垫底模糊、暖白 76% 覆其上透光影不叠字，卡片同
     // 为 72% 半透（实色卡会把磨砂全挡住）；玻璃关/低内存/
     // Android<12 回近实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
@@ -1089,7 +1089,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             as? android.app.ActivityManager)?.isLowRamDevice == true
         val glass = DataStore.glassEffect && !lowRam
         // 卡片 72% 半透与抽屉分组卡同档，底下磨砂光影透得出来；
-        // 玻璃关回实色。叠在 82% 弹窗填充上复合仍近实，文字不抢。
+        // 玻璃关回实色。叠在 76% 弹窗填充上复合仍近实，文字不抢。
         val cardBg = androidx.core.graphics.ColorUtils.setAlphaComponent(
             if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt(),
             if (glass) 0xB8 else 0xFF, // 72%
@@ -1264,7 +1264,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else null
         val fillAlpha = when {
             !glass -> 0xFF
-            backdropBitmap != null -> 0xD1 // 82%，与菜单同档适当透光影
+            backdropBitmap != null -> 0xC2 // 76%，菜单/协议/抽屉填充同档
             else -> 0xF2 // 95%，无模糊时不透字
         }
         val sheetFill = androidx.core.graphics.ColorUtils

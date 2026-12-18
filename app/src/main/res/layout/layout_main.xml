@@ -38,7 +38,7 @@
          轻暗遮罩。drawer_backdrop 是主内容快照层（MainActivity 抽屉
          拉开时截 coordinator、模糊 22dp、矩阵放大平移对齐屏坐标，
          快照层保持抽屉宽靠边界裁剪，不得设全屏宽撑宽抽屉），
-         上面盖 72% 暖白填充（drawer_glass_fill，代码按玻璃开关切换，
+         上面盖 76% 暖白填充（drawer_glass_fill，代码按玻璃开关切换，
          关时实色且快照层隐藏）；drawer_glass_edge 为右缘 1dp 亮边。 -->
     <FrameLayout
         android:id="@+id/nav_view"

@@ -34,7 +34,7 @@ import light.rift.database.DataStore
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
  * 暖白磨砂：底色暖白 #F7F3EC（夜间深暖 #171410），非纯白。
- * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 82% 覆其上，
+ * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 76% 覆其上，
  * 透出底下光影色块但字糊掉不叠（2026-12-18 用户定适当再透
  * 一点；92% 太实没光影）；只菜单一块磨砂，边上保持清楚
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
@@ -248,7 +248,7 @@ fun showGlassMenu(
     } else null
     val fillAlpha = when {
         !glass -> 0xFF
-        backdropBitmap != null -> 0xD1 // 82%，适当透光影，底下已模糊不叠字
+        backdropBitmap != null -> 0xC2 // 76%，四处磨砂填充同档，底下已模糊不叠字
         else -> 0xF2 // 95%，无模糊时不透字
     }
     val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)

@@ -52,7 +52,7 @@
         app:cardCornerRadius="20dp"
         app:cardElevation="3dp">
 
-        <!-- 极淡橙渐变底（UI 三处修整）：挂内层，圆角与卡一致；
+        <!-- 极淡暖白渐变底（2026-12-18 压淡暖杏）：挂内层，圆角与卡一致；
              cardBackgroundColor 保留作兜底。 -->
         <LinearLayout
             android:layout_width="match_parent"

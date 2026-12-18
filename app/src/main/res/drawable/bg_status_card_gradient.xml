@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 状态卡极淡橙渐变（UI 三处修整 2026-12-17）：暖白到淡橙斜向过渡，
-     呼应右侧电源开关的橙；圆角 20dp 与 MaterialCardView 一致，
-     挂在卡内层 LinearLayout 上，cardBackgroundColor 仍作兜底底色。
-     夜间版见 drawable-night 同名文件（黑底微暖）。 -->
+<!-- 状态卡极淡暖白渐变（2026-12-18）：原暖杏渐变整卡太抢，
+     电源键已是视觉焦点，卡底压到极淡暖白，只留一点暖意；
+     圆角 20dp 与 MaterialCardView 一致，挂在卡内层 LinearLayout 上，
+     cardBackgroundColor 仍作兜底底色。夜间版见 drawable-night 同名文件。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="20dp" />
     <gradient
         android:angle="315"
-        android:startColor="#FFFBF0"
-        android:centerColor="#FFF3E0"
-        android:endColor="#FDEBD7"
+        android:startColor="#FFFDF9"
+        android:centerColor="#FFFBF5"
+        android:endColor="#FFF6EA"
         android:type="linear" />
 </shape>

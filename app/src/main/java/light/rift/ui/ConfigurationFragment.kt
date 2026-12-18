@@ -1067,79 +1067,115 @@ class ConfigurationFragment @JvmOverloads constructor(
         return listOf(GlassMenuSection(null, items))
     }
 
-    // 手动输入底部弹窗（2026-12-18）：双列协议卡片，推荐/隧道拓展
-    // （含链式）/基础传统三组，图标黑白浅暖底。点卡走原 MenuItem。
+    // 手动输入底部弹窗（2026-12-18 设计图）：标题「选择协议类型」+
+    // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
+    // 拓展、基础与传统三组；白卡 + 小图标底色块 + 协议名/描述，图标
+    // 黑白。点卡走原 MenuItem。未分组的新协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
         val ctx = requireContext()
         val night = resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
+        val secondary = androidx.core.graphics.ColorUtils
+            .setAlphaComponent(textColor, 0x99)
+        val pageBg = if (night) 0xFF121212.toInt() else 0xFFF4F2EE.toInt()
+        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFFFF.toInt()
         val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
-        val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
+        val stroke = if (night) 0x1FFFFFFF else 0x14000000
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
         val byId = manual.subMenu?.let { sub ->
             (0 until sub.size()).map { sub.getItem(it) }
                 .filter { it.isVisible }.associateBy { it.itemId }
         } ?: emptyMap()
+        // Triple(菜单 id, 图标, 描述字符串)
         val groups = listOf(
             R.string.protocol_group_recommended to listOf(
-                R.id.action_new_vless to R.drawable.ic_baseline_bolt_24,
-                R.id.action_new_hysteria to R.drawable.ic_baseline_rocket_launch_24,
-                R.id.action_new_anytls to R.drawable.ic_baseline_encrypted_24,
-                R.id.action_new_tuic to R.drawable.ic_baseline_network_check_24,
+                Triple(R.id.action_new_vless, R.drawable.ic_baseline_bolt_24,
+                    R.string.protocol_desc_vless),
+                Triple(R.id.action_new_hysteria, R.drawable.ic_baseline_rocket_launch_24,
+                    R.string.protocol_desc_hysteria),
+                Triple(R.id.action_new_anytls, R.drawable.ic_baseline_encrypted_24,
+                    R.string.protocol_desc_anytls),
+                Triple(R.id.action_new_tuic, R.drawable.ic_baseline_network_check_24,
+                    R.string.protocol_desc_tuic),
             ),
             R.string.protocol_group_tunnel to listOf(
-                R.id.action_new_shadowtls to R.drawable.ic_baseline_layers_24,
-                R.id.action_new_masque to R.drawable.ic_baseline_domain_24,
-                R.id.action_new_snell to R.drawable.ic_baseline_near_me_24,
-                R.id.action_new_ssh to R.drawable.ic_baseline_code_24,
-                R.id.action_new_chain to R.drawable.ic_baseline_link_24,
-                R.id.action_new_config to R.drawable.ic_baseline_route_24,
+                Triple(R.id.action_new_shadowtls, R.drawable.ic_baseline_layers_24,
+                    R.string.protocol_desc_shadowtls),
+                Triple(R.id.action_new_masque, R.drawable.ic_baseline_domain_24,
+                    R.string.protocol_desc_masque),
+                Triple(R.id.action_new_snell, R.drawable.ic_baseline_near_me_24,
+                    R.string.protocol_desc_snell),
+                Triple(R.id.action_new_ssh, R.drawable.ic_baseline_code_24,
+                    R.string.protocol_desc_ssh),
+                Triple(R.id.action_new_chain, R.drawable.ic_baseline_link_24,
+                    R.string.protocol_desc_chain),
+                Triple(R.id.action_new_config, R.drawable.ic_baseline_route_24,
+                    R.string.protocol_desc_config),
             ),
             R.string.protocol_group_basic to listOf(
-                R.id.action_new_socks to R.drawable.ic_baseline_input_24,
-                R.id.action_new_http to R.drawable.baseline_public_24,
-                R.id.action_new_ss to R.drawable.ic_action_lock,
-                R.id.action_new_vmess to R.drawable.ic_baseline_alt_route_24,
-                R.id.action_new_trojan to R.drawable.ic_baseline_fingerprint_24,
+                Triple(R.id.action_new_socks, R.drawable.ic_baseline_input_24,
+                    R.string.protocol_desc_socks),
+                Triple(R.id.action_new_http, R.drawable.baseline_public_24,
+                    R.string.protocol_desc_http),
+                Triple(R.id.action_new_ss, R.drawable.ic_action_lock,
+                    R.string.protocol_desc_ss),
+                Triple(R.id.action_new_vmess, R.drawable.ic_baseline_alt_route_24,
+                    R.string.protocol_desc_vmess),
+                Triple(R.id.action_new_trojan, R.drawable.ic_baseline_fingerprint_24,
+                    R.string.protocol_desc_trojan),
             ),
         )
+        val groupedIds = groups.flatMap { it.second }.map { it.first }.toSet()
+        val extras = byId.keys.filter { it !in groupedIds }.map {
+            Triple(it, R.drawable.ic_baseline_route_24, R.string.protocol_desc_generic)
+        }
         val dialog = BottomSheetDialog(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(24))
-            setBackgroundColor(cardBg)
+            setPadding(dp(20), dp(20), dp(20), dp(24))
+            setBackgroundColor(pageBg)
         }
         root.addView(TextView(ctx).apply {
-            text = manual.title
-            textSize = 17f
+            text = getString(R.string.protocol_sheet_title)
+            textSize = 19f
             setTextColor(textColor)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        for ((titleRes, protocols) in groups) {
-            val present = protocols.filter { byId.containsKey(it.first) }
+        root.addView(TextView(ctx).apply {
+            text = getString(R.string.protocol_sheet_subtitle, byId.size)
+            textSize = 13f
+            setTextColor(secondary)
+            setPadding(0, dp(4), 0, 0)
+        })
+        for ((index, group) in groups.withIndex()) {
+            val (titleRes, protocols) = group
+            val all = if (index == groups.lastIndex) protocols + extras else protocols
+            val present = all.filter { byId.containsKey(it.first) }
             if (present.isEmpty()) continue
             root.addView(TextView(ctx).apply {
                 text = getString(titleRes)
-                textSize = 12f
-                setTextColor(androidx.core.graphics.ColorUtils
-                    .setAlphaComponent(textColor, 0x8C))
-                setPadding(0, dp(18), 0, dp(8))
+                textSize = 13f
+                setTextColor(secondary)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(20), 0, dp(8))
             })
             for (row in present.chunked(2)) {
                 val line = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                 }
-                for ((id, iconRes) in row) {
+                for ((id, iconRes, descRes) in row) {
                     val item = byId.getValue(id)
                     val card = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = android.view.Gravity.CENTER_VERTICAL
-                        setPadding(dp(14), dp(14), dp(14), dp(14))
+                        minimumHeight = dp(68)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = dp(16).toFloat()
-                            setColor(tileBg)
+                            setColor(cardBg)
+                            setStroke(dp(1), stroke)
                         }
                         isClickable = true
                         isFocusable = true
@@ -1148,16 +1184,41 @@ class ConfigurationFragment @JvmOverloads constructor(
                             onMenuItemClick(item)
                         }
                     }
-                    card.addView(ImageView(ctx).apply {
-                        setImageResource(iconRes)
-                        imageTintList = ColorStateList.valueOf(textColor)
-                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
-                            .apply { marginEnd = dp(10) }
+                    // 小图标底色块：浅暖圆角方块，图标黑白居中。
+                    card.addView(LinearLayout(ctx).apply {
+                        gravity = android.view.Gravity.CENTER
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(tileBg)
+                        }
+                        addView(ImageView(ctx).apply {
+                            setImageResource(iconRes)
+                            imageTintList = ColorStateList.valueOf(textColor)
+                            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                        })
+                        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
                     })
-                    card.addView(TextView(ctx).apply {
-                        text = item.title
-                        textSize = 15f
-                        setTextColor(textColor)
+                    card.addView(LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                        ).apply { marginStart = dp(10) }
+                        addView(TextView(ctx).apply {
+                            text = item.title
+                            textSize = 15f
+                            setTextColor(textColor)
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        addView(TextView(ctx).apply {
+                            text = getString(descRes)
+                            textSize = 12f
+                            setTextColor(secondary)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(2), 0, 0)
+                        })
                     })
                     line.addView(card, LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f

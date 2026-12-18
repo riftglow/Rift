@@ -959,4 +959,7 @@
     <string name="subscription_pipeline_auto_test">Auto test after update</string>
     <string name="subscription_pipeline_prune_invalid">Auto delete dead nodes after update</string>
     <string name="subscription_pipeline_sort_by_delay">Auto sort by delay after update</string>
+    <string name="glass_menu_speed">Speed test</string>
+    <string name="glass_menu_manage">Manage</string>
+    <string name="glass_menu_clean">Clean up</string>
 </resources>

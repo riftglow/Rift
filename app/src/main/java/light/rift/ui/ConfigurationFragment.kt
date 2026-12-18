@@ -389,6 +389,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (!select) {
             toolbar.inflateMenu(R.menu.add_profile_menu)
             toolbar.setOnMenuItemClickListener(this)
+            setupGlassMenus(view)
         } else {
             toolbar.setTitle(titleRes)
             toolbar.setNavigationIcon(R.drawable.ic_navigation_close)
@@ -1014,6 +1015,124 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
+    }
+
+    // 首页两个菜单光影磨砂（2026-12-18 设计文稿）：拦截工具栏 + 与 ⋮
+    // 按钮，改弹 GlassMenu；菜单项标题/可见/可用/选中仍读原 toolbar
+    // menu（refreshSelectionMenu 管的那套不变），点击把原 MenuItem 交回
+    // onMenuItemClick。工具栏按钮 view 要等布局后才有，post 里挂；
+    // 找不到就保持系统子菜单，不硬拦。
+    private fun setupGlassMenus(root: View) {
+        toolbar.post {
+            val blurTargets = (root as? ViewGroup)?.let { group ->
+                (1 until group.childCount).map { group.getChildAt(it) }
+            } ?: emptyList()
+            toolbar.menuItemView(R.id.action_add)?.setOnClickListener { anchor ->
+                showGlassMenu(anchor, blurTargets, addMenuSections()) { id ->
+                    toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
+                }
+            }
+            toolbar.menuItemView(R.id.action_misc)?.setOnClickListener { anchor ->
+                refreshSelectionMenu()
+                showGlassMenu(anchor, blurTargets, miscMenuSections()) { id ->
+                    toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
+                }
+            }
+        }
+    }
+
+    private fun glassItem(
+        id: Int, iconRes: Int, danger: Boolean = false,
+    ): GlassMenuItem? {
+        val item = toolbar.menu.findItemDeep(id) ?: return null
+        if (!item.isVisible) return null
+        return GlassMenuItem(id, item.title ?: "", iconRes, danger, item.isEnabled, item.isChecked)
+    }
+
+    private fun addMenuSections(): List<GlassMenuSection> {
+        val manual = toolbar.menu.findItem(R.id.action_add)?.subMenu
+            ?.let { sub ->
+                (0 until sub.size()).map { sub.getItem(it) }
+                    .firstOrNull { it.hasSubMenu() }
+            }
+        val items = listOfNotNull(
+            glassItem(R.id.action_scan_qr_code, R.drawable.ic_image_camera_alt),
+            glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
+            glassItem(R.id.action_import_file, R.drawable.ic_baseline_rule_folder_24),
+            manual?.let {
+                GlassMenuItem(0, it.title ?: "", R.drawable.ic_image_edit, submenu = {
+                    val protocols = it.subMenu?.let { sub ->
+                        (0 until sub.size()).mapNotNull { i ->
+                            val p = sub.getItem(i)
+                            if (p.isVisible) GlassMenuItem(p.itemId, p.title ?: "") else null
+                        }
+                    } ?: emptyList()
+                    listOf(GlassMenuSection(null, protocols))
+                })
+            },
+        )
+        return listOf(GlassMenuSection(null, items))
+    }
+
+    private fun miscMenuSections(): List<GlassMenuSection> {
+        fun section(titleRes: Int, items: List<GlassMenuItem?>) =
+            items.filterNotNull().takeIf { it.isNotEmpty() }
+                ?.let { GlassMenuSection(getString(titleRes), it) }
+        return listOfNotNull(
+            section(
+                R.string.glass_menu_speed, listOf(
+                    glassItem(R.id.action_connection_tcp_ping, R.drawable.ic_baseline_bolt_24),
+                    glassItem(R.id.action_connection_url_test, R.drawable.ic_baseline_language_24),
+                    glassItem(R.id.action_connection_download_test, R.drawable.ic_baseline_download_24),
+                )
+            ),
+            section(
+                R.string.glass_menu_manage, listOf(
+                    glassItem(R.id.action_cancel_selection, R.drawable.ic_navigation_close),
+                    glassItem(R.id.action_copy_share_links, R.drawable.ic_baseline_link_24),
+                    glassItem(R.id.action_delete_selected, R.drawable.ic_action_delete, danger = true),
+                    glassItem(R.id.action_update_subscription, R.drawable.ic_baseline_refresh_24),
+                    glassItem(R.id.action_clear_traffic_statistics, R.drawable.ic_baseline_bar_chart_24),
+                    glassItem(R.id.action_remove_duplicate, R.drawable.ic_baseline_people_24),
+                )
+            ),
+            section(
+                R.string.glass_menu_clean, listOf(
+                    glassItem(
+                        R.id.action_connection_test_clear_results,
+                        R.drawable.ic_baseline_cleaning_services_24, danger = true
+                    ),
+                    glassItem(
+                        R.id.action_connection_test_delete_unavailable,
+                        R.drawable.ic_baseline_block_24, danger = true
+                    ),
+                    glassItem(
+                        R.id.action_connection_test_delete_slow,
+                        R.drawable.ic_baseline_hourglass_empty_24, danger = true
+                    ),
+                )
+            ),
+            section(
+                R.string.settings, listOf(
+                    toolbar.menu.findItemDeep(R.id.action_order)?.let { order ->
+                        GlassMenuItem(
+                            R.id.action_order, order.title ?: "",
+                            R.drawable.ic_baseline_swap_vert_24, submenu = {
+                                val options = order.subMenu?.let { sub ->
+                                    (0 until sub.size()).mapNotNull { i ->
+                                        val o = sub.getItem(i)
+                                        if (o.isVisible) GlassMenuItem(
+                                            o.itemId, o.title ?: "", checked = o.isChecked
+                                        ) else null
+                                    }
+                                } ?: emptyList()
+                                listOf(GlassMenuSection(getString(R.string.group_order), options))
+                            }
+                        )
+                    },
+                )
+            ),
+        )
     }
 
     override fun onMenuItemClick(item: MenuItem): Boolean {

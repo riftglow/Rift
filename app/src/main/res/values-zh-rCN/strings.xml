@@ -922,4 +922,7 @@
     <string name="route_group_deleted">分组已删除</string>
     <string name="profile_deleted_rules_orphaned">已删除节点，%1$d 条规则的出口已失效</string>
     <string name="connection_test_tcp_not_supported">该协议不支持 TCP 测速</string>
+    <string name="glass_menu_speed">测速</string>
+    <string name="glass_menu_manage">管理</string>
+    <string name="glass_menu_clean">清理</string>
 </resources>

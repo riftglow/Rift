@@ -572,6 +572,14 @@
     <string name="traceroute_test">路由追踪</string>
     <string name="dns_query_test">DNS 查询</string>
     <string name="port_scan_test">端口扫描</string>
+    <string name="ping_direct_note">系统 ping，直连（不经节点）</string>
+    <string name="ping_tcp_fallback">系统 ping 不可用，改 TCP 连接探活 %1$d 端口，直连（不经节点）</string>
+    <string name="ping_result">%1$s：%2$d/%3$d 回复，丢包 %4$d%%，平均 %5$s ms</string>
+    <string name="ping_no_reply">%1$s：无回复</string>
+    <string name="ping_invalid_target">域名或 IP 无效</string>
+    <string name="dns_doh_note">DoH（阿里公共 DNS），直连（不经节点）</string>
+    <string name="dns_system_note">DoH 失败，改系统解析（不经节点）</string>
+    <string name="dns_no_records">%1$s：无 A/AAAA 记录</string>
     <string name="leak_check_start_all">开始全面检测</string>
     <string name="route_query_invalid_port">端口无效（1–65535）</string>
     <string name="backup">备份</string>

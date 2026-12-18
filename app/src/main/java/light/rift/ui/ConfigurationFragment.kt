@@ -1071,7 +1071,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 磨砂（非纯白）：玻璃开时截
-    // 窗口缩略图垫底模糊、暖白 84% 覆其上，透但不叠字；玻璃关/
+    // 窗口缩略图垫底模糊、暖白 92% 覆其上，没那么透不叠字；玻璃关/
     // 低内存/Android<12 回近实色。点卡走原 MenuItem。未分组的新
     // 协议兜底进基础组，不静默丢。
     private fun showProtocolSheet(manual: MenuItem) {
@@ -1085,7 +1085,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         val pageBg = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
         val cardBg = if (night) 0xFF1E1E1E.toInt() else 0xFFFFFDF9.toInt()
         val tileBg = if (night) 0xFF2A2113.toInt() else 0xFFFDF0DC.toInt()
-        val stroke = if (night) 0x1FFFFFFF else 0x14000000
+        // 卡描边与菜单分割线同一套暖灰语言。
+        val stroke = if (night) 0x24FFFFFF else 0x1A2C2218
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
         val byId = manual.subMenu?.let { sub ->
             (0 until sub.size()).map { sub.getItem(it) }
@@ -1256,7 +1257,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else null
         val fillAlpha = when {
             !glass -> 0xFF
-            backdropBitmap != null -> 0xD6 // 84%，底下已模糊
+            backdropBitmap != null -> 0xEB // 92%，与菜单同档没那么透
             else -> 0xF2 // 95%，无模糊时不透字
         }
         val sheetFill = androidx.core.graphics.ColorUtils
@@ -1314,7 +1315,20 @@ class ConfigurationFragment @JvmOverloads constructor(
                 })
             }
             addView(View(ctx).apply {
-                setBackgroundColor(sheetFill)
+                // 顶部圆角 + 暖灰描边，与菜单描边同一套语言；
+                // 侧/底描边贴屏边不可见。
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    val r = dp(24).toFloat()
+                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                    setColor(sheetFill)
+                    setStroke(
+                        dp(1),
+                        if (night) androidx.core.graphics.ColorUtils
+                            .setAlphaComponent(android.graphics.Color.WHITE, 0x2E)
+                        else androidx.core.graphics.ColorUtils
+                            .setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+                    )
+                }
                 layoutParams = android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT

@@ -34,10 +34,11 @@ import light.rift.database.DataStore
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
  * 暖白磨砂：底色暖白 #F7F3EC（夜间深暖 #171410），非纯白。
- * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 82% 覆其上，
+ * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 92% 覆其上，
  * 透出底下色块但字糊掉不叠；只菜单一块磨砂，边上保持清楚
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
- * （白 70% / 夜间白 18%），暖深灰柔和阴影。
+ * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
+ * 项间内缩分割线，与协议弹窗同一套暖白语言。
  * 宽度按最长一项收窄贴右上角，不留大片空白。图标统一近黑
  * （与抽屉设置同色），不用彩色。触发按钮展开时加圆角 11dp
  * 暖琥珀 20% 底块标明归属。
@@ -89,11 +90,12 @@ fun showGlassMenu(
     val glass = DataStore.glassEffect && !lowRam
 
     val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+    // 描边/分割线与协议弹窗同一套暖灰语言。
     val stroke = if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
-    else ColorUtils.setAlphaComponent(Color.WHITE, 0xB3)
+    else ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73) // 暖灰 45%
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val headerColor = ColorUtils.setAlphaComponent(textColor, 0x8C) // 55%
-    val dividerColor = if (night) 0x1FFFFFFF else 0x14000000
+    val dividerColor = if (night) 0x24FFFFFF else 0x1A2C2218
     val brick = if (night) 0xFFE08A7A.toInt() else 0xFFB8543F.toInt()
 
     val list = LinearLayout(context).apply {
@@ -119,7 +121,17 @@ fun showGlassMenu(
                 setPadding(context.dp(16f), context.dp(5f), context.dp(16f), context.dp(1f))
             })
         }
-        section.items.forEach { item ->
+        section.items.forEachIndexed { itemIndex, item ->
+            // 项间分割线：左内缩到文字起始处（16+20+12），右留 16。
+            if (itemIndex > 0) list.addView(View(context).apply {
+                setBackgroundColor(dividerColor)
+                layoutParams = LinearLayout.LayoutParams(0, context.dp(0.75f))
+                    .apply {
+                        marginStart = context.dp(48f)
+                        marginEnd = context.dp(16f)
+                    }
+                dividers += this
+            })
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -203,7 +215,10 @@ fun showGlassMenu(
     )
     // 窄屏/分屏时 maxWidth 可能小于 168dp，coerceIn 下限大于上限会抛。
     val width = list.measuredWidth.coerceIn(minOf(context.dp(168f), maxWidth), maxWidth)
-    dividers.forEach { it.layoutParams.width = width }
+    dividers.forEach {
+        val lp = it.layoutParams as LinearLayout.LayoutParams
+        lp.width = (width - lp.marginStart - lp.marginEnd).coerceAtLeast(0)
+    }
     // 高度封顶 72% 屏高，长菜单内部滚动。
     list.measure(
         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -211,11 +226,12 @@ fun showGlassMenu(
     )
     val height = minOf(list.measuredHeight, screenH * 72 / 100)
 
-    // 右对齐锚点右缘（留 8dp 边距），锚点下方 6dp。
+    // 靠右对齐：菜单右缘贴屏右留 8dp（RTL 贴左），锚点下方 6dp。
     val loc = IntArray(2)
     anchor.getLocationOnScreen(loc)
-    val x = (loc[0] + anchor.width - width)
-        .coerceIn(context.dp(8f), maxOf(context.dp(8f), screenW - width - context.dp(8f)))
+    val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    val x = if (rtl) context.dp(8f)
+    else (screenW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
     val y = loc[1] + anchor.height + context.dp(6f)
 
     // 真磨砂：截锚点所在窗口 1/4 缩略图垫在菜单底下模糊（同抽屉
@@ -237,7 +253,7 @@ fun showGlassMenu(
     } else null
     val fillAlpha = when {
         !glass -> 0xFF
-        backdropBitmap != null -> 0xD1 // 82%，底下已模糊
+        backdropBitmap != null -> 0xEB // 92%，没那么透，底下已模糊
         else -> 0xF2 // 95%，无模糊时不透字
     }
     val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)

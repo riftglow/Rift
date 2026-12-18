@@ -64,9 +64,50 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         runAllRunning = true
         binding.toolsRunAll.isEnabled = false
         binding.toolsRunAllResult.isVisible = true
-                val out = StringBuilder()
-        val steps: List<Pair<Int, () -> String>> = listOf(
+        val mainActivity = requireActivity() as MainActivity
+        val out = StringBuilder()
+        val steps: List<Pair<Int, suspend () -> String>> = listOf(
+            R.string.stun_test to {
+                val probe = Libcore.stunTest("stun.voipgate.com:3478")
+                if (probe!!.success) probe.text else error(probe.text)
+            },
+            R.string.network_quality_diagnosis to {
+                if (!DataStore.serviceState.connected) {
+                    getString(R.string.tools_run_all_skipped)
+                } else {
+                    val obj = JSONObject(
+                        mainActivity.networkQualityTest("", "", true, 20, false)
+                    )
+                    getString(R.string.network_quality_ms, obj.optInt("idle_latency_ms")) +
+                        " · ↓ " + String.format(
+                            Locale.US, "%.2f Mbps",
+                            obj.optLong("download_capacity_bps") / 1_000_000.0
+                        ) + " · ↑ " + String.format(
+                            Locale.US, "%.2f Mbps",
+                            obj.optLong("upload_capacity_bps") / 1_000_000.0
+                        )
+                }
+            },
             R.string.url_check_test to { checkUrlCheck() },
+            R.string.streaming_test to {
+                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
+                    getString(R.string.streaming_node_down)
+                } else {
+                    val results = StreamingUnlock.checkAll()
+                    val available =
+                        results.count { it.state == StreamingUnlock.State.AVAILABLE }
+                    val restricted =
+                        results.count { it.state == StreamingUnlock.State.RESTRICTED }
+                    val mode = getString(
+                        if (DataStore.serviceState.connected) R.string.url_check_via_node
+                        else R.string.url_check_direct
+                    )
+                    getString(
+                        R.string.streaming_summary, available, restricted,
+                        results.size - available - restricted, mode
+                    )
+                }
+            },
         )
         runOnLifecycleDispatcher {
             for ((titleRes, block) in steps) {

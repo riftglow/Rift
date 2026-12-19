@@ -222,6 +222,12 @@ func (w *boxPlatformInterfaceWrapper) UnderNetworkExtension() bool {
 	return false
 }
 
+// UnderAppStore 是 alpha.18 起 PlatformInterface 新增的方法
+// （iOS App Store 扩展环境判断），Android 恒 false。
+func (w *boxPlatformInterfaceWrapper) UnderAppStore() bool {
+	return false
+}
+
 // NetworkExtensionIncludeAllNetworks 即旧接口的 IncludeAllNetworks。
 func (w *boxPlatformInterfaceWrapper) NetworkExtensionIncludeAllNetworks() bool {
 	return false

@@ -8,7 +8,7 @@ lx-urltest + 四个 lx-seam + 一个 clashapi loglevel）。
 
 ## clashapi-patch-configs-loglevel.patch
 
-- 改动：`experimental/clashapi/configs.go`（sing-box v1.15.0-alpha.17）。
+- 改动：`experimental/clashapi/configs.go`（sing-box v1.15.0-beta.2 复核仍适用）。
   上游 `patchConfigs` 只处理 Mode，LogLevel 完全没实现（收到就回 204、
   什么都不做），仪表板里改日志级别永远不生效。补丁把 `logFactory` 传进
   `patchConfigs`，解析 `LogLevel` 调 `SetLevel`（silent → LevelPanic，
@@ -22,7 +22,7 @@ lx-urltest + 四个 lx-seam + 一个 clashapi loglevel）。
 
 ## reality-client-version-183.patch
 
-- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-alpha.17），仅一行：
+- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-beta.2 复核仍适用），仅一行：
   `hello.SessionId[2] = 2` → `= 3`，即 REALITY 客户端版本号 1.8.2 → 1.8.3。
 - 原因：sing-box 的 REALITY 客户端握手里写死的版本号是 1.8.2（实现
   REALITY 时抄自当时 Xray 的版本，之后从未跟进）；设了 minclientver
@@ -75,6 +75,19 @@ lx urltest 嫁接的消费方在 graft 文件里，生产方原在 lx 的上游
   里去掉 X25519MLKEM768）；在 alpha.15 源码里逐行核实：`ClientHandshake`
   只做一次 `BuildHandshakeState()`，没有任何对 group/share 做
   `common.Filter` 的代码，旧补丁在 alpha.15 上也已打不上。
+
+## beta.2 升级记录（237，2026-12-19）
+
+alpha.17 → v1.15.0-beta.2（当时最新 beta）。十补丁全干净打上、
+打后断言全过；REALITY 上游仍 1.8.2、clashapi LogLevel 仍未实现，
+两补丁保留。`adapter.PlatformInterface` 新增 `UnderAppStore()`
+（alpha.18 起），libcore 补空实现。registry：上游新增 IKEv2/SSTP
+endpoint 与 DNS transport、CCM/OCM service 删除改 stub——Rift
+service 注册表本就为空，IKEv2/SSTP 无 UI 不注册（与
+openvpn/openconnect/tailscale 同口径，明确不做）。option 面：
+无 JSON 字段删除；TLS `fragment` bool → 方法字符串、旧布尔与
+`record_fragment` 上游 unmarshal 兼容。VLESS outbound/option
+与 alpha.17 逐字相同，XHTTP graft 无漂移。go.mod 对齐 81 项。
 
 ## 升核心复核清单（alpha.18+，审核 #8/#26/#27/#28）
 

@@ -551,7 +551,8 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             if (name != null) {
                                 getString(R.string.service_map_target_group_name, name)
                             } else {
-                                getString(R.string.route_group_deleted)
+                                // 236：失效目标加 ⚠，与规则列表同标记。
+                                "⚠ " + getString(R.string.route_group_deleted)
                             }
                         } else {
                             getString(R.string.service_map_target_group)
@@ -563,7 +564,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     is ServiceMap.Target.Profile -> {
                         if (cat.id in targetNames) {
                             targetNames[cat.id]
-                                ?: getString(R.string.route_profile_deleted)
+                                ?: ("⚠ " + getString(R.string.route_profile_deleted))
                         } else {
                             getString(R.string.service_map_target_profile)
                         }
@@ -768,7 +769,22 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 rule = ruleEntity
                 profileName.text = rule.displayName()
                 profileType.text = rule.mkSummary()
-                routeOutbound.text = rule.displayOutbound()
+                // 236：失效规则行加警告标记——「节点已删除」与正常
+                // 行同色同形容易漏看。⚠ 前缀 + 红色出口文字；
+                // Holder 复用，正常行必须把颜色写回默认。
+                val stale = rule.isOutboundStale()
+                routeOutbound.text =
+                    if (stale) "⚠ ${rule.displayOutbound()}"
+                    else rule.displayOutbound()
+                routeOutbound.setTextColor(
+                    if (stale) {
+                        androidx.core.content.ContextCompat.getColor(
+                            itemView.context, R.color.color_rift_danger
+                        )
+                    } else {
+                        itemView.context.getColorAttr(R.attr.accentOrTextSecondary)
+                    }
+                )
                 itemView.setOnClickListener {
                     enableSwitch.performClick()
                 }

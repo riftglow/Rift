@@ -169,6 +169,20 @@
                         android:textColor="@color/color_rift_danger"
                         android:visibility="gone" />
 
+                    <!-- 236 失效规则警告：已连接但部分规则出口已删被
+                         跳过时常驻显示（琥珀色，与红色失败行区分），
+                         点按清除；下次连接按实际清单重写。 -->
+                    <TextView
+                        android:id="@+id/home_status_warning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="3"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/color_rift_accent_dark"
+                        android:visibility="gone" />
+
                 </LinearLayout>
 
                 <!-- 右侧电源开关（UI 批修正定版 + 开关细节批）：50dp 深底圆

@@ -189,6 +189,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     private lateinit var statusPing: TextView
     private lateinit var statusExit: TextView
     private lateinit var statusError: TextView
+    private lateinit var statusWarning: TextView
     private lateinit var statusUsed: TextView
     private lateinit var powerButton: PowerButton
     private lateinit var sparkline: SparklineView
@@ -496,6 +497,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             DataStore.lastServiceError = ""
             refreshStatusCard()
         }
+        statusWarning = view.findViewById(R.id.home_status_warning)
+        // 236：点警告行清除（下次连接会按实际失效清单重写）。
+        statusWarning.setOnClickListener {
+            DataStore.lastRouteWarning = ""
+            refreshStatusCard()
+        }
         statusUsed = view.findViewById(R.id.home_status_used)
         // 点延时徽章重测（MainActivity.retestCurrentNode）。
         // 只接一次，不放进每秒跑的 refreshStatusCard。
@@ -747,6 +754,16 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (statusError.text.toString() != errorText) statusError.text = errorText
             statusError.visibility =
                 if (errorText.isBlank()) View.GONE else View.VISIBLE
+        }
+        // 236：失效规则警告与连接状态无关地常驻（已连接时正是它
+        // 该出现的时候），直到修好重连或点按清除。
+        if (::statusWarning.isInitialized) {
+            val warningText = DataStore.lastRouteWarning
+            if (statusWarning.text.toString() != warningText) {
+                statusWarning.text = warningText
+            }
+            statusWarning.visibility =
+                if (warningText.isBlank()) View.GONE else View.VISIBLE
         }
         // 已用流量（201 第6批）：本次连接累计下行/上行；未连且无累计隐藏。
         val usedText = if (connected || lastRxTotal > 0 || lastTxTotal > 0) {

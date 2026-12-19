@@ -46,6 +46,18 @@ object DataStore : OnPreferenceDataStoreChangeListener {
             else configurationStore.putString("lastServiceError", value)
         }
 
+    // 236：最近一次真实构建里出口失效被跳过的规则警告（规则名清单）。
+    // 与 lastServiceError 分开：失效规则不阻止连接、连接中也要可见，
+    // 塞错误行（连上即清、未连接才显示）会误导成连接失败。构建在
+    // :bg 进程写、首页状态卡读，持久化跨进程；下次构建重写，
+    // 点警告行可手动清。动态键，无 DB 迁移，不进备份。
+    var lastRouteWarning: String
+        get() = configurationStore.getString("lastRouteWarning", "") ?: ""
+        set(value) {
+            if (value.isBlank()) configurationStore.remove("lastRouteWarning")
+            else configurationStore.putString("lastRouteWarning", value)
+        }
+
     // last used, but may not be running
     var currentProfile by configurationStore.long(Key.PROFILE_CURRENT)
 
@@ -666,6 +678,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         "routeQueryHistoryJson",
         // 235：失败原因运行时记账，不进备份、不触发自动备份。
         "lastServiceError",
+        // 236：失效规则警告同为运行时记账。
+        "lastRouteWarning",
     )
 
     private val autoBackupExcludedPrefixes = listOf(

@@ -66,6 +66,29 @@ fun groupOutboundId(groupId: Long): Long = GROUP_OUTBOUND_BASE - groupId
 fun outboundGroupId(outbound: Long): Long? =
     if (outbound <= GROUP_OUTBOUND_BASE) GROUP_OUTBOUND_BASE - outbound else null
 
+/**
+ * 236 失效目标判定（纯函数）：规则出口是否已失效（节点/分组被删、
+ * 或分组已空到建不出出站）。0/-1/-2（主代理/直连/拦截）永不失效；
+ * 指向当前主节点走 TAG_PROXY 不失效；其余看这次构建实际建成的
+ * 节点/分组出站集合里有没有它。失效规则在构建时被跳过（不阻止
+ * 连接），但必须收集起来明示，不能只留一行日志静默降级——
+ * 流量会落到 final，用户以为规则还在生效。
+ */
+internal fun ruleOutboundStale(
+    outbound: Long,
+    mainProfileId: Long,
+    builtProfileIds: Set<Long>,
+    builtGroupIds: Set<Long>,
+): Boolean = when (outbound) {
+    0L, -1L, -2L -> false
+    else -> outboundGroupId(outbound)?.let { it !in builtGroupIds }
+        ?: (outbound != mainProfileId && outbound !in builtProfileIds)
+}
+
+/** 失效规则名清单的显示形：最多列 5 条，其余以省略号带过（总数另报）。 */
+internal fun staleRuleNamesLabel(names: List<String>): String =
+    names.take(5).joinToString("、") + if (names.size > 5) "…" else ""
+
 // ShadowTLS Tier 2：sing-box 1.15 里带 DialerOptions（即可接受顶层 detour）
 // 的出站类型，逐个对过 option/*.go（shadowsocks/vless/vmess/trojan/
 // hysteria2/tuic/anytls/snell/http/ssh/shadowtls 各嵌一个 DialerOptions，
@@ -1163,6 +1186,10 @@ fun buildConfig(
 
         // C1（-113）：缺 .srs 而跳过的规则计数，循环结束汇总提示一次。
         var skippedRuleCount = 0
+        // 236：出口失效（节点/分组已删）而跳过的规则名，循环结束
+        // 汇总成状态卡常驻警告。自定义规则与服务地图 family 规则
+        // 同走这个循环，一并覆盖。
+        val staleRuleNames = mutableListOf<String>()
         // 分流容错（-140）：规则按是否需要解析分流。域名规则（geosite/域名）
         // 不需要 resolve，排在 resolve 之前，匹配到直接走，轮不到 resolve；
         // IP 规则（geoip/ip_cidr）需要解析出的 IP 才能判，排在 resolve 之后。
@@ -1349,11 +1376,22 @@ fun buildConfig(
             }
 
             if (!ruleObj.checkEmpty()) {
-                if (ruleObj.outbound.isNullOrBlank()) {
+                // 236：出口失效判定与上面 outbound 的生成同源
+                // （tagMap/groupSelectorTags 即本次实际建成的出站
+                // 集合，失效 <=> outbound 生成为空）。以前只记日志
+                // 静默跳过，流量落 final 用户无从知晓；现在收集
+                // 规则名，循环后写状态卡警告行明示。失效只警告、
+                // 不阻止连接，其余规则照常。
+                if (ruleOutboundStale(
+                        rule.outbound, proxy.id,
+                        tagMap.keys, groupSelectorTags.keys,
+                    ) || ruleObj.outbound.isNullOrBlank()
+                ) {
                     Logs.w(
                         "Warning: " + rule.displayName() +
                             ": A non-existent outbound was specified."
                     )
+                    staleRuleNames.add(rule.displayName())
                 } else {
                     // block 改用新的写法
                     if (ruleObj.outbound == TAG_BLOCK) {
@@ -1429,6 +1467,25 @@ fun buildConfig(
             } catch (_: Throwable) {
                 // Toast 是尽力而为；上面的日志是记录。
             }
+        }
+
+        // 236 失效目标警告：不复用 lastServiceError——那条连上即清、
+        // 只在未连接时显示，失效规则是「已连接但部分规则没生效」，
+        // 塞进错误行会误导成连接失败。另走 lastRouteWarning 持久化，
+        // 首页状态卡警告行常驻（连接中也显示），点按可清；下次真实
+        // 构建按实际失效清单重写（修好后重连自动消失）。测速/导出/
+        // 订阅校验的临时配置不写，免得覆盖真实连接的警告状态。
+        // routeMode 非规则模式时 rulesToApply 为空、清单为空，
+        // 警告随之清掉——规则本就不参与，不该继续喊。
+        if (!forTest && !forExport) {
+            DataStore.lastRouteWarning = if (staleRuleNames.isEmpty()) "" else
+                light.rift.bg.ServiceErrorText.forDisplay(
+                    RiftApp.application.getString(
+                        R.string.route_stale_rules_warning,
+                        staleRuleNames.size,
+                        staleRuleNamesLabel(staleRuleNames),
+                    )
+                )
         }
 
         // 对 rule_set tag 去重

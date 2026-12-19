@@ -56,6 +56,23 @@ data class RuleEntity(
         }
     }
 
+    /**
+     * 236：出口目标是否已删（节点/分组不存在）。与 displayOutbound
+     * 同一查法，供规则列表给失效行加警告标记——光显「节点已删除」
+     * 与正常行同色同形，扫列表时容易漏看。
+     */
+    fun isOutboundStale(): Boolean = when (outbound) {
+        0L, -1L, -2L -> false
+        else -> {
+            val groupId = light.rift.fmt.outboundGroupId(outbound)
+            if (groupId != null) {
+                RiftDatabase.groupDao.getById(groupId) == null
+            } else {
+                ProfileManager.getProfile(outbound) == null
+            }
+        }
+    }
+
     fun displayOutbound(): String {
         return when (outbound) {
             0L -> app.getString(R.string.route_proxy)

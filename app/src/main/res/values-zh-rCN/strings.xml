@@ -271,6 +271,7 @@
     <string name="route_asset_service_map_partial">已下载 %1$d/%2$d · 缺失 %3$d 个</string>
     <string name="route_asset_skipped_custom">已跳过 %1$d 个自定义文件</string>
     <string name="route_skipped_rules_missing_srs">已跳过 %1$d 条规则（缺少规则集），请到资源页更新</string>
+    <string name="route_stale_rules_warning">⚠ 已跳过 %1$d 条规则（出口节点/分组已删除）：%2$s</string>
     <string name="profile_deleted_front_orphaned">已删除节点，%1$d 个节点的前置已失效</string>
     <string name="profile_deleted_chain_orphaned">已删除节点，%1$d 条链式节点少了一个成员</string>
     <string name="profile_deleted_group_orphaned">已删除节点，%1$d 个分组的前置/落地已失效</string>

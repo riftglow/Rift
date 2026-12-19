@@ -225,6 +225,8 @@ object BackupContent {
                         .filterNot { it.key == "routeQueryHistoryJson" }
                         // 235：失败原因本机记账，不跨机复活旧错误。
                         .filterNot { it.key == "lastServiceError" }
+                        // 236：失效规则警告同为本机记账。
+                        .filterNot { it.key == "lastRouteWarning" }
                         // v4 旁路键不进 settings 段：它走
                         // subscriptionExtras 段，两处都带会让恢复
                         // 顺序决定谁赢、匿名档也多一条漏路。

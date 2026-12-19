@@ -20,17 +20,30 @@ object SubscriptionPrune {
      * 临时少给/解析残缺，先不删。过滤（正则/不安全/去重）实际
      * 砍掉过节点时不熔断——那是用户主动要的收缩。
      */
-    fun shrunkTooMuch(oldSize: Int, newSize: Int, filterActive: Boolean): Boolean =
-        !filterActive && oldSize >= 10 && newSize * 10 < oldSize * 7
+    fun shrunkTooMuch(
+        oldSize: Int,
+        newSize: Int,
+        filterActive: Boolean,
+        preFilterSize: Int = newSize,
+    ): Boolean {
+        if (oldSize < 10 || newSize * 10 >= oldSize * 7) return false
+        // 过滤放行只限「过滤前不骤减、过滤后才骤减」的用户主动
+        // 收缩；过滤前已骤减是机场抽风，砍掉 1 个也不能免熔断。
+        if (filterActive && preFilterSize * 10 >= oldSize * 7) return false
+        return true
+    }
 
     /**
-     * 熔断确认：熔断保留的缺失名单若在下一次更新仍全部缺失，
+     * 熔断确认（逐节点）：熔断保留的缺失节点若下一次更新仍缺失，
      * 说明不是临时抽风（或正是要清的存量积压），确认删除。
      * 没有这条，存量积压（如 80→53）每次更新都撞熔断、永远
-     * 删不掉。缺失名单有新增时不确认，重新记一轮。
+     * 删不掉。逐节点判而非整集：名单 churn 时新缺失的留一轮、
+     * 已缺满两轮的照删，不被一个新名字一票否决。
      */
-    fun shrinkConfirmed(missingNames: Set<String>, lastMissing: Set<String>): Boolean =
-        missingNames.isNotEmpty() && lastMissing.containsAll(missingNames)
+    fun confirmedMissing(
+        missingNames: Set<String>,
+        lastMissing: Set<String>,
+    ): Set<String> = missingNames.intersect(lastMissing)
 
     /**
      * 候选（没对上的旧节点）里受保护、不能删的 id 集合：

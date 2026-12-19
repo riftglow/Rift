@@ -336,6 +336,8 @@ object RawUpdater : GroupUpdater() {
         // 下方熔断据此放行用户主动收缩；开关开着但没砍掉时，
         // 新列表骤减仍按机场抽风熔断。
         var filterRemoved = false
+        val preFilterSize = proxies.size
+        val filteredNames = HashSet<String>()
         // 186 订阅过滤正则：在同名去重之前按原始节点名排除，
         // 两条取数分支（HTTP/本地文件）都在此汇合，一处覆盖。
         // 非法正则视为无过滤、过滤结果为空保留全部，都只记日志
@@ -384,6 +386,10 @@ object RawUpdater : GroupUpdater() {
                 } else {
                     if (kept.size != proxies.size) {
                         filterRemoved = true
+                        filteredNames.addAll(
+                            proxies.map { it.displayName() } -
+                                kept.map { it.displayName() }.toSet()
+                        )
                         Logs.i(
                             "Subscription exclude regex removed " +
                                 "${proxies.size - kept.size} profiles"
@@ -437,6 +443,10 @@ object RawUpdater : GroupUpdater() {
                     )
                 } else {
                     filterRemoved = true
+                    filteredNames.addAll(
+                        proxies.filter { it.insecureReason() != null }
+                            .map { it.displayName() }
+                    )
                     Logs.i(
                         "Subscription unsafe filter removed $removed profiles"
                     )
@@ -512,7 +522,13 @@ object RawUpdater : GroupUpdater() {
                     kept.add(_proxy)
                 }
             }
-            if (kept.size != proxies.size) filterRemoved = true
+            if (kept.size != proxies.size) {
+                filterRemoved = true
+                filteredNames.addAll(
+                    proxies.map { it.displayName() } -
+                        kept.map { it.displayName() }.toSet()
+                )
+            }
             proxies = kept
             // 被去重掉的副本的前置链接一并剔除：保留下来的那份已有
             // 同名同前置的链接，副本的链接只会在 applyFrontLinks
@@ -650,15 +666,23 @@ object RawUpdater : GroupUpdater() {
         }
         val missingNames = candidates.map { it.displayName() }.toSet()
         val shrinkBreaker = SubscriptionPrune.shrunkTooMuch(
-            exists.size, proxies.size, filterRemoved
-        ) && !SubscriptionPrune.shrinkConfirmed(missingNames, lastMissing)
+            exists.size, proxies.size, filterRemoved, preFilterSize
+        )
+        // 已连续缺失两轮的名字熔断确认删除；新缺失的留一轮。
+        val confirmedNames = if (shrinkBreaker) {
+            SubscriptionPrune.confirmedMissing(missingNames, lastMissing)
+        } else {
+            emptySet()
+        }
         val protectedIds: Set<Long> = if (candidates.isEmpty()) {
             emptySet()
         } else {
             val candidateIds = candidates.map { it.id }.toSet()
             val direct = HashSet<Long>()
             direct.add(DataStore.selectedProxy)
-            direct.add(DataStore.currentProfile)
+            if (DataStore.serviceState.started) {
+                direct.add(DataStore.currentProfile)
+            }
             direct.add(DataStore.groupPrimaryProfile(proxyGroup.id))
             direct.add(DataStore.groupFailoverPreferred(proxyGroup.id))
             RiftDatabase.rulesDao.allRules().forEach { direct.add(it.outbound) }
@@ -675,7 +699,12 @@ object RawUpdater : GroupUpdater() {
                 }
             }.toSet()
             candidates.forEach { entity ->
-                if (entity.displayName() in frontTargetNames) {
+                val name = entity.displayName()
+                // 目标名已在新列表：前置挂新节点，旧同名副本不保护；
+                // 目标被过滤砍掉：不许借前置链接复活被过滤节点。
+                if (name in frontTargetNames && name !in nameMap &&
+                    name !in filteredNames
+                ) {
                     direct.add(entity.id)
                 }
             }
@@ -690,7 +719,8 @@ object RawUpdater : GroupUpdater() {
         }
         val toDelete = candidates.filter { entity ->
             entity.id !in protectedIds &&
-                (!shrinkBreaker || entity.id in unsafeCandidateIds)
+                (!shrinkBreaker || entity.id in unsafeCandidateIds ||
+                    entity.displayName() in confirmedNames)
         }
         val toDeleteIds = toDelete.map { it.id }.toSet()
         val retainedEntities = candidates.filter { it.id !in toDeleteIds }
@@ -725,10 +755,10 @@ object RawUpdater : GroupUpdater() {
         }
         // 恢复判定：按名回来的看新名，认领回来的看旧名（新名是机
         // 场刚改的，不在上次缺失名单里）。
-        val restored = nameMap.keys.filter { it in lastMissing } +
+        val restored = (nameMap.keys.filter { it in lastMissing } +
             claimed.entries
                 .filter { it.value.displayName() in lastMissing }
-                .map { it.key }
+                .map { it.key }).distinct()
 
         Logs.d("toReplace profiles: ${toReplace.size}")
         Logs.d("Claimed profiles: ${claimed.size}")
@@ -861,7 +891,9 @@ object RawUpdater : GroupUpdater() {
         // 解析失败/空订阅/事务失败都在前面抛错，走不到这里，下次更新
         // 仍全量拉取，不会 304 假成功。
         // M1：成功来源序号同理，事务后才记，与校验头配同一来源。
-        if (gotValidators) {
+        // 熔断保留待确认时不存校验头：存了下轮自动更新 304
+        // 早退，确认删除永远等不到（手动更新不带头可确认）。
+        if (gotValidators && breakerKept == 0) {
             DataStore.setSubEtag(proxyGroup.id, newEtag)
             DataStore.setSubLastModified(proxyGroup.id, newLastModified)
         }

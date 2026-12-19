@@ -26,22 +26,25 @@ class SubscriptionPruneTest {
 
     @Test
     fun shrink_filterActiveBypassesBreaker() {
-        assertFalse(SubscriptionPrune.shrunkTooMuch(100, 10, true))
+        // 过滤前 100、过滤后 10：用户主动收缩，放行。
+        assertFalse(SubscriptionPrune.shrunkTooMuch(100, 10, true, 100))
+        // 过滤前已骤减到 50、只砍掉 1 个：机场抽风，仍熔断。
+        assertTrue(SubscriptionPrune.shrunkTooMuch(100, 49, true, 50))
     }
 
     @Test
-    fun shrink_confirmedOnlyWhenSameMissingPersists() {
+    fun shrink_confirmedPerNodeDespiteChurn() {
+        // a 已缺满两轮确认删，x 新缺失留一轮，不一票否决。
+        assertEquals(
+            setOf("a"),
+            SubscriptionPrune.confirmedMissing(setOf("a", "x"), setOf("a", "b"))
+        )
         assertTrue(
-            SubscriptionPrune.shrinkConfirmed(
-                setOf("a", "b"), setOf("a", "b", "c")
-            )
+            SubscriptionPrune.confirmedMissing(emptySet(), setOf("a")).isEmpty()
         )
-        // 有新增缺失：不确认，重新记一轮。
-        assertFalse(
-            SubscriptionPrune.shrinkConfirmed(setOf("a", "x"), setOf("a", "b"))
+        assertTrue(
+            SubscriptionPrune.confirmedMissing(setOf("a"), emptySet()).isEmpty()
         )
-        assertFalse(SubscriptionPrune.shrinkConfirmed(emptySet(), setOf("a")))
-        assertFalse(SubscriptionPrune.shrinkConfirmed(setOf("a"), emptySet()))
     }
 
     @Test

@@ -368,8 +368,6 @@
     <string name="connections_detail">Rule: %1$s · Outbound: %2$s</string>
     <string name="connections_close">Close</string>
     <string name="connections_close_all">Close all</string>
-    <string name="connections_rule_badge">Rule: %1$s</string>
-    <string name="connections_outbound_badge">Outbound: %1$s</string>
     <string name="connections_direct">Direct</string>
     <string name="connections_block">Block</string>
     <string name="connection_test_unreachable">Unreachable</string>

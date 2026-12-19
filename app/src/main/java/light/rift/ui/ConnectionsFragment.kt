@@ -295,13 +295,11 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             val item = items[position]
             val context = holder.itemView.context
             holder.dest.text = item.dest
-            // 规则去掉 rule_set= 前缀缩短（核心 rule String 形如
+            // 胶囊不带「规则：」「出口：」前缀，颜色位置已能区分；
+            // 规则再去掉 rule_set= 前缀缩短（核心 rule String 形如
             // rule_set=geosite-cn），胶囊宽度让给流量右对齐。
-            holder.rule.text = context.getString(
-                R.string.connections_rule_badge,
-                item.rule.removePrefix("rule_set=").ifBlank { "-" })
-            holder.outbound.text = context.getString(
-                R.string.connections_outbound_badge, item.outbound.ifBlank { "-" })
+            holder.rule.text = item.rule.removePrefix("rule_set=").ifBlank { "-" }
+            holder.outbound.text = item.outbound.ifBlank { "-" }
             // 速度着色：正在传的才上色（上行绿、下行琥珀），0 的灰掉。
             holder.up.text = "▲${Formatter.formatFileSize(context, item.upRate)}/s"
             holder.up.setTextColor(

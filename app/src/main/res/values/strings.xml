@@ -306,6 +306,8 @@
     <string name="no_proxies_found_in_clipboard">No proxies found in the clipboard</string>
     <string name="no_proxies_skipped_reason">Skipped %2$d entr(y/ies), e.g. %1$s</string>
     <string name="no_proxies_html_hint">The server returned a web page (HTML) instead of subscription content — the link may have expired or need login</string>
+    <string name="clash_yaml_sections_ignored">Imported only %1$d node(s); %2$s not imported</string>
+    <string name="clash_yaml_providers_unsupported">This Clash config gets its nodes from proxy-providers, which Rift does not support — use a config or subscription that lists proxies directly</string>
     <string name="deduplication">Deduplication</string>
     <string name="ignore_battery_optimizations">Ignore battery optimizations</string>
     <string name="ignore_battery_optimizations_sum">Set battery usage to Unrestricted in app info</string>

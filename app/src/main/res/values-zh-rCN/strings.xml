@@ -382,6 +382,8 @@
     <string name="no_proxies_found_in_subscription">未在此订阅内找到服务器配置</string>
     <string name="no_proxies_skipped_reason">共跳过 %2$d 条，如：%1$s</string>
     <string name="no_proxies_html_hint">服务器返回的是网页（HTML）而非订阅内容，链接可能已过期或需要登录</string>
+    <string name="clash_yaml_sections_ignored">只导入了 %1$d 个节点，%2$s 未导入</string>
+    <string name="clash_yaml_providers_unsupported">这份 Clash 配置的节点来自 proxy-providers，Rift 不支持——请用直接列出 proxies 的配置或订阅</string>
     <string name="action_export">导出</string>
     <string name="clear_profiles_message">您确定要清空该分组吗\?</string>
     <string name="remote_dns">远程 DNS</string>

@@ -57,6 +57,9 @@ data class RawParseResult(
     val skipped: List<String> = emptyList(),
     val frontLinks: List<FrontLink> = emptyList(),
     val failureHint: String? = null,
+    // 235：Clash YAML 里被忽略的段（rules/proxy-groups/dns 等），
+    // 调用方在导入/订阅结果里明示，不静默丢弃。见 ClashYamlSections。
+    val ignoredSections: List<String> = emptyList(),
 )
 
 @Suppress("EXPERIMENTAL_API_USAGE")
@@ -962,6 +965,17 @@ object RawUpdater : GroupUpdater() {
 
         finishUpdate(proxyGroup)
 
+        // 235：Clash YAML 的 rules/proxy-groups/dns 等段未导入，
+        // 随更新结果明示（计数用过滤去重后的最终节点数）。
+        parseResult?.ignoredSections?.takeIf { it.isNotEmpty() }?.let { sections ->
+            notices.add(
+                app.getString(
+                    R.string.clash_yaml_sections_ignored,
+                    proxies.size, sections.joinToString("/")
+                )
+            )
+        }
+
         // A subscription change is a config change: schedule an auto backup.
         AutoBackup.schedule()
 
@@ -1084,16 +1098,20 @@ object RawUpdater : GroupUpdater() {
     }
 
     private fun looksLikeClashYaml(text: String): Boolean {
-        if (!text.contains("proxies:")) return false
+        if (!text.contains("proxies:") && !text.contains("proxy-providers:")) return false
         // 190：判定改走 Node 树（compose 不构造对象），构造拒绝不再
         // 误杀判定；失败留痕，不再静默吞——本次故障若有这行日志
         // 一眼定案。
+        // 235：proxy-providers 型（无 proxies 段）也进 Clash 分支，
+        // 在那里明说不支持；不进的话会落穿明文扫描，把 provider
+        // 的 url 捡成假节点。
         return runCatching {
             val node = Yaml(ClashSafeConstructor()).compose(StringReader(text))
                 as? MappingNode ?: return@runCatching false
             node.value.any {
-                (it.keyNode as? ScalarNode)?.value == "proxies" &&
-                    it.valueNode is SequenceNode
+                val key = (it.keyNode as? ScalarNode)?.value
+                (key == "proxies" && it.valueNode is SequenceNode) ||
+                    (key == "proxy-providers" && it.valueNode is MappingNode)
             }
         }.onFailure {
             Logs.w("Clash YAML probe failed: ${yamlProblem(it)}")
@@ -1175,6 +1193,17 @@ object RawUpdater : GroupUpdater() {
             try {
 
                 val yaml = Yaml(ClashSafeConstructor()).loadAs(text, Map::class.java)
+
+                // 235：proxy-providers 型明说不支持（failureHint 随
+                // 全零报错带出），不落穿明文扫描捡 provider url。
+                if (ClashYamlSections.isProvidersOnly(yaml)) {
+                    Logs.w("subparse branch=clash providers-only, unsupported")
+                    return RawParseResult(
+                        emptyList(), skipped.take(20), frontLinks,
+                        app.getString(R.string.clash_yaml_providers_unsupported)
+                    )
+                }
+                val ignoredSections = ClashYamlSections.ignoredSections(yaml)
 
                 val globalClientFingerprint = yaml["global-client-fingerprint"]?.toString() ?: ""
 
@@ -1741,7 +1770,9 @@ object RawUpdater : GroupUpdater() {
                 // 一并跳过并记账）。
                 expandShadowTlsFronts(proxies, frontLinks, skipped)
                 Logs.d("subparse branch=clash ok=${proxies.size} skipped=${skipped.size}")
-                return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
+                return RawParseResult(
+                    proxies, skipped.take(20), frontLinks, failureHint, ignoredSections
+                )
             } catch (e: YAMLException) {
                 Logs.w("subparse branch=clash fail: ${yamlProblem(e)}")
             }

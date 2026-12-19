@@ -914,6 +914,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 不再只剩最后一份的全局残留。
                     val parseSkipped = mutableListOf<String>()
                     val frontLinks = mutableListOf<FrontLink>()
+                    // 235：Clash YAML 被忽略段与全零原因（providers 型）。
+                    val ignoredSections = mutableSetOf<String>()
+                    var failureHint: String? = null
                     if (fileName != null && fileName.endsWith(".zip")) {
                         // try parse wireguard zip
                         val zip =
@@ -926,6 +929,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                             proxies.addAll(result.proxies)
                             parseSkipped.addAll(result.skipped)
                             frontLinks.addAll(result.frontLinks)
+                            ignoredSections.addAll(result.ignoredSections)
+                            if (failureHint == null) failureHint = result.failureHint
                             zip.closeEntry()
                         }
                         zip.closeQuietly()
@@ -938,10 +943,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                         proxies.addAll(result.proxies)
                         parseSkipped.addAll(result.skipped)
                         frontLinks.addAll(result.frontLinks)
+                        ignoredSections.addAll(result.ignoredSections)
+                        failureHint = result.failureHint
                     }
                     if (proxies.isEmpty()) onMainDispatcher {
-                        snackbar(getString(R.string.no_proxies_found_in_file)).show()
-                    } else import(proxies, parseSkipped, frontLinks)
+                        // 235：providers 型等有具体原因时带上，不只报没节点。
+                        val base = getString(R.string.no_proxies_found_in_file)
+                        snackbar(
+                            if (failureHint != null) "$base\n$failureHint" else base
+                        ).show()
+                    } else import(proxies, parseSkipped, frontLinks, ignoredSections.toList())
                 } catch (e: SubscriptionFoundException) {
                     (requireActivity() as MainActivity).importSubscription(e.link.toUri())
                 } catch (e: Exception) {
@@ -959,6 +970,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         proxies: List<AbstractBean>,
         parseSkipped: List<String> = emptyList(),
         frontLinks: List<FrontLink> = emptyList(),
+        // 235：Clash YAML 被忽略段，导入结果明示。
+        ignoredSections: List<String> = emptyList(),
     ) {
         val targetId = DataStore.selectedGroupForImport()
         // 入库前去重：与订阅更新同一把尺子（bean 全字段），先去粘贴
@@ -1006,19 +1019,23 @@ class ConfigurationFragment @JvmOverloads constructor(
         val groupName = RiftDatabase.groupDao.getById(targetId)?.displayName() ?: ""
         onMainDispatcher {
             DataStore.editingGroup = targetId
-            if (skipped.isEmpty() && duplicate == 0) {
-                snackbar(
-                    requireContext().resources.getQuantityString(
-                        R.plurals.added, unique.size, unique.size
-                    )
-                ).show()
+            val resultText = if (skipped.isEmpty() && duplicate == 0) {
+                requireContext().resources.getQuantityString(
+                    R.plurals.added, unique.size, unique.size
+                )
             } else {
-                snackbar(
-                    getString(
-                        R.string.import_result, unique.size, skipped.size, duplicate
-                    )
-                ).show()
+                getString(
+                    R.string.import_result, unique.size, skipped.size, duplicate
+                )
             }
+            // 235：rules/proxy-groups/dns 等段未导入，明示行拼在结果后。
+            snackbar(
+                if (ignoredSections.isEmpty()) resultText
+                else resultText + "\n" + getString(
+                    R.string.clash_yaml_sections_ignored,
+                    unique.size, ignoredSections.joinToString("/")
+                )
+            ).show()
             // 跳过行摘要与订阅更新同一套展示（group_skipped），不能只在
             // 日志里，M>0 时弹出来让用户看到是哪几条没进来。
             if (skipped.isNotEmpty()) {
@@ -1452,8 +1469,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                     try {
                         val result = RawUpdater.parseRaw(text)
                         if (result.proxies.isEmpty()) onMainDispatcher {
-                            snackbar(getString(R.string.no_proxies_found_in_clipboard)).show()
-                        } else import(result.proxies, result.skipped, result.frontLinks)
+                            val base = getString(R.string.no_proxies_found_in_clipboard)
+                            snackbar(
+                                if (result.failureHint != null) {
+                                    "$base\n${result.failureHint}"
+                                } else base
+                            ).show()
+                        } else import(
+                            result.proxies, result.skipped, result.frontLinks,
+                            result.ignoredSections
+                        )
                     } catch (e: SubscriptionFoundException) {
                         (requireActivity() as MainActivity).importSubscription(e.link.toUri())
                     } catch (e: Exception) {

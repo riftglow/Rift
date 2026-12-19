@@ -147,9 +147,27 @@ class ScannerActivity : ThemedActivity(),
                     if (linkSkipped.isNotEmpty()) {
                         Logs.w("Scan import front links skipped: $linkSkipped")
                     }
+                    // 235：Clash YAML 被忽略段明示（扫码导入完整配置时）。
+                    if (parsed.ignoredSections.isNotEmpty()) {
+                        val notice = app.getString(
+                            R.string.clash_yaml_sections_ignored,
+                            parsed.proxies.size,
+                            parsed.ignoredSections.joinToString("/")
+                        )
+                        onMainDispatcher {
+                            Toast.makeText(app, notice, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 } else {
                     onMainDispatcher {
-                        Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
+                        val base = app.getString(R.string.action_import_err)
+                        Toast.makeText(
+                            app,
+                            if (parsed.failureHint != null) {
+                                "$base\n${parsed.failureHint}"
+                            } else base,
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             } catch (e: SubscriptionFoundException) {

@@ -234,9 +234,9 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         binding.routeQueryActionValue.text = json.optString("action").ifBlank { "-" }
         binding.routeQueryOutboundValue.text = resolveOutboundName(
             json.optString("outbound"),
-            getString(R.string.connections_direct),
-            getString(R.string.connections_block),
-            DataStore.currentProfile,
+            { getString(R.string.connections_direct) },
+            { getString(R.string.connections_block) },
+            { DataStore.currentProfile },
         ) { id -> ProfileManager.getProfile(id)?.displayName() }
             .ifBlank { "-" }
         binding.routeQueryResolvedIpValue.text =

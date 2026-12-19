@@ -57,16 +57,22 @@ data class RuleEntity(
     }
 
     /**
-     * 236：出口目标是否已删（节点/分组不存在）。与 displayOutbound
-     * 同一查法，供规则列表给失效行加警告标记——光显「节点已删除」
-     * 与正常行同色同形，扫列表时容易漏看。
+     * 236：出口目标是否已失效（节点/分组已删，或分组已空）。与
+     * ConfigBuilder 构建口径一致：空分组建不出出站，规则同样被
+     * 跳过——列表只查分组存不存在的话，空分组行看着正常、连接时
+     * 却被跳过，状态卡警告与列表对不上。供规则列表给失效行加
+     * 警告标记——光显「节点已删除」与正常行同色同形，扫列表时
+     * 容易漏看。成员数复用 proxyDao.countByGroup（groupId 有
+     * 索引的 COUNT，不加载成员实体）；只对指向分组的规则多查
+     * 一次，主线程 bind 成本可控。分组已删时短路，不再数成员。
      */
     fun isOutboundStale(): Boolean = when (outbound) {
         0L, -1L, -2L -> false
         else -> {
             val groupId = light.rift.fmt.outboundGroupId(outbound)
             if (groupId != null) {
-                RiftDatabase.groupDao.getById(groupId) == null
+                RiftDatabase.groupDao.getById(groupId) == null ||
+                    RiftDatabase.proxyDao.countByGroup(groupId) == 0L
             } else {
                 ProfileManager.getProfile(outbound) == null
             }
@@ -82,9 +88,21 @@ data class RuleEntity(
                 // Batch 2 item 5: group rules show the group name.
                 val groupId = light.rift.fmt.outboundGroupId(outbound)
                 if (groupId != null) {
-                    RiftDatabase.groupDao.getById(groupId)?.displayName()
-                        ?.let { app.getString(R.string.route_group_name, it) }
-                        ?: app.getString(R.string.route_group_deleted)
+                    val group = RiftDatabase.groupDao.getById(groupId)
+                    when {
+                        group == null ->
+                            app.getString(R.string.route_group_deleted)
+                        // 236：空分组与已删同为失效（见 isOutboundStale），
+                        // 名字还留着、缀上「已空」说明为什么被跳过。
+                        RiftDatabase.proxyDao.countByGroup(groupId) == 0L ->
+                            app.getString(
+                                R.string.route_group_name_empty,
+                                group.displayName()
+                            )
+                        else -> app.getString(
+                            R.string.route_group_name, group.displayName()
+                        )
+                    }
                 } else {
                     ProfileManager.getProfile(outbound)?.displayName()
                         ?: app.getString(R.string.route_profile_deleted)

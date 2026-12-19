@@ -49,7 +49,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 236：最近一次真实构建里出口失效被跳过的规则警告（规则名清单）。
     // 与 lastServiceError 分开：失效规则不阻止连接、连接中也要可见，
     // 塞错误行（连上即清、未连接才显示）会误导成连接失败。构建在
-    // :bg 进程写、首页状态卡读，持久化跨进程；下次构建重写，
+    // :bg 进程写、首页状态卡读，持久化跨进程；下次构建成功重写
+    // （自定义配置清、构建抛错保留，见 ConfigBuilder M2），
     // 点警告行可手动清。动态键，无 DB 迁移，不进备份。
     var lastRouteWarning: String
         get() = configurationStore.getString("lastRouteWarning", "") ?: ""

@@ -30,17 +30,20 @@ internal fun connRuleLabel(rule: String): String =
  * 实时连接走 id->名字缓存（每 2 秒轮询不能逐行查库），路由查询
  * 单次查询直接查库。查不到名字（节点已删）时原样显示 tag，
  * 不假装成别的出口。
+ * 文案与当前节点 id 以 supplier 注入、只在对应分支才求值（236
+ * 复核 L1）：实时连接逐行调用，急切传值会让每行都白读两次
+ * getString 与一次 DataStore.currentProfile，多数行根本用不上。
  */
 internal fun resolveOutboundName(
     leaf: String,
-    directLabel: String,
-    blockLabel: String,
-    currentProfileId: Long,
+    directLabel: () -> String,
+    blockLabel: () -> String,
+    currentProfileId: () -> Long,
     profileName: (Long) -> String?,
 ): String = when {
     leaf.isBlank() -> leaf
-    leaf == "bypass" || leaf == "direct" -> directLabel
-    leaf == "block" -> blockLabel
-    leaf == "proxy" -> profileName(currentProfileId) ?: leaf
+    leaf == "bypass" || leaf == "direct" -> directLabel()
+    leaf == "block" -> blockLabel()
+    leaf == "proxy" -> profileName(currentProfileId()) ?: leaf
     else -> outboundTagProfileId(leaf)?.let { profileName(it) } ?: leaf
 }

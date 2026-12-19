@@ -169,8 +169,8 @@
                         android:textColor="@color/color_rift_danger"
                         android:visibility="gone" />
 
-                    <!-- 236 失效规则警告：已连接但部分规则出口已删被
-                         跳过时常驻显示（琥珀色，与红色失败行区分），
+                    <!-- 236 失效规则警告：已连接但部分规则出口已删/已空
+                         被跳过时常驻显示（琥珀色，与红色失败行区分），
                          点按清除；下次连接按实际清单重写。 -->
                     <TextView
                         android:id="@+id/home_status_warning"

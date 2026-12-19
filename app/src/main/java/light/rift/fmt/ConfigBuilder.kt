@@ -130,6 +130,11 @@ fun buildConfig(
     if (proxy.type == TYPE_CONFIG) {
         val bean = proxy.requireBean() as ConfigBean
         if (bean.type == 0) {
+            // 236 复核 M2：自定义配置原样下发、用户规则根本不参与，
+            // 上次连接留下的失效规则警告必须清——不清会永久残留，
+            // 状态卡一直喊一条与当前连接无关的警告。测速/导出等
+            // 临时构建不碰真实连接的警告状态（与下方重写同口径）。
+            if (!forTest && !forExport) DataStore.lastRouteWarning = ""
             return ConfigBuildResult(
                 bean.config,
                 listOf(),
@@ -320,6 +325,10 @@ fun buildConfig(
     val needSniff = DataStore.trafficSniffing > 0
     val externalIndexMap = ArrayList<IndexEntity>()
     val ipv6Mode = if (forTest) IPv6Mode.ENABLE else DataStore.ipv6Mode
+    // 236：出口失效（节点/分组已删/已空）而跳过的规则名。声明在
+    // apply 块外：警告要等整份配置构建成功后才写（见函数尾 M2），
+    // 构建中途抛错时不重写、保留旧警告。
+    val staleRuleNames = mutableListOf<String>()
 
     fun genDomainStrategy(noAsIs: Boolean): String {
         return when {
@@ -331,7 +340,7 @@ fun buildConfig(
         }
     }
 
-    return MyOptions().apply {
+    val result = MyOptions().apply {
         // O4: persist FakeIP + DNS cache for the main instance only.
         // forTest instances must never get cache_file: they used to share the
         // default cache.db (bbolt) with the main instance and crashed it.
@@ -1186,10 +1195,9 @@ fun buildConfig(
 
         // C1（-113）：缺 .srs 而跳过的规则计数，循环结束汇总提示一次。
         var skippedRuleCount = 0
-        // 236：出口失效（节点/分组已删）而跳过的规则名，循环结束
-        // 汇总成状态卡常驻警告。自定义规则与服务地图 family 规则
-        // 同走这个循环，一并覆盖。
-        val staleRuleNames = mutableListOf<String>()
+        // 236：失效规则名收集进函数作用域的 staleRuleNames（声明
+        // 见 apply 块外），自定义规则与服务地图 family 规则同走
+        // 这个循环，一并覆盖；警告在构建成功后统一写（函数尾）。
         // 分流容错（-140）：规则按是否需要解析分流。域名规则（geosite/域名）
         // 不需要 resolve，排在 resolve 之前，匹配到直接走，轮不到 resolve；
         // IP 规则（geoip/ip_cidr）需要解析出的 IP 才能判，排在 resolve 之后。
@@ -1469,24 +1477,9 @@ fun buildConfig(
             }
         }
 
-        // 236 失效目标警告：不复用 lastServiceError——那条连上即清、
-        // 只在未连接时显示，失效规则是「已连接但部分规则没生效」，
-        // 塞进错误行会误导成连接失败。另走 lastRouteWarning 持久化，
-        // 首页状态卡警告行常驻（连接中也显示），点按可清；下次真实
-        // 构建按实际失效清单重写（修好后重连自动消失）。测速/导出/
-        // 订阅校验的临时配置不写，免得覆盖真实连接的警告状态。
-        // routeMode 非规则模式时 rulesToApply 为空、清单为空，
-        // 警告随之清掉——规则本就不参与，不该继续喊。
-        if (!forTest && !forExport) {
-            DataStore.lastRouteWarning = if (staleRuleNames.isEmpty()) "" else
-                light.rift.bg.ServiceErrorText.forDisplay(
-                    RiftApp.application.getString(
-                        R.string.route_stale_rules_warning,
-                        staleRuleNames.size,
-                        staleRuleNamesLabel(staleRuleNames),
-                    )
-                )
-        }
+        // 236 失效目标警告不在这里写：构建后半段仍可能抛错，写早了
+        // 会把「这次没生效的构建」的清单当成真实连接状态。统一在
+        // 函数尾、整份配置构建成功后重写（见 M2 注释）。
 
         // 对 rule_set tag 去重
         val routeObj = route
@@ -1797,4 +1790,30 @@ fun buildConfig(
         )
     }
 
+    // 236 失效目标警告：不复用 lastServiceError——那条连上即清、
+    // 只在未连接时显示，失效规则是「已连接但部分规则没生效」，
+    // 塞进错误行会误导成连接失败。另走 lastRouteWarning 持久化，
+    // 首页状态卡警告行常驻（连接中也显示），点按可清；每次真实
+    // 构建成功后按实际失效清单重写（修好后重连自动消失）。
+    // 测速/导出/订阅校验的临时配置不写，免得覆盖真实连接的
+    // 警告状态。routeMode 非规则模式时 rulesToApply 为空、清单
+    // 为空，警告随之清掉——规则本就不参与，不该继续喊。
+    // M2 构建抛错路径：写在整份配置构建成功之后，构建中途抛错
+    // （前置不存在/成环等）根本走不到这里，旧警告原样保留——
+    // 失败时这批规则没有生效、失效与否没被重新验证，旧警告
+    // 可能仍然为真，清掉等于静默藏起已知问题；失败本身另有
+    // lastServiceError 明示，下次构建成功再按新清单重写。
+    // 自定义配置（TYPE_CONFIG）是例外：规则确定不参与，早退
+    // 处必清（见函数头）。
+    if (!forTest && !forExport) {
+        DataStore.lastRouteWarning = if (staleRuleNames.isEmpty()) "" else
+            light.rift.bg.ServiceErrorText.forDisplay(
+                RiftApp.application.getString(
+                    R.string.route_stale_rules_warning,
+                    staleRuleNames.size,
+                    staleRuleNamesLabel(staleRuleNames),
+                )
+            )
+    }
+    return result
 }

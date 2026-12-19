@@ -62,6 +62,21 @@ data class RawParseResult(
     val ignoredSections: List<String> = emptyList(),
 )
 
+/**
+ * 236 复核 M3 认领过渡纯判定：hy2 证书指纹在认领时是否兼容。
+ * 236 起 Clash YAML 的 fingerprint 才被读进 certificateSha256，
+ * 此前导入的旧节点指纹为空；机场同时改名时，认领键带指纹就对
+ * 不上——旧节点被当下架、新节点当新增，id/覆写/前置/DNS 全丢。
+ * 故一空一有时忽略指纹差异认领（其余连接参数仍须全同，见认领
+ * 键）；反之（旧有新空，订阅撤掉指纹）同理。两边都有且不同
+ * 是两张证书、可能不是同一台服务器，不认领，宁可留重复。
+ */
+internal fun hy2FingerprintClaimCompatible(
+    oldFingerprint: String,
+    newFingerprint: String,
+): Boolean = oldFingerprint.isBlank() || newFingerprint.isBlank() ||
+    oldFingerprint.trim() == newFingerprint.trim()
+
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
 
@@ -576,18 +591,31 @@ object RawUpdater : GroupUpdater() {
         // 两字段：旧节点带覆写、新节点空白时键对不上，所以算键前
         // 先把两边覆写临时置空、算完还原（Deduplication 构造时就
         // 把键字节算死了，还原不影响已算好的键）。
+        // 236 复核 M3：hy2 指纹同样临时置空进键——一空一有的过渡
+        // （旧节点导入时还没读 fingerprint、新订阅带上了，或反之）
+        // 不该挡认领；指纹本身单独记下，组内再按
+        // hy2FingerprintClaimCompatible 判：两边都有且不同不认领。
+        // 其余连接参数仍全在键里，须全同才进同一组。
         fun claimKey(bean: AbstractBean): Protocols.Deduplication {
             val outbound = bean.customOutboundJson
             val config = bean.customConfigJson
+            val hy2 = bean as? HysteriaBean
+            val fingerprint = hy2?.certificateSha256
             bean.customOutboundJson = ""
             bean.customConfigJson = ""
+            if (hy2 != null) hy2.certificateSha256 = ""
             try {
                 return Protocols.Deduplication(bean, bean.javaClass.toString())
             } finally {
                 bean.customOutboundJson = outbound
                 bean.customConfigJson = config
+                if (hy2 != null && fingerprint != null) {
+                    hy2.certificateSha256 = fingerprint
+                }
             }
         }
+        fun claimFingerprint(bean: AbstractBean): String =
+            (bean as? HysteriaBean)?.certificateSha256 ?: ""
         val nameMatched = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<ProxyEntity, Boolean>()
         ).apply { addAll(toReplace.values) }
@@ -610,38 +638,90 @@ object RawUpdater : GroupUpdater() {
                 RiftDatabase.proxyDao
                     .getById(entity.frontProxyId)?.displayName()
             }.getOrNull() ?: "id:${entity.frontProxyId}")
-        val oldByKey =
-            LinkedHashMap<Protocols.Deduplication, MutableList<ProxyEntity>>()
+        // 池里连 hy2 指纹一起记（非 hy2 恒 ""）：认领键已把指纹
+        // 置空分组，兼容判定在组内做（M3）。
+        val oldByKey = LinkedHashMap<
+            Protocols.Deduplication, MutableList<Pair<ProxyEntity, String>>>()
         for (entity in exists) {
             if (entity in nameMatched) continue
-            val key = runCatching { claimKey(entity.requireBean()) }.getOrNull()
+            val bean = runCatching { entity.requireBean() }.getOrNull()
                 ?: continue
-            oldByKey.getOrPut(key) { mutableListOf() }.add(entity)
+            val key = runCatching { claimKey(bean) }.getOrNull()
+                ?: continue
+            oldByKey.getOrPut(key) { mutableListOf() }
+                .add(entity to claimFingerprint(bean))
         }
         val newByKey = LinkedHashMap<
-            Protocols.Deduplication, MutableList<Pair<String, AbstractBean>>>()
+            Protocols.Deduplication,
+            MutableList<Triple<String, AbstractBean, String>>>()
         for ((name, bean) in nameMap.entries) {
             if (toReplace.contains(name)) continue
             newByKey.getOrPut(claimKey(bean)) { mutableListOf() }
-                .add(name to bean)
+                .add(Triple(name, bean, claimFingerprint(bean)))
         }
         val claimed = LinkedHashMap<String, ProxyEntity>()
         for ((key, news) in newByKey) {
             val olds = oldByKey[key] ?: continue
             if (olds.size == 1 && news.size == 1) {
-                claimed[news[0].first] = olds[0]
+                // M3：一空一有忽略指纹认领；两边都有且不同不认领。
+                if (hy2FingerprintClaimCompatible(
+                        olds[0].second, news[0].third
+                    )
+                ) {
+                    claimed[news[0].first] = olds[0].first
+                }
                 continue
             }
-            val subPool = HashMap<Pair<String, String>, ArrayDeque<ProxyEntity>>()
-            for (entity in olds) {
-                subPool.getOrPut(oldFrontKey(entity) to entity.dnsServer.trim()) {
-                    ArrayDeque()
-                }.addLast(entity)
+            // 多对多第一轮：M4 的（前置， DNS）再加指纹全同精确对。
+            val remainingOlds = olds.toMutableList()
+            val remainingNews =
+                mutableListOf<Triple<String, AbstractBean, String>>()
+            val subPool = HashMap<
+                Triple<String, String, String>,
+                ArrayDeque<Pair<ProxyEntity, String>>>()
+            for (old in olds) {
+                val entity = old.first
+                subPool.getOrPut(
+                    Triple(
+                        oldFrontKey(entity),
+                        entity.dnsServer.trim(),
+                        old.second.trim()
+                    )
+                ) { ArrayDeque() }.addLast(old)
             }
-            for ((name, bean) in news) {
-                val queue = subPool[(newFrontKeys[bean] ?: "") to ""]
-                    ?: continue
-                if (queue.isNotEmpty()) claimed[name] = queue.removeFirst()
+            for (new in news) {
+                val (name, bean, fingerprint) = new
+                val queue = subPool[
+                    Triple(newFrontKeys[bean] ?: "", "", fingerprint.trim())
+                ]
+                if (queue.isNullOrEmpty()) {
+                    remainingNews.add(new)
+                } else {
+                    val old = queue.removeFirst()
+                    claimed[name] = old.first
+                    // 按 identity 移出，防等值旧节点移错一份、已认领的
+                    // 又在第二轮被重复认领。
+                    remainingOlds.removeAll { it.first === old.first }
+                }
+            }
+            // 多对多第二轮（M3 过渡）：剩下的按（前置， DNS）分桶，
+            // 桶内旧、新各一且指纹兼容（一空一有）才认领；桶内
+            // 多对多分不清谁是谁，宁可不认领留重复，不串身份。
+            val oldBuckets = remainingOlds.groupBy { (entity, _) ->
+                oldFrontKey(entity) to entity.dnsServer.trim()
+            }
+            val newBuckets = remainingNews.groupBy { (_, bean, _) ->
+                (newFrontKeys[bean] ?: "") to ""
+            }
+            for ((bucket, bucketNews) in newBuckets) {
+                val bucketOlds = oldBuckets[bucket] ?: continue
+                if (bucketOlds.size == 1 && bucketNews.size == 1 &&
+                    hy2FingerprintClaimCompatible(
+                        bucketOlds[0].second, bucketNews[0].third
+                    )
+                ) {
+                    claimed[bucketNews[0].first] = bucketOlds[0].first
+                }
             }
         }
         // 本次对上的全部旧 entity（按名 + 认领），下面算保留/缺失

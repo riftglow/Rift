@@ -39,7 +39,7 @@ class ConnectionsOutboundTagTest {
         // 236：实时连接与路由查询共用的出口名映射。
         val names = mapOf(7L to "日本节点", 9L to "当前节点")
         fun resolve(leaf: String) = resolveOutboundName(
-            leaf, "直连", "拦截", currentProfileId = 9L,
+            leaf, { "直连" }, { "拦截" }, currentProfileId = { 9L },
         ) { names[it] }
         assertEquals("直连", resolve("bypass"))
         assertEquals("直连", resolve("direct"))
@@ -53,6 +53,33 @@ class ConnectionsOutboundTagTest {
         assertEquals("日本直连-1", resolve("日本直连-1"))
         assertEquals("group-花海云", resolve("group-花海云"))
         assertEquals("", resolve(""))
+    }
+
+    @Test
+    fun labelsAndCurrentProfileAreLazy() {
+        // 236 复核 L1：文案/当前节点 supplier 只在对应分支求值，
+        // 逐行调用时不白读 getString/DataStore。
+        var directReads = 0
+        var blockReads = 0
+        var currentReads = 0
+        fun resolve(leaf: String) = resolveOutboundName(
+            leaf,
+            { directReads++; "直连" },
+            { blockReads++; "拦截" },
+            { currentReads++; 9L },
+        ) { mapOf(7L to "日本节点", 9L to "当前节点")[it] }
+        assertEquals("日本节点", resolve("g-7"))
+        assertEquals("", resolve(""))
+        assertEquals(0, directReads)
+        assertEquals(0, blockReads)
+        assertEquals(0, currentReads)
+        assertEquals("直连", resolve("bypass"))
+        assertEquals(1, directReads)
+        assertEquals(0, blockReads)
+        assertEquals(0, currentReads)
+        assertEquals("当前节点", resolve("proxy"))
+        assertEquals(1, currentReads)
+        assertEquals(0, blockReads)
     }
 
     @Test

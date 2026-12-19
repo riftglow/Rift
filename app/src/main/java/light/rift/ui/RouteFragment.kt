@@ -445,6 +445,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             // 只查这张表，不在主线程碰数据库；key 在 = 分组/节点目标，value
             // 为 null = 该分组/节点已被删。
             private val targetNames = HashMap<String, String?>()
+            // 236：目标分组已空的分类 id（与已删同为失效，构建时规则
+            // 被跳过）。与 targetNames 同在后台段读好（countByGroup），
+            // spinner 只查集合，不在主线程数成员。
+            private val targetGroupEmpty = HashSet<String>()
 
             fun bind() {
                 if (!rowsBuilt) {
@@ -479,13 +483,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     val current = ServiceMap.currentTargets()
                     // G2：分组/节点名在后台段一次读好，再上主线程。
                     val names = HashMap<String, String?>()
+                    val emptyGroups = HashSet<String>()
                     try {
                         for ((id, outbound) in current) {
                             val target = ServiceMap.targetOf(outbound)
                             if (target is ServiceMap.Target.Group ||
                                 target is ServiceMap.Target.Profile
                             ) {
-                                names[id] = resolveTargetName(target)
+                                val (name, groupEmpty) =
+                                    resolveTargetLabel(target)
+                                names[id] = name
+                                if (groupEmpty) emptyGroups.add(id)
                             }
                         }
                     } catch (e: Exception) {
@@ -499,6 +507,8 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         }
                         targetNames.clear()
                         targetNames.putAll(names)
+                        targetGroupEmpty.clear()
+                        targetGroupEmpty.addAll(emptyGroups)
                         // G1：清掉过期的程序化拨动记录（>1s 没等来回调的）；
                         // 新鲜的留着，让在途回调能对上号吃掉。
                         val now = SystemClock.uptimeMillis()
@@ -513,13 +523,27 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 }
             }
 
-            // 后台线程调用：把单个分组/节点目标的名字读出来（其余档位不需要名字）。
-            private fun resolveTargetName(target: ServiceMap.Target): String? = when (target) {
-                is ServiceMap.Target.Group ->
-                    RiftDatabase.groupDao.getById(target.groupId)?.displayName()
+            // 后台线程调用：把单个分组/节点目标的名字读出来（其余档位
+            // 不需要名字）；分组目标另带「已空」标记（236，与规则列表/
+            // 状态卡同口径：空分组建不出出站，规则连接时被跳过）。
+            // 成员数复用 countByGroup（索引 COUNT），分组已删时短路。
+            private fun resolveTargetLabel(
+                target: ServiceMap.Target
+            ): Pair<String?, Boolean> = when (target) {
+                is ServiceMap.Target.Group -> {
+                    val group = RiftDatabase.groupDao.getById(target.groupId)
+                    if (group == null) {
+                        null to false
+                    } else {
+                        group.displayName() to
+                            (RiftDatabase.proxyDao
+                                .countByGroup(target.groupId) == 0L)
+                    }
+                }
                 is ServiceMap.Target.Profile ->
-                    ProfileManager.getProfile(target.profileId)?.displayName()
-                else -> null
+                    ProfileManager.getProfile(target.profileId)
+                        ?.displayName() to false
+                else -> null to false
             }
 
             private fun refreshSummary() {
@@ -548,11 +572,18 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     is ServiceMap.Target.Group -> {
                         if (cat.id in targetNames) {
                             val name = targetNames[cat.id]
-                            if (name != null) {
-                                getString(R.string.service_map_target_group_name, name)
-                            } else {
-                                // 236：失效目标加 ⚠，与规则列表同标记。
-                                "⚠ " + getString(R.string.route_group_deleted)
+                            when {
+                                name == null ->
+                                    // 236：失效目标加 ⚠，与规则列表同标记。
+                                    "⚠ " + getString(R.string.route_group_deleted)
+                                cat.id in targetGroupEmpty ->
+                                    // 236：分组还在但已空，同样失效被跳过。
+                                    "⚠ " + getString(
+                                        R.string.route_group_name_empty, name
+                                    )
+                                else -> getString(
+                                    R.string.service_map_target_group_name, name
+                                )
                             }
                         } else {
                             getString(R.string.service_map_target_group)
@@ -641,15 +672,18 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         Logs.e(e)
                         false
                     }
-                    // G2：成功时把新目标的显示名在后台一并读好。
-                    val name = if (ok) {
+                    // G2：成功时把新目标的显示名在后台一并读好（含 236
+                    // 空分组标记——选了个空分组也要当场显 ⚠ 已空）。
+                    val (name, groupEmpty) = if (ok) {
                         try {
-                            target?.let { resolveTargetName(ServiceMap.targetOf(it)) }
+                            target?.let {
+                                resolveTargetLabel(ServiceMap.targetOf(it))
+                            } ?: (null to false)
                         } catch (e: Exception) {
                             Logs.e(e)
-                            null
+                            null to false
                         }
-                    } else null
+                    } else null to false
                     onMainDispatcher {
                         applyInFlight.remove(cat.id)
                         if (!isAdded) return@onMainDispatcher
@@ -660,10 +694,22 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             when (target?.let { ServiceMap.targetOf(it) }) {
                                 is ServiceMap.Target.Group,
                                 is ServiceMap.Target.Profile -> {
-                                    if (name != null) targetNames[cat.id] = name
-                                    else targetNames.remove(cat.id)
+                                    if (name != null) {
+                                        targetNames[cat.id] = name
+                                        if (groupEmpty) {
+                                            targetGroupEmpty.add(cat.id)
+                                        } else {
+                                            targetGroupEmpty.remove(cat.id)
+                                        }
+                                    } else {
+                                        targetNames.remove(cat.id)
+                                        targetGroupEmpty.remove(cat.id)
+                                    }
                                 }
-                                else -> targetNames.remove(cat.id)
+                                else -> {
+                                    targetNames.remove(cat.id)
+                                    targetGroupEmpty.remove(cat.id)
+                                }
                             }
                             rowSpinners[cat.id]?.let { refreshSpinner(cat, it, target) }
                             refreshSummary()

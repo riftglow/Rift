@@ -164,7 +164,6 @@
     <string name="chain_settings">Налаштування ланцюжка</string>
     <string name="config_settings">Налаштування конфігурації</string>
     <string name="circular_reference">Циклічне посилання</string>
-    <string name="circular_reference_sum">Маршрут не може містити самого себе.</string>
     <string name="clear_profiles">Очистити</string>
     <string name="action_export_file">Експортувати у файл</string>
     <string name="action_export_clipboard">Експортувати в буфер обміну</string>
@@ -249,12 +248,10 @@
     <string name="delete_group_prompt">Ви впевнені, що хочете видалити цю групу?</string>
     <string name="force_resolve">Примусове визначення</string>
     <string name="force_resolve_sum">Визначати всі доменні імена в IP-адреси під час оновлення. Хост і SNI будуть автоматично додані, якщо це можливо</string>
-    <string name="deduplication_sum">Видаляти дублікати конфігурацій під час оновлення</string>
     <string name="update_settings">Налаштування оновлення</string>
     <string name="auto_update">Автоматичне оновлення</string>
     <string name="auto_update_delay">Затримка автооновлення (у хвилинах)</string>
     <string name="update_when_connected_only">Оновлювати лише при підключенні</string>
-    <string name="update_when_connected_only_sum">Запобігати витоку IP-адреси</string>
     <string name="subscription_user_agent">UserAgent</string>
     <string name="confirm">Підтвердити</string>
     <string name="action_learn_more">ДІЗНАТИСЯ БІЛЬШЕ</string>
@@ -304,7 +301,6 @@
     <string name="resolve_destination">Визначати призначення</string>
     <string name="resolve_destination_summary">Якщо адреса призначення є доменом, вона передається далі на основі стратегії IPv6 (конфліктує з FakeDNS)</string>
     <string name="stun_test">Виявлення поведінки NAT</string>
-    <string name="stun_test_summary">Визначити поведінку відображення NAT клієнта та поведінку фільтрації NAT, визначену в RFC 3478, за допомогою STUN.</string>
     <string name="start">Почати</string>
     <string name="stun_attest_loading">Це може зайняти кілька хвилин…</string>
     <string name="nat_stun_server_hint">STUN-сервер</string>
@@ -318,7 +314,6 @@
     <string name="backup_not_file">Не є файлом резервної копії: очікувався .json, але отримано %s</string>
     <string name="invalid_backup_file">Неправильний файл резервної копії</string>
     <string name="backup_import">Імпорт</string>
-    <string name="backup_import_summary">Імпортування перезапише наявні дані.</string>
     <string name="backup_importing">Імпортування…</string>
     <string name="packet_encoding">Кодування пакетів</string>
     <string name="acquire_wake_lock">Захоплювати WakeLock</string>
@@ -357,7 +352,6 @@
     <string name="reset_connections">Скинути з\'єднання</string>
     <string name="remove_duplicate">Видалити дублікати серверів</string>
     <string name="mtu_help">Довге натискання на налаштування, щоб встановити власний MTU.</string>
-    <string name="log_level_help">Довге натискання на налаштування, щоб встановити розмір буфера.</string>
     <string name="tls_camouflage_settings">Налаштування маскування TLS</string>
     <string name="test_concurrency">Паралелізм тесту</string>
     <string name="mux_type">Протокол Mux</string>

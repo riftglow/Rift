@@ -124,7 +124,6 @@
     <string name="action_export_clipboard">تصدير إلى الحافظة</string>
     <string name="action_export_file">تصدير إلى ملف</string>
     <string name="clear_profiles">صافي</string>
-    <string name="circular_reference_sum">لا يمكن أن يحتوي المسار على نفسه.</string>
     <string name="circular_reference">مرجع دائري</string>
     <string name="config_settings">إعدادات التكوين</string>
     <string name="chain_settings">إعدادات السلسلة</string>
@@ -191,12 +190,10 @@
     <string name="action_learn_more">يتعلم أكثر</string>
     <string name="confirm">أكد</string>
     <string name="subscription_user_agent">وكيل المستخدم</string>
-    <string name="update_when_connected_only_sum">منع تسرب عنوان IP</string>
     <string name="update_when_connected_only">التحديث فقط عند الاتصال</string>
     <string name="auto_update_delay">تأخير التحديث التلقائي (بالدقائق)</string>
     <string name="auto_update">التحديث التلقائي</string>
     <string name="update_settings">تحديث الاعدادات</string>
-    <string name="deduplication_sum">قم بإزالة التكوينات المكررة عند التحديث</string>
     <string name="force_resolve_sum">حل جميع أسماء المجالات إلى عناوين IP عند التحديث. سيتم إلحاق المضيف و SNI تلقائيًا إن أمكن</string>
     <string name="force_resolve">الحل القسري</string>
     <string name="delete_group_prompt">هل أنت متأكد أنك تريد إزالة هذه المجموعة؟</string>

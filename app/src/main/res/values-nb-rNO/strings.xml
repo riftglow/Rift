@@ -93,12 +93,10 @@
     <string name="service_subscription">Oppdateringstjeneste for abonnement</string>
     <string name="update_subscription_warning">Proxy er ikke tilkoblet. Er du sikker på at du vil fortsette å oppdatere\?</string>
     <string name="subscription_user_agent">Bruker agent</string>
-    <string name="update_when_connected_only_sum">Forhindre lekkasje av IP -adresse</string>
     <string name="update_when_connected_only">Oppdater bare når den er tilkoblet</string>
     <string name="auto_update_delay">Forsinkelse automatisk oppdatering (i minutter)</string>
     <string name="auto_update">Automatisk oppdatering</string>
     <string name="update_settings">Oppdater innstillinger</string>
-    <string name="deduplication_sum">Fjern dupliserte konfigurasjoner ved oppdatering</string>
     <string name="force_resolve_sum">Løs alle domenenavn til IP -adresser når du oppdaterer. Vert og SNI blir automatisk lagt til hvis mulig</string>
     <string name="force_resolve">Tving løsning</string>
     <string name="delete_group_prompt">Er du sikker på at du vil fjerne denne gruppen\?</string>
@@ -142,7 +140,6 @@
     <string name="action_import_msg">Importer vellykket!</string>
     <string name="action_export_err">Kunne ikke eksportere.</string>
     <string name="action_export_msg">Eksporter vellykket!</string>
-    <string name="circular_reference_sum">Ruten kan ikke inneholde seg selv.</string>
     <string name="circular_reference">Sirkulær referanse</string>
     <string name="chain_settings">Kjedeinnstillinger</string>
     <string name="custom_config">Egendefinert konfigur</string>

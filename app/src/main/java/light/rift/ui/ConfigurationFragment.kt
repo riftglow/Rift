@@ -3016,10 +3016,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             val empty = (adapter?.itemCount ?: 0) == 0
             emptyState.isVisible = empty
             if (empty && adapter?.isFiltering() == true) {
+                emptyStateText.isVisible = true
                 emptyStateText.text = getString(R.string.node_filter_count, 0)
                 emptyStateAdd.isGone = true
             } else {
-                emptyStateText.text = getString(R.string.home_empty_state)
+                // 空状态只留添加按钮，不再配一句说明（234 文案清理）。
+                emptyStateText.isGone = true
                 emptyStateAdd.isVisible = true
             }
         }

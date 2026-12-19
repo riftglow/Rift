@@ -258,7 +258,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         }
 
         logLevel?.let {
-            it.dialogLayoutResource = R.layout.layout_loglevel_help
             it.setOnPreferenceChangeListener { _, _ ->
                 needRestart()
                 true

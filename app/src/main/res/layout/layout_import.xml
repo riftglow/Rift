@@ -106,8 +106,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:textColor="@color/material_red_accent_200"
-        android:text="@string/backup_import_summary">
+        android:textColor="?android:textColorTertiary"
+        android:text="@string/restore_strategy_summary">
 
     </TextView>
 

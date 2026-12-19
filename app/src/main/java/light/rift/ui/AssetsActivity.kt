@@ -26,7 +26,6 @@ import light.rift.databinding.LayoutAssetsBinding
 import light.rift.ktx.*
 import light.rift.widget.UndoSnackbarManager
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -458,9 +457,6 @@ class AssetsActivity : ThemedActivity() {
             if (checkedDate != null && checkedDate != versionDate(localVersion)) {
                 status += " · checked $checkedDate"
             }
-            if (isStale(localVersion, checkedDate, checkedSha)) {
-                status += " · " + getString(R.string.route_stale_hint)
-            }
             binding.assetStatus.text = status
 
             val isSrs = file.name.endsWith(".srs") &&
@@ -588,11 +584,6 @@ class AssetsActivity : ThemedActivity() {
                     getString(R.string.route_asset_versions_differ)
                 )
             }
-            // G21: aggregate staleness onto the pack row, so the hint
-            // is visible while the pack is collapsed.
-            if (members.any { isMemberStale(it) }) {
-                status += " · " + getString(R.string.route_stale_hint)
-            }
             binding.assetStatus.text = status
             // No rollback for the pack itself: members keep their own
             // in the expanded list.
@@ -633,57 +624,6 @@ class AssetsActivity : ThemedActivity() {
         return if (date != null && sha != null) "$date · $sha" else version
     }
 
-    private fun parseDate(date: String): Date? = try {
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(date)
-    } catch (_: Exception) {
-        null
-    }
-
-    // Stale = the rule-set itself is older than 30 days. A recent check
-    // that confirmed this exact version is the latest suppresses the hint
-    // for 7 days, so a checked-and-current file does not nag. Nothing here
-    // downloads or replaces anything on its own.
-    private fun isStale(version: String, checkedDate: String?, checkedSha: String?): Boolean {
-        val date = versionDate(version)?.let(::parseDate) ?: return false
-        val ageDays = (System.currentTimeMillis() - date.time) / 86_400_000L
-        if (ageDays <= 30) return false
-        if (checkedDate != null && checkedSha != null && checkedSha == RuleSetAssets.versionSha(version)) {
-            val checked = parseDate(checkedDate) ?: return true
-            val checkedAgeDays = (System.currentTimeMillis() - checked.time) / 86_400_000L
-            if (checkedAgeDays <= 7) return false
-        }
-        return true
-    }
-
-    // G21: the same staleness read a member row does in bind(), for
-    // aggregating onto the pack row. A member without a version file
-    // reports "Unknown-<date>", which isStale() never flags.
-    private fun isMemberStale(member: File): Boolean {
-        val versionFile = File(member.parentFile, "${member.nameWithoutExtension}.version.txt")
-        val localVersion = if (versionFile.isFile) {
-            try {
-                versionFile.readText().trim()
-            } catch (_: Throwable) {
-                "<unknown>"
-            }
-        } else {
-            "Unknown-" + DateFormat.getDateFormat(app).format(Date(member.lastModified()))
-        }
-        val checkedFile = File(member.parentFile, "${member.nameWithoutExtension}.checked.txt")
-        var checkedDate: String? = null
-        var checkedSha: String? = null
-        if (checkedFile.isFile) {
-            try {
-                val parts = checkedFile.readText().trim().split(" ")
-                if (parts.size >= 2) {
-                    checkedDate = parts[0]
-                    checkedSha = parts[1]
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        return isStale(localVersion, checkedDate, checkedSha)
-    }
 
     private fun listBackups(file: File): List<File> {
         val dir = file.parentFile ?: return emptyList()

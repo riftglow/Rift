@@ -46,7 +46,6 @@
 <string name="backup">Бэкап</string>
 <string name="backup_groups_and_configurations">Группы и конфигурации</string>
 <string name="backup_import">Импортировать</string>
-<string name="backup_import_summary">При импорте существующие данные будут перезаписаны.</string>
 <string name="backup_importing">Импортирование…</string>
 <string name="backup_not_file">Не файл резервной копии: ожидался .json, а не %s</string>
 <string name="backup_rules">Правила маршрутизации</string>
@@ -63,7 +62,6 @@
 <string name="check_update_preview">Проверить наличие обновлений предварительной версии</string>
 <string name="check_update_release">Проверить наличие обновлений релизнойной версии</string>
 <string name="circular_reference">Циклическая ссылка</string>
-<string name="circular_reference_sum">Маршрут не может содержать сам себя.</string>
 <string name="clear_logcat">Очистить журнал</string>
 <string name="clear_profiles">Очистить</string>
 <string name="clear_profiles_message">Вы уверены, что хотите очистить эту группу?</string>
@@ -90,7 +88,6 @@
 <string name="custom_config_json">Пользовательская конфигурация JSON</string>
 <string name="custom_outbound_json">Пользовательский исходящий JSON</string>
 <string name="deduplication">Дедупликация</string>
-<string name="deduplication_sum">Удалить повторяющиеся конфигурации при обновлении</string>
 <string name="delete">Удалить</string>
 <string name="delete_confirm_prompt">Вы уверены, что хотите удалить этот профиль?</string>
 <string name="delete_group_prompt">Вы уверены, что хотите удалить эту группу?</string>
@@ -177,7 +174,6 @@
 <string name="license">Лицензия</string>
 <string name="lines">%d строк</string>
 <string name="log_level">Тип журнала</string>
-<string name="log_level_help">Удерживайте для настройки размера буфера.</string>
 <string name="logcat">Экспорт отладочной информации</string>
 <string name="menu_about">О приложении</string>
 <string name="menu_configuration">Конфигурация</string>
@@ -298,7 +294,6 @@
 <string name="stop">Остановить</string>
 <string name="stun_attest_loading">Пожалуйста, подождите…</string>
 <string name="stun_test">Обнаружение поведения NAT</string>
-<string name="stun_test_summary">Определить поведение сопоставления адресов NAT и поведение фильтрации NAT в соответствии с RFC 5780 при помощи STUN.</string>
 <string name="subscription">Подписка</string>
 <string name="subscription_expire">Истекает: %s</string>
 <string name="subscription_import">Импортировать подписку</string>
@@ -330,7 +325,6 @@
 <string name="update_settings">Обновить настройки</string>
 <string name="update_subscription_warning">Прокси-сервер не подключен, вы уверены, что хотите продолжить обновление?</string>
 <string name="update_when_connected_only">Обновлять только при подключении</string>
-<string name="update_when_connected_only_sum">Предотвратить утечку IP-адреса</string>
 <string name="use_selector">Использовать селектор</string>
 <string name="username">Имя пользователя</string>
 <string name="username_opt">Имя пользователя (необязательно)</string>

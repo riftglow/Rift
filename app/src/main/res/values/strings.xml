@@ -11,7 +11,7 @@
     <string name="export_logcat">Export log to local file</string>
     <string name="log_exported">Log exported</string>
     <string name="log_exported_redacted">Log exported, sensitive info hidden</string>
-    <string name="log_search_hint">Search log keywords…</string>
+    <string name="log_search_hint">Search…</string>
     <string name="log_filter_all">All</string>
     <string name="log_filter_router">Router</string>
     <string name="log_filter_inbound">Inbound</string>
@@ -19,7 +19,6 @@
     <string name="log_auto_scroll">↓ Auto scroll</string>
     <string name="menu_configuration">Configuration</string>
     <string name="menu_group">Group</string>
-    <string name="drawer_section_nav">Navigation</string>
     <string name="drawer_section_tools">Tools</string>
     <string name="menu_about">About</string>
     <string name="group_default">Ungrouped</string>
@@ -68,8 +67,7 @@
     <string name="show_direct_speed">Show Direct Speed</string>
     <string name="security_settings">TLS Security Settings</string>
     <string name="allow_insecure">Allow Insecure</string>
-    <string name="allow_insecure_sum">Disable certificate checking. When enabled, this configuration
-        is as secure as plaintext</string>
+    <string name="allow_insecure_sum">As secure as plaintext</string>
     <string name="traffic" translatable="false">%1$s↑ %2$s↓</string>
     <string name="speed_detail">Proxy： %1$s↑ %2$s↓\nDirect： %3$s↑ %4$s↓</string>
     <string name="speed">%s/s</string>
@@ -171,7 +169,7 @@
     <string name="route_assets">Assets</string>
     <string name="route_rules_provider">Rule Assets Provider</string>
     <!-- 路由资源更新源只剩 Rift 自编译，且只做显示、不可选。 -->
-    <string name="rules_provider_rift">Rift 自编译</string>
+    <string name="rules_provider_rift">Built by Rift</string>
     <string name="route_asset_status">Local version: %s</string>
     <string name="route_asset_no_update">No update</string>
     <string name="route_asset_service_map_group">Service map pack (%1$d)</string>
@@ -189,7 +187,6 @@
     <string name="route_rules_updated">Rule sets updated. New connections use the new rules.</string>
     <string name="route_reconnect_now">Reconnect now</string>
     <string name="route_later">Later</string>
-    <string name="route_stale_hint">Update check available</string>
     <string name="route_update_failed">Update failed: %s</string>
     <string name="route_import_overwrite">Importing %1$s will replace the bundled rule set. Replace it?</string>
     <string name="route_delete_blocked">Cannot delete %1$s: it is referenced by stored rules.</string>
@@ -201,9 +198,7 @@
     <string name="route_opt_block_quic">Block QUIC</string>
     <string name="traffic_sniffing">Enable Traffic Sniffing</string>
     <string name="enable_mux">Enable Multiplexer</string>
-    <string name="mux_sum">Mux is designed to reduce TCP handshake latency, not to increase
-        connection throughput. Using Mux to watch videos, download or speed test is usually counter
-        productive. If the server does not support it, you will not be able to access the Internet.</string>
+    <string name="mux_sum">If the server does not support it, you cannot get online; do not enable for video/downloads</string>
     <string name="mux_concurrency">Mux Concurrent Connections</string>
     <string name="proxied_apps">Apps VPN mode</string>
     <string name="off">Off</string>
@@ -261,10 +256,9 @@
     <string name="proxy_chain">Proxy Chain</string>
     <string name="custom_config">Custom Config</string>
     <string name="chain_settings">Chain Settings</string>
-    <string name="chain_hop_direction">1 号为第一跳，序号越大越靠近出口</string>
+    <string name="chain_hop_direction">No. 1 is the first hop; higher numbers are closer to the exit</string>
     <string name="config_settings">Config Settings</string>
     <string name="circular_reference">Circular reference</string>
-    <string name="circular_reference_sum">The route cannot contain itself.</string>
     <string name="clear_profiles">Clear</string>
     <string name="action_export_file">Export to file</string>
     <string name="action_export_clipboard">Export to Clipboard</string>
@@ -327,8 +321,7 @@
     <string name="need_reload">Reload proxy service to apply changes</string>
     <string name="license">License</string>
     <string name="license_short">Copyright (C) 2021 by nekohasekai\nCopyright (C) 2026 riftglow\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. The full license text is included in the LICENSE file.</string>
-    <string name="route_warn">Make sure you have read the documentation before adding custom rules,
-        otherwise you may not be able to connect to the Internet.</string>
+    <string name="route_warn">Custom rules may break your connection</string>
     <string name="lines">%d Lines</string>
     <string name="night_mode">Night Mode</string>
     <string name="enable">Enable</string>
@@ -360,12 +353,11 @@
     <string name="connection_test_config">Node config is incomplete, check node settings</string>
     <string name="connection_test_network">Network unreachable, try another node or check network</string>
     <string name="menu_connections">Connections</string>
-    <string name="connections_vpn_off">VPN is off, no live connections.</string>
+    <string name="connections_vpn_off">VPN is off</string>
     <string name="connections_clash_off">Clash API is off. Turn it on in Settings and reconnect to see live connections.</string>
-    <string name="connections_empty">No live connections right now.</string>
-    <string name="connections_count">%1$d live connections</string>
+    <string name="connections_empty">No connections</string>
+    <string name="connections_count">%1$d</string>
     <string name="connections_error">Failed to load connections: %1$s</string>
-    <string name="connections_detail">Rule: %1$s · Outbound: %2$s</string>
     <string name="connections_close">Close</string>
     <string name="connections_close_all">Close all</string>
     <string name="connections_direct">Direct</string>
@@ -379,22 +371,20 @@
     <string name="group_type">Group Type</string>
     <string name="delete_group_prompt">Are you sure you want to remove this group?</string>
     <string name="force_resolve">Force Resolve</string>
-    <string name="force_resolve_sum">Resolve all domain names to IP addresses when updating. Host
-        and SNI will be automatically appended if possible</string>
-    <string name="deduplication_sum">Remove duplicate configurations when updating</string>
+    <string name="force_resolve_sum">Resolve all domain names to IP addresses. Host and SNI will be overridden automatically if possible</string>
     <string name="subscription_exclude_regex">Exclude by regex</string>
-    <string name="subscription_exclude_regex_sum">Exclude profiles whose name matches this regex when updating. Leave empty to keep all.</string>
+    <string name="subscription_exclude_regex_sum">Exclude profiles whose name matches this regex. Leave empty to keep all.</string>
     <string name="subscription_exclude_regex_invalid">Invalid regex</string>
     <string name="subscription_mirror_links">Mirror links</string>
     <string name="subscription_mirror_links_sum">One per line. Tried in order when the main link fails.</string>
     <string name="subscription_mirror_links_invalid">Invalid mirror link</string>
     <string name="subscription_mirror_count">%1$d mirror(s)</string>
     <string name="subscription_filter_unsafe">Filter unsafe profiles</string>
-    <string name="subscription_filter_unsafe_sum">Skip unencrypted/plaintext profiles when updating</string>
+    <string name="subscription_filter_unsafe_sum">Skip unencrypted/plaintext profiles</string>
     <string name="subscription_mirror_used">Main link failed; updated via mirror %1$d</string>
     <string name="subscription_unsafe_filtered">Filtered unsafe profiles: %1$d</string>
     <string name="subscription_unsafe_all_kept">All %1$d profiles are unsafe; kept</string>
-    <string name="subscription_prune_kept_referenced">%1$d removed profile(s) kept: still selected, referenced by rules/front/chain/group, or carrying user settings (front/DNS/custom override)</string>
+    <string name="subscription_prune_kept_referenced">%1$d removed profile(s) kept: referenced or carrying user settings</string>
     <string name="subscription_prune_shrink_kept">New list shrank a lot; kept %1$d missing profile(s) this time (deleted on next update if still missing)</string>
     <string name="subscription_mirror_local_ignored">Main link is a local file; mirror links are not used</string>
     <string name="subscription_regex_filtered">Filtered by regex: %1$d</string>
@@ -408,7 +398,6 @@
     <string name="subscription_fetch_mode_proxy_only">Proxy only</string>
     <string name="subscription_fetch_mode_direct_only">Direct only</string>
     <string name="update_when_connected_only">Update only when connected</string>
-    <string name="update_when_connected_only_sum">Prevent IP address leakage</string>
     <string name="subscription_user_agent">UserAgent</string>
     <string name="confirm">Confirm</string>
     <string name="action_learn_more">LEARN MORE</string>
@@ -486,7 +475,7 @@
     <string name="wireguard_public_key">Peer Public Key</string>
     <string name="wireguard_psk">Peer Pre-Shared Key</string>
     <string name="tun_implementation">TUN Implementation</string>
-    <string name="tun_implementation_sing_tun">Sing-Tun (sing-box 1.15 native stack)</string>
+    <string name="tun_implementation_sing_tun">Sing-Tun</string>
     <string name="resolve_destination">Resolve Destination</string>
     <string name="resolve_destination_summary">If the destination address is a domain, it is then
         passed out based on the IPv6 strategy (conflicts with FakeDNS)</string>
@@ -494,23 +483,20 @@
     <string name="egress_check_testing">Checking…</string>
     <string name="egress_check_error">Check failed: %1$s</string>
     <string name="egress_check_mixed_unready">Local mixed inbound is not ready, cannot confirm traffic goes through the node.</string>
-    <string name="egress_check_via_node">Mode: via current node (%1$s)</string>
-    <string name="egress_check_via_node_plain">Mode: via current node</string>
-    <string name="egress_check_source_elapsed">Source: %1$s · Request time: %2$d ms</string>
-    <string name="egress_check_direct">Mode: direct (VPN off)</string>
+    <string name="egress_check_via_node">Via current node (%1$s)</string>
+    <string name="egress_check_via_node_plain">Via current node</string>
+    <string name="egress_check_source_elapsed">%1$s · %2$d ms</string>
+    <string name="egress_check_direct">Direct (VPN off)</string>
     <string name="dns_leak_test">DNS leak test</string>
-    <string name="dns_leak_resolved">Resolved: %1$s → %2$s (%3$s)</string>
+    <string name="dns_leak_resolved">%1$s → %2$s (%3$s)</string>
     <string name="dns_leak_fake_ip_on">Fake-IP active</string>
     <string name="dns_leak_fake_ip_off">not Fake-IP</string>
     <string name="dns_leak_resolve_failed">Failed to resolve %1$s: %2$s</string>
     <string name="dns_leak_no_ipv6_result">No IPv6 address returned for %1$s, cannot tell whether DNS leaks</string>
     <string name="dns_leak_routed_direct">%1$s is routed direct by your rules, so a real IP (%2$s) is expected; this probe cannot tell whether tunnel DNS leaks.</string>
     <string name="dns_leak_egress">Egress IP: %1$s</string>
-    <string name="dns_leak_conclusion_safe">DNS goes through the VPN Fake-IP, no leak found.</string>
-    <string name="dns_leak_conclusion_maybe">DNS did not go through Fake-IP, it may leak to local resolution. Check DNS settings.</string>
-    <string name="dns_leak_conclusion_direct">Direct mode: DNS uses local resolution, VPN is off — not a leak.</string>
+    <string name="dns_leak_conclusion_direct">VPN is off — not a leak.</string>
     <string name="dns_leak_conclusion_no_fakedns">FakeDNS is off, resolution returns real IPs — cannot tell from here.</string>
-    <string name="dns_leak_conclusion_unknown">Resolution failed, cannot tell whether DNS leaks.</string>
     <string name="webrtc_leak_test">WebRTC leak test</string>
     <string name="webrtc_leak_block_on">STUN block: on</string>
     <string name="webrtc_leak_block_off">STUN block: off</string>
@@ -519,10 +505,8 @@
     <string name="webrtc_leak_server_srflx">%1$s STUN public address: %2$s</string>
     <string name="webrtc_leak_server_none">%1$s STUN: no public candidate (blocked or no response)</string>
     <string name="webrtc_leak_conclusion_safe_no_srflx">No public candidate from either STUN server — STUN got no response (the block is working, or the network is unreachable); cannot tell the two apart here.</string>
-    <string name="webrtc_leak_conclusion_safe">The public address is the egress IP — no real-IP leak found.</string>
-    <string name="webrtc_leak_conclusion_leak">Leak: STUN saw a public address (%1$s) different from the egress IP. Turn on the STUN block in Route settings.</string>
     <string name="webrtc_leak_conclusion_unknown">Egress IP unavailable, cannot tell whether the public address is the egress.</string>
-    <string name="webrtc_leak_conclusion_direct">VPN is not connected — there is no tunnel to compare against, the check is meaningless.</string>
+    <string name="webrtc_leak_conclusion_direct">VPN is not connected — the check is meaningless.</string>
     <string name="webrtc_leak_no_response">The STUN check got no response (local proxy not ready or network error), cannot tell.</string>
     <string name="leak_check_title">Leak check</string>
     <string name="leak_check_header_title">Privacy Leak Check · Security Check</string>
@@ -533,12 +517,12 @@
     <string name="leak_status_warn">Check</string>
     <string name="leak_status_unknown">Unknown</string>
     <string name="leak_summary">%1$d/%2$d passed, %3$d leaking</string>
-    <string name="leak_summary_all_pass">All passed — no leak found.</string>
+    <string name="leak_summary_all_pass">All passed.</string>
     <string name="leak_state_on">On</string>
     <string name="leak_state_off">Off</string>
-    <string name="leak_scope_global">Scope: global VPN · System protection: %1$s</string>
-    <string name="leak_scope_per_app">Scope: covered apps</string>
-    <string name="leak_scope_proxy_only">Scope: proxy only</string>
+    <string name="leak_scope_global">Global VPN · System protection: %1$s</string>
+    <string name="leak_scope_per_app">Covered apps</string>
+    <string name="leak_scope_proxy_only">Proxy only</string>
     <string name="leak_scope_system_bypass_warning">Warning: system package is on the direct list</string>
     <string name="leak_private_dns_active">Private DNS: On</string>
     <string name="leak_private_dns_active_server">Private DNS: On (%1$s)</string>
@@ -555,7 +539,7 @@
     <string name="leak_webrtc_no_srflx">No public candidate from either STUN server</string>
     <string name="leak_webrtc_leak">STUN saw a public address (%1$s) different from the egress IP</string>
     <string name="leak_webrtc_safe">STUN public address is the egress IP</string>
-    <string name="leak_egress_ip">Egress IP: %1$s (%2$s)</string>
+    <string name="leak_egress_ip">%1$s (%2$s)</string>
     <string name="leak_egress_direct">Direct IP: %1$s (%2$s), not via a node</string>
     <string name="leak_egress_failed">Could not get the egress IP</string>
     <string name="leak_hint_fakedns">Settings → DNS Settings → turn on FakeDNS</string>
@@ -580,7 +564,7 @@
     <string name="egress_speed_tap_hint">Tap the IP to test speed</string>
     <string name="egress_speed_testing">Testing speed…</string>
     <string name="egress_speed_result">Downlink about %1$s (%2$s, %3$s)</string>
-    <string name="url_check_target">Target: %1$s</string>
+    <string name="url_check_target">%1$s</string>
     <string name="url_check_step_dns_ok">DNS: ✓ %1$s (%2$d ms)</string>
     <string name="url_check_step_dns_failed">DNS: ✗ %1$s</string>
     <string name="url_check_step_connect_ok">Connection (%1$s): ✓ %2$d ms</string>
@@ -598,8 +582,6 @@
     <string name="url_check_conclusion_http">HTTP request failed. The node connects but the request did not complete.</string>
     <string name="egress_check_unknown">Not provided</string>
     <string name="stun_test">NAT behaviour discovery</string>
-    <string name="stun_test_summary">Determine the client\'s NAT mapping behaviour and the NAT
-        filtering behaviour defined in RFC 3478 using STUN.</string>
     <string name="start">Start</string>
     <string name="stun_attest_loading">This may take a few minutes…</string>
     <string name="nat_stun_server_hint">Stun server</string>
@@ -643,22 +625,22 @@
     <string name="traceroute_test">Traceroute</string>
     <string name="dns_query_test">DNS query</string>
     <string name="port_scan_test">Port scan</string>
-    <string name="ping_direct_note">System ping, direct (not via node)</string>
+    <string name="ping_direct_note">Direct (not via node)</string>
     <string name="ping_tcp_fallback">System ping unavailable, TCP connect probe to port %1$d, direct (not via node)</string>
     <string name="ping_result">%1$s: %2$d/%3$d replies, loss %4$d%%, avg %5$s ms</string>
     <string name="ping_no_reply">%1$s: no reply</string>
     <string name="ping_invalid_target">Invalid domain or IP</string>
-    <string name="dns_direct_note">DNS query, direct (not via node)</string>
+    <string name="dns_direct_note">Direct (not via node)</string>
     <string name="dns_doh_note">DoH via AliDNS, direct (not via node)</string>
     <string name="dns_system_note">DoH failed, system resolver (not via node)</string>
     <string name="dns_no_records">%1$s: no A/AAAA records</string>
     <string name="dns_query_failed">%1$s query failed: %2$s</string>
-    <string name="traceroute_direct_note">Traceroute, direct (not via node)</string>
+    <string name="traceroute_direct_note">Direct (not via node)</string>
     <string name="traceroute_vpn_on">VPN is on, traceroute results would not be real. Disconnect the VPN and try again.</string>
     <string name="port_scan_vpn_on">VPN is on, port scan results would not be real. Disconnect the VPN and try again.</string>
     <string name="traceroute_unavailable">System ping unavailable, cannot traceroute</string>
     <string name="traceroute_not_reached">Destination not reached within %1$d hops</string>
-    <string name="port_scan_direct_note">Port scan (TCP), direct (not via node)</string>
+    <string name="port_scan_direct_note">TCP, direct (not via node)</string>
     <string name="port_scan_none">No common port open (%1$d scanned)</string>
     <string name="port_scan_summary">%1$d scanned, %2$d open, %3$d closed, %4$d no response</string>
     <string name="leak_check_start_all">Start full check</string>
@@ -681,14 +663,13 @@
     <string name="backup_not_file">Not a backup file: expected .json, but %s</string>
     <string name="invalid_backup_file">Invalid backup file</string>
     <string name="backup_import">Import</string>
-    <string name="backup_import_summary">Importing follows the restore strategy in the Options card: overwrite clears first, merge keeps existing data.</string>
     <string name="backup_anonymous_warning">This is an anonymous backup: node credentials, subscription links and app lists have been stripped. Restoring overwrites your current configuration with blank values and the nodes will not connect as-is.</string>
     <string name="backup_importing">Importing…</string>
     <string name="webdav_title">WebDAV backup</string>
     <string name="webdav_server">WebDAV server</string>
     <string name="webdav_username">Username</string>
     <string name="webdav_password">App password (not your login password)</string>
-    <string name="webdav_hint">Enter just the server root (e.g. https://dav.jianguoyun.com/dav/); Rift creates a Rift folder under it automatically and stores one file, overwriting the previous copy. The file name can be changed below. Auto backup uploads 5 minutes after a config change and also keeps timestamped history copies (latest 5). For Nutstore, use the app password from your account security page.</string>
+    <string name="webdav_hint">Enter just the root address (e.g. https://dav.jianguoyun.com/dav/); Rift creates a Rift folder under it and overwrites the previous copy. The file name can be changed below. For Nutstore, use an app password (not your login password).</string>
     <string name="webdav_upload">Upload backup to WebDAV</string>
     <string name="webdav_download">Download backup from WebDAV</string>
     <string name="webdav_upload_success">Backup uploaded to WebDAV</string>
@@ -703,27 +684,24 @@
     <string name="backup_remote_title">Remote backup</string>
     <string name="backup_remote_subtitle">WebDAV · Nutstore</string>
     <string name="backup_local_title">Local backup</string>
-    <string name="backup_local_subtitle">Export to a file, or import from one</string>
-    <string name="backup_local_export_hint">Choose what to export</string>
     <string name="auto_backup_short">5 minutes after a config change, auto-uploads to the cloud</string>
     <string name="backup_retention_title">Retention</string>
     <string name="backup_recent_title">Recent backups</string>
     <string name="auto_backup_title">Auto backup</string>
-    <string name="auto_backup_summary">5 minutes after a config change, the full backup uploads to Nutstore automatically. A timestamped history copy is kept too (latest 5).</string>
-    <string name="auto_backup_never">Last auto backup: never</string>
-    <string name="auto_backup_last_success">Last auto backup: %1$s · OK</string>
-    <string name="auto_backup_last_failed">Last auto backup: %1$s · failed</string>
-    <string name="auto_backup_skipped_no_webdav">Last auto backup: skipped, WebDAV not configured</string>
+    <string name="auto_backup_never">Auto · never</string>
+    <string name="auto_backup_last_success">Auto · last %1$s · OK</string>
+    <string name="auto_backup_last_failed">Auto · last %1$s · failed</string>
+    <string name="auto_backup_skipped_no_webdav">Auto · skipped, WebDAV not configured</string>
     <string name="backup_export_busy">A backup export/share is already in progress, please wait.</string>
-    <string name="backup_version_too_new">This backup is from a newer version of Rift (version %1$d). Update Rift first, then import again.</string>
-    <string name="backup_import_refs_cleaned">Cleaned %1$d reference(s) pointing at missing profiles/groups (front proxy, chain, group front/landing, selection).</string>
-    <string name="backup_import_merge_skipped">Merge skipped %1$d existing record(s) (profiles %2$d, groups %3$d, rules %4$d); the copies already on this device were kept.</string>
-    <string name="backup_import_items_skipped">Skipped %1$d damaged or duplicate item(s) in this backup; everything else was imported.</string>
+    <string name="backup_version_too_new">This backup is from a newer version of Rift. Update Rift first, then import again.</string>
+    <string name="backup_import_refs_cleaned">Cleaned %1$d stale reference(s).</string>
+    <string name="backup_import_merge_skipped">Merge skipped %1$d existing record(s) (profiles %2$d, groups %3$d, rules %4$d).</string>
+    <string name="backup_import_items_skipped">Skipped %1$d damaged or duplicate item(s); the rest was imported.</string>
     <string name="backup_import_section_unreadable">Most of the \"%1$s\" section of this backup could not be restored (%2$d of %3$d item(s)), so the restore was stopped before anything on this device was changed. Try merge restore instead, or use another backup.</string>
     <string name="restore_strategy_title">Restore strategy</string>
     <string name="restore_strategy_overwrite">Overwrite (clear existing data first)</string>
     <string name="restore_strategy_merge">Merge (keep existing, add what is missing)</string>
-    <string name="restore_strategy_summary">Overwrite clears nodes, groups and rules before restoring. Merge only adds items from the backup that are not already there; settings in the backup win on conflict.</string>
+    <string name="restore_strategy_summary">Existing settings follow the backup.</string>
     <string name="restore_scope_title">Restore scope</string>
     <string name="restore_scope_config_only">Config only (nodes, groups and rules)</string>
     <string name="restore_scope_all">All data (nodes, groups, rules and settings)</string>
@@ -733,7 +711,6 @@
     <string name="webdav_probe_checking">Checking…</string>
     <string name="webdav_probe_ok">Connected</string>
     <string name="webdav_probe_failed">Connection failed</string>
-    <string name="route_mode_label">Routing:</string>
     <string name="route_mode_rule">Rule</string>
     <string name="route_mode_global">Global</string>
     <string name="route_mode_direct">Direct</string>
@@ -797,7 +774,7 @@
     <string name="set_panel_url">Set panel URL</string>
     <string name="enable_clash_api">Enable Clash API</string>
     <string name="log_level">Log Level</string>
-    <string name="xtls_flow">Flow (VLESS Sub-protocol)</string>
+    <string name="xtls_flow">Flow</string>
     <string name="bypass_lan_in_core">Bypass LAN in Core</string>
     <string name="need_restart">Restart APP to apply changes</string>
     <string name="use_selector">Use selector</string>
@@ -815,7 +792,6 @@
     <string name="reset_connections">Reset</string>
     <string name="remove_duplicate">Remove duplicate servers</string>
     <string name="mtu_help">Long press the preference to set custom MTU.</string>
-    <string name="log_level_help">Long press the preference to set the buffer size.</string>
     <string name="tls_camouflage_settings">TLS Camouflage Settings</string>
     <string name="test_concurrency">Test concurrency</string>
     <string name="mux_type">Mux protocol</string>
@@ -839,8 +815,7 @@
     <string name="http_upgrade_path">HTTPUpgrade Path</string>
     <string name="update_current_subscription">Update current Group\'s subscription</string>
     <string name="group_not_subscription">Group type is not subscription</string>
-    <string name="allow_insecure_on_request_sum">Disable certificate checking when updating
-        subscriptions</string>
+    <string name="allow_insecure_on_request_sum">Allow insecure connections for subscription updates</string>
     <string name="global_allow_insecure">Always allow insecure</string>
     <string name="mux_preference">Multiplex</string>
     <string name="padding">Padding</string>
@@ -886,20 +861,20 @@
     <string name="route_group_pick">Pick a group</string>
     <string name="route_group_none">No groups yet. Create a group first.</string>
     <!-- 服务地图（2026-12-02）：分流页里的全家桶分流段。 -->
-    <string name="service_map_title">服务地图</string>
-    <string name="service_map_summary_set">已设置 %1$d 个全家桶，点开展开查看。</string>
-    <string name="service_map_summary_none">未设置任何全家桶，点开展开设置。</string>
-    <string name="service_map_target_unset">未设置</string>
-    <string name="service_map_target_proxy">代理</string>
-    <string name="service_map_target_direct">直连</string>
-    <string name="service_map_target_block">拦截</string>
-    <string name="service_map_target_group">分组…</string>
-    <string name="service_map_target_profile">节点…</string>
-    <string name="service_map_target_group_name">分组：%1$s</string>
-    <string name="service_map_profile_pick">选择一个节点</string>
-    <string name="service_map_profile_none">没有可选节点</string>
-    <string name="service_map_download_failed">规则集下载失败，请检查网络后重试</string>
-    <string name="group_skipped">Skipped (unsupported, not imported):\n%1$s</string>
+    <string name="service_map_title">Service map</string>
+    <string name="service_map_summary_set">%1$d set</string>
+    <string name="service_map_summary_none">None set</string>
+    <string name="service_map_target_unset">Not set</string>
+    <string name="service_map_target_proxy">Proxy</string>
+    <string name="service_map_target_direct">Direct</string>
+    <string name="service_map_target_block">Block</string>
+    <string name="service_map_target_group">Group…</string>
+    <string name="service_map_target_profile">Profile…</string>
+    <string name="service_map_target_group_name">Group: %1$s</string>
+    <string name="service_map_profile_pick">Pick a profile</string>
+    <string name="service_map_profile_none">No profiles available</string>
+    <string name="service_map_download_failed">Rule set download failed. Check the network and retry.</string>
+    <string name="group_skipped">Skipped (unsupported):\n%1$s</string>
     <string name="group_restored">Restored:\n%1$s</string>
 <string name="service_mode_proxy">Proxy only</string>
 <string name="service_mode_vpn" translatable="false">VPN</string>
@@ -911,7 +886,7 @@
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">Connected</string>
     <string name="home_status_disconnected">Disconnected</string>
-    <string name="home_status_used_traffic">Used ▼ %1$s · ▲ %2$s</string>
+    <string name="home_status_used_traffic">▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">Usage</string>
     <string name="usage_today">Today</string>
@@ -930,7 +905,6 @@
     <string name="usage_no_data">No traffic recorded yet</string>
     <string name="usage_session_today">Session %1$s↑ %2$s↓ · Today %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
-    <string name="home_empty_state">No nodes here yet — add one to get started.</string>
     <string name="home_empty_add">Add node</string>
     <!-- 节点筛选（同行批第 1 项第一批） -->
     <string name="node_filter_count">Found %1$d</string>
@@ -995,7 +969,6 @@
 
     <!-- -116 A12: STUN NAT type + via node. -->
     <string name="network_quality_diagnosis">Network quality diagnosis</string>
-    <string name="network_quality_diagnosis_summary">20-second serial test: idle latency, download/upload capacity and RPM, to judge whether the current node is fast enough.</string>
     <string name="webrtc_leak_nat_type">NAT type: %1$s (mapping: %2$s / filtering: %3$s)</string>
     <string name="webrtc_leak_nat_unsupported">NAT type: server does not support detection (no alternate address returned)</string>
     <string name="webrtc_leak_nat_none">NAT type: not measured (no STUN response)</string>

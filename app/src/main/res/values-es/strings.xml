@@ -258,22 +258,11 @@
     <string name="delete_group_prompt">¿Seguro que quieres eliminar este grupo?</string> 
     <string name="force_resolve">Forzar resolución</string> 
     <string name="force_resolve_sum">Resuelve todos los nombres de dominio a direcciones IP al actualizar. Host y SNI se agregarán automáticamente si es posible</string> 
-    <string name="deduplication_sum">Eliminar configuraciones duplicadas al actualizar</string>
  
     <string name="update_settings">Ajustes de actualización</string> 
     <string name="auto_update">Actualización automática</string> 
     <string name="auto_update_delay">Retraso de actualización automática (en minutos)</string> 
     <string name="update_when_connected_only">Actualizar solo cuando está conectado</string> 
-    <string name="update_when_connected_only_sum">Evita la fuga de direcciones IP</string> 
-    <string name="subscription_user_agent">Agente de usuario</string> 
-    <string name="confirm">Confirmar</string> 
- 
- 
-    <string name="action_learn_more">APRENDER MÁS</string> 
-    <string name="action_download">DESCARGAR</string> 
-    <string name="install_from_play_store">Instalar desde Play Store</string> 
-    <string name="install_from_fdroid">Instalar desde F-Droid</string> 
-    <string name="download">Descargar</string>
  
     <string name="update_subscription_warning">El proxy no está conectado, ¿estás seguro de que deseas continuar con la actualización?</string> 
     <string name="ooc_warning">Advertencia</string>
@@ -330,27 +319,6 @@
  
  
     <string name="stun_test">Descubrimiento de comportamiento NAT</string> 
-    <string name="stun_test_summary">Determine el comportamiento de asignación de NAT del cliente y el comportamiento de filtrado de NAT definido en RFC 3478 mediante STUN.</string> 
-    <string name="start">Iniciar</string> 
-    <string name="stun_attest_loading">Esto puede tomar unos pocos minutos…</string> 
-    <string name="nat_stun_server_hint">Servidor Stun</string> 
-    <string name="nat_result_hint">Resultado de la comprobación de NAT</string> 
-    <string name="tools_network">Red</string> 
-    <string name="mtu" translatable="false">MTU</string> 
- 
-    <string name="backup">Respaldo</string> 
-    <string name="backup_groups_and_configurations">Grupos y configuraciones</string> 
-    <string name="backup_rules">Reglas de enrutamiento</string> 
- 
-    <string name="backup_summary">Si no se realiza un respaldo de los ajustes de enrutamiento con las configuraciones, se perderán las salidas personalizadas.</string> 
-    <string name="backup_not_file">No es un archivo de respaldo: se esperaba un archivo .json, pero %s</string> 
-    <string name="invalid_backup_file">Archivo de respaldo no válido</string> 
-    <string name="backup_import">Importar</string> 
-    <string name="backup_import_summary">La importación sobrescribirá los datos existentes.</string> 
-    <string name="backup_importing">Importando…</string> 
- 
-    <string name="packet_encoding">Codificación de paquetes</string>
-    <string name="acquire_wake_lock">Adquirir WakeLock</string>
  
     <string name="acquire_wake_lock_summary">Mantener la CPU encendida</string> 
     <string name="action_switch">Cambiar</string> 

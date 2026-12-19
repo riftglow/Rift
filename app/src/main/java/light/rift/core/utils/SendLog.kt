@@ -20,7 +20,7 @@ import java.io.OutputStream
 
 object SendLog {
     // 脱敏提示：导出的日志已自动隐藏敏感信息，应用内查看的原始日志不动。
-    private const val REDACT_NOTICE = "注：本日志已自动隐藏 IP、节点地址、UUID、订阅链接等敏感信息。\n"
+    private const val REDACT_NOTICE = "本日志已自动隐藏 IP、节点地址、UUID、订阅链接等敏感信息。\n"
 
     // -110：logcat 有界读的上限。logd 侧 `-d -t 5000` 先取末尾 5000 行，
     // 这里再按字节封顶 1MB，双保险；5000 行典型约 0.5–1MB，正常导出不受影响。
@@ -243,7 +243,7 @@ object SendLog {
             writeChunked(out, REDACT_NOTICE.toByteArray())
             writeChunked(out, redactLog(CrashHandler.buildReportHeader()).toByteArray())
             writeChunked(out, "Logcat: \n\n".toByteArray())
-            writeChunked(out, "注：以下仅为 logcat 末尾 5000 行，更早的行由系统丢弃。\n".toByteArray())
+            writeChunked(out, "以下仅为 logcat 末尾 5000 行，更早的行由系统丢弃。\n".toByteArray())
             // logcat 段：exec 失败单独记一行；读失败由 writeBoundedLogcat
             // 以 readError 返回、同样记一行；out 写失败直接抛到外层。
             val proc = try {

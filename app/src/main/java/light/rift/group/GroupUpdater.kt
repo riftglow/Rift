@@ -179,8 +179,10 @@ abstract class GroupUpdater {
 
                     try {
                         // 235：doUpdate 内已做核心校验（拒绝原因并入
-                        // notices 一次弹、停机、主屏明示）；被拒绝时
-                        // 跳过流水线，坏节点不进测速/排序。
+                        // notices 一次弹）；238 起只有坏配置真进当前
+                        // 连接才停机+主屏明示并返回 true 跳过流水线，
+                        // 非在用坏成员只提示，流水线照常（测速会把
+                        // 它标失败、删无效可清掉它）。
                         val coreRejected = RawUpdater.doUpdate(
                             proxyGroup, subscription, userInterface, byUser
                         )

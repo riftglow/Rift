@@ -1063,26 +1063,41 @@ object RawUpdater : GroupUpdater() {
         }
 
         // 235：核心校验（LxBox 模式）。当前节点在本组时用一次性
-        // 核心实例校验整组配置；拒绝则停连接（无条件发 CLOSE
-        // 广播：自动更新冷进程 serviceState 是 Idle，靠它判断会
-        // 停不掉；接收器只在服务运行时注册，停着发无害）、原因
-        // 持久化主屏明示、并入 notices 与 diff 一次弹。
+        // 核心实例校验；238 起分两级（CoreConfigValidator）：只有
+        // 坏配置真进当前连接（组模式成员在用，或选中节点/链式
+        // 成员本身被拒）才停连接（无条件发 CLOSE 广播：自动更新
+        // 冷进程 serviceState 是 Idle，靠它判断会停不掉；接收器
+        // 只在服务运行时注册，停着发无害）、原因持久化主屏明示。
+        // 坏的只是非在用成员时只并入 notices 提示，不停机、不写
+        // lastServiceError，也不跳过更新后流水线（返回值只在
+        // 停机级为 true，GroupUpdater 据此跳过测速/排序）。
         var coreRejected = false
         val selected = RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
         if (selected != null && selected.groupId == proxyGroup.id) {
-            val rejection = light.rift.bg.proto.CoreConfigValidator.validate(selected)
+            val result = light.rift.bg.proto.CoreConfigValidator.validate(selected)
+            val rejection = result.rejection
             if (rejection != null) {
-                coreRejected = true
-                val message = app.getString(
-                    R.string.subscription_core_rejected,
-                    light.rift.bg.ServiceErrorText.format(
-                        "", Protocols.genFriendlyMsg(rejection), rejection
-                    )
+                val detail = light.rift.bg.ServiceErrorText.format(
+                    "", Protocols.genFriendlyMsg(rejection), rejection
                 )
-                DataStore.lastServiceError =
-                    light.rift.bg.ServiceErrorText.forDisplay(message)
-                light.rift.RiftApp.stopService()
-                notices.add(message)
+                if (result.verdict ==
+                    light.rift.bg.proto.CoreValidationVerdict.IN_USE_REJECTED
+                ) {
+                    coreRejected = true
+                    val message = app.getString(
+                        R.string.subscription_core_rejected, detail
+                    )
+                    DataStore.lastServiceError =
+                        light.rift.bg.ServiceErrorText.forDisplay(message)
+                    light.rift.RiftApp.stopService()
+                    notices.add(message)
+                } else {
+                    notices.add(
+                        app.getString(
+                            R.string.subscription_core_rejected_unused, detail
+                        )
+                    )
+                }
             }
         }
 

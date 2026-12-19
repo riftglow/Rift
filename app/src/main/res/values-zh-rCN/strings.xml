@@ -371,7 +371,7 @@
     <string name="subscription_link_expired_hint">去面板取新链接替换后重新更新</string>
     <string name="subscription_update_failed_hint">检查网络后稍后再试；若一直失败，检查订阅链接是否有效</string>
     <string name="subscription_core_rejected">更新后的订阅里有核心不接受的节点。核心回复：%s</string>
-    <string name="subscription_core_rejected_unused">更新后的订阅里有核心不接受的节点（当前连接未使用它，未中断连接）。核心回复：%s</string>
+    <string name="subscription_core_rejected_unused">订阅中有核心不接受的节点，当前连接未中断；切换到它或重连可能失败，请删除该节点或等待订阅修复。核心回复：%s</string>
     <string name="update_subscription_warning">代理未连接, 您确定要继续更新吗\?</string>
     <string name="subscription_used">已用 %s</string>
     <string name="subscription_traffic">已用 %s / 剩余 %s</string>

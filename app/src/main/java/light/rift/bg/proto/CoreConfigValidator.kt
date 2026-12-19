@@ -11,29 +11,50 @@ import light.rift.ktx.readableMessage
 /**
  * 238：订阅更新后核心校验的两级判定（纯函数，单测覆盖）。
  *
- * 235 原版只做整组校验、被拒就无条件停机：selector 模式真实构建
- * 只建选中一条链，组里一个非选中的坏节点根本不进当前连接，却会
- * 把正在跑的好连接停掉。收窄为两级：
- * - 在用口径（validateGroup=false，与真实构建同口径）：selector
- *   只建选中链（含链式成员/前置/分组 landing/front），组模式
- *   （failover/urltest/balancer）整组成员都在用、ConfigBuilder
- *   本就整组建。这一级被拒 = 坏配置真进当前连接，才停机明示。
- * - 整组口径（validateGroup=true）：只决定提示。在用口径过了、
- *   整组被拒，说明坏的是非在用成员，只进 notices，不打断连接；
- *   用户之后真切到那个节点，连接启动失败明示仍兜底。
+ * 235 原版只做整组校验、被拒就无条件停机：纯 selector 模式下
+ * （分组未开 isSelector、且没有规则引用本组时）真实构建只建
+ * 选中一条链，组里一个非选中、也未被选中链引用的坏节点根本
+ * 不进当前连接，却会把正在跑的好连接停掉。收窄为两级。两级的
+ * 成员集合都以选中节点所在分组为界（选中不在被更新的组时
+ * 根本不校验，见下「既有限制」）：
+ * - 在用口径（validateGroup=false）：selector 只建选中链的展开
+ *   集合（含链式成员/各级前置/分组 landing/front）；组模式
+ *   （failover/urltest/balancer）建本组全部成员、每名成员同样
+ *   展开，ConfigBuilder 真实构建本就整组建。这一级被拒才停机
+ *   明示。注意它只是接近真实构建、不是等同：forTest 构建不含
+ *   用户规则与 isSelector 整组 selector（见下「边界」），那
+ *   两路带进来的坏成员这一级检不出、不会停机。
+ * - 整组口径（validateGroup=true）：本组全部成员逐名展开建成
+ *   出站（展开可带入组外被引用的链式成员/前置，不限于订阅
+ *   本身的节点），只决定提示。在用口径过了、整组被拒，说明
+ *   坏配置在整组展开集合里、在用集合之外，只进 notices 警告
+ *   切换/重连风险，不打断当前连接（未连接时同样只提示）。
+ *
+ * 边界（只提示、不停机）：selector 模式下分组开了 isSelector、
+ * 或规则模式下有规则（含服务地图）引用本组时，真实构建会把
+ * 整组成员都建成出站，坏成员其实会进下一次连接的配置，切换
+ * 到它或重连可能直接失败；但校验构建（forTest）不含这两路，
+ * 在用口径检不出，只能靠整组级提示预警、连接启动失败明示
+ * 兜底。规则引用的其它分组/节点同理不在校验集合内。
+ *
+ * 既有限制：选中节点不在被更新的组时，调用方根本不校验
+ * （RawUpdater 的 groupId 门控，235 以来如此）——哪怕规则正
+ * 引用这个组，坏成员也要等下次连接失败才暴露，这一格是静默
+ * 的，不能声称「不静默」。同理 buildConfig 自身抛错时
+ * validateOnce 只记日志返回 null，也不提示。
  */
 enum class CoreValidationVerdict {
     /** 两级都收下。 */
     ACCEPTED,
 
-    /** 在用口径被拒：坏配置真进当前连接，停机明示。 */
+    /** 在用口径被拒：坏配置在在用集合里，停机明示。 */
     IN_USE_REJECTED,
 
-    /** 只有整组口径被拒：坏的是非在用成员，只提示不停机。 */
+    /** 只有整组口径被拒：坏配置在整组展开集合里、在用集合之外，只提示不停机。 */
     GROUP_ONLY_REJECTED,
 }
 
-/** 组模式下整组成员都在用，在用口径已含整组，整组级是同一份配置、不必重验。 */
+/** 组模式下在用口径已含整组展开集合，整组级是同一份配置、不必重验。 */
 internal fun isWholeGroupInUseMode(mainMode: String): Boolean =
     mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer"
 
@@ -57,9 +78,12 @@ internal fun coreValidationVerdict(
  * （NewTestSingBoxInstance：不建 cache/Clash API）只建不启：
  * box.New 阶段核心就拒绝的配置在这里暴露，不打扰正在跑的连接。
  * 238 起分两级（见 CoreValidationVerdict）：在用口径决定停机，
- * 整组口径只决定提示。不含用户规则引用的其它分组/节点与
- * isSelector 整组 selector，那部分仍靠连接时启动失败明示兜底，
- * 且整组级提示会先把坏成员报出来（不静默）。
+ * 整组口径只决定提示。校验集合不含用户规则引用的分组/节点
+ * （含引用本组）与 isSelector 整组 selector：选中在本组时，
+ * 整组级提示能先把本组展开集合里的坏配置报出来、警告切换/
+ * 重连风险，但不停机；选中不在本组时根本不校验（既有限制，
+ * 见 CoreValidationVerdict），那一格只能靠连接时启动失败
+ * 明示兜底——不能笼统声称「不静默」。
  */
 object CoreConfigValidator {
 

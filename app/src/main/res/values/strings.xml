@@ -418,7 +418,7 @@
     <string name="subscription_link_expired_hint">Get a new link from your provider\'s panel, replace the old one, then update again</string>
     <string name="subscription_update_failed_hint">Check your network and try again later; if it keeps failing, check whether the subscription link is still valid</string>
     <string name="subscription_core_rejected">The updated subscription contains a node the core rejects. Core reply: %s</string>
-    <string name="subscription_core_rejected_unused">The updated subscription contains a node the core rejects (not used by the current connection, which was left running). Core reply: %s</string>
+    <string name="subscription_core_rejected_unused">The subscription contains a node the core rejects. The current connection was not interrupted, but switching to that node or reconnecting may fail; delete the node or wait for the subscription to be fixed. Core reply: %s</string>
     <string name="subscription_used">%s Used</string>
     <string name="subscription_traffic">%s Used / %s Remaining</string>
     <string name="home_subscription_update">Update</string>

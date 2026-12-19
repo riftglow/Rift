@@ -35,6 +35,17 @@ fun normalizeCertificateSha256(raw: String): String? {
     return null
 }
 
+// 236：Clash/mihomo YAML 的 hysteria2 fingerprint 字段（整证书
+// SHA-256 hex，可带冒号）→ certificateSha256。与 hy2:// pinSHA256
+// 同口径：合法值归一化存规范形；非法值原样（trim 后）存，让
+// validateBean 跳过该节点并明示，不静默丢掉指纹降级成不校验。
+// 空/缺失返回 ""（没设指纹）。
+fun certificateSha256FromClashFingerprint(raw: String?): String {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return ""
+    return normalizeCertificateSha256(value) ?: value
+}
+
 // 规范形 hex（64 位）→ sing-box JSON 要的 Base64（32 字节）。
 fun certificateSha256ToBase64(canonicalHex: String): String? {
     if (canonicalHex.length != 64) return null

@@ -1643,6 +1643,17 @@ object RawUpdater : GroupUpdater() {
                                     "skip-cert-verify" -> bean.allowInsecure =
                                         opt.value.toString() == "true"
 
+                                    // 236：mihomo 的 fingerprint 是整证书
+                                    // SHA-256（hex，可带冒号），对应 hy2 的
+                                    // pinSHA256。以前不读，带指纹的节点导入后
+                                    // 静默变成不校验证书。非法值原样存，
+                                    // validateBean 跳过并明示（同 pinSHA256）。
+                                    "fingerprint" -> bean.certificateSha256 =
+                                        light.rift.fmt.hysteria
+                                            .certificateSha256FromClashFingerprint(
+                                                opt.value.toString()
+                                            )
+
                                     "up" -> bean.uploadMbps =
                                         opt.value.toString().substringBefore(" ").toIntOrNull() ?: 0
 

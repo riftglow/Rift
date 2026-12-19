@@ -556,7 +556,6 @@
     <string name="protocol_group_tunnel">隧道与拓展</string>
     <string name="protocol_group_basic">基础与传统</string>
     <string name="protocol_sheet_title">选择协议类型</string>
-    <string name="protocol_sheet_subtitle">请选择要手动配置的代理协议 · %1$d 种协议</string>
     <string name="protocol_desc_vless">新一代轻量隧道</string>
     <string name="protocol_desc_hysteria">高速 UDP 隧道</string>
     <string name="protocol_desc_anytls">灵活 TLS 伪装</string>

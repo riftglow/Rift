@@ -601,7 +601,6 @@
     <string name="protocol_group_tunnel">Tunnels &amp; Extensions</string>
     <string name="protocol_group_basic">Basic &amp; Classic</string>
     <string name="protocol_sheet_title">Choose protocol type</string>
-    <string name="protocol_sheet_subtitle">Pick a proxy protocol to configure manually · %1$d protocols</string>
     <string name="protocol_desc_vless">Next-gen lightweight tunnel</string>
     <string name="protocol_desc_hysteria">Fast UDP tunnel</string>
     <string name="protocol_desc_anytls">Flexible TLS camouflage</string>
@@ -777,7 +776,7 @@
     <string name="xtls_flow">Flow</string>
     <string name="bypass_lan_in_core">Bypass LAN in Core</string>
     <string name="need_restart">Restart APP to apply changes</string>
-    <string name="use_selector">Use selector</string>
+    <string name="use_selector">Use selector (switch nodes without reload)</string>
     <string name="front_proxy">Front proxy</string>
     <string name="front_proxy_none">None</string>
     <string name="set_dns">Set DNS</string>

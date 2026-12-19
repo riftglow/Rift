@@ -35,6 +35,12 @@ import java.net.URL
 // 出口 tag 里埋的节点 id（ConfigBuilder.buildChain 的 tag 规则）：
 // g-<id> 全局/单节点；c-<链id>-<节点id> 链式出口成员，撞名再加 -<位置>。
 // 其余 tag（proxy/bypass/block/selector 节点名）没有 id，返回 null。
+// 规则胶囊只显规则名：核心 rule String 形如
+// "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
+// 去掉 " => route(...)" 后半截与 rule_set= 前缀（234）。
+internal fun connRuleLabel(rule: String): String =
+    rule.substringBefore(" =>").removePrefix("rule_set=").trim()
+
 internal fun outboundTagProfileId(leaf: String): Long? {
     val id = Regex("""^g-(\d+)$""").matchEntire(leaf)?.groupValues?.get(1)
         ?: Regex("""^c-\d+-(\d+)(?:-\d+)?$""").matchEntire(leaf)?.groupValues?.get(1)
@@ -296,9 +302,14 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             val context = holder.itemView.context
             holder.dest.text = item.dest
             // 胶囊不带「规则：」「出口：」前缀，颜色位置已能区分；
-            // 规则再去掉 rule_set= 前缀缩短（核心 rule String 形如
-            // rule_set=geosite-cn），胶囊宽度让给流量右对齐。
-            holder.rule.text = item.rule.removePrefix("rule_set=").ifBlank { "-" }
+            // 规则只留规则名（去 " => route(...)" 与 rule_set=）。
+            holder.rule.text = connRuleLabel(item.rule).ifBlank { "-" }
+            // 胶囊上限：屏宽扣卡片边距/内边距（60dp）与流量预留（140dp），
+            // 长规则省略自己，流量不被挤出框；短规则按内容收缩。
+            val density = context.resources.displayMetrics.density
+            holder.rule.maxWidth =
+                (context.resources.displayMetrics.widthPixels - 200 * density)
+                    .toInt().coerceAtLeast((80 * density).toInt())
             holder.outbound.text = item.outbound.ifBlank { "-" }
             // 速度着色：正在传的才上色（上行绿、下行琥珀），0 的灰掉。
             holder.up.text = "▲${Formatter.formatFileSize(context, item.upRate)}/s"

@@ -24,6 +24,15 @@ class ConnectionsOutboundTagTest {
     }
 
     @Test
+    fun ruleLabel() {
+        // 只留规则名：去 " => route(...)" 后半截与 rule_set= 前缀。
+        assertEquals("final", connRuleLabel("final => route(bypass)"))
+        assertEquals("geosite-cn", connRuleLabel("rule_set=geosite-cn => route(proxy)"))
+        assertEquals("geosite-cn", connRuleLabel("rule_set=geosite-cn"))
+        assertEquals("", connRuleLabel(""))
+    }
+
+    @Test
     fun nonIdTags() {
         assertNull(outboundTagProfileId("proxy"))
         assertNull(outboundTagProfileId("bypass"))

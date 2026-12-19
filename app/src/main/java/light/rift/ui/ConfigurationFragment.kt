@@ -1188,12 +1188,6 @@ class ConfigurationFragment @JvmOverloads constructor(
             setTextColor(textColor)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        root.addView(TextView(ctx).apply {
-            text = getString(R.string.protocol_sheet_subtitle, byId.size)
-            textSize = 12f
-            setTextColor(secondary)
-            setPadding(0, dp(2), 0, 0)
-        })
         // 防重复点击：dismiss 动画期间连点多张卡，只处理第一下。
         var handled = false
         for ((index, group) in groups.withIndex()) {
@@ -1206,7 +1200,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                 textSize = 12f
                 setTextColor(secondary)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(10), 0, dp(4))
+                // 234：标题行距压到卡片间距档——上方减半、下方贴紧卡片。
+                setPadding(0, dp(5), 0, dp(1))
             })
             for (row in present.chunked(2)) {
                 val line = LinearLayout(ctx).apply {

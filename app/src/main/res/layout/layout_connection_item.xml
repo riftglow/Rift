@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 实时连接卡片（2026-12-19 改版）：去左图标，三行紧凑（字号行距参考日志页）。
-     第 1 行域名（右侧留给右上角小 ×）；第 2 行规则胶囊（拿剩余宽度、超长省略）
-     + 流量右对齐（固定宽度、永不出框）；第 3 行出口胶囊独占一行，
+     第 1 行域名（右侧留给右上角小 ×）；第 2 行规则胶囊（按内容自适应、
+     设上限超长省略，final 不拉满整行）+ 流量右对齐（永不出框）；第 3 行出口胶囊独占一行，
      节点名显示全、超长才省略。卡片样式走主题 Widget.Rift.CardView，
      胶囊/圆底颜色走 color_conn_* 与抽屉选中色，夜间有 values-night 对应值。 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -41,13 +41,13 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <!-- 规则胶囊拿剩余宽度（weight 1）：流量先按内容量宽、固定在右边，
-                     规则再长也只省略自己，不会把流量挤出框。 -->
+                <!-- 规则胶囊按内容自适应（wrap_content），上限在代码里按屏宽
+                     扣掉流量预留设 maxWidth：短规则（如 final）不拉满整行，
+                     长规则只省略自己，流量经中间 spacer 始终右对齐不出框。 -->
                 <TextView
                     android:id="@+id/conn_rule"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:background="@drawable/bg_conn_rule_pill"
                     android:ellipsize="end"
                     android:maxLines="1"
@@ -57,6 +57,11 @@
                     android:paddingBottom="3dp"
                     android:textColor="@color/color_conn_rule_text"
                     android:textSize="12sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <TextView
                     android:id="@+id/conn_up"

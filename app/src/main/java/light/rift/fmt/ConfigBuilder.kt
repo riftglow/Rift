@@ -97,7 +97,11 @@ class ConfigBuildResult(
 
 fun buildConfig(
     proxy: ProxyEntity, forTest: Boolean = false, forExport: Boolean = false,
-    testCachePath: String? = null
+    testCachePath: String? = null,
+    // 235：订阅更新后核心校验专用——forTest 本来只建选中节点一条
+    // 链，组里非选中的坏节点检不出来；validateGroup 时整组成员
+    // 都建成出站（仍无入站/cache/用户规则），一次 box.New 全检。
+    validateGroup: Boolean = false
 ): ConfigBuildResult {
 
     if (proxy.type == TYPE_CONFIG) {
@@ -985,7 +989,7 @@ fun buildConfig(
         // 修法：只要模式是 failover 或 urltest，就按分组建出站（与 isSelector 无关）；
         // 只有纯 selector 模式才继续要求 isSelector。
         val mainMode = mainGroupMode
-        if (group != null && (buildSelector || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
+        if (group != null && (buildSelector || validateGroup || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
             val list = group.id.let { RiftDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)

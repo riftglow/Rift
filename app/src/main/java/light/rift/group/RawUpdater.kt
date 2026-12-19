@@ -86,7 +86,7 @@ object RawUpdater : GroupUpdater() {
         subscription: SubscriptionBean,
         userInterface: GroupManager.Interface?,
         byUser: Boolean
-    ) {
+    ): Boolean {
 
         val link = subscription.link
         // 多镜像循环内赋值，编译器定值分析认不出必赋值；空表起步，
@@ -273,7 +273,9 @@ object RawUpdater : GroupUpdater() {
                             userInterface?.onUpdateSuccess(
                                 proxyGroup, 0, emptyList(), emptyMap(), emptyList(), emptyList(), byUser, emptyList(), emptyList()
                             )
-                            return
+                            // 304 内容没变，不做核心校验（235）：
+                            // 存量配置问题不该借一次无变化更新停机。
+                            return false
                         }
                         parseResult = parseRaw(body, inSubscription = true)
                         proxies = parseResult.proxies
@@ -966,14 +968,42 @@ object RawUpdater : GroupUpdater() {
         finishUpdate(proxyGroup)
 
         // 235：Clash YAML 的 rules/proxy-groups/dns 等段未导入，
-        // 随更新结果明示（计数用过滤去重后的最终节点数）。
-        parseResult?.ignoredSections?.takeIf { it.isNotEmpty() }?.let { sections ->
-            notices.add(
-                app.getString(
-                    R.string.clash_yaml_sections_ignored,
-                    proxies.size, sections.joinToString("/")
+        // 随更新结果明示（计数用过滤去重后的最终节点数）。只在
+        // 手动更新或真有变化时给——Clash 订阅几乎必带这些段，
+        // 每次自动更新都弹 diff 弹窗是骚扰，无变化时口径也错。
+        if (byUser || changed > 0) {
+            parseResult?.ignoredSections?.takeIf { it.isNotEmpty() }?.let { sections ->
+                notices.add(
+                    app.getString(
+                        R.string.clash_yaml_sections_ignored,
+                        proxies.size, sections.joinToString("/")
+                    )
                 )
-            )
+            }
+        }
+
+        // 235：核心校验（LxBox 模式）。当前节点在本组时用一次性
+        // 核心实例校验整组配置；拒绝则停连接（无条件发 CLOSE
+        // 广播：自动更新冷进程 serviceState 是 Idle，靠它判断会
+        // 停不掉；接收器只在服务运行时注册，停着发无害）、原因
+        // 持久化主屏明示、并入 notices 与 diff 一次弹。
+        var coreRejected = false
+        val selected = RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
+        if (selected != null && selected.groupId == proxyGroup.id) {
+            val rejection = light.rift.bg.proto.CoreConfigValidator.validate(selected)
+            if (rejection != null) {
+                coreRejected = true
+                val message = app.getString(
+                    R.string.subscription_core_rejected,
+                    light.rift.bg.ServiceErrorText.format(
+                        "", Protocols.genFriendlyMsg(rejection), rejection
+                    )
+                )
+                DataStore.lastServiceError =
+                    light.rift.bg.ServiceErrorText.forDisplay(message)
+                light.rift.RiftApp.stopService()
+                notices.add(message)
+            }
         }
 
         // A subscription change is a config change: schedule an auto backup.
@@ -983,6 +1013,7 @@ object RawUpdater : GroupUpdater() {
             proxyGroup, changed, added, updated, deleted, duplicate,
             byUser, skipped, restored, notices
         )
+        return coreRejected
     }
 
     /**
@@ -1098,7 +1129,9 @@ object RawUpdater : GroupUpdater() {
     }
 
     private fun looksLikeClashYaml(text: String): Boolean {
-        if (!text.contains("proxies:") && !text.contains("proxy-providers:")) return false
+        // 预筛不带冒号：带引号键 "proxy-providers": 与冒号前空格
+        // 也进探针，结构判定在下面 Node 树里做。
+        if (!text.contains("proxies") && !text.contains("proxy-providers")) return false
         // 190：判定改走 Node 树（compose 不构造对象），构造拒绝不再
         // 误杀判定；失败留痕，不再静默吞——本次故障若有这行日志
         // 一眼定案。
@@ -1775,6 +1808,15 @@ object RawUpdater : GroupUpdater() {
                 )
             } catch (e: YAMLException) {
                 Logs.w("subparse branch=clash fail: ${yamlProblem(e)}")
+                // 235：带 proxy-providers 标记的 YAML 解析失败也不
+                // 落穿明文扫描——provider 的 url 会被捡成假节点。
+                // 直接报不支持原因。
+                if (text.contains("proxy-providers")) {
+                    return RawParseResult(
+                        emptyList(), skipped.take(20), frontLinks,
+                        app.getString(R.string.clash_yaml_providers_unsupported)
+                    )
+                }
             }
         } else if (looksLikeWireGuardConf(text)) {
             // wireguard
@@ -1795,6 +1837,15 @@ object RawUpdater : GroupUpdater() {
             } catch (e: Exception) {
                 Logs.w(e)
             }
+        }
+
+        // 235：探针失败（YAML 损坏等）的 providers 型文本也不落穿
+        // 明文扫描捡 provider url 成假节点，直接报不支持。
+        if (text.contains("proxy-providers") && text.contains("url:")) {
+            return RawParseResult(
+                emptyList(), skipped.take(20), frontLinks,
+                app.getString(R.string.clash_yaml_providers_unsupported)
+            )
         }
 
         // JSON branch is already structural (JSONTokener + key checks
@@ -1831,6 +1882,7 @@ object RawUpdater : GroupUpdater() {
             // 却只从明文扫描捡到 http(s) 裸 URL 时，那是官网链接之类
             // 的假节点，宁可报解析失败也不入库。本次故障正是此形态。
             val structured = text.contains("proxies:") ||
+                text.contains("proxy-providers") ||
                 lowerHead.contains("<!doctype") || lowerHead.contains("<html")
             if (structured && text.length > 512 &&
                 result.profiles.isNotEmpty() &&

@@ -26,12 +26,13 @@ import java.util.concurrent.atomic.AtomicInteger
 @Suppress("EXPERIMENTAL_API_USAGE")
 abstract class GroupUpdater {
 
+    /** 返回核心是否拒绝更新后的配置（235，见 RawUpdater 校验）。 */
     abstract suspend fun doUpdate(
         proxyGroup: ProxyGroup,
         subscription: SubscriptionBean,
         userInterface: GroupManager.Interface?,
         byUser: Boolean
-    )
+    ): Boolean
 
     data class Progress(
         var max: Int
@@ -177,7 +178,13 @@ abstract class GroupUpdater {
                     }
 
                     try {
-                        RawUpdater.doUpdate(proxyGroup, subscription, userInterface, byUser)
+                        // 235：doUpdate 内已做核心校验（拒绝原因并入
+                        // notices 一次弹、停机、主屏明示）；被拒绝时
+                        // 跳过流水线，坏节点不进测速/排序。
+                        val coreRejected = RawUpdater.doUpdate(
+                            proxyGroup, subscription, userInterface, byUser
+                        )
+                        if (coreRejected) return@coroutineScope true
                         // A4 (-116)：订阅更新后流水线——测速 / 删无效 / 按延迟排。
                         // 三开关任一开着才跑；流水线内部兜底一切异常（取消除外），
                         // 绝不把这里的 true 翻成 false。304 未变时 doUpdate

@@ -155,6 +155,20 @@
                         android:textColor="?android:attr/textColorSecondary"
                         android:visibility="gone" />
 
+                    <!-- 235 核心拒绝/启动失败明示：未连接且有失败原因时
+                         常驻显示核心回复（脱敏截断），点按清除；下次
+                         连接尝试自动清。 -->
+                    <TextView
+                        android:id="@+id/home_status_error"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="3"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="@color/color_rift_danger"
+                        android:visibility="gone" />
+
                 </LinearLayout>
 
                 <!-- 右侧电源开关（UI 批修正定版 + 开关细节批）：50dp 深底圆

@@ -125,6 +125,18 @@ class BaseService {
             if (state == s && msg == null) return
             state = s
             DataStore.serviceState = s
+            // 235：失败原因持久化，首页状态卡常驻明示（核心拒绝
+            // 不再只剩一条划走的 Snackbar + 静默未连接）。带 msg
+            // 的 Stopped 是失败停机（启动失败/核心拒绝/进程死亡/
+            // 无节点）；Connecting/Connected 是新尝试，清掉旧错误。
+            // 用户主动断开 msg 为 null，不写也不清——上次失败原因
+            // 还没解决时不该被一次手动断开抹掉。
+            when {
+                s == State.Stopped && !msg.isNullOrBlank() ->
+                    DataStore.lastServiceError = ServiceErrorText.forDisplay(msg)
+                s == State.Connecting || s == State.Connected ->
+                    DataStore.lastServiceError = ""
+            }
             binder.stateChanged(s, msg)
         }
     }
@@ -284,11 +296,22 @@ class BaseService {
                     val ent = RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
                     val tag = proxy.config.profileTagMap[ent?.id] ?: ""
                     if (tag.isNotBlank() && ent != null) {
-                        // select from GUI
-                        proxy.box.selectOutbound(tag)
-                        // or select from webui
-                        // => selector_OnProxySelected
-                        return@withLock
+                        // 235：核心拒绝切换以前静默——SelectOutbound
+                        // 拒绝时返回 false 不抛错（libcore/box.go），
+                        // 返回值被丢弃后界面显示新节点、核心跑旧节点。
+                        // 接住返回值：拒绝/异常都掉到全量重建，让切换
+                        // 真正发生；重建再被核心拒绝走启动失败明示。
+                        val switched = try {
+                            // select from GUI
+                            // or select from webui
+                            // => selector_OnProxySelected
+                            proxy.box.selectOutbound(tag)
+                        } catch (e: Exception) {
+                            Logs.w(e)
+                            false
+                        }
+                        if (switched) return@withLock
+                        Logs.w("selector switch rejected by core, full reload")
                     }
                     // 2026-11-22 -58: tag 查不到就不能静默返回——否则核心还跑
                     // 旧节点、界面却显示新节点名，出口永远顶着旧 IP；掉到
@@ -363,6 +386,11 @@ class BaseService {
         }
 
         fun stopRunner(restart: Boolean = false, msg: String? = null) {
+            // 235：失败原因先落盘再判 Stopping——撞上正在停止时
+            // 直接 return 会把这次失败原因吞掉，主屏只剩未连接。
+            if (!msg.isNullOrBlank()) {
+                DataStore.lastServiceError = ServiceErrorText.forDisplay(msg)
+            }
             // 2026-11-07：先查状态再置空。原来先把 DataStore.baseService /
             // vpnService 置 null 再查是否已在停止，一次无操作停止会清掉引用，
             // 之后启动因“无 VpnService”失败。
@@ -559,10 +587,14 @@ class BaseService {
                         }
                     }
                     val friendlyMsg = Protocols.genFriendlyMsg(rawMsg)
+                    // 235：友好句 + 核心原文（脱敏截断）都留，主屏
+                    // 状态卡常驻明示核心为什么拒绝，见 ServiceErrorText。
                     stopRunner(
                         false,
-                        if (friendlyMsg != rawMsg) "${getString(R.string.service_failed)}: $friendlyMsg"
-                        else "${getString(R.string.service_failed)}: $rawMsg"
+                        ServiceErrorText.format(
+                            getString(R.string.service_failed).trimEnd() + " ",
+                            friendlyMsg, rawMsg
+                        )
                     )
                 } finally {
                     // N2：只在仍是本次 job 时才置空——onStartCommand 重入

@@ -188,6 +188,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     private lateinit var statusConn: TextView
     private lateinit var statusPing: TextView
     private lateinit var statusExit: TextView
+    private lateinit var statusError: TextView
     private lateinit var statusUsed: TextView
     private lateinit var powerButton: PowerButton
     private lateinit var sparkline: SparklineView
@@ -489,6 +490,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         statusConn = view.findViewById(R.id.home_status_conn)
         statusPing = view.findViewById(R.id.home_status_ping)
         statusExit = view.findViewById(R.id.home_status_exit)
+        statusError = view.findViewById(R.id.home_status_error)
+        // 235：点错误行清除（下次连接尝试也会自动清）。
+        statusError.setOnClickListener {
+            DataStore.lastServiceError = ""
+            refreshStatusCard()
+        }
         statusUsed = view.findViewById(R.id.home_status_used)
         // 点延时徽章重测（MainActivity.retestCurrentNode）。
         // 只接一次，不放进每秒跑的 refreshStatusCard。
@@ -733,6 +740,14 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         if (statusExit.text.toString() != exitText) statusExit.text = exitText
         statusExit.visibility = if (exitText.isBlank()) View.GONE else View.VISIBLE
+        // 235：核心拒绝/启动失败常驻明示。只在未连接时读持久化
+        // 错误（连接中/已连接已在服务侧清掉，不必每秒查库）。
+        if (::statusError.isInitialized) {
+            val errorText = if (connected) "" else DataStore.lastServiceError
+            if (statusError.text.toString() != errorText) statusError.text = errorText
+            statusError.visibility =
+                if (errorText.isBlank()) View.GONE else View.VISIBLE
+        }
         // 已用流量（201 第6批）：本次连接累计下行/上行；未连且无累计隐藏。
         val usedText = if (connected || lastRxTotal > 0 || lastTxTotal > 0) {
             getString(

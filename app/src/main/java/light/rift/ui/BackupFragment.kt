@@ -1323,6 +1323,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     // 合并模式不会被导入覆盖，覆盖模式在下面单独
                     // 保留本机那对（同备份密码做法）。
                     it.key == "routeQueryHistoryJson" ||
+                    it.key == "lastServiceError" ||
                     // v4 旁路键只认 subscriptionExtras 段，settings
                     // 段里手改塞入的 subExtras_ 丢弃，防两路打架。
                     it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX) ||

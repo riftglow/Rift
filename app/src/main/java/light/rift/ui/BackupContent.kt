@@ -223,6 +223,8 @@ object BackupContent {
                         // 完整档与匿名档都不带（匿名档白名单本就不放行，
                         // 这里点名拦住完整档）。
                         .filterNot { it.key == "routeQueryHistoryJson" }
+                        // 235：失败原因本机记账，不跨机复活旧错误。
+                        .filterNot { it.key == "lastServiceError" }
                         // v4 旁路键不进 settings 段：它走
                         // subscriptionExtras 段，两处都带会让恢复
                         // 顺序决定谁赢、匿名档也多一条漏路。

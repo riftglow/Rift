@@ -35,6 +35,17 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     val configurationStore = RoomPreferenceDataStore(PublicDatabase.kvPairDao)
     val profileCacheStore = RoomPreferenceDataStore(TempDatabase.profileCacheDao)
 
+    // 235：最近一次启动/重载失败原因（核心回复，脱敏截断后）。
+    // 服务在 :bg 进程、界面可能不在前台，Snackbar 划走就没了；
+    // 持久化后首页状态卡常驻显示，下次连接尝试/连上时清掉，
+    // 点错误行也可手动清。动态键，无 DB 迁移。
+    var lastServiceError: String
+        get() = configurationStore.getString("lastServiceError", "") ?: ""
+        set(value) {
+            if (value.isBlank()) configurationStore.remove("lastServiceError")
+            else configurationStore.putString("lastServiceError", value)
+        }
+
     // last used, but may not be running
     var currentProfile by configurationStore.long(Key.PROFILE_CURRENT)
 
@@ -653,6 +664,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         "nodeFlagJson", "serviceMapExpanded", "autoSpeedTestRun",
         // 路由查询历史不进备份，写它也不该触发自动备份。
         "routeQueryHistoryJson",
+        // 235：失败原因运行时记账，不进备份、不触发自动备份。
+        "lastServiceError",
     )
 
     private val autoBackupExcludedPrefixes = listOf(

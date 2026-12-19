@@ -23,8 +23,7 @@ class GroupUpdaterRewriteAddressTest : GroupUpdater() {
         subscription: SubscriptionBean,
         userInterface: GroupManager.Interface?,
         byUser: Boolean
-    ) {
-    }
+    ): Boolean = false
 
     private fun dualStackBean(): VMessBean = VMessBean().apply {
         name = "dual-test"

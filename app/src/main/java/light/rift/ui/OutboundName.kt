@@ -1,0 +1,46 @@
+package light.rift.ui
+
+// 236：出口 tag -> 显示名，实时连接与路由查询共用一份。
+// tag 规则见 ConfigBuilder.buildChain：
+//  g-<id>            全局/单节点出站
+//  c-<链id>-<节点id> 链式出口（落地）成员，撞名时再加 -<位置> 后缀
+//  proxy             单节点/单链主代理（当前节点）
+//  bypass/direct     直连；block 拦截
+//  其余（selector 模式成员 tag 本身就是节点名、group-<分组名> 等）
+//  没有 id 可映射，原样显示。
+
+/** 出口 tag 里埋的节点 id；没有 id 的 tag 返回 null。 */
+internal fun outboundTagProfileId(leaf: String): Long? {
+    val id = Regex("""^g-(\d+)$""").matchEntire(leaf)?.groupValues?.get(1)
+        ?: Regex("""^c-\d+-(\d+)(?:-\d+)?$""").matchEntire(leaf)?.groupValues?.get(1)
+    return id?.toLongOrNull()
+}
+
+/**
+ * 规则文本只显规则名：核心 rule String 形如
+ * "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
+ * 去掉 " => route(...)" 后半截与 rule_set= 前缀（234 同口径）。
+ */
+internal fun connRuleLabel(rule: String): String =
+    // 先 trim 再去前缀：前导空格会让 removePrefix 匹配不上 rule_set=。
+    rule.substringBefore(" =>").trim().removePrefix("rule_set=").trim()
+
+/**
+ * 出口 tag 映射成节点名/直连/拦截。文案与节点名查询由调用方注入：
+ * 实时连接走 id->名字缓存（每 2 秒轮询不能逐行查库），路由查询
+ * 单次查询直接查库。查不到名字（节点已删）时原样显示 tag，
+ * 不假装成别的出口。
+ */
+internal fun resolveOutboundName(
+    leaf: String,
+    directLabel: String,
+    blockLabel: String,
+    currentProfileId: Long,
+    profileName: (Long) -> String?,
+): String = when {
+    leaf.isBlank() -> leaf
+    leaf == "bypass" || leaf == "direct" -> directLabel
+    leaf == "block" -> blockLabel
+    leaf == "proxy" -> profileName(currentProfileId) ?: leaf
+    else -> outboundTagProfileId(leaf)?.let { profileName(it) } ?: leaf
+}

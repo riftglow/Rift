@@ -35,6 +35,27 @@ class ConnectionsOutboundTagTest {
     }
 
     @Test
+    fun outboundDisplayName() {
+        // 236：实时连接与路由查询共用的出口名映射。
+        val names = mapOf(7L to "日本节点", 9L to "当前节点")
+        fun resolve(leaf: String) = resolveOutboundName(
+            leaf, "直连", "拦截", currentProfileId = 9L,
+        ) { names[it] }
+        assertEquals("直连", resolve("bypass"))
+        assertEquals("直连", resolve("direct"))
+        assertEquals("拦截", resolve("block"))
+        assertEquals("当前节点", resolve("proxy"))
+        assertEquals("日本节点", resolve("g-7"))
+        assertEquals("日本节点", resolve("c-12-7"))
+        // 节点已删查不到名字：原样显 tag，不假装成别的出口。
+        assertEquals("g-404", resolve("g-404"))
+        // selector 成员 tag 本身就是节点名、分组 tag 原样显示。
+        assertEquals("日本直连-1", resolve("日本直连-1"))
+        assertEquals("group-花海云", resolve("group-花海云"))
+        assertEquals("", resolve(""))
+    }
+
+    @Test
     fun nonIdTags() {
         assertNull(outboundTagProfileId("proxy"))
         assertNull(outboundTagProfileId("bypass"))

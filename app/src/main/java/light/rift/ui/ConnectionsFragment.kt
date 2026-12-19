@@ -33,21 +33,8 @@ import kotlin.math.ceil
 // 注意：必须用 Proxy.NO_PROXY 直连本机，绝不能经 mixed 入站走代理，
 // 否则查到的就是代理自己的连接，列表会自指。
 
-// 出口 tag 里埋的节点 id（ConfigBuilder.buildChain 的 tag 规则）：
-// g-<id> 全局/单节点；c-<链id>-<节点id> 链式出口成员，撞名再加 -<位置>。
-// 其余 tag（proxy/bypass/block/selector 节点名）没有 id，返回 null。
-// 规则胶囊只显规则名：核心 rule String 形如
-// "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
-// 去掉 " => route(...)" 后半截与 rule_set= 前缀（234）。
-internal fun connRuleLabel(rule: String): String =
-    // 先 trim 再去前缀：前导空格会让 removePrefix 匹配不上 rule_set=。
-    rule.substringBefore(" =>").trim().removePrefix("rule_set=").trim()
-
-internal fun outboundTagProfileId(leaf: String): Long? {
-    val id = Regex("""^g-(\d+)$""").matchEntire(leaf)?.groupValues?.get(1)
-        ?: Regex("""^c-\d+-(\d+)(?:-\d+)?$""").matchEntire(leaf)?.groupValues?.get(1)
-    return id?.toLongOrNull()
-}
+// 出口 tag -> 节点名/直连/拦截与规则名清洗在 OutboundName.kt，
+// 与路由查询共用一份（236）。
 
 class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
@@ -136,18 +123,16 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
     // chains 第一项是实际出站（核心 tracker 把 OutboundChain 反转后下发，
     // [实际节点, ..., 组]；旧版取最后一项所以显示 proxy/g-1 这种 tag）。
-    // tag 规则见 ConfigBuilder.buildChain：
-    //  g-<id>            全局/单节点出站
-    //  c-<链id>-<节点id>  链式出口（落地）成员，撞名时再加 -<位置> 后缀
-    //  proxy             单节点/单链主代理（组模式下它在 chains 末尾，不会是第一项）
-    //  selector 模式成员 tag 本身就是节点名，原样显示。
-    private fun resolveOutboundName(leaf: String): String = when {
-        leaf.isBlank() -> leaf
-        leaf == "bypass" || leaf == "direct" -> getString(R.string.connections_direct)
-        leaf == "block" -> getString(R.string.connections_block)
-        leaf == "proxy" -> profileName(DataStore.currentProfile) ?: leaf
-        else -> outboundTagProfileId(leaf)?.let { profileName(it) } ?: leaf
-    }
+    // tag -> 显示名走 OutboundName.resolveOutboundName（与路由查询共用），
+    // 节点名走上面的缓存。proxy 在组模式下位于 chains 末尾，
+    // 不会是第一项；单节点/单链时它就是当前节点。
+    private fun outboundDisplayName(leaf: String): String = resolveOutboundName(
+        leaf,
+        getString(R.string.connections_direct),
+        getString(R.string.connections_block),
+        DataStore.currentProfile,
+        ::profileName,
+    )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -250,7 +235,7 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             }
             val chains = obj.optJSONArray("chains")
             val outbound = if (chains != null && chains.length() > 0) {
-                resolveOutboundName(chains.optString(0))
+                outboundDisplayName(chains.optString(0))
             } else ""
             val up = obj.optLong("upload")
             val down = obj.optLong("download")

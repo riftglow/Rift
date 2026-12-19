@@ -7,6 +7,7 @@ import light.rift.Key
 import light.rift.R
 import light.rift.bg.BaseService
 import light.rift.database.DataStore
+import light.rift.database.ProfileManager
 import light.rift.databinding.LayoutRouteQueryBinding
 import light.rift.ktx.app
 import light.rift.ktx.onMainDispatcher
@@ -223,9 +224,21 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         binding.routeQueryResult.isVisible = true
         binding.routeQueryStatus.isVisible = false
         binding.routeQueryRows.isVisible = true
-        binding.routeQueryRuleValue.text = json.optString("rule").ifBlank { "-" }
+        // 236：规则与出口与实时连接同口径——规则只显规则名
+        // （去 " => route(...)" 与 rule_set= 前缀），出口 tag
+        // （g-<id>/proxy/bypass/block 等）映射成节点名/直连/拦截，
+        // 不再把原始 tag 甩给用户。单次查询直接查库取节点名，
+        // 不需要实时连接那套缓存。
+        binding.routeQueryRuleValue.text =
+            connRuleLabel(json.optString("rule")).ifBlank { "-" }
         binding.routeQueryActionValue.text = json.optString("action").ifBlank { "-" }
-        binding.routeQueryOutboundValue.text = json.optString("outbound").ifBlank { "-" }
+        binding.routeQueryOutboundValue.text = resolveOutboundName(
+            json.optString("outbound"),
+            getString(R.string.connections_direct),
+            getString(R.string.connections_block),
+            DataStore.currentProfile,
+        ) { id -> ProfileManager.getProfile(id)?.displayName() }
+            .ifBlank { "-" }
         binding.routeQueryResolvedIpValue.text =
             json.optString("resolved_ip").ifBlank { "-" }
     }

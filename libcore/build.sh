@@ -1,4 +1,8 @@
 #!/bin/bash
+# fail-closed（237）：cp/mkdir/rm 任一步失败必须停。此前无 set -e，
+# cp libcore.aar 失败后 echo 照常报成功，可能拿旧 aar 打包。
+# 唯一容错点是 env_java.sh（本地可选，显式 || true）。
+set -e
 
 source ./env_java.sh || true
 source ../buildScript/init/env_ndk.sh
@@ -24,7 +28,7 @@ fi
 
 export GOBIND=gobind-matsuri
 "$GOPATH"/bin/gomobile-matsuri bind -v -androidapi 21 -cache "$(realpath $BUILD)" -trimpath -ldflags="-s -w -X github.com/sagernet/sing-box/constant.Version=$SINGBOX_VERSION" -tags='with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api' . || exit 1
-rm -r libcore-sources.jar
+rm -f libcore-sources.jar
 
 proj=../app/libs
 mkdir -p $proj

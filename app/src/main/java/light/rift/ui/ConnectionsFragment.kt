@@ -23,6 +23,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
+import kotlin.math.ceil
 
 // 实时连接列表：只读本地 Clash API，不对外开端口。
 // 入口只在 Clash API 开关打开时出现在抽屉里（见 MainActivity.refreshNavMenu），
@@ -39,7 +40,8 @@ import java.net.URL
 // "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
 // 去掉 " => route(...)" 后半截与 rule_set= 前缀（234）。
 internal fun connRuleLabel(rule: String): String =
-    rule.substringBefore(" =>").removePrefix("rule_set=").trim()
+    // 先 trim 再去前缀：前导空格会让 removePrefix 匹配不上 rule_set=。
+    rule.substringBefore(" =>").trim().removePrefix("rule_set=").trim()
 
 internal fun outboundTagProfileId(leaf: String): Long? {
     val id = Regex("""^g-(\d+)$""").matchEntire(leaf)?.groupValues?.get(1)
@@ -270,6 +272,20 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
         private var items: List<Conn> = emptyList()
 
+        // 算规则胶囊上限要行宽：首绑时 item 还没量宽，靠 RecyclerView
+        // 实际宽（分屏/窗口模式下不是屏宽）反推，见 ruleMaxWidth。
+        private var recyclerView: RecyclerView? = null
+
+        override fun onAttachedToRecyclerView(rv: RecyclerView) {
+            super.onAttachedToRecyclerView(rv)
+            recyclerView = rv
+        }
+
+        override fun onDetachedFromRecyclerView(rv: RecyclerView) {
+            if (recyclerView === rv) recyclerView = null
+            super.onDetachedFromRecyclerView(rv)
+        }
+
         fun submit(list: List<Conn>) {
             items = list
             notifyDataSetChanged()
@@ -297,22 +313,57 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
         override fun getItemCount() = items.size
 
+        // 规则胶囊上限 = 行宽 - 两段流量实测宽（含边距/内边距）。
+        // 旧版固定预留 140dp：MB/s 两段实测约 151dp（含边距），长规则名
+        // 时胶囊占满预留外空间，下行尾部被裁出卡片；大字号下更甚。
+        // 改按 paint 实测当前文本反推，流量永不出框，长规则只省略自己，
+        // 短规则 wrap_content 按内容收缩、不拉满。不设下限保底：保底宽
+        // 本身就会把流量再挤出去（极窄行时胶囊让位给流量）。
+        private fun ruleMaxWidth(holder: Holder, upText: String, downText: String): Int {
+            fun marginStart(v: View) =
+                (v.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+            val trafficWidth = ceil(holder.up.paint.measureText(upText)).toInt() +
+                ceil(holder.down.paint.measureText(downText)).toInt() +
+                marginStart(holder.up) + marginStart(holder.down) +
+                holder.up.paddingStart + holder.up.paddingEnd +
+                holder.down.paddingStart + holder.down.paddingEnd
+            val metrics = holder.itemView.resources.displayMetrics
+            // 行的父级是带 14dp 内边距的纵向容器，内边距从 view 上读，
+            // 与 layout_connection_item.xml 改动自动同步。
+            val row = holder.rule.parent as? View
+            val containerPadding = (row?.parent as? View)
+                ?.let { it.paddingStart + it.paddingEnd }
+                ?: (28 * metrics.density).toInt()
+            val itemMargins = (holder.itemView.layoutParams as? ViewGroup.MarginLayoutParams)
+                ?.let { it.marginStart + it.marginEnd }
+                ?: (32 * metrics.density).toInt()
+            val itemPadding = holder.itemView.paddingStart + holder.itemView.paddingEnd
+            val rv = recyclerView
+            val rowWidth = when {
+                // 复用 holder 已量宽：行宽即真值。
+                row != null && row.width > 0 -> row.width
+                holder.itemView.width > 0 ->
+                    holder.itemView.width - itemPadding - containerPadding
+                // 首绑 item 未量宽但 RecyclerView 已有实际宽（分屏/窗口
+                // 模式下小于屏宽），扣卡片边距与容器内边距反推。
+                rv != null && rv.width > 0 ->
+                    rv.width - rv.paddingStart - rv.paddingEnd -
+                        itemMargins - itemPadding - containerPadding
+                // 都没量宽才用屏宽兜底；2 秒轮询重绑时会按真宽修正。
+                else -> metrics.widthPixels - itemMargins - itemPadding - containerPadding
+            }
+            return (rowWidth - trafficWidth).coerceAtLeast(0)
+        }
+
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
             val context = holder.itemView.context
             holder.dest.text = item.dest
-            // 胶囊不带「规则：」「出口：」前缀，颜色位置已能区分；
-            // 规则只留规则名（去 " => route(...)" 与 rule_set=）。
-            holder.rule.text = connRuleLabel(item.rule).ifBlank { "-" }
-            // 胶囊上限：屏宽扣卡片边距/内边距（60dp）与流量预留（140dp），
-            // 长规则省略自己，流量不被挤出框；短规则按内容收缩。
-            val density = context.resources.displayMetrics.density
-            holder.rule.maxWidth =
-                (context.resources.displayMetrics.widthPixels - 200 * density)
-                    .toInt().coerceAtLeast((80 * density).toInt())
             holder.outbound.text = item.outbound.ifBlank { "-" }
+            // 先定流量文本，规则胶囊上限按其实测宽反推（见 ruleMaxWidth）。
             // 速度着色：正在传的才上色（上行绿、下行琥珀），0 的灰掉。
-            holder.up.text = "▲${Formatter.formatFileSize(context, item.upRate)}/s"
+            val upText = "▲${Formatter.formatFileSize(context, item.upRate)}/s"
+            holder.up.text = upText
             holder.up.setTextColor(
                 ContextCompat.getColor(
                     context,
@@ -320,7 +371,8 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
                     else android.R.color.darker_gray
                 )
             )
-            holder.down.text = "▼${Formatter.formatFileSize(context, item.downRate)}/s"
+            val downText = "▼${Formatter.formatFileSize(context, item.downRate)}/s"
+            holder.down.text = downText
             holder.down.setTextColor(
                 ContextCompat.getColor(
                     context,
@@ -328,6 +380,10 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
                     else android.R.color.darker_gray
                 )
             )
+            // 胶囊不带「规则：」「出口：」前缀，颜色位置已能区分；
+            // 规则只留规则名（去 " => route(...)" 与 rule_set=）。
+            holder.rule.text = connRuleLabel(item.rule).ifBlank { "-" }
+            holder.rule.maxWidth = ruleMaxWidth(holder, upText, downText)
             holder.close.setOnClickListener { onClose(item) }
         }
     }

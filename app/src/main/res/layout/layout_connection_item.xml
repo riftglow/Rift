@@ -41,9 +41,9 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <!-- 规则胶囊按内容自适应（wrap_content），上限在代码里按屏宽
-                     扣掉流量预留设 maxWidth：短规则（如 final）不拉满整行，
-                     长规则只省略自己，流量经中间 spacer 始终右对齐不出框。 -->
+                <!-- 规则胶囊按内容自适应（wrap_content），上限在代码里按行宽
+                     扣掉两段流量实测宽设 maxWidth：短规则（如 final）不拉满
+                     整行，长规则只省略自己，流量经中间 spacer 右对齐不出框。 -->
                 <TextView
                     android:id="@+id/conn_rule"
                     android:layout_width="wrap_content"

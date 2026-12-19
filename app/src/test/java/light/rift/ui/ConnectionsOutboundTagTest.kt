@@ -29,6 +29,8 @@ class ConnectionsOutboundTagTest {
         assertEquals("final", connRuleLabel("final => route(bypass)"))
         assertEquals("geosite-cn", connRuleLabel("rule_set=geosite-cn => route(proxy)"))
         assertEquals("geosite-cn", connRuleLabel("rule_set=geosite-cn"))
+        // 前导空格不能挡住 rule_set= 前缀去除。
+        assertEquals("geosite-cn", connRuleLabel(" rule_set=geosite-cn => route(proxy)"))
         assertEquals("", connRuleLabel(""))
     }
 

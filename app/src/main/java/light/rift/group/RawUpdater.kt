@@ -332,6 +332,10 @@ object RawUpdater : GroupUpdater() {
             }
         }
 
+        // 过滤（正则/不安全/去重）本次实际砍掉过节点才算激活：
+        // 下方熔断据此放行用户主动收缩；开关开着但没砍掉时，
+        // 新列表骤减仍按机场抽风熔断。
+        var filterRemoved = false
         // 186 订阅过滤正则：在同名去重之前按原始节点名排除，
         // 两条取数分支（HTTP/本地文件）都在此汇合，一处覆盖。
         // 非法正则视为无过滤、过滤结果为空保留全部，都只记日志
@@ -379,6 +383,7 @@ object RawUpdater : GroupUpdater() {
                     )
                 } else {
                     if (kept.size != proxies.size) {
+                        filterRemoved = true
                         Logs.i(
                             "Subscription exclude regex removed " +
                                 "${proxies.size - kept.size} profiles"
@@ -431,6 +436,7 @@ object RawUpdater : GroupUpdater() {
                         )
                     )
                 } else {
+                    filterRemoved = true
                     Logs.i(
                         "Subscription unsafe filter removed $removed profiles"
                     )
@@ -506,6 +512,7 @@ object RawUpdater : GroupUpdater() {
                     kept.add(_proxy)
                 }
             }
+            if (kept.size != proxies.size) filterRemoved = true
             proxies = kept
             // 被去重掉的副本的前置链接一并剔除：保留下来的那份已有
             // 同名同前置的链接，副本的链接只会在 applyFrontLinks
@@ -527,12 +534,11 @@ object RawUpdater : GroupUpdater() {
         // B2(b)：上次更新缺失、本次又回来的节点就是“恢复了”。
         val lastMissing = DataStore.subLastMissing(proxyGroup.id)
 
-        // S-B1: a subscription update no longer deletes nodes that
-        // are missing from the new list — they are kept (with any
-        // custom overrides such as renames), and the user deletes
-        // them by hand. toReplace therefore only maps names present
-        // in both lists; anything else in `exists` is retained
-        // untouched.
+        // 同行逻辑（2026-12-19 改）：没对上的旧节点默认删除
+        // （NekoBox 原版/OwnBox 皆然），熔断与引用保护见下方
+        // SubscriptionPrune。此前全保留（旧 S-B1）导致机场改名
+        // 又改参数时旧节点积压、删重复清不掉。toReplace 只映射
+        // 两边同名的，认领再补一轮，剩下的是删除候选。
         val toReplace = exists.mapNotNull { entity ->
             val name = entity.displayName()
             if (nameMap.contains(name)) name to entity else null
@@ -544,7 +550,7 @@ object RawUpdater : GroupUpdater() {
         // 连接参数一对一认领没对上的旧节点——复用旧 entity，id、
         // 自定义覆写、前置（frontProxyId）、按节点 DNS（dnsServer）
         // 全保留，只换新名字；认领不到的才是真正新增，旧池里剩下
-        // 的才是真正下架（仍按 S-B1 保留不删）。
+        // 的才是真正下架（下方默认删除，熔断/保护除外）。
         // 认领键复用去重键（序列化不含 name），但键里含自定义覆写
         // 两字段：旧节点带覆写、新节点空白时键对不上，所以算键前
         // 先把两边覆写临时置空、算完还原（Deduplication 构造时就
@@ -626,80 +632,97 @@ object RawUpdater : GroupUpdater() {
             addAll(toReplace.values)
             addAll(claimed.values)
         }
-        // M3：过滤生效时清组内已入库的旧不安全节点（没对上本次
-        // 安全列表的那些；按名对上安全新节点的 entity 会被更新
-        // 成安全 bean，不删）。被存活节点当作前置/链式成员、或
-        // 被分组前后置引用的不删——删了会静默拆掉用户配好的链，
-        // 保留并明示计数。选中节点照删：事务后已有「选中失效
-        // 自动选本组第一个」的兜底。规则引用照删、计数明示
-        // （与手动删节点同口径，规则本身不动）。
-        val toDeleteUnsafe: List<ProxyEntity> = if (!unsafeFilterActive) {
-            emptyList()
+        // 删除判定（同行逻辑）：没对上的旧节点默认删。例外：
+        // ① 熔断——新列表不足旧的 70% 疑似机场抽风，先保留并
+        // 明示，连续两次更新仍缺失才确认删（SubscriptionPrune）；
+        // 熔断期间旧不安全节点仍删（M3 原义，过滤是用户主动开的）。
+        // ② 引用保护——选中/正在连接/主节点/规则/分组前后置/
+        // 前置/链式（传递）引用的不删，保留并明示计数。
+        val candidates = exists.filter { it !in matched }
+        val unsafeCandidateIds: Set<Long> = if (!unsafeFilterActive) {
+            emptySet()
         } else {
-            val candidates = exists.filter { entity ->
-                entity !in matched && runCatching {
+            candidates.filter { entity ->
+                runCatching {
                     entity.requireBean().insecureReason() != null
                 }.getOrDefault(false)
-            }
-            if (candidates.isEmpty()) {
-                emptyList()
-            } else {
-                val candidateIds = candidates.map { it.id }.toSet()
-                val candidateById = candidates.associateBy { it.id }
-                // 传递引用：两个不安全节点成前置链（存活节点→A→B）
-                // 时，A 被引用保留，B 只被 A 引用——引用方若把全部
-                // 候选都排除，B 会被删、A 的前置悬空。引用判断迭代
-                // 到不动点：先收非候选与分组直接引用的候选，再反复
-                // 收已被保留候选（前置/链式成员）引用的候选，直到
-                // 不再新增。无外部引用的候选环仍整环可删。
-                val keptIds = HashSet<Long>()
-                fun collectRefs(entity: ProxyEntity) {
-                    if (entity.frontProxyId in candidateIds) {
-                        keptIds.add(entity.frontProxyId)
-                    }
-                    entity.chainBean?.proxies?.forEach { id ->
-                        if (id in candidateIds) keptIds.add(id)
-                    }
-                }
-                RiftDatabase.proxyDao.getAll()
-                    .filter { it.id !in candidateIds }
-                    .forEach { collectRefs(it) }
-                RiftDatabase.groupDao.allGroups().forEach { group ->
-                    if (group.frontProxy in candidateIds) {
-                        keptIds.add(group.frontProxy)
-                    }
-                    if (group.landingProxy in candidateIds) {
-                        keptIds.add(group.landingProxy)
-                    }
-                }
-                var expanded = true
-                while (expanded) {
-                    expanded = false
-                    for (id in keptIds.toList()) {
-                        val before = keptIds.size
-                        candidateById[id]?.let { collectRefs(it) }
-                        if (keptIds.size > before) expanded = true
-                    }
-                }
-                val (blocked, deletable) =
-                    candidates.partition { it.id in keptIds }
-                if (blocked.isNotEmpty()) {
-                    Logs.w(
-                        "Subscription unsafe filter kept ${blocked.size} " +
-                            "referenced unsafe profiles"
-                    )
-                    notices.add(
-                        app.getString(
-                            R.string.subscription_unsafe_kept_referenced,
-                            blocked.size
-                        )
-                    )
-                }
-                deletable
-            }
+            }.map { it.id }.toSet()
         }
-        val toDeleteIds = toDeleteUnsafe.map { it.id }.toSet()
-        val retained = exists.size - matched.size - toDeleteUnsafe.size
+        val missingNames = candidates.map { it.displayName() }.toSet()
+        val shrinkBreaker = SubscriptionPrune.shrunkTooMuch(
+            exists.size, proxies.size, filterRemoved
+        ) && !SubscriptionPrune.shrinkConfirmed(missingNames, lastMissing)
+        val protectedIds: Set<Long> = if (candidates.isEmpty()) {
+            emptySet()
+        } else {
+            val candidateIds = candidates.map { it.id }.toSet()
+            val direct = HashSet<Long>()
+            direct.add(DataStore.selectedProxy)
+            direct.add(DataStore.currentProfile)
+            direct.add(DataStore.groupPrimaryProfile(proxyGroup.id))
+            direct.add(DataStore.groupFailoverPreferred(proxyGroup.id))
+            RiftDatabase.rulesDao.allRules().forEach { direct.add(it.outbound) }
+            RiftDatabase.groupDao.allGroups().forEach { group ->
+                direct.add(group.frontProxy)
+                direct.add(group.landingProxy)
+            }
+            // 本次新节点的前置链接按名指向的旧节点：删了链接就
+            // 解析不到，保护之（applyFrontLinks 在入库后按名解析）。
+            val frontTargetNames = frontLinks.mapNotNull { link ->
+                when (val target = link.target) {
+                    is FrontTarget.ByName -> target.name
+                    is FrontTarget.Sibling -> target.bean.displayName()
+                }
+            }.toSet()
+            candidates.forEach { entity ->
+                if (entity.displayName() in frontTargetNames) {
+                    direct.add(entity.id)
+                }
+            }
+            val refs = RiftDatabase.proxyDao.getAll().map { entity ->
+                SubscriptionPrune.Ref(
+                    entity.id,
+                    entity.frontProxyId,
+                    entity.chainBean?.proxies ?: emptyList()
+                )
+            }
+            SubscriptionPrune.protectedIds(candidateIds, refs, direct)
+        }
+        val toDelete = candidates.filter { entity ->
+            entity.id !in protectedIds &&
+                (!shrinkBreaker || entity.id in unsafeCandidateIds)
+        }
+        val toDeleteIds = toDelete.map { it.id }.toSet()
+        val retainedEntities = candidates.filter { it.id !in toDeleteIds }
+        val retained = retainedEntities.size
+        val protectedCount = candidates.count { it.id in protectedIds }
+        if (protectedCount > 0) {
+            Logs.w(
+                "Subscription prune kept $protectedCount referenced profiles"
+            )
+            notices.add(
+                app.getString(
+                    R.string.subscription_prune_kept_referenced,
+                    protectedCount
+                )
+            )
+        }
+        val breakerKept = if (shrinkBreaker) {
+            retainedEntities.count { it.id !in protectedIds }
+        } else {
+            0
+        }
+        if (breakerKept > 0) {
+            Logs.w(
+                "Subscription prune circuit breaker: exists=${exists.size}, " +
+                    "fetched=${proxies.size}, kept $breakerKept profiles"
+            )
+            notices.add(
+                app.getString(
+                    R.string.subscription_prune_shrink_kept, breakerKept
+                )
+            )
+        }
         // 恢复判定：按名回来的看新名，认领回来的看旧名（新名是机
         // 场刚改的，不在上次缺失名单里）。
         val restored = nameMap.keys.filter { it in lastMissing } +
@@ -789,26 +812,21 @@ object RawUpdater : GroupUpdater() {
         // N4：保留节点仍用旧 userOrder，会与新列表的 1..N 编号撞车，
         // 同一组内 order 重复、列表顺序由 SQLite 平局决定。把保留节
         // 点重排到新列表之后，保持顺序确定。
+        // 保留下来的缺失节点（熔断/保护）重排到新列表之后；
+        // newMissing 只记这些——已删的不留假缺失状态，下次回来
+        // 按新增报，不冒充「恢复」。熔断确认也靠这份名单。
         val newMissing = mutableSetOf<String>()
-        for (entity in exists) {
-            // 按 identity 判没对上（按名/认领都不算缺失）；真正下架
-            // 的仍保留在组里、重排到新列表之后。M3 待删的旧不安全
-            // 节点不算缺失、不重排，事务里直接删。
-            if (entity !in matched && entity.id !in toDeleteIds) {
-                newMissing.add(entity.displayName())
-                entity.userOrder = userOrder++
-                toUpdate.add(entity)
-            }
+        for (entity in retainedEntities) {
+            newMissing.add(entity.displayName())
+            entity.userOrder = userOrder++
+            toUpdate.add(entity)
         }
-        // M3：删除计入 changed 并进 deleted 明示清单（弹窗
-        // 「删除：」段），不静默删。
-        val deletedUnsafe = toDeleteUnsafe.map { it.displayName() }
-        if (deletedUnsafe.isNotEmpty()) {
-            changed += deletedUnsafe.size
-            Logs.i(
-                "Subscription unsafe filter deleted " +
-                    "${deletedUnsafe.size} stored unsafe profiles"
-            )
+        // 删除计入 changed 并进 deleted 明示清单（弹窗「删除：」
+        // 段，含不安全删除、同名去重），不静默删。
+        val deleted = toDelete.map { it.displayName() }.distinct()
+        if (toDelete.isNotEmpty()) {
+            changed += toDelete.size
+            Logs.i("Subscription prune deleted ${toDelete.size} profiles")
         }
 
         // S-B2: the whole write — inserts, updates and the group's
@@ -819,18 +837,20 @@ object RawUpdater : GroupUpdater() {
         RiftDatabase.instance.runInTransaction {
             if (toAdd.isNotEmpty()) RiftDatabase.proxyDao.insert(toAdd)
             if (toUpdate.isNotEmpty()) RiftDatabase.proxyDao.updateProxy(toUpdate)
-            // M3：旧不安全节点与本次写入同一事务删，崩溃不留半截。
-            if (toDeleteUnsafe.isNotEmpty()) {
+            // 删除与本次写入同一事务，崩溃不留半截。规则引用的
+            // 已被保护不删，orphanedRules 理论为 0，仍统计兜底
+            // （判定与事务之间规则被改的竞态）。
+            if (toDelete.isNotEmpty()) {
                 orphanedRules = toDeleteIds.sumOf {
                     RiftDatabase.rulesDao.countByOutbound(it)
                 }
-                RiftDatabase.proxyDao.deleteProxy(toDeleteUnsafe)
+                RiftDatabase.proxyDao.deleteProxy(toDelete)
             }
             RiftDatabase.groupDao.updateGroup(proxyGroup)
         }
-        if (toDeleteUnsafe.isNotEmpty()) {
-            // 与手动删节点同清理：节点动态 key、本组主节点 key；
-            // 选中节点若被删，下方自动选第一个兜底接住。
+        if (toDelete.isNotEmpty()) {
+            // 与手动删节点同清理：节点动态 key、本组主节点 key。
+            // 选中/主节点已被保护不删，这里是兜底清理。
             toDeleteIds.forEach { DataStore.removeNodeKeys(it) }
             if (DataStore.groupPrimaryProfile(proxyGroup.id) in toDeleteIds) {
                 DataStore.clearGroupPrimaryProfile(proxyGroup.id)
@@ -878,13 +898,12 @@ object RawUpdater : GroupUpdater() {
             skipped = (skipped + linkSkipped).take(20)
         }
 
-        // B2(b)：把本次缺失的节点名存下来，供下次更新判断“恢复”。
+        // 把本次保留的缺失节点名存下来：供下次判断“恢复”与熔断确认。
         DataStore.setSubLastMissing(proxyGroup.id, newMissing)
 
         val existCount = RiftDatabase.proxyDao.countByGroup(proxyGroup.id).toInt()
 
-        // Retained nodes stay in the group, so the expected count
-        // is the new list plus the retained ones.
+        // 期望计数 = 新列表 + 保留的缺失节点（熔断/保护）。
         if (existCount != proxies.size + retained) {
             Logs.e("Exist profiles: $existCount, new profiles: ${proxies.size}, retained: $retained")
         }
@@ -895,7 +914,7 @@ object RawUpdater : GroupUpdater() {
         AutoBackup.schedule()
 
         userInterface?.onUpdateSuccess(
-            proxyGroup, changed, added, updated, deletedUnsafe, duplicate,
+            proxyGroup, changed, added, updated, deleted, duplicate,
             byUser, skipped, restored, notices
         )
     }

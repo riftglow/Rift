@@ -346,7 +346,8 @@
     <string name="subscription_mirror_used">主链接失败，已用镜像 %1$d 更新</string>
     <string name="subscription_unsafe_filtered">已过滤不安全节点：%1$d 个</string>
     <string name="subscription_unsafe_all_kept">全部 %1$d 个节点均为不安全，已保留</string>
-    <string name="subscription_unsafe_kept_referenced">%1$d 个不安全节点仍被前置/链式/分组引用，已保留</string>
+    <string name="subscription_prune_kept_referenced">%1$d 个已下架节点仍被选中或被规则/前置/链式/分组引用，已保留</string>
+    <string name="subscription_prune_shrink_kept">新列表骤减，本次保留 %1$d 个缺失节点（下次更新仍缺失则删除）</string>
     <string name="subscription_mirror_local_ignored">主链接是本地文件，镜像链接不会生效</string>
     <string name="subscription_regex_filtered">正则过滤：%1$d 个</string>
     <string name="subscription_regex_all_kept">正则匹配全部 %1$d 个节点，已保留</string>

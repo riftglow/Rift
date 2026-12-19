@@ -1,0 +1,71 @@
+package light.rift.group
+
+/**
+ * 订阅更新清理没对上旧节点的纯判定（同行逻辑，2026-12-19 改）：
+ * NekoBox 原版更新时直接删没对上的旧节点，OwnBox 默认删、另加
+ * 「新列表比旧的少 30% 以上不删」的熔断。Rift 此前全保留，机场
+ * 改名又改参数时认领不到，旧节点越积越多（实测 80 vs 全新 53）
+ * 且「删除重复」按参数全等才删、清不掉。现改同行骨架：默认删，
+ * 熔断防机场临时抽风，引用保护防拆链。
+ *
+ * 纯函数不碰 Room/DataStore，可在 JVM 单测里覆盖。
+ */
+object SubscriptionPrune {
+
+    /** 一个已入库节点的出边引用：前置 + 链式成员。 */
+    data class Ref(val id: Long, val frontId: Long, val chainIds: List<Long>)
+
+    /**
+     * 熔断：旧列表够大（>=10）且新列表不足旧的 70% 时疑似机场
+     * 临时少给/解析残缺，先不删。过滤（正则/不安全/去重）实际
+     * 砍掉过节点时不熔断——那是用户主动要的收缩。
+     */
+    fun shrunkTooMuch(oldSize: Int, newSize: Int, filterActive: Boolean): Boolean =
+        !filterActive && oldSize >= 10 && newSize * 10 < oldSize * 7
+
+    /**
+     * 熔断确认：熔断保留的缺失名单若在下一次更新仍全部缺失，
+     * 说明不是临时抽风（或正是要清的存量积压），确认删除。
+     * 没有这条，存量积压（如 80→53）每次更新都撞熔断、永远
+     * 删不掉。缺失名单有新增时不确认，重新记一轮。
+     */
+    fun shrinkConfirmed(missingNames: Set<String>, lastMissing: Set<String>): Boolean =
+        missingNames.isNotEmpty() && lastMissing.containsAll(missingNames)
+
+    /**
+     * 候选（没对上的旧节点）里受保护、不能删的 id 集合：
+     * - [directProtected] 直接种子：选中/正在连接/主节点/规则
+     *   outbound/分组前后置/新前置链接按名指向的候选；
+     * - 非候选节点（存活节点）的前置/链式引用指向的候选；
+     * - 传递引用迭代到不动点：已被保护候选引用的候选一并保护
+     *   （存活→A→B 链上删 B 会让 A 前置悬空）。
+     * 无外部引用的候选环不保护，整环可删。
+     */
+    fun protectedIds(
+        candidateIds: Set<Long>,
+        refs: List<Ref>,
+        directProtected: Set<Long>,
+    ): Set<Long> {
+        if (candidateIds.isEmpty()) return emptySet()
+        val kept = HashSet<Long>()
+        kept.addAll(directProtected.intersect(candidateIds))
+        fun collect(ref: Ref) {
+            if (ref.frontId in candidateIds) kept.add(ref.frontId)
+            ref.chainIds.forEach { if (it in candidateIds) kept.add(it) }
+        }
+        // 存活（非候选）节点的引用直接保护。
+        refs.filter { it.id !in candidateIds }.forEach { collect(it) }
+        // 已保护候选的引用传递保护，迭代到不动点。
+        val refById = refs.associateBy { it.id }
+        var expanded = true
+        while (expanded) {
+            expanded = false
+            for (id in kept.toList()) {
+                val before = kept.size
+                refById[id]?.let { collect(it) }
+                if (kept.size > before) expanded = true
+            }
+        }
+        return kept
+    }
+}

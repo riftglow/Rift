@@ -322,6 +322,8 @@
     <string name="connections_close_all">全部断开</string>
     <string name="connections_rule_badge">规则：%1$s</string>
     <string name="connections_outbound_badge">出口：%1$s</string>
+    <string name="connections_direct">直连</string>
+    <string name="connections_block">拦截</string>
     <string name="connection_test_timeout">超时</string>
     <string name="connection_test_unreachable">不可达</string>
     <string name="tile_title">开关</string>

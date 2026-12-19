@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import light.rift.R
 import light.rift.database.DataStore
+import light.rift.database.RiftDatabase
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnLifecycleDispatcher
 import org.json.JSONObject
@@ -30,6 +31,16 @@ import java.net.URL
 // 关闭单条连接：DELETE 127.0.0.1:9090/connections/{id}。
 // 注意：必须用 Proxy.NO_PROXY 直连本机，绝不能经 mixed 入站走代理，
 // 否则查到的就是代理自己的连接，列表会自指。
+
+// 出口 tag 里埋的节点 id（ConfigBuilder.buildChain 的 tag 规则）：
+// g-<id> 全局/单节点；c-<链id>-<节点id> 链式出口成员，撞名再加 -<位置>。
+// 其余 tag（proxy/bypass/block/selector 节点名）没有 id，返回 null。
+internal fun outboundTagProfileId(leaf: String): Long? {
+    val id = Regex("""^g-(\d+)$""").matchEntire(leaf)?.groupValues?.get(1)
+        ?: Regex("""^c-\d+-(\d+)(?:-\d+)?$""").matchEntire(leaf)?.groupValues?.get(1)
+    return id?.toLongOrNull()
+}
+
 class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
     private data class Conn(
@@ -96,6 +107,39 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
 
     private val prevTraffic = mutableMapOf<String, Pair<Long, Long>>()
     private var prevTimeMs = 0L
+
+    // 节点 id -> 名字缓存（2026-12-19）：出口要显示实际节点名，tag 里的
+    // id 映射回名字。displayName 要解 bean，不能每行每轮都查库；
+    // 整表建一次缓存，遇到缓存里没有的 id（新加/改名节点）才重建。
+    // 只在 fetchConnections 的 IO 线程读写。
+    private var nameCache: Map<Long, String> = emptyMap()
+    private var nameCacheBuiltMs = 0L
+
+    private fun profileName(id: Long): String? {
+        nameCache[id]?.let { return it }
+        // 已删节点还挂着连接时 id 永远查不到，限频重建防每轮整表扫。
+        val now = System.currentTimeMillis()
+        if (now - nameCacheBuiltMs < 10_000) return null
+        nameCacheBuiltMs = now
+        nameCache = RiftDatabase.proxyDao.getAll()
+            .associate { it.id to it.displayName() }
+        return nameCache[id]
+    }
+
+    // chains 第一项是实际出站（核心 tracker 把 OutboundChain 反转后下发，
+    // [实际节点, ..., 组]；旧版取最后一项所以显示 proxy/g-1 这种 tag）。
+    // tag 规则见 ConfigBuilder.buildChain：
+    //  g-<id>            全局/单节点出站
+    //  c-<链id>-<节点id>  链式出口（落地）成员，撞名时再加 -<位置> 后缀
+    //  proxy             单节点/单链主代理（组模式下它在 chains 末尾，不会是第一项）
+    //  selector 模式成员 tag 本身就是节点名，原样显示。
+    private fun resolveOutboundName(leaf: String): String = when {
+        leaf.isBlank() -> leaf
+        leaf == "bypass" || leaf == "direct" -> getString(R.string.connections_direct)
+        leaf == "block" -> getString(R.string.connections_block)
+        leaf == "proxy" -> profileName(DataStore.currentProfile) ?: leaf
+        else -> outboundTagProfileId(leaf)?.let { profileName(it) } ?: leaf
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -198,7 +242,7 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             }
             val chains = obj.optJSONArray("chains")
             val outbound = if (chains != null && chains.length() > 0) {
-                chains.optString(chains.length() - 1)
+                resolveOutboundName(chains.optString(0))
             } else ""
             val up = obj.optLong("upload")
             val down = obj.optLong("download")
@@ -251,12 +295,15 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             val item = items[position]
             val context = holder.itemView.context
             holder.dest.text = item.dest
+            // 规则去掉 rule_set= 前缀缩短（核心 rule String 形如
+            // rule_set=geosite-cn），胶囊宽度让给流量右对齐。
             holder.rule.text = context.getString(
-                R.string.connections_rule_badge, item.rule.ifBlank { "-" })
+                R.string.connections_rule_badge,
+                item.rule.removePrefix("rule_set=").ifBlank { "-" })
             holder.outbound.text = context.getString(
                 R.string.connections_outbound_badge, item.outbound.ifBlank { "-" })
             // 速度着色：正在传的才上色（上行绿、下行琥珀），0 的灰掉。
-            holder.up.text = "▲ ${Formatter.formatFileSize(context, item.upRate)}/s"
+            holder.up.text = "▲${Formatter.formatFileSize(context, item.upRate)}/s"
             holder.up.setTextColor(
                 ContextCompat.getColor(
                     context,
@@ -264,7 +311,7 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
                     else android.R.color.darker_gray
                 )
             )
-            holder.down.text = "▼ ${Formatter.formatFileSize(context, item.downRate)}/s"
+            holder.down.text = "▼${Formatter.formatFileSize(context, item.downRate)}/s"
             holder.down.setTextColor(
                 ContextCompat.getColor(
                     context,

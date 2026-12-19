@@ -370,6 +370,8 @@
     <string name="connections_close_all">Close all</string>
     <string name="connections_rule_badge">Rule: %1$s</string>
     <string name="connections_outbound_badge">Outbound: %1$s</string>
+    <string name="connections_direct">Direct</string>
+    <string name="connections_block">Block</string>
     <string name="connection_test_unreachable">Unreachable</string>
     <string name="connection_test_timeout">Timeout</string>
     <string name="append_http_proxy">Append HTTP Proxy to VPN</string>

@@ -653,7 +653,8 @@ object RawUpdater : GroupUpdater() {
         // 明示，连续两次更新仍缺失才确认删（SubscriptionPrune）；
         // 熔断期间旧不安全节点仍删（M3 原义，过滤是用户主动开的）。
         // ② 引用保护——选中/正在连接/主节点/规则/分组前后置/
-        // 前置/链式（传递）引用的不删，保留并明示计数。
+        // 前置/链式（传递）引用的不删，带用户手设（前置/按节点
+        // DNS/自定义覆写）的也不删，保留并明示计数。
         val candidates = exists.filter { it !in matched }
         val unsafeCandidateIds: Set<Long> = if (!unsafeFilterActive) {
             emptySet()
@@ -689,6 +690,21 @@ object RawUpdater : GroupUpdater() {
             RiftDatabase.groupDao.allGroups().forEach { group ->
                 direct.add(group.frontProxy)
                 direct.add(group.landingProxy)
+            }
+            // 带用户手设（前置/按节点 DNS/自定义覆写）的候选不删：
+            // 没对上照删会把手设一起丢。bean 读不出时无法确认有无
+            // 覆写，宁可保留不误删。
+            candidates.forEach { entity ->
+                val keep = runCatching {
+                    val bean = entity.requireBean()
+                    SubscriptionPrune.hasUserSettings(
+                        entity.frontProxyId,
+                        entity.dnsServer,
+                        bean.customOutboundJson,
+                        bean.customConfigJson
+                    )
+                }.getOrDefault(true)
+                if (keep) direct.add(entity.id)
             }
             // 本次新节点的前置链接按名指向的旧节点：删了链接就
             // 解析不到，保护之（applyFrontLinks 在入库后按名解析）。
@@ -891,9 +907,13 @@ object RawUpdater : GroupUpdater() {
         // 解析失败/空订阅/事务失败都在前面抛错，走不到这里，下次更新
         // 仍全量拉取，不会 304 假成功。
         // M1：成功来源序号同理，事务后才记，与校验头配同一来源。
-        // 熔断保留待确认时不存校验头：存了下轮自动更新 304
-        // 早退，确认删除永远等不到（手动更新不带头可确认）。
-        if (gotValidators && breakerKept == 0) {
+        // 熔断保留待确认时不存新校验头，且必须清掉已存的旧校验
+        // 头：只不存新的话，旧头还在，下轮自动更新带旧头得 304
+        // 早退，确认删除永远等不到。传空即删除（DataStore 语义）。
+        if (breakerKept > 0) {
+            DataStore.setSubEtag(proxyGroup.id, "")
+            DataStore.setSubLastModified(proxyGroup.id, "")
+        } else if (gotValidators) {
             DataStore.setSubEtag(proxyGroup.id, newEtag)
             DataStore.setSubLastModified(proxyGroup.id, newLastModified)
         }

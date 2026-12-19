@@ -95,6 +95,38 @@ class SubscriptionPruneTest {
     }
 
     @Test
+    fun userSettings_anyHandSetCounts() {
+        // 无手设（含纯空白）不保护，照常可删。
+        assertFalse(SubscriptionPrune.hasUserSettings(0, "", "", ""))
+        assertFalse(SubscriptionPrune.hasUserSettings(0, "  ", " ", "\n"))
+        // 前置/按节点 DNS/两种自定义覆写任一非空即手设。
+        assertTrue(SubscriptionPrune.hasUserSettings(5, "", "", ""))
+        assertTrue(SubscriptionPrune.hasUserSettings(0, "1.1.1.1", "", ""))
+        assertTrue(SubscriptionPrune.hasUserSettings(0, "", "{}", ""))
+        assertTrue(SubscriptionPrune.hasUserSettings(0, "", "", "{}"))
+    }
+
+    @Test
+    fun protect_userSettingsSeedKeepsCandidateAndItsFront() {
+        // 候选 1 带手设作直接种子保留；它引用的前置 2 传递保护；
+        // 无手设无人引用的 3 可删。
+        val refs = listOf(
+            SubscriptionPrune.Ref(1, frontId = 2, chainIds = emptyList()),
+            SubscriptionPrune.Ref(2, frontId = 0, chainIds = emptyList()),
+            SubscriptionPrune.Ref(3, frontId = 0, chainIds = emptyList()),
+        )
+        val seeds = if (SubscriptionPrune.hasUserSettings(2, "", "", "")) {
+            setOf(1L)
+        } else {
+            emptySet()
+        }
+        assertEquals(
+            setOf(1L, 2L),
+            SubscriptionPrune.protectedIds(setOf(1, 2, 3), refs, seeds)
+        )
+    }
+
+    @Test
     fun protect_emptyCandidates() {
         assertTrue(
             SubscriptionPrune.protectedIds(emptySet(), emptyList(), setOf(1))

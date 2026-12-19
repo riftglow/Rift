@@ -46,9 +46,26 @@ object SubscriptionPrune {
     ): Set<String> = missingNames.intersect(lastMissing)
 
     /**
+     * 节点带用户手设（前置/按节点 DNS/自定义覆写）时，没对上
+     * 也不能删——删了手设跟着丢，机场下次把节点加回来也找不回。
+     * 这类节点作直接保护种子保留并明示计数。
+     */
+    fun hasUserSettings(
+        frontProxyId: Long,
+        dnsServer: String,
+        customOutboundJson: String,
+        customConfigJson: String,
+    ): Boolean =
+        frontProxyId != 0L ||
+            dnsServer.isNotBlank() ||
+            customOutboundJson.isNotBlank() ||
+            customConfigJson.isNotBlank()
+
+    /**
      * 候选（没对上的旧节点）里受保护、不能删的 id 集合：
      * - [directProtected] 直接种子：选中/正在连接/主节点/规则
-     *   outbound/分组前后置/新前置链接按名指向的候选；
+     *   outbound/分组前后置/新前置链接按名指向的候选，以及带
+     *   用户手设（hasUserSettings）的候选；
      * - 非候选节点（存活节点）的前置/链式引用指向的候选；
      * - 传递引用迭代到不动点：已被保护候选引用的候选一并保护
      *   （存活→A→B 链上删 B 会让 A 前置悬空）。

@@ -394,7 +394,7 @@
     <string name="subscription_mirror_used">Main link failed; updated via mirror %1$d</string>
     <string name="subscription_unsafe_filtered">Filtered unsafe profiles: %1$d</string>
     <string name="subscription_unsafe_all_kept">All %1$d profiles are unsafe; kept</string>
-    <string name="subscription_prune_kept_referenced">%1$d removed profile(s) kept: still selected or referenced by rules/front/chain/group</string>
+    <string name="subscription_prune_kept_referenced">%1$d removed profile(s) kept: still selected, referenced by rules/front/chain/group, or carrying user settings (front/DNS/custom override)</string>
     <string name="subscription_prune_shrink_kept">New list shrank a lot; kept %1$d missing profile(s) this time (deleted on next update if still missing)</string>
     <string name="subscription_mirror_local_ignored">Main link is a local file; mirror links are not used</string>
     <string name="subscription_regex_filtered">Filtered by regex: %1$d</string>

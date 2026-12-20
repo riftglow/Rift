@@ -987,11 +987,9 @@
     <string name="network_quality_upload_capacity">Upload</string>
     <string name="network_quality_download_rpm">Download RPM</string>
     <string name="network_quality_upload_rpm">Upload RPM</string>
-    <string name="network_quality_accuracy">Accuracy (DL capacity / UL capacity / DL RPM / UL RPM)</string>
     <string name="network_quality_accuracy_low">Low</string>
     <string name="network_quality_accuracy_medium">Medium</string>
     <string name="network_quality_accuracy_high">High</string>
-    <string name="network_quality_ms">%d ms</string>
     <string name="network_quality_status">%1$s · %2$d s</string>
     <string name="network_quality_phase_idle">Idle</string>
     <string name="network_quality_phase_download">Download</string>

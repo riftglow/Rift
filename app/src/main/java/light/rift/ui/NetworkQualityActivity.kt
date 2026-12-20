@@ -110,7 +110,6 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-            .applyRiftGlass()
     }
 
     override fun onDestroy() {
@@ -407,10 +406,9 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqIdleLatency.text = obj.optInt("idle_latency_ms").toString()
         binding.nqDownloadCapacity.text = formatMbps(obj.optLong("download_capacity_bps"))
         binding.nqUploadCapacity.text = formatMbps(obj.optLong("upload_capacity_bps"))
-        binding.nqDownloadRpm.text =
-            String.format(Locale.US, "%,d RPM", obj.optInt("download_rpm"))
-        binding.nqUploadRpm.text =
-            String.format(Locale.US, "%,d RPM", obj.optInt("upload_rpm"))
+        // RPM=0 是探针全失败（H3/UDP 不通时常见），显 — 不冒充真数。
+        binding.nqDownloadRpm.text = formatRpm(obj.optInt("download_rpm"))
+        binding.nqUploadRpm.text = formatRpm(obj.optInt("upload_rpm"))
         val downloadMbps = obj.optLong("download_capacity_bps") / 1_000_000.0
         binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", downloadMbps)
         binding.nqSpeedUnit.text = "Mbps"
@@ -438,8 +436,13 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         }
     )
 
-    private fun formatMbps(bps: Long): String =
-        String.format(Locale.US, "%.1f", bps / 1_000_000.0)
+    private fun formatRpm(rpm: Int): String =
+        if (rpm > 0) String.format(Locale.US, "%,d RPM", rpm) else "—"
+
+    private fun formatMbps(bps: Long): String {
+        val mbps = bps / 1_000_000.0
+        return String.format(Locale.US, if (mbps >= 10) "%.1f" else "%.2f", mbps)
+    }
 
     /**
      * An outbound tag is not a display name: the single-chain main node's

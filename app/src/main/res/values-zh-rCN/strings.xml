@@ -953,11 +953,9 @@
     <string name="network_quality_upload_capacity">上传</string>
     <string name="network_quality_download_rpm">下载 RPM</string>
     <string name="network_quality_upload_rpm">上传 RPM</string>
-    <string name="network_quality_accuracy">准确度（下载容量 / 上传容量 / 下载 RPM / 上传 RPM）</string>
     <string name="network_quality_accuracy_low">低</string>
     <string name="network_quality_accuracy_medium">中</string>
     <string name="network_quality_accuracy_high">高</string>
-    <string name="network_quality_ms">%d ms</string>
     <string name="network_quality_status">%1$s · %2$d 秒</string>
     <string name="network_quality_phase_idle">空闲</string>
     <string name="network_quality_phase_download">下载测试中</string>

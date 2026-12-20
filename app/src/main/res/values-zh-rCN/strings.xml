@@ -963,6 +963,8 @@
     <string name="network_quality_phase_upload">上传测试中</string>
     <string name="network_quality_phase_done">完成</string>
     <string name="network_quality_timeout">测速超时，节点可能连不上测速端点。</string>
+    <string name="network_quality_exit_unhealthy_title">节点可能被限流</string>
+    <string name="network_quality_exit_unhealthy">测速后出口检查不通，节点可能被服务端限流，稍等或换节点。</string>
 
     <!-- -116 A12：STUN NAT 类型 + 经由节点。 -->
     <string name="network_quality_diagnosis">网络质量诊断</string>

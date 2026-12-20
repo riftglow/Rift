@@ -112,3 +112,29 @@ func TestIdleJitterStats(t *testing.T) {
 		t.Fatalf("jitterMs = %d, want 82", jitterMs)
 	}
 }
+
+// 246：测速后出口健康检查——通则 true，不通（连接拒绝）false，
+// 取消不算不健康。
+func TestCheckExitHealthy(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("fl=1\nloc=US\n"))
+		},
+	))
+	defer server.Close()
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // 本地测试服务器自签证书
+	}}
+	if !checkExitHealthy(context.Background(), client, server.URL+"/cdn-cgi/trace") {
+		t.Fatal("checkExitHealthy() = false, want true for live server")
+	}
+	dead := &http.Client{Transport: &http.Transport{}}
+	if checkExitHealthy(context.Background(), dead, "http://127.0.0.1:1/cdn-cgi/trace") {
+		t.Fatal("checkExitHealthy() = true, want false for dead endpoint")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if !checkExitHealthy(ctx, dead, "http://127.0.0.1:1/cdn-cgi/trace") {
+		t.Fatal("checkExitHealthy() = false on cancel, want true (not unhealthy)")
+	}
+}

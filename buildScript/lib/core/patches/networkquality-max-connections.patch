@@ -1,0 +1,15 @@
+diff --git a/common/networkquality/networkquality.go b/common/networkquality/networkquality.go
+--- a/common/networkquality/networkquality.go
++++ b/common/networkquality/networkquality.go
+@@ -151,7 +151,10 @@ var settings = measurementSettings{
+ 	progressInterval:    500 * time.Millisecond,
+ 	maxProbesPerSecond:  100,
+ 	initialConnections:  1,
+-	maxConnections:      16,
++	// Rift patch (246): 16 parallel load connections trip SS
++	// server concurrency/rate limits and the node stays throttled
++	// after the test. 4 is enough to measure capacity.
++	maxConnections:      4,
+ 	movingAvgDistance:   4,
+ 	trimPercent:         5,
+ 	stdDevTolerancePct:  5,

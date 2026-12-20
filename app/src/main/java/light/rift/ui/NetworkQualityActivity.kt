@@ -191,14 +191,38 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     /** 移动数据先确认（测速耗流量，沿用下载测速的警告口径）。 */
     private fun confirmAndTest() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        // VPN 模式下活动网络是 VPN 本身（setMetered(false)），
-        // isActiveNetworkMetered 永远 false；看底层非 VPN 网络是不是蜂窝。
-        val onCellular = cm?.allNetworks?.any { network ->
-            val caps = cm.getNetworkCapabilities(network)
-            caps != null &&
-                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-        } == true
+        // 只看活动网络的传输类型（VPN 活动网络的 caps 带底层
+        // 传输，与 AutoSpeedTest.isWifiConnected 同口径）。原写法
+        // allNetworks.any{蜂窝} 是虚假提示：WiFi 在线时蜂窝网络
+        // 也常驻待命，any 恒真、开着 WiFi 也弹移动数据确认
+        // （2026-12-20 真机）。蜂窝且无 WiFi/以太网才算移动数据。
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val activeHasUnderlying = caps != null && (
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            )
+        val onCellular = if (activeHasUnderlying) {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } else {
+            // 活动网络 caps 不带底层传输时回落：已验证的非 VPN
+            // 网络里有蜂窝、且无 WiFi/以太网，才算移动数据
+            // （待命蜂窝无 VALIDATED，不误报）。
+            val validated = cm?.allNetworks?.mapNotNull {
+                cm.getNetworkCapabilities(it)
+            }?.filter {
+                !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }.orEmpty()
+            validated.any {
+                it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            } && validated.none {
+                it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            }
+        }
         if (onCellular) {
             RiftAlertDialogBuilder(this)
                 .setTitle(R.string.confirm)
@@ -341,6 +365,17 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             obj.optInt("upload_rpm_accuracy"),
         ).average()
         binding.nqAccuracy.text = accuracyText(kotlin.math.round(accuracyAverage).toInt())
+        // 246：测速后出口健康检查不通明示，不让用户以为软件断线
+        // （SS 节点被服务端限流时核心活着、重启没用、换节点就好）。
+        if (obj.has("exit_healthy") && !obj.optBoolean("exit_healthy", true)) {
+            runCatching {
+                RiftAlertDialogBuilder(this)
+                    .setTitle(R.string.network_quality_exit_unhealthy_title)
+                    .setMessage(R.string.network_quality_exit_unhealthy)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }
     }
 
     private fun accuracyText(value: Int): String = getString(

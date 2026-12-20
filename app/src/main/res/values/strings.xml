@@ -997,6 +997,8 @@
     <string name="network_quality_phase_upload">Upload</string>
     <string name="network_quality_phase_done">Done</string>
     <string name="network_quality_timeout">Speed test timed out. The node may not reach the test endpoint.</string>
+    <string name="network_quality_exit_unhealthy_title">Node may be rate-limited</string>
+    <string name="network_quality_exit_unhealthy">The exit check failed after the test. The node may be rate-limited by its server — wait a bit or switch nodes.</string>
 
     <!-- -116 A12: STUN NAT type + via node. -->
     <string name="network_quality_diagnosis">Network quality diagnosis</string>

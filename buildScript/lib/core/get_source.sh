@@ -83,6 +83,17 @@ echo ">> Applying Rift patch: clashapi-patch-configs-loglevel"
 git apply "$PATCH_DIR/clashapi-patch-configs-loglevel.patch"
 echo ">> Patch applied"
 
+# networkquality-max-connections（246）：上游 mensura 测速写死
+# 最多 16 条并行负载连接，SS 节点服务端并发/风控限流被触发后
+# 测完整个节点挂起（核心活着、重启没用、换节点就好）。降到 4。
+if [ ! -f "$PATCH_DIR/networkquality-max-connections.patch" ]; then
+  echo "!! Missing required patch: $PATCH_DIR/networkquality-max-connections.patch" >&2
+  exit 1
+fi
+echo ">> Applying Rift patch: networkquality-max-connections"
+git apply "$PATCH_DIR/networkquality-max-connections.patch"
+echo ">> Patch applied"
+
 # lx urltest-mode graft（第 5 批 D2 failover / 第 6 批 D1 balancer）：
 # Leadaxe/sing-box-lx 分支 lx、HEAD 59d3436 的 urltest-mode 包整包移植。
 # 形态：四个 patch（只改 option/group.go、protocol/group/urltest.go、
@@ -151,6 +162,7 @@ assert_grep() {
 assert_grep 'hello.SessionId[2] = 3' common/tls/reality_client.go
 assert_grep 'logFactory.SetLevel(level)' experimental/clashapi/configs.go
 assert_grep 'logLevelStr = "warning"' experimental/clashapi/configs.go
+assert_grep 'maxConnections:      4,' common/networkquality/networkquality.go
 assert_grep 'initLx' protocol/group/urltest.go
 assert_grep 'pickLx' protocol/group/urltest.go
 assert_grep 'json:"balancer,omitempty"' option/group.go

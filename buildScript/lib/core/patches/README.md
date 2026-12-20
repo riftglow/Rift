@@ -3,8 +3,9 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（共十个 .patch 文件：一个 REALITY + 四个
-lx-urltest + 四个 lx-seam + 一个 clashapi loglevel）。
+一起构成 Rift 的核心改动（共十一个 .patch 文件：一个 REALITY + 四个
+lx-urltest + 四个 lx-seam + 一个 clashapi loglevel + 一个
+networkquality 并行上限）。
 
 ## clashapi-patch-configs-loglevel.patch
 
@@ -19,6 +20,19 @@ lx-urltest + 四个 lx-seam + 一个 clashapi loglevel）。
   `ParseLevel` 本来就认 warn 与 warning）。
 - 验证：175 实机验仪表板配置页改 Log Level（Info 等）后立即生效、刷新
   仍显示新值。176 待验 Warning 选完刷新后仍显示已选。
+
+## networkquality-max-connections.patch
+
+- 改动：`common/networkquality/networkquality.go` 一行，
+  `maxConnections: 16` → `4`（246）。
+- 原因：上游 mensura 测速最多开 16 条并行负载连接打节点。
+  SS 节点服务端常有并发连接上限/流量风控，测速打满后整个
+  节点被限流挂起——核心活着、重启软件没用、换节点就好
+  （2026-12-20 真机日志，Alphabps SS 节点）。4 条足够测出
+  容量；不在 Rift dialer 层限并发，那会饿死 RPM 探针的新
+  连接。测速后另有出口健康检查（libcore checkExitHealthy），
+  不通时界面明示节点可能被限流。
+- 验证：待真机 SS 节点测速后连接不挂、出口自检正常。
 
 ## reality-client-version-183.patch
 
@@ -95,7 +109,7 @@ openvpn/openconnect/tailscale 同口径，明确不做）。option 面：
 逐项过，CI 的 gotest 作业（get_source 打后断言 + go.mod
 对齐 + go test）是第一道，清单是它查不到的部分：
 
-1. **十个补丁**：能打上（get_source 失败即停）+ 打后 grep
+1. **十一个补丁**：能打上（get_source 失败即停）+ 打后 grep
    断言全过（`get_source.sh` 尾部）。断言红先查语义再改断言。
    REALITY 版本号查上游是否已 ≥1.8.3（是则删补丁）；
    clashapi 查上游是否已实现 LogLevel（是则删补丁）。

@@ -48,6 +48,7 @@ type networkQualityResult struct {
 	DownloadRPMAccuracyT      string `json:"download_rpm_accuracy_text"`
 	UploadRPMAccuracyT        string `json:"upload_rpm_accuracy_text"`
 	OutboundTag               string `json:"outbound_tag"` // 实际测到的出站 tag
+	ExitHealthy               bool   `json:"exit_healthy"` // 246 测速后出口健康探针是否通（不通疑似节点被限流）
 }
 
 type stunNATResult struct {
@@ -173,6 +174,44 @@ func (d *nqConfigDialer) ListenPacket(
 	ctx context.Context, destination M.Socksaddr,
 ) (net.PacketConn, error) {
 	return d.base.ListenPacket(ctx, destination)
+}
+
+// 测速后出口健康检查（246）：经同一出站探一次 cp.cloudflare
+// trace（与空闲探针同主机）。测速把节点服务端打到限流时新
+// 连接建不起来/回不了数据，这里探出来让界面明示「节点可能
+// 被限流」，不让用户以为软件断线。两次尝试各 3.5 秒封顶，
+// 健康节点一发即回、不拖结果；取消/核心关停不算不健康。
+func checkExitHealthy(ctx context.Context, client *http.Client, probeURL string) bool {
+	defer client.CloseIdleConnections()
+	probeClient := *client
+	probeClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return true
+		}
+		reqCtx, reqCancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+		req, err := http.NewRequestWithContext(
+			reqCtx, http.MethodGet, probeURL, nil,
+		)
+		if err != nil {
+			reqCancel()
+			return false
+		}
+		req.Header.Set("Accept-Encoding", "identity")
+		resp, err := probeClient.Do(req)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+				reqCancel()
+				return true
+			}
+		}
+		reqCancel()
+	}
+	return ctx.Err() != nil
 }
 
 // 空闲延迟/抖动探针（245）：上游 measureIdleLatency 每探针新建
@@ -337,6 +376,9 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	// speed.cloudflare.com __down/__up（networkquality-rs 同款
 	// 端点），经假域名 rift-nq.local 在 dialer 层截获应答，
 	// 测量流量仍全走节点出站。
+	// 246：并行负载连接上限由上游补丁降到 4（见 patches/
+	// networkquality-max-connections.patch），不在 dialer 层限
+	// 并发——负载连接占满闸会饿死 RPM 探针的新连接。
 	effectiveDialer := N.Dialer(resolvedDialer)
 	if configURL == "cloudflare" || configURL == "cloudflare-h3" {
 		host := "speed.cloudflare.com"
@@ -389,6 +431,10 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
+	// 246：测速后出口健康检查，失败随结果带回界面明示。
+	exitHealthy := checkExitHealthy(
+		ctx, networkquality.NewHTTPClient(resolvedDialer), idleProbeURL,
+	)
 	idleLatencyMs := res.IdleLatencyMs
 	var jitterPtr *int32
 	if probeErr == nil {
@@ -411,6 +457,7 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 		DownloadRPMAccuracyT:      res.DownloadRPMAccuracy.String(),
 		UploadRPMAccuracyT:        res.UploadRPMAccuracy.String(),
 		OutboundTag:               tag,
+		ExitHealthy:               exitHealthy,
 	})
 	if err != nil {
 		return "", err

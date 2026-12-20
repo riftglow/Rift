@@ -85,6 +85,22 @@
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="12sp" />
 
+                    <TextView
+                        android:id="@+id/nq_test"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_caramel_light_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingTop="11dp"
+                        android:paddingBottom="11dp"
+                        android:text="@string/speed_start"
+                        android:textColor="@color/color_rift_button_light_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
                     <!-- 四格卡片第一行：下载 / 上传 -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -467,24 +483,6 @@
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                android:id="@+id/nq_test"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_marginTop="14dp"
-                android:layout_marginEnd="12dp"
-                android:background="@drawable/bg_caramel_light_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingTop="11dp"
-                android:paddingBottom="11dp"
-                android:text="@string/speed_start"
-                android:textColor="@color/color_rift_button_light_text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
 
         </LinearLayout>
     </ScrollView>

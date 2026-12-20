@@ -992,6 +992,7 @@
     <string name="network_quality_accuracy_high">High</string>
     <string name="network_quality_status">%1$s · %2$d s</string>
     <string name="network_quality_phase_idle">Idle</string>
+    <string name="network_quality_phase_preparing">Preparing</string>
     <string name="network_quality_phase_download">Download</string>
     <string name="network_quality_phase_upload">Upload</string>
     <string name="network_quality_phase_done">Done</string>

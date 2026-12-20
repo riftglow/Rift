@@ -91,6 +91,14 @@ var (
 	networkQualityCancel context.CancelFunc
 )
 
+// NetworkQualityProgressCallback 测速进度回调（244）：phase
+// 0 空闲探针 / 1 下载 / 2 上传 / 3 完成，capacityBps 为当前
+// 方向实时容量。测速流量经出站直拨、不进路由与 Clash 统计，
+// UI 只能靠这个回调显示真实速度（原读 Clash 累计差值恒为 0）。
+type NetworkQualityProgressCallback interface {
+	OnProgress(phase int32, capacityBps int64, rpm int32, elapsedMs int64)
+}
+
 // CancelNetworkQualityTest 取消正在跑的网络质量测试；没在跑是 no-op。
 func CancelNetworkQualityTest() {
 	networkQualityMu.Lock()
@@ -166,7 +174,7 @@ func (d *nqConfigDialer) ListenPacket(
 // （https://mensura.cdn-apple.com/api/v1/gm/config）；
 // maxRuntimeSeconds <= 0 时用默认 20 秒；useHTTP3 启用 HTTP/3 测速。
 // 串行（serial=true）时上下行平分预算，并行时各占满预算。返回 JSON 字符串。
-func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, serial bool, maxRuntimeSeconds int32, useHTTP3 bool) (result string, err error) {
+func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, serial bool, maxRuntimeSeconds int32, useHTTP3 bool, progressCallback NetworkQualityProgressCallback) (result string, err error) {
 	defer device.DeferPanicToError("box.NetworkQualityTest", func(err_ error) { err = err_ })
 	if i == nil {
 		i = mainInstance.Load()
@@ -223,6 +231,20 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
+	var onProgress func(networkquality.Progress)
+	if progressCallback != nil {
+		onProgress = func(progress networkquality.Progress) {
+			capacityBps := progress.DownloadCapacity
+			rpm := progress.DownloadRPM
+			if progress.Phase == networkquality.PhaseUpload {
+				capacityBps = progress.UploadCapacity
+				rpm = progress.UploadRPM
+			}
+			progressCallback.OnProgress(
+				int32(progress.Phase), capacityBps, rpm, progress.ElapsedMs,
+			)
+		}
+	}
 	res, err := networkquality.Run(networkquality.Options{
 		ConfigURL:            configURL,
 		HTTPClient:           httpClient,
@@ -230,6 +252,7 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 		Serial:               serial,
 		MaxRuntime:           budget,
 		Context:              ctx,
+		OnProgress:           onProgress,
 	})
 	if err != nil {
 		return "", err

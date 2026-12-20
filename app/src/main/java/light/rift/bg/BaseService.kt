@@ -21,6 +21,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import libcore.Libcore
+import libcore.NetworkQualityProgressCallback
 import light.rift.core.Protocols
 import light.rift.core.utils.SecurityHardening
 import light.rift.core.utils.Util
@@ -264,8 +265,24 @@ class BaseService {
                         errorText = "network quality test cancelled"
                     } else {
                         val box = data?.proxy?.box ?: error("core not started")
+                        // 244：进度经 Go 回调广播给 UI。测速流量经
+                        // 出站直拨、不进 Clash 统计，表盘只能靠它。
+                        val progressCallback = object : NetworkQualityProgressCallback {
+                            override fun onProgress(
+                                phase: Int, capacityBps: Long, rpm: Int, elapsedMs: Long,
+                            ) {
+                                launch {
+                                    broadcast {
+                                        it.cbNetworkQualityProgress(
+                                            requestId, phase, capacityBps, rpm, elapsedMs
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         resultJson = Libcore.networkQualityTest(
-                            box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
+                            box, outboundTag, configURL, serial, maxRuntimeSeconds,
+                            useHTTP3, progressCallback
                         )
                     }
                 } catch (e: Exception) {

@@ -48,6 +48,10 @@ class RiftConnection(
         fun cbTestProgress(profileId: Long, state: Int) {}
         // 243：测速异步结果，恰有其一非空。
         fun cbNetworkQualityResult(requestId: Int, resultJson: String?, error: String?) {}
+        // 244：测速实时进度（phase/capacityBps 见 AIDL）。
+        fun cbNetworkQualityProgress(
+            requestId: Int, phase: Int, capacityBps: Long, rpm: Int, elapsedMs: Long,
+        ) {}
 
         fun stateChanged(state: BaseService.State, profileName: String?, msg: String?)
 
@@ -99,6 +103,14 @@ class RiftConnection(
 
         override fun cbNetworkQualityResult(requestId: Int, resultJson: String?, error: String?) {
             postCallback { cbNetworkQualityResult(requestId, resultJson, error) }
+        }
+
+        override fun cbNetworkQualityProgress(
+            requestId: Int, phase: Int, capacityBps: Long, rpm: Int, elapsedMs: Long,
+        ) {
+            postCallback {
+                cbNetworkQualityProgress(requestId, phase, capacityBps, rpm, elapsedMs)
+            }
         }
 
     }

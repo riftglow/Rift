@@ -51,10 +51,14 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     private var testGeneration = 0
     private var pendingJitterMs: Int? = null
     private var timeoutJob: Job? = null
+    // 244：真实阶段来自 Go 进度回调（0 空闲探针/1 下载/2 上传/
+    // 3 完成），-1 = 还在抖动探针/拉配置的准备期。原按墙钟一半
+    // 猜阶段 + 读 Clash 累计差值：测速流量经出站直拨不进
+    // Clash 统计，数字恒 0.0、阶段也错位（实测截图）。
+    private var progressPhase = -1
 
     companion object {
         private const val MAX_RUNTIME_SECONDS = 20
-        private const val MAX_RUNTIME_MS = MAX_RUNTIME_SECONDS * 1000L
         // UI 兜底超时：抖动探针（至多 ~20 秒）+ 测速预算 20 秒 +
         // Go 侧 10 秒宽限之上再留余量；到点主动取消并明示，
         // 不让界面无限转圈。正常路径 Go 侧先超时回调。
@@ -146,6 +150,26 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         finishTest(outcome)
     }
 
+    override fun cbNetworkQualityProgress(
+        requestId: Int, phase: Int, capacityBps: Long, rpm: Int, elapsedMs: Long,
+    ) {
+        if (!testing || requestId != testGeneration) return
+        progressPhase = phase
+        updateStatus()
+        if (phase == 1 || phase == 2) {
+            val mbps = capacityBps / 1_000_000.0
+            binding.nqDial.setFraction((mbps / (mbps + 50.0)).toFloat())
+            binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", mbps)
+            binding.nqSpeedUnit.text = "Mbps · " + getString(
+                if (phase == 1) {
+                    R.string.network_quality_phase_download
+                } else {
+                    R.string.network_quality_phase_upload
+                }
+            )
+        }
+    }
+
     override fun onServiceConnected(service: IRiftAppService) {
         this.service = service
     }
@@ -202,61 +226,15 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqTest.alpha = 0.5f
         clearResults()
         updateStatus()
+        progressPhase = -1
+        // 节点名开测就显，不等结果回来（原测速中一直显 —）。
+        binding.nqProfile.text = outboundDisplayName("")
         ticker = runOnDefaultDispatcher {
-            // 指针按真实流量动（242）：Clash API /connections 的累计
-            // 上下行差值算实时 Mbps，下载段看下行、上传段看上行。
-            // API 没开/取不到就退回耗时扫弧 + 秒数，不造速度。
-            var lastTotals: Pair<Long, Long>? = null
-            var lastAtMs = 0L
-            var liveEstablished = false
+            // 只刷已用秒数；指针与实时 Mbps 由 Go 进度回调驱动
+            // （244，见 cbNetworkQualityProgress）。
             while (testing) {
                 delay(500)
-                val totals = fetchTrafficTotals()
-                val nowMs = SystemClock.elapsedRealtime()
-                var liveMbps: Double? = null
-                if (totals != null && lastTotals != null && nowMs > lastAtMs) {
-                    val downloadPhase = shownElapsedMs < MAX_RUNTIME_MS / 2
-                    val delta = if (downloadPhase) {
-                        totals.first - lastTotals!!.first
-                    } else {
-                        totals.second - lastTotals!!.second
-                    }
-                    if (delta >= 0) {
-                        liveMbps = delta * 8.0 / (nowMs - lastAtMs) / 1000.0
-                    }
-                }
-                if (totals != null) {
-                    lastTotals = totals
-                    lastAtMs = nowMs
-                }
-                onMainDispatcher {
-                    updateStatus()
-                    if (!testing) return@onMainDispatcher
-                    val phase = getString(
-                        if (shownElapsedMs < MAX_RUNTIME_MS / 2) {
-                            R.string.network_quality_phase_download
-                        } else {
-                            R.string.network_quality_phase_upload
-                        }
-                    )
-                    if (liveMbps != null) liveEstablished = true
-                    if (liveMbps != null) {
-                        binding.nqDial.setFraction(
-                            (liveMbps / (liveMbps + 50.0)).toFloat()
-                        )
-                        binding.nqSpeedValue.text =
-                            String.format(Locale.US, "%.1f", liveMbps)
-                        binding.nqSpeedUnit.text = "Mbps · $phase"
-                    } else if (!liveEstablished) {
-                        // 实时模式已建立后偶发取不到就保持上一帧，
-                        // 不在 Mbps 与秒数间闪烁。
-                        binding.nqDial.setFraction(
-                            (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
-                        )
-                        binding.nqSpeedValue.text = (shownElapsedMs / 1000).toString()
-                        binding.nqSpeedUnit.text = phase
-                    }
-                }
+                onMainDispatcher { updateStatus() }
             }
         }
         // 243：异步发起。抖动先测（测速刚跑完链路队列未排空，
@@ -290,36 +268,6 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                     Result.failure(Exception(getString(R.string.network_quality_timeout)))
                 )
             }
-        }
-    }
-
-    /**
-     * Clash API 累计流量 (downloadTotal, uploadTotal)；API 没开就不
-     * 请求（9090 上可能是别的本地应用，不能把 secret 发过去，
-     * 与 BackendStats 同一规矩），取不到返回 null。
-     */
-    private fun fetchTrafficTotals(): Pair<Long, Long>? {
-        if (!DataStore.serviceState.connected || !DataStore.enableClashAPI) return null
-        return try {
-            val conn = java.net.URL("http://127.0.0.1:9090/connections")
-                .openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
-            conn.apply {
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("Authorization", "Bearer ${DataStore.clashApiSecret}")
-                connectTimeout = 1500
-                readTimeout = 1500
-            }
-            val body = try {
-                conn.inputStream.bufferedReader().readText()
-            } finally {
-                conn.disconnect()
-            }
-            val obj = JSONObject(body)
-            if (!obj.has("downloadTotal") || !obj.has("uploadTotal")) return null
-            obj.optLong("downloadTotal") to obj.optLong("uploadTotal")
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -369,19 +317,15 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         fillResults(obj)
     }
 
-    /**
-     * Phase label. v1 has no progress callback (Go side runs OnProgress=nil),
-     * so the running phase is estimated from elapsed time: serial mode
-     * splits the 20 s budget in half — download first, upload second.
-     * The short idle probe at the start is folded into Download.
-     */
+    /** 阶段文案按 Go 进度回调的真实阶段（244），不按墙钟猜。 */
     private fun updateStatus() {
         if (testing) shownElapsedMs = SystemClock.elapsedRealtime() - startMs
         val phase = when {
             !testing && startMs == 0L -> getString(R.string.network_quality_phase_idle)
             !testing -> getString(R.string.network_quality_phase_done)
-            shownElapsedMs < MAX_RUNTIME_MS / 2 -> getString(R.string.network_quality_phase_download)
-            else -> getString(R.string.network_quality_phase_upload)
+            progressPhase == 1 -> getString(R.string.network_quality_phase_download)
+            progressPhase == 2 -> getString(R.string.network_quality_phase_upload)
+            else -> getString(R.string.network_quality_phase_preparing)
         }
         binding.nqStatus.text =
             getString(R.string.network_quality_status, phase, shownElapsedMs / 1000)

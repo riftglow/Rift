@@ -958,6 +958,7 @@
     <string name="network_quality_accuracy_high">高</string>
     <string name="network_quality_status">%1$s · %2$d 秒</string>
     <string name="network_quality_phase_idle">空闲</string>
+    <string name="network_quality_phase_preparing">准备中</string>
     <string name="network_quality_phase_download">下载测试中</string>
     <string name="network_quality_phase_upload">上传测试中</string>
     <string name="network_quality_phase_done">完成</string>

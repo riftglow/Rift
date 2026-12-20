@@ -959,6 +959,7 @@
     <string name="network_quality_phase_download">下载测试中</string>
     <string name="network_quality_phase_upload">上传测试中</string>
     <string name="network_quality_phase_done">完成</string>
+    <string name="network_quality_timeout">测速超时，节点可能连不上测速端点。</string>
 
     <!-- -116 A12：STUN NAT 类型 + 经由节点。 -->
     <string name="network_quality_diagnosis">网络质量诊断</string>

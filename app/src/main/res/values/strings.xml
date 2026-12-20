@@ -993,6 +993,7 @@
     <string name="network_quality_phase_download">Download</string>
     <string name="network_quality_phase_upload">Upload</string>
     <string name="network_quality_phase_done">Done</string>
+    <string name="network_quality_timeout">Speed test timed out. The node may not reach the test endpoint.</string>
 
     <!-- -116 A12: STUN NAT type + via node. -->
     <string name="network_quality_diagnosis">Network quality diagnosis</string>

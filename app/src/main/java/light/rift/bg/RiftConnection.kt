@@ -46,6 +46,8 @@ class RiftConnection(
         fun cbSelectorUpdate(id: Long) {}
         // Auto speed test progress (step ②): 1 testing / 2 queued / 0 done; -1 = round finished.
         fun cbTestProgress(profileId: Long, state: Int) {}
+        // 243：测速异步结果，恰有其一非空。
+        fun cbNetworkQualityResult(resultJson: String?, error: String?) {}
 
         fun stateChanged(state: BaseService.State, profileName: String?, msg: String?)
 
@@ -93,6 +95,10 @@ class RiftConnection(
 
         override fun cbTestProgress(profileId: Long, state: Int) {
             postCallback { cbTestProgress(profileId, state) }
+        }
+
+        override fun cbNetworkQualityResult(resultJson: String?, error: String?) {
+            postCallback { cbNetworkQualityResult(resultJson, error) }
         }
 
     }

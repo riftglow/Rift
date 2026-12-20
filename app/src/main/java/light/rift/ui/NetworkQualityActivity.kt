@@ -28,7 +28,8 @@ import java.util.Locale
 
 /**
  * Network quality screen (A7): runs [IRiftAppService.networkQualityTest]
- * against the current node through the bound service and shows idle
+ * (async since 243, result via callback) against the current node
+ * through the bound service and shows idle
  * latency, up/down capacity, up/down RPM and accuracy.
  * Defaults: serial, 20 s, Apple default config, no HTTP/3, current node
  * only (empty outbound tag). No history in v1 — only this run's result.
@@ -45,10 +46,19 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     private var startMs = 0L
     private var shownElapsedMs = 0L
     private var ticker: Job? = null
+    // 243：测速异步化后结果经回调回来。代次号丢弃超时/退出后的
+    // 迟到结果；抖动先测完存这里，结果回来再合并。
+    private var testGeneration = 0
+    private var pendingJitterMs: Int? = null
+    private var timeoutJob: Job? = null
 
     companion object {
         private const val MAX_RUNTIME_SECONDS = 20
         private const val MAX_RUNTIME_MS = MAX_RUNTIME_SECONDS * 1000L
+        // UI 兜底超时：抖动探针（至多 ~20 秒）+ 测速预算 20 秒 +
+        // Go 侧 10 秒宽限之上再留余量；到点主动取消并明示，
+        // 不让界面无限转圈。正常路径 Go 侧先超时回调。
+        private const val TEST_TIMEOUT_MS = 60_000L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,9 +77,36 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     }
 
     override fun onDestroy() {
+        // 退出页面就停测速，不让它在后台继续占节点带宽。
+        if (testing) {
+            testGeneration++
+            testing = false
+            try {
+                service?.cancelNetworkQualityTest()
+            } catch (_: Exception) {
+            }
+        }
         ticker?.cancel()
+        timeoutJob?.cancel()
         serviceLink.disconnect(this)
         super.onDestroy()
+    }
+
+    override fun cbNetworkQualityResult(resultJson: String?, error: String?) {
+        // RiftConnection 已切主线程。非本轮（超时/退出后迟到）丢弃。
+        if (!testing) return
+        if (error != null || resultJson == null) {
+            finishTest(Result.failure(Exception(error ?: "unknown error")))
+            return
+        }
+        val outcome = try {
+            val obj = JSONObject(resultJson)
+            pendingJitterMs?.let { obj.put("jitter_ms", it) }
+            Result.success(obj)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        finishTest(outcome)
     }
 
     override fun onServiceConnected(service: IRiftAppService) {
@@ -116,6 +153,8 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             return
         }
         testing = true
+        val generation = ++testGeneration
+        pendingJitterMs = null
         startMs = SystemClock.elapsedRealtime()
         shownElapsedMs = 0L
         binding.nqTest.isEnabled = false
@@ -179,24 +218,33 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 }
             }
         }
+        // 243：异步发起。抖动先测（测速刚跑完链路队列未排空，
+        // 数值会系统性偏大），再 oneway 发起测速，结果经
+        // cbNetworkQualityResult 回来；不再同步堵 Binder。
         runOnDefaultDispatcher {
-            val outcome = runProbe(service)
-            onMainDispatcher { finishTest(outcome) }
-        }
-    }
-
-    /** Run the probe synchronously; failures come back as a failed [Result]. */
-    private fun runProbe(service: IRiftAppService): Result<JSONObject> {
-        return try {
-            // 抖动先测：测速刚跑完链路队列未排空，数值会系统性偏大。
             val jitter = measureJitterMs()
-            val obj = JSONObject(
-                service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
-            )
-            jitter?.let { obj.put("jitter_ms", it) }
-            Result.success(obj)
-        } catch (e: Exception) {
-            Result.failure(e)
+            onMainDispatcher {
+                if (!testing || generation != testGeneration) return@onMainDispatcher
+                pendingJitterMs = jitter
+                try {
+                    service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
+                } catch (e: Exception) {
+                    finishTest(Result.failure(e))
+                }
+            }
+        }
+        timeoutJob = runOnDefaultDispatcher {
+            delay(TEST_TIMEOUT_MS)
+            onMainDispatcher {
+                if (!testing || generation != testGeneration) return@onMainDispatcher
+                try {
+                    service.cancelNetworkQualityTest()
+                } catch (_: Exception) {
+                }
+                finishTest(
+                    Result.failure(Exception(getString(R.string.network_quality_timeout)))
+                )
+            }
         }
     }
 
@@ -253,8 +301,11 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
 
     private fun finishTest(outcome: Result<JSONObject>) {
         testing = false
+        testGeneration++
         ticker?.cancel()
         ticker = null
+        timeoutJob?.cancel()
+        timeoutJob = null
         binding.nqTest.isEnabled = true
         binding.nqTest.alpha = 1f
         updateStatus()

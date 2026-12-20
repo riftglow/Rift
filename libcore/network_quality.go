@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"libcore/device"
@@ -74,6 +75,26 @@ func resolveOutboundDialer(i *BoxInstance, outboundTag string) (dialer.ResolveDi
 	return dialer.NewResolveDialer(i.ctx, outbound, true, "", adapter.DNSQueryOptions{}, 0), outbound.Tag(), nil
 }
 
+// 243：测速可取消 + 硬超时。原实现 Context=Background 且同步阻塞
+// Binder 线程，节点对测速端点不通时一堵 26 秒（超过 20 秒预算），
+// 连带连接像掉线。现在 context 挂在 box 生命周期上（核心关停即
+// 取消），总时限 = 测速预算 + 10 秒宽限（配置拉取/收尾），且同一
+// 时刻只跑一个；CancelNetworkQualityTest 供 UI 退出/超时时主动停。
+var (
+	networkQualityMu     sync.Mutex
+	networkQualityCancel context.CancelFunc
+)
+
+// CancelNetworkQualityTest 取消正在跑的网络质量测试；没在跑是 no-op。
+func CancelNetworkQualityTest() {
+	networkQualityMu.Lock()
+	cancel := networkQualityCancel
+	networkQualityMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 // NetworkQualityTest 经指定出站跑网络质量测试。
 // outboundTag == "" 时测默认出站；configURL == "" 时用 Apple 默认配置
 // （https://mensura.cdn-apple.com/api/v1/gm/config）；
@@ -93,13 +114,36 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
+	budget := time.Duration(maxRuntimeSeconds) * time.Second
+	if budget <= 0 {
+		budget = 20 * time.Second
+	}
+	parent := i.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, budget+10*time.Second)
+	networkQualityMu.Lock()
+	if networkQualityCancel != nil {
+		networkQualityMu.Unlock()
+		cancel()
+		return "", errors.New("network quality test already running")
+	}
+	networkQualityCancel = cancel
+	networkQualityMu.Unlock()
+	defer func() {
+		networkQualityMu.Lock()
+		networkQualityCancel = nil
+		networkQualityMu.Unlock()
+		cancel()
+	}()
 	res, err := networkquality.Run(networkquality.Options{
 		ConfigURL:            configURL,
 		HTTPClient:           httpClient,
 		NewMeasurementClient: factory,
 		Serial:               serial,
-		MaxRuntime:           time.Duration(maxRuntimeSeconds) * time.Second,
-		Context:              context.Background(),
+		MaxRuntime:           budget,
+		Context:              ctx,
 	})
 	if err != nil {
 		return "", err

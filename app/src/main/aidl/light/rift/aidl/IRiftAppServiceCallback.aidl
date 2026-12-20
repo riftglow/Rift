@@ -11,4 +11,7 @@ oneway interface IRiftAppServiceCallback {
   // Auto speed test (step ②, 2026-11-25): per-node progress. state: 1 testing / 2 queued / 0 done (clear);
   // profileId = -1 means the whole round finished.
   void cbTestProgress(long profileId, int state);
+  // 243：网络质量测速结果。成功时 resultJson 非空、error 为空；
+  // 失败/取消/重复发起时 error 非空。两者恰有其一。
+  void cbNetworkQualityResult(String resultJson, String error);
 }

@@ -227,21 +227,49 @@ class BaseService {
             }
         }
 
+        // 243：测速异步化。oneway 立即返回，Go 调用跑在 Default
+        // 线程池，不再堵 Binder 线程（原同步堵满预算、实测 26 秒，
+        // 连带连接像掉线）。单飞守卫：重复发起直接回调错误，不排队
+        // 不叠加。结果经 cbNetworkQualityResult 广播，恰有其一非空。
+        private val networkQualityRunning =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+
         override fun networkQualityTest(
             outboundTag: String,
             configURL: String,
             serial: Boolean,
             maxRuntimeSeconds: Int,
             useHTTP3: Boolean,
-        ): String {
-            val box = data?.proxy?.box ?: error("core not started")
-            try {
-                return Libcore.networkQualityTest(
-                    box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
-                )
-            } catch (e: Exception) {
-                error(Protocols.genFriendlyMsg(e.readableMessage))
+        ) {
+            if (!networkQualityRunning.compareAndSet(false, true)) {
+                launch {
+                    broadcast {
+                        it.cbNetworkQualityResult(null, "network quality test already running")
+                    }
+                }
+                return
             }
+            runOnDefaultDispatcher {
+                var resultJson: String? = null
+                var errorText: String? = null
+                try {
+                    val box = data?.proxy?.box ?: error("core not started")
+                    resultJson = Libcore.networkQualityTest(
+                        box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
+                    )
+                } catch (e: Exception) {
+                    errorText = Protocols.genFriendlyMsg(e.readableMessage)
+                } finally {
+                    networkQualityRunning.set(false)
+                }
+                broadcast { it.cbNetworkQualityResult(resultJson, errorText) }
+            }
+        }
+
+        override fun cancelNetworkQualityTest() {
+            // Go 侧 context 取消；没在跑是 no-op。结果回调仍会到
+            // （带取消错误），UI 按代次丢弃迟到结果。
+            Libcore.cancelNetworkQualityTest()
         }
 
         override fun stunNATTest(server: String): String {

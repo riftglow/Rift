@@ -17,7 +17,12 @@ interface IRiftAppService {
 
   String routeMatch(String target, int port);
 
-  String networkQualityTest(String outboundTag, String configURL, boolean serial, int maxRuntimeSeconds, boolean useHTTP3);
+  // 243：测速改异步。原同步调用在 :bg 的 Binder 线程上堵满整个测速
+  // 预算（节点对测速端点不通时实测堵 26 秒），连带连接像掉线。
+  // oneway 发起、结果经 cbNetworkQualityResult 回调；同一时刻只跑
+  // 一个，重复发起直接回调错误。cancel 主动停（UI 退出/超时）。
+  oneway void networkQualityTest(String outboundTag, String configURL, boolean serial, int maxRuntimeSeconds, boolean useHTTP3);
+  oneway void cancelNetworkQualityTest();
 
   String stunNATTest(String server);
 

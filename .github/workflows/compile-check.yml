@@ -65,4 +65,10 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
           chmod +x run gradlew && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run init action gradle
-          ./gradlew app:compilePreviewReleaseKotlin app:testPreviewReleaseUnitTest
+          set +e
+          ./gradlew app:compilePreviewReleaseKotlin app:testPreviewReleaseUnitTest 2>&1 | tee /tmp/compile.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            grep -E "^(e: |FAILURE|.*error:|.*FAILED)" /tmp/compile.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit $code

@@ -89,14 +89,18 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         getString(R.string.speed_endpoint_cloudflare_h3),
     )
 
+    // 备份恢复可能带入未知值，统一回落自动，不把脏值传给 Go。
+    private fun currentEndpoint(): String =
+        DataStore.speedEndpoint.takeIf { it in endpointValues } ?: ""
+
     private fun updateEndpointLabel() {
-        val index = endpointValues.indexOf(DataStore.speedEndpoint).coerceAtLeast(0)
+        val index = endpointValues.indexOf(currentEndpoint())
         binding.nqEndpoint.text = endpointLabels()[index]
     }
 
     private fun pickEndpoint() {
         if (testing) return
-        val current = endpointValues.indexOf(DataStore.speedEndpoint).coerceAtLeast(0)
+        val current = endpointValues.indexOf(currentEndpoint())
         RiftAlertDialogBuilder(this)
             .setTitle(R.string.speed_endpoint)
             .setSingleChoiceItems(endpointLabels(), current) { dialog, which ->
@@ -265,7 +269,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 if (!testing || generation != testGeneration) return@onMainDispatcher
                 pendingJitterMs = jitter
                 try {
-                    val endpoint = DataStore.speedEndpoint
+                    val endpoint = currentEndpoint()
                     service.networkQualityTest(
                         generation, "", endpoint, true, MAX_RUNTIME_SECONDS,
                         endpoint == "cloudflare-h3",
@@ -415,14 +419,15 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqJitter.text = if (obj.has("jitter_ms")) {
             obj.optInt("jitter_ms").toString()
         } else "—"
-        // 准确度综合取四项最低档，不造百分比（设计图 98% 无数据来源）。
-        val worstAccuracy = listOf(
+        // 准确度综合取四项平均四舍五入，不造百分比（设计图
+        // 98% 无数据来源）；取最低档会常年显低、误导。
+        val accuracyAverage = listOf(
             obj.optInt("download_capacity_accuracy"),
             obj.optInt("upload_capacity_accuracy"),
             obj.optInt("download_rpm_accuracy"),
             obj.optInt("upload_rpm_accuracy"),
-        ).min()
-        binding.nqAccuracy.text = accuracyText(worstAccuracy)
+        ).average()
+        binding.nqAccuracy.text = accuracyText(kotlin.math.round(accuracyAverage).toInt())
     }
 
     private fun accuracyText(value: Int): String = getString(

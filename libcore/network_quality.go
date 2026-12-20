@@ -134,10 +134,16 @@ func (d *nqConfigDialer) DialContext(
 	client, server := net.Pipe()
 	go func() {
 		defer server.Close()
+		// 客户端放弃（取消/超时）时管道读写会永久阻塞，给服务端
+		// 一个硬截止，goroutine 不泄漏。
+		_ = server.SetDeadline(time.Now().Add(10 * time.Second))
 		reader := bufio.NewReader(server)
 		for {
 			line, err := reader.ReadString('\n')
-			if err != nil || strings.TrimRight(line, "\r\n") == "" {
+			if err != nil {
+				return
+			}
+			if strings.TrimRight(line, "\r\n") == "" {
 				break
 			}
 		}

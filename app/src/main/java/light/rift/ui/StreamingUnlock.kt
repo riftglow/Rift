@@ -151,13 +151,56 @@ object StreamingUnlock {
                 val (state, detail) = judgeGeneric(r.statusCode)
                 Outcome(state, detail, null, r.statusCode)
             } else {
-                val r = Socks5Tunnel.httpsGetBody(parsed.host, path, timeoutMs)
+                // 跟跳转（至多 3 跳）：YouTube /premium 先 302 到带
+                // countryCode 的页面，不跟就永远无法判断（242 真机）。
+                // Gemini/YouTube 页面大、地区标记埋得深，body 上限放宽
+                // 到 1MB，256KB 截断会把标记切掉。
+                val maxBytes = if (service.kind == Kind.GEMINI ||
+                    service.kind == Kind.YOUTUBE
+                ) 1024 * 1024 else 256 * 1024
+                val r = fetchFollowingRedirects(url, timeoutMs, maxBytes)
                 val judged = judge(service.kind, r.statusCode, r.body)
                 Outcome(judged.first, judged.third, judged.second, r.statusCode)
             }
         } catch (e: Exception) {
             Outcome(State.UNAVAILABLE, e.readableMessage)
         }
+    }
+
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
+    /** 跟至多 3 跳 https 跳转；无 Location / 非 https / 超跳数就停在当前响应。 */
+    private fun fetchFollowingRedirects(
+        url: String, timeoutMs: Int, maxBytes: Int,
+    ): Socks5Tunnel.HttpsBodyResult {
+        var current = url
+        var hops = 0
+        while (true) {
+            val u = URL(current)
+            val path = buildString {
+                append(u.path.ifBlank { "/" })
+                if (!u.query.isNullOrBlank()) append('?').append(u.query)
+            }
+            val r = Socks5Tunnel.httpsGetBody(u.host, path, timeoutMs, maxBytes)
+            val next = if (r.statusCode in REDIRECT_CODES && hops < 3) {
+                resolveRedirect(current, r.location)
+            } else null
+            if (next == null) return r
+            current = next
+            hops++
+        }
+    }
+
+    /** Location 解析（纯函数，单测覆盖）：相对路径按当前 URL 补全，只跟 https。 */
+    fun resolveRedirect(current: String, location: String?): String? {
+        if (location.isNullOrBlank()) return null
+        val resolved = try {
+            URL(URL(current), location.trim())
+        } catch (_: Exception) {
+            return null
+        }
+        if (resolved.protocol != "https") return null
+        return resolved.toString()
     }
 
     // ---- 纯判定（单测覆盖）：返回 (状态, 地区, 说明) ----
@@ -198,7 +241,9 @@ object StreamingUnlock {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
         if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
-        val code = Regex(""",2,1,200,"([A-Z]{3})"""").find(body)?.groupValues?.get(1)
+        // 标记容忍空白变体；仍扫不到就无法判断，不默认报绿。
+        val code = Regex(""",\s*2\s*,\s*1\s*,\s*200\s*,\s*"([A-Z]{3})"""")
+            .find(body)?.groupValues?.get(1)
             ?: return Triple(State.UNKNOWN, null, "HTTP $status")
         return if (code in GEMINI_BLOCKED) {
             Triple(State.RESTRICTED, code, code)

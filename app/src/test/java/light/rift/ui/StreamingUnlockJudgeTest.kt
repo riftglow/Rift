@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 服务诊断真判定（239）：判不了报 UNKNOWN，绝不宽松报绿。 */
@@ -137,5 +138,36 @@ class StreamingUnlockJudgeTest {
             StreamingUnlock.State.UNAVAILABLE,
             StreamingUnlock.judgeGeneric(502).first,
         )
+    }
+
+    @Test
+    fun redirectResolution() {
+        // YouTube /premium 的 302：绝对与相对 Location 都要能跟。
+        assertEquals(
+            "https://www.youtube.com/premium?hl=en&x=1",
+            StreamingUnlock.resolveRedirect(
+                "https://www.youtube.com/premium?hl=en",
+                "https://www.youtube.com/premium?hl=en&x=1",
+            ),
+        )
+        assertEquals(
+            "https://gemini.google.com/app",
+            StreamingUnlock.resolveRedirect("https://gemini.google.com/", "/app"),
+        )
+        // 只跟 https；无 Location 不跟。
+        assertNull(
+            StreamingUnlock.resolveRedirect(
+                "https://www.youtube.com/premium", "http://www.youtube.com/premium"
+            )
+        )
+        assertNull(StreamingUnlock.resolveRedirect("https://x.com/", null))
+        assertNull(StreamingUnlock.resolveRedirect("https://x.com/", "  "))
+    }
+
+    @Test
+    fun geminiMarkerWhitespaceVariant() {
+        val ok = StreamingUnlock.judgeGemini(200, """x, 2, 1, 200, "JPN",y""")
+        assertEquals(StreamingUnlock.State.AVAILABLE, ok.first)
+        assertEquals("JPN", ok.second)
     }
 }

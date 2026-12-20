@@ -234,7 +234,7 @@ object Socks5Tunnel {
     }
 
     /** 状态码 + 限量 body（服务诊断特征串判定用）。 */
-    data class HttpsBodyResult(val statusCode: Int, val body: String)
+    data class HttpsBodyResult(val statusCode: Int, val body: String, val location: String? = null)
 
     /**
      * 一站式：连通 + TLS + GET，读至多 [maxBytes] 字节 body。
@@ -303,7 +303,7 @@ object Socks5Tunnel {
                         }
                     }
                 }
-                return HttpsBodyResult(status, bodyBytes.toString(Charsets.UTF_8.name()))
+                return HttpsBodyResult(status, bodyBytes.toString(Charsets.UTF_8.name()), headerMap["location"])
             }
         }
     }

@@ -68,36 +68,105 @@ class StreamingUnlockJudgeTest {
     }
 
     @Test
-    fun catalogNeverGreenOnPlain200() {
-        // Netflix/Disney+ 200 无特征：片库测不出来，只能无法判断。
+    fun netflixTitleProbes() {
+        // 主探片名页 200 无受限特征：片库可达。
         assertEquals(
-            StreamingUnlock.State.UNKNOWN,
-            StreamingUnlock.judgeCatalog(200, "<html>watch</html>").first,
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judgeNetflix(200, "<html>title</html>", null, null).first,
         )
+        // 主探 404、复核 200：仍可达（片子地区库差异）。
+        assertEquals(
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judgeNetflix(404, "", 200, "<html>title</html>").first,
+        )
+        // 两片都 404：片库受限。
         assertEquals(
             StreamingUnlock.State.RESTRICTED,
-            StreamingUnlock.judgeCatalog(403, "").first,
+            StreamingUnlock.judgeNetflix(404, "", 404, "").first,
+        )
+        // 403 是 IP 被判代理/地区不支持，OwnBox 有响应就报绿是误报。
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeNetflix(403, "<html>blocked</html>", 403, "").first,
+        )
+        // 200 带受限文案不是片库。
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeNetflix(
+                200, "Sorry, this title is not available in your country.", null, null
+            ).first,
         )
         assertEquals(
             StreamingUnlock.State.UNKNOWN,
-            StreamingUnlock.judgeCatalog(429, "").first,
+            StreamingUnlock.judgeNetflix(429, "", null, null).first,
         )
-        // 500 带特征串也不能判受限，状态码优先。
+        // 一片 404 一片 500：证据不足。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeNetflix(404, "", 500, "").first,
+        )
         assertEquals(
             StreamingUnlock.State.UNAVAILABLE,
-            StreamingUnlock.judgeCatalog(
-                500, "not available in your country"
+            StreamingUnlock.judgeNetflix(500, "", 503, "").first,
+        )
+        // 地区取第三片重定向后缀。
+        assertEquals(
+            "US",
+            StreamingUnlock.parseNetflixRegion(
+                "https://www.netflix.com/title/80018499-us"
+            ),
+        )
+        assertNull(StreamingUnlock.parseNetflixRegion(null))
+        assertNull(
+            StreamingUnlock.parseNetflixRegion("https://www.netflix.com/title/80018499")
+        )
+    }
+
+    @Test
+    fun disneyLandingGate() {
+        // 不支持地区重定向到 unavailable。
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeDisney(
+                302, "", "https://www.disneyplus.com/welcome/unavailable"
+            ).first,
+        )
+        // 重定向到语言区：可用 + 地区。
+        val locale = StreamingUnlock.judgeDisney(
+            302, "", "https://www.disneyplus.com/ja-jp/home"
+        )
+        assertEquals(StreamingUnlock.State.AVAILABLE, locale.first)
+        assertEquals("JP", locale.second)
+        // 无语言区信息的重定向不下结论。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeDisney(
+                302, "", "https://www.disneyplus.com/home"
+            ).first,
+        )
+        // 落地 200：地区门已过。
+        assertEquals(
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judgeDisney(200, "<html>disney</html>", null).first,
+        )
+        // 200 带不支持标记判受限。
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeDisney(
+                200, """{"inSupportedLocation":false}""", null
             ).first,
         )
         assertEquals(
             StreamingUnlock.State.RESTRICTED,
-            StreamingUnlock.judgeCatalog(
-                200, "Sorry, this title is not available in your country."
-            ).first,
+            StreamingUnlock.judgeDisney(403, "", null).first,
+        )
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeDisney(429, "", null).first,
         )
         assertEquals(
             StreamingUnlock.State.UNAVAILABLE,
-            StreamingUnlock.judgeCatalog(500, "").first,
+            StreamingUnlock.judgeDisney(500, "", null).first,
         )
     }
 

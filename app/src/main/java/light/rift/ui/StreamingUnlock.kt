@@ -13,8 +13,9 @@ import java.net.URL
 /**
  * 服务诊断（239 精致化，原流媒体解锁）：AI / 流媒体 / 常用三分类，
  * 状态码 + 特征串双判，判不了报 UNKNOWN（无法判断），不学 OwnBox
- * 「有响应=可用」的宽松报绿——Netflix/Disney+ 只在命中受限特征或
- * 403/451 时判受限，200 无特征也只报无法判断（片库解锁测不出来）。
+ * 「有响应=可用」的宽松报绿。Netflix/Disney+ 243 起查片库/落地
+ * 重定向（跟 OwnBox/FlClash 的探针片，选经典不易下架的），但判定
+ * 仍看状态码与特征：403 拦截页不报可用。
  * 地区取服务响应本身（cdn-cgi/trace 的 loc、YouTube countryCode、
  * Gemini 地区标记），不拿缓存出口 IP 冒充。
  * 探测走手动 SOCKS5 隧道（Socks5Tunnel，经 mixed 入站）：App 自身
@@ -29,7 +30,7 @@ object StreamingUnlock {
     enum class Verdict { NONE, PRIMARY_ISSUE, ADDRESS_UNREACHABLE }
 
     /** 判定方式：不同服务能拿到的真凭据不同，逐个写死。 */
-    enum class Kind { TRACE, GEMINI, YOUTUBE, CATALOG, SPOTIFY, GENERIC }
+    enum class Kind { TRACE, GEMINI, YOUTUBE, NETFLIX, DISNEY, SPOTIFY, GENERIC }
 
     data class Service(
         val name: String,
@@ -62,9 +63,12 @@ object StreamingUnlock {
         // 流媒体
         Service("YouTube", Category.STREAMING, Kind.YOUTUBE,
             "https://www.youtube.com/premium?hl=en", glyph = "▸"),
-        Service("Netflix", Category.STREAMING, Kind.CATALOG,
-            "https://www.netflix.com/", glyph = "N"),
-        Service("Disney+", Category.STREAMING, Kind.CATALOG,
+        // Netflix 探针片（FlClash/OwnBox 同款经典片，不易下架）：
+        // 主探 81280792，404/403 时用 70143836 复核，地区取
+        // 80018499 的重定向后缀。见 probeNetflix。
+        Service("Netflix", Category.STREAMING, Kind.NETFLIX,
+            "https://www.netflix.com/title/81280792", glyph = "N"),
+        Service("Disney+", Category.STREAMING, Kind.DISNEY,
             "https://www.disneyplus.com/", glyph = "D"),
         Service("Spotify", Category.STREAMING, Kind.SPOTIFY,
             "https://open.spotify.com/", glyph = "♪"),
@@ -108,6 +112,7 @@ object StreamingUnlock {
     }
 
     private fun probe(service: Service): Result {
+        if (service.kind == Kind.NETFLIX) return probeNetflix(service)
         val start = SystemClock.elapsedRealtime()
         val primary = probeUrl(service, service.url, 5000)
         val ms = SystemClock.elapsedRealtime() - start
@@ -129,6 +134,51 @@ object StreamingUnlock {
                 service, State.UNAVAILABLE, ms, primary.detail, null,
                 Verdict.ADDRESS_UNREACHABLE,
             )
+        }
+    }
+
+    /**
+     * Netflix 查片库（243，跟 OwnBox/FlClash 探针片）：主探片名页
+     * 200/3xx 即片库可达，再取第三片重定向后缀作地区；主探
+     * 404/403 时用第二片复核，两片都 404 是片库受限（仅自制）、
+     * 403 是 IP 被判代理/地区不支持。OwnBox 只看有无响应，403
+     * 拦截页也报可用；这里状态码 + 受限特征双判。
+     */
+    private fun probeNetflix(service: Service): Result {
+        val start = SystemClock.elapsedRealtime()
+        fun fetchTitle(id: String): Socks5Tunnel.HttpsBodyResult =
+            Socks5Tunnel.httpsGetBody("www.netflix.com", "/title/$id", 5000, 256 * 1024)
+        return try {
+            val first = fetchTitle("81280792")
+            val firstJudged = judgeNetflix(first.statusCode, first.body, null, null)
+            if (firstJudged.first == State.AVAILABLE) {
+                val region = try {
+                    parseNetflixRegion(fetchTitle("80018499").location)
+                } catch (_: Exception) {
+                    null
+                }
+                val ms = SystemClock.elapsedRealtime() - start
+                return Result(service, State.AVAILABLE, ms, region ?: firstJudged.third, region)
+            }
+            if (first.statusCode == 429 || first.statusCode >= 500) {
+                val ms = SystemClock.elapsedRealtime() - start
+                return Result(service, firstJudged.first, ms, firstJudged.third, null)
+            }
+            val second = fetchTitle("70143836")
+            val judged = judgeNetflix(first.statusCode, first.body, second.statusCode, second.body)
+            var region: String? = null
+            if (judged.first == State.AVAILABLE) {
+                region = try {
+                    parseNetflixRegion(fetchTitle("80018499").location)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val ms = SystemClock.elapsedRealtime() - start
+            Result(service, judged.first, ms, region ?: judged.third, region)
+        } catch (e: Exception) {
+            val ms = SystemClock.elapsedRealtime() - start
+            Result(service, State.UNAVAILABLE, ms, e.readableMessage)
         }
     }
 
@@ -166,7 +216,7 @@ object StreamingUnlock {
                 } else {
                     Socks5Tunnel.httpsGetBody(parsed.host, path, timeoutMs, maxBytes)
                 }
-                val judged = judge(service.kind, r.statusCode, r.body)
+                val judged = judge(service.kind, r.statusCode, r.body, r.location)
                 Outcome(judged.first, judged.third, judged.second, r.statusCode)
             }
         } catch (e: Exception) {
@@ -235,12 +285,16 @@ object StreamingUnlock {
 
     // ---- 纯判定（单测覆盖）：返回 (状态, 地区, 说明) ----
 
-    fun judge(kind: Kind, status: Int, body: String): Triple<State, String?, String> =
+    fun judge(
+        kind: Kind, status: Int, body: String, location: String? = null,
+    ): Triple<State, String?, String> =
         when (kind) {
             Kind.TRACE -> judgeTrace(status, body)
             Kind.GEMINI -> judgeGemini(status, body)
             Kind.YOUTUBE -> judgeYouTube(status, body)
-            Kind.CATALOG -> judgeCatalog(status, body)
+            // Netflix 走 probeNetflix 多请求判定，单请求入口只作兜底。
+            Kind.NETFLIX -> judgeNetflix(status, body, null, null)
+            Kind.DISNEY -> judgeDisney(status, body, location)
             Kind.SPOTIFY -> judgeSpotify(status, body)
             Kind.GENERIC -> {
                 val (state, detail) = judgeGeneric(status)
@@ -300,29 +354,115 @@ object StreamingUnlock {
         return Triple(State.AVAILABLE, country, country)
     }
 
+    private val RESTRICTED_MARKERS = listOf(
+        "not available in your country",
+        "isn't available in your country",
+        "not available in your region",
+        "isn't available in your region",
+        "unavailable in your country",
+        "unavailable in your region",
+    )
+
+    private fun hasRestrictedMarker(body: String): Boolean {
+        val lower = body.lowercase()
+        return RESTRICTED_MARKERS.any { it in lower }
+    }
+
     /**
-     * Netflix / Disney+：片库解锁简单 GET 测不出来。命中受限特征或
-     * 403/451 判受限；200 无特征只报无法判断，绝不报可用。
+     * Netflix 片名页判定（243）：任一探针片 200/3xx 且无受限特征
+     * 即片库可达；两片都 404 是片库受限（该地区只有自制或片子
+     * 不在本地库）；403/451 是 IP 被判代理或地区不支持；429 限流
+     * 报无法判断。second 为 null 表示主探已定论、未复核。
      */
-    fun judgeCatalog(status: Int, body: String): Triple<State, String?, String> {
+    fun judgeNetflix(
+        firstStatus: Int, firstBody: String,
+        secondStatus: Int?, secondBody: String?,
+    ): Triple<State, String?, String> {
+        val probes = listOfNotNull(
+            firstStatus to firstBody,
+            secondStatus?.let { it to (secondBody ?: "") },
+        )
+        if (probes.any { it.first == 429 }) {
+            return Triple(State.UNKNOWN, null, "HTTP 429")
+        }
+        val accessible = probes.any {
+            it.first in 200..399 && !hasRestrictedMarker(it.second)
+        }
+        if (accessible) {
+            val code = probes.first { it.first in 200..399 }.first
+            return Triple(State.AVAILABLE, null, "HTTP $code")
+        }
+        if (probes.any { it.first in 200..399 }) {
+            // 200 但带受限文案：地区受限页，不是片库。
+            return Triple(State.RESTRICTED, null, "HTTP 200")
+        }
+        if (probes.all { it.first == 404 }) {
+            return Triple(State.RESTRICTED, null, "HTTP 404")
+        }
+        if (probes.any { it.first == 403 || it.first == 451 }) {
+            val code = probes.first { it.first == 403 || it.first == 451 }.first
+            return Triple(State.RESTRICTED, null, "HTTP $code")
+        }
+        if (probes.any { it.first == 404 }) {
+            // 一片 404、另一片异常：证据不足，不下结论。
+            return Triple(State.UNKNOWN, null, "HTTP 404")
+        }
+        return Triple(State.UNAVAILABLE, null, "HTTP $firstStatus")
+    }
+
+    /** Netflix 地区：第三片重定向 Location 带 -xx 后缀（FlClash 同法）。 */
+    fun parseNetflixRegion(location: String?): String? {
+        if (location.isNullOrBlank()) return null
+        val path = try {
+            URL(location).path
+        } catch (_: Exception) {
+            location
+        }
+        return Regex("""-([a-z]{2})(?:[/?#]|$)""").find(path)
+            ?.groupValues?.get(1)?.uppercase()
+    }
+
+    /**
+     * Disney+ 落地判定（243）：不支持地区重定向到
+     * /welcome/unavailable（或 preview…unavailable）；重定向到
+     * /xx-xx/ 语言区或落地页 200 即地区门已过。登录/播放时的
+     * IP 风控匿名测不到，与 Netflix 片名页同一局限，detail 显
+     * 状态码不冒充全解锁。200 带 inSupportedLocation:false 或
+     * 受限文案判受限。
+     */
+    fun judgeDisney(
+        status: Int, body: String, location: String?,
+    ): Triple<State, String?, String> {
         if (status == 429) return Triple(State.UNKNOWN, null, "HTTP $status")
+        if (!location.isNullOrBlank() &&
+            location.lowercase().contains("unavailable")
+        ) {
+            return Triple(State.RESTRICTED, null, "HTTP $status")
+        }
         if (status == 403 || status == 451) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
-        if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
+        if (status in 300..399) {
+            val locale = location?.let {
+                Regex("""/([a-z]{2})-[a-z]{2}(?:/|$)""").find(it.lowercase())
+                    ?.groupValues?.get(1)?.uppercase()
+            }
+            return if (locale != null) {
+                Triple(State.AVAILABLE, locale, locale)
+            } else {
+                Triple(State.UNKNOWN, null, "HTTP $status")
+            }
+        }
+        if (status !in 200..299) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val lower = body.lowercase()
-        val restrictedMarkers = listOf(
-            "not available in your country",
-            "isn't available in your country",
-            "not available in your region",
-            "isn't available in your region",
-            "unavailable in your country",
-            "unavailable in your region",
-        )
-        if (restrictedMarkers.any { it in lower }) {
+        if (Regex(""""insupportedlocation"\s*:\s*false""").containsMatchIn(lower) ||
+            hasRestrictedMarker(body)
+        ) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
-        return Triple(State.UNKNOWN, null, "HTTP $status")
+        val region = Regex(""""(?:countrycode|region)"\s*:\s*"([A-Z]{2})"""")
+            .find(body)?.groupValues?.get(1)
+        return Triple(State.AVAILABLE, region, region ?: "HTTP $status")
     }
 
     /** Spotify：受限地区首页带明确文案；200 且无文案判可用。 */

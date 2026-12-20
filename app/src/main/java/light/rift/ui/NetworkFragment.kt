@@ -40,9 +40,6 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
 
         val binding = LayoutNetworkBinding.bind(view)
         currentBinding = binding
-        binding.trafficEntry.setOnClickListener {
-            (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_usage)
-        }
         binding.stunTest.setOnClickListener {
             startActivity(Intent(requireContext(), StunActivity::class.java))
         }

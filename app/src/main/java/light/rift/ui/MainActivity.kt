@@ -497,6 +497,14 @@ class MainActivity : ThemedActivity(),
         return connection.service!!.stunNATTest(server)
     }
 
+    // 241：流量页后台 CPU/时长，:bg 进程经 binder 上报；未连接或
+    // binder 已死返回 null，界面显「—」。
+    fun backendStats(): LongArray? = try {
+        connection.service?.backendStats()
+    } catch (_: Exception) {
+        null
+    }
+
     suspend fun importSubscription(uri: Uri) {
         val group: ProxyGroup
 

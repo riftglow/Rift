@@ -253,6 +253,18 @@ class BaseService {
             }
         }
 
+        // 241：本进程（:bg）CPU 累计毫秒与进程已运行毫秒。
+        // getStartElapsedRealtime 是 API 24，老系统时长报 -1。
+        override fun backendStats(): LongArray {
+            val uptimeMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+                    .coerceAtLeast(0L)
+            } else {
+                -1L
+            }
+            return longArrayOf(Process.getElapsedCpuTime(), uptimeMs)
+        }
+
         fun stateChanged(s: State, msg: String?) = launch {
             val profileName = profileName
             broadcast { it.stateChanged(s.ordinal, profileName, msg) }

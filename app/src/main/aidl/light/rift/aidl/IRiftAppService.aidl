@@ -20,4 +20,9 @@ interface IRiftAppService {
   String networkQualityTest(String outboundTag, String configURL, boolean serial, int maxRuntimeSeconds, boolean useHTTP3);
 
   String stunNATTest(String server);
+
+  // 241：流量页后台 CPU/运行时长。跨进程读 /proc/<pid>/stat 被系统
+  // 拦（hidepid/SELinux），改由 :bg 进程自己上报：
+  // [elapsedCpuTimeMs, processUptimeMs]，取不到的项为 -1。
+  long[] backendStats();
 }

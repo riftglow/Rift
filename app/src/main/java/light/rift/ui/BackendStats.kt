@@ -5,22 +5,22 @@ import android.content.Context
 import android.os.SystemClock
 import light.rift.database.DataStore
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
 
 /**
  * 流量页后台四格数据源（239）：后台 CPU / 内核内存 / 活跃连接 / 运行时长。
- * 核心跑在 :bg 进程：同 uid 可读 /proc/<pid>/stat（CPU tick 与启动时刻）
- * 与 getProcessMemoryInfo 的 PSS；活跃连接走 Clash API /connections
- * （与实时连接页同一通路，Bearer secret）。任一取不到就返回 null，
- * 界面显「—」，不造数。
+ * 核心跑在 :bg 进程。CPU 与运行时长由 :bg 经 binder 上报（241：
+ * 跨进程读 /proc/<pid>/stat 被系统拦，239 版两格恒显「—」；内存走
+ * getProcessMemoryInfo 的 PSS 不受影响）；活跃连接走 Clash API
+ * /connections（与实时连接页同一通路，Bearer secret）。任一取不到
+ * 就返回 null，界面显「—」，不造数。
  */
 object BackendStats {
 
     data class Sample(
-        /** 后台进程 CPU 占用（单核口径 %），首次采样无差值时 null。 */
+        /** 后台进程 CPU 占用（总算力口径 %），首次采样无差值时 null。 */
         val cpuPercent: Double?,
         /** :bg 进程 PSS（MB，含 sing-box 核心）。 */
         val memoryMb: Long?,
@@ -31,36 +31,39 @@ object BackendStats {
         val uptimeMs: Long?,
     )
 
-    private var lastTicks: Long = -1L
+    private var lastCpuMs: Long = -1L
     private var lastSampleMs: Long = 0L
-    private var lastPid: Int = -1
 
-    fun sample(context: Context): Sample {
+    /**
+     * @param reported :bg binder 上报的 [elapsedCpuTimeMs, uptimeMs]，
+     * 未连接/binder 已死时 null，时长项取不到为 -1。
+     */
+    fun sample(context: Context, reported: LongArray?): Sample {
         val pid = bgPid(context)
         var cpu: Double? = null
         var memoryMb: Long? = null
         var uptimeMs: Long? = null
-        if (pid != null) {
-            val stat = readProcStat(pid)
-            if (stat != null) {
-                val now = SystemClock.elapsedRealtime()
-                if (lastPid == pid && lastTicks >= 0 && now > lastSampleMs &&
-                    now - lastSampleMs <= 10_000
-                ) {
-                    // USER_HZ=100：tick 差 / 10 = 占用毫秒；按总算力归一
-                    // （除核数），不出现 250% 这种没法理解的数。间隔太久
-                    // （离开页面）不算，免得把整段平均标成实时。
-                    val busyMs = (stat.ticks - lastTicks) * 10.0
-                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-                    cpu = (busyMs / (now - lastSampleMs) / cores * 100.0)
-                        .coerceIn(0.0, 100.0)
-                }
-                lastPid = pid
-                lastTicks = stat.ticks
-                lastSampleMs = now
-                // starttime 是开机后 tick 数，换算成 elapsedRealtime 时刻。
-                uptimeMs = (now - stat.startTicks * 10L).coerceAtLeast(0L)
+        if (reported != null && reported.size >= 2) {
+            val cpuMs = reported[0]
+            val now = SystemClock.elapsedRealtime()
+            // CPU 差值须同进程连续采样：cpuMs 变小说明 :bg 已重启，
+            // 间隔太久（离开页面）也不算，免得把整段平均标成实时。
+            // 按总算力归一（除核数），不出现 250% 这种没法理解的数。
+            if (lastCpuMs >= 0 && cpuMs >= lastCpuMs && now > lastSampleMs &&
+                now - lastSampleMs <= 10_000
+            ) {
+                val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                cpu = ((cpuMs - lastCpuMs).toDouble() / (now - lastSampleMs) / cores * 100.0)
+                    .coerceIn(0.0, 100.0)
             }
+            lastCpuMs = cpuMs
+            lastSampleMs = now
+            uptimeMs = reported[1].takeIf { it >= 0 }
+        } else {
+            lastCpuMs = -1L
+            lastSampleMs = 0L
+        }
+        if (pid != null) {
             memoryMb = try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val info = am.getProcessMemoryInfo(intArrayOf(pid)).firstOrNull()
@@ -80,24 +83,6 @@ object BackendStats {
             am.runningAppProcesses
                 ?.firstOrNull { it.processName == "$pkg:bg" }
                 ?.pid
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private data class ProcStat(val ticks: Long, val startTicks: Long)
-
-    /** /proc/<pid>/stat：comm 可能含空格/括号，从最后一个 ')' 后切字段。 */
-    private fun readProcStat(pid: Int): ProcStat? {
-        return try {
-            val raw = File("/proc/$pid/stat").readText()
-            val rest = raw.substringAfterLast(')').trim().split(Regex("\\s+"))
-            // rest[0]=state(字段3)，utime=字段14 -> rest[11]，stime=字段15 -> rest[12]，
-            // starttime=字段22 -> rest[19]。
-            val utime = rest.getOrNull(11)?.toLongOrNull() ?: return null
-            val stime = rest.getOrNull(12)?.toLongOrNull() ?: return null
-            val start = rest.getOrNull(19)?.toLongOrNull() ?: return null
-            ProcStat(utime + stime, start)
         } catch (_: Exception) {
             null
         }

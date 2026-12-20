@@ -137,7 +137,8 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         val appContext = context?.applicationContext ?: return
         backendJob = runOnDefaultDispatcher {
             while (true) {
-                val sample = BackendStats.sample(appContext)
+                val reported = (activity as? MainActivity)?.backendStats()
+                val sample = BackendStats.sample(appContext, reported)
                 onMainDispatcher {
                     if (!isAdded) return@onMainDispatcher
                     cpuValue.text = sample.cpuPercent?.let {

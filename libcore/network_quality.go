@@ -349,9 +349,11 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if i != nil && i.ctx != nil {
 		parent = i.ctx
 	}
-	// 245：空闲/抖动探针（至多 10 秒）也在这个 context 里跑，
-	// 总时限 = 探针 10 + 测速预算 + 10 秒宽限（配置拉取/收尾）。
-	ctx, cancel := context.WithTimeout(parent, budget+20*time.Second)
+	// 245：空闲/抖动探针（至多 10 秒）也在这个 context 里跑；
+	// 246 健康探针（至多 7 秒）同样入预算，不然慢节点吃满时
+	// 探针被 ctx 截断反报健康。总时限 = 空闲 10 + 测速预算
+	// + 健康 7 + 10 秒宽限（配置拉取/收尾）。
+	ctx, cancel := context.WithTimeout(parent, budget+27*time.Second)
 	networkQualityMu.Lock()
 	if networkQualityCancel != nil {
 		networkQualityMu.Unlock()
@@ -431,10 +433,23 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
-	// 246：测速后出口健康检查，失败随结果带回界面明示。
-	exitHealthy := checkExitHealthy(
-		ctx, networkquality.NewHTTPClient(resolvedDialer), idleProbeURL,
-	)
+	// 246：测速后出口健康检查，失败随结果带回界面明示。测前
+	// 空闲探针同主机已不通（probeErr != nil）时不归因限流，
+	// 直接报健康不弹窗——那是探针主机本身经此节点不通。
+	// 阶段 4 = 检查出口：上游 Run 返回前已发 PhaseDone，不发
+	// 这一帧界面会先显「完成」干等探针，像卡死。
+	exitHealthy := true
+	if probeErr == nil {
+		if progressCallback != nil {
+			progressCallback.OnProgress(4, 0, 0, 0)
+		}
+		exitHealthy = checkExitHealthy(
+			ctx, networkquality.NewHTTPClient(resolvedDialer), idleProbeURL,
+		)
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	idleLatencyMs := res.IdleLatencyMs
 	var jitterPtr *int32
 	if probeErr == nil {

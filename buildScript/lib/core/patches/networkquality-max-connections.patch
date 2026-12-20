@@ -8,7 +8,8 @@ diff --git a/common/networkquality/networkquality.go b/common/networkquality/net
 -	maxConnections:      16,
 +	// Rift patch (246): 16 parallel load connections trip SS
 +	// server concurrency/rate limits and the node stays throttled
-+	// after the test. 4 is enough to measure capacity.
++	// after the test. 4 load + 1 RPM probe peak; high-BDP nodes
++	// may under-report capacity, the anti-throttle tradeoff.
 +	maxConnections:      4,
  	movingAvgDistance:   4,
  	trimPercent:         5,

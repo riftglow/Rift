@@ -63,7 +63,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             java.util.concurrent.atomic.AtomicInteger(0)
         private const val MAX_RUNTIME_SECONDS = 20
         // UI 兜底超时：Go 侧空闲探针（至多 10 秒）+ 测速预算
-        // 20 秒 + 10 秒宽限之上再留余量；到点主动取消并明示，
+        // 20 秒 + 健康探针 7 秒 + 10 秒宽限之上再留余量；到点取消并明示，
         // 不让界面无限转圈。正常路径 Go 侧先超时回调。
         private const val TEST_TIMEOUT_MS = 60_000L
     }
@@ -192,7 +192,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     private fun confirmAndTest() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         // 只看活动网络的传输类型（VPN 活动网络的 caps 带底层
-        // 传输，与 AutoSpeedTest.isWifiConnected 同口径）。原写法
+        // 传输，与 ConfigurationFragment.isWifiConnected 同口径）。原写法
         // allNetworks.any{蜂窝} 是虚假提示：WiFi 在线时蜂窝网络
         // 也常驻待命，any 恒真、开着 WiFi 也弹移动数据确认
         // （2026-12-20 真机）。蜂窝且无 WiFi/以太网才算移动数据。
@@ -318,6 +318,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             !testing -> getString(R.string.network_quality_phase_done)
             progressPhase == 1 -> getString(R.string.network_quality_phase_download)
             progressPhase == 2 -> getString(R.string.network_quality_phase_upload)
+            progressPhase == 4 -> getString(R.string.network_quality_phase_checking)
             progressPhase == 3 -> getString(R.string.network_quality_phase_done)
             else -> getString(R.string.network_quality_phase_preparing)
         }

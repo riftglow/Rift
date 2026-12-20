@@ -59,8 +59,13 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         // 代次号进程级单调：服务层待取消记录只写不清，实例级
         // 计数重进页面首测恒为 1，会撞上上次退出时的 cancel(1)
         // 被误判已取消（245 复核）。
+        // 随机种子（247 M3）：进程重启后计数从 0 重来会撞上
+        // :bg 侧残留的待取消记录/迟到回调，随机起点把串话
+        // 概率压到可忽略（不重构取消协议的便宜缓解）。
         private val generationCounter =
-            java.util.concurrent.atomic.AtomicInteger(0)
+            java.util.concurrent.atomic.AtomicInteger(
+                java.util.concurrent.ThreadLocalRandom.current().nextInt(1, 1_000_000_000)
+            )
         private const val MAX_RUNTIME_SECONDS = 20
         // UI 兜底超时：Go 侧空闲探针（至多 10 秒）+ 测速预算
         // 20 秒 + 健康探针 7 秒 + 10 秒宽限之上再留余量；到点取消并明示，
@@ -79,6 +84,10 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
         binding.nqTest.setOnClickListener { confirmAndTest() }
+        // binder 未连上前禁用开始（247 M5）：连上前点开始只会
+        // 误报未连接。onServiceConnected 里放开。
+        binding.nqTest.isEnabled = false
+        binding.nqTest.alpha = 0.5f
         binding.nqEndpointRow.setOnClickListener { pickEndpoint() }
         updateEndpointLabel()
         updateStatus()
@@ -174,10 +183,16 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
 
     override fun onServiceConnected(service: IRiftAppService) {
         this.service = service
+        if (!testing) {
+            binding.nqTest.isEnabled = true
+            binding.nqTest.alpha = 1f
+        }
     }
 
     override fun onServiceDisconnected() {
         service = null
+        binding.nqTest.isEnabled = false
+        binding.nqTest.alpha = 0.5f
         // :bg 挂掉/重启时快速失败，不转满 60 秒兜底超时。
         if (testing) {
             finishTest(Result.failure(Exception(getString(R.string.route_query_not_connected))))
@@ -298,8 +313,9 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         ticker = null
         timeoutJob?.cancel()
         timeoutJob = null
-        binding.nqTest.isEnabled = true
-        binding.nqTest.alpha = 1f
+        // binder 已断开时不放开开始按钮（247 M5）。
+        binding.nqTest.isEnabled = service != null
+        binding.nqTest.alpha = if (service != null) 1f else 0.5f
         updateStatus()
         val obj = outcome.getOrNull()
         if (obj == null) {

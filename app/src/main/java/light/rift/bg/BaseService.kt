@@ -285,17 +285,26 @@ class BaseService {
                             useHTTP3, progressCallback
                         )
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
+                    // Error 也要兜（247 M4）：只 catch Exception 时
+                    // Error 会跳过广播、单飞标志永不清，后续测速
+                    // 全报 already running。
+                    if (e is CancellationException) throw e
                     errorText = Protocols.genFriendlyMsg(e.readableMessage)
-                }
-                // 先广播再清单飞标志：反过来会放大迟到结果被下一轮
-                // 误收的窗口（UI 另有 requestId 比对兜底）。
-                try {
-                    broadcast {
-                        it.cbNetworkQualityResult(requestId, resultJson, errorText)
-                    }
                 } finally {
-                    networkQualityRunning.set(false)
+                    // 广播与清单飞标志进外层 finally（M4）：任何
+                    // 路径都恰好回调一次、标志必清。先广播再清：
+                    // 反过来放大迟到结果被下一轮误收的窗口
+                    // （UI 另有 requestId 比对兜底）。
+                    try {
+                        withContext(NonCancellable) {
+                            broadcast {
+                                it.cbNetworkQualityResult(requestId, resultJson, errorText)
+                            }
+                        }
+                    } finally {
+                        networkQualityRunning.set(false)
+                    }
                 }
             }
         }

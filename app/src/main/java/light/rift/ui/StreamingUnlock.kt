@@ -1,6 +1,8 @@
 package light.rift.ui
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -92,22 +94,25 @@ object StreamingUnlock {
     // Gemini 不开放地区三字母码（标记扫到才判，扫不到报无法判断）。
     private val GEMINI_BLOCKED = setOf("CHN", "HKG", "MAC", "RUS", "BLR", "IRN", "PRK", "CUB", "SYR", "AFG")
 
-    /** 节点活否：经隧道 HTTPS GET cp.cloudflare.com，200–399 即通。 */
-    fun probeNodeAlive(): Boolean {
-        return try {
-            Socks5Tunnel.httpsGet("cp.cloudflare.com", "/", 4000).statusCode in 200..399
-        } catch (_: Exception) {
-            false
-        }
-    }
+    // 并发闸进程级共享（247 H3）：每次 checkAll 新建 Semaphore
+    // 时，取消后旧一轮阻塞线程与新一轮叠加，并发翻倍打节点。
+    private val gate = Semaphore(6)
 
     /** 并发 6 探全部服务；返回顺序与 SERVICES 一致。 */
     suspend fun checkAll(): List<Result> {
-        val gate = Semaphore(6)
         return coroutineScope {
-            SERVICES.map { service ->
-                async { gate.withPermit { probe(service) } }
-            }.awaitAll()
+            val jobs = SERVICES.map { service ->
+                // 阻塞 socket IO 走 IO 线程池，不占 Default（H3）。
+                async(Dispatchers.IO) { gate.withPermit { probe(service) } }
+            }
+            try {
+                jobs.awaitAll()
+            } catch (e: CancellationException) {
+                // 取消不停阻塞 IO：逐个关活跃 socket，read 立即
+                // 抛错、线程与并发闸随之释放（H3）。
+                Socks5Tunnel.closeActiveSockets()
+                throw e
+            }
         }
     }
 
@@ -130,8 +135,12 @@ object StreamingUnlock {
                 service, fallback.state, totalMs, fallback.detail, fallback.region,
                 Verdict.PRIMARY_ISSUE, fallback.statusCode,
             )
+            // 备用地址无法判断（如 429）不吞成不可达（247 H1）。
+            State.UNKNOWN -> Result(
+                service, State.UNKNOWN, totalMs, fallback.detail, null,
+            )
             else -> Result(
-                service, State.UNAVAILABLE, ms, primary.detail, null,
+                service, State.UNAVAILABLE, totalMs, primary.detail, null,
                 Verdict.ADDRESS_UNREACHABLE,
             )
         }
@@ -165,7 +174,8 @@ object StreamingUnlock {
         return try {
             val first = fetchTitle("81280792")
             val firstJudged = judgeNetflix(
-                first.statusCode, first.body, null, null, first.location, null
+                first.statusCode, first.body, null, null, first.location, null,
+                first.complete, true,
             )
             if (firstJudged.first == State.AVAILABLE) {
                 val region = fetchRegion()
@@ -190,7 +200,7 @@ object StreamingUnlock {
             }
             val judged = judgeNetflix(
                 first.statusCode, first.body, second.statusCode, second.body,
-                first.location, second.location,
+                first.location, second.location, first.complete, second.complete,
             )
             val region = if (judged.first == State.AVAILABLE) fetchRegion() else null
             val ms = SystemClock.elapsedRealtime() - start
@@ -235,7 +245,7 @@ object StreamingUnlock {
                 } else {
                     Socks5Tunnel.httpsGetBody(parsed.host, path, timeoutMs, maxBytes)
                 }
-                val judged = judge(service.kind, r.statusCode, r.body, r.location)
+                val judged = judge(service.kind, r.statusCode, r.body, r.location, r.complete)
                 Outcome(judged.first, judged.third, judged.second, r.statusCode)
             }
         } catch (e: Exception) {
@@ -306,8 +316,9 @@ object StreamingUnlock {
 
     fun judge(
         kind: Kind, status: Int, body: String, location: String? = null,
-    ): Triple<State, String?, String> =
-        when (kind) {
+        complete: Boolean = true,
+    ): Triple<State, String?, String> {
+        val judged = when (kind) {
             Kind.TRACE -> judgeTrace(status, body)
             Kind.GEMINI -> judgeGemini(status, body)
             Kind.YOUTUBE -> judgeYouTube(status, body)
@@ -320,6 +331,13 @@ object StreamingUnlock {
                 Triple(state, null, detail)
             }
         }
+        // 截断 body（247 H5）：受限实锤与带地区的正面标记保留；
+        // 靠「没看到受限文案」报的可用降为无法判断。
+        if (!complete && judged.first == State.AVAILABLE && judged.second == null) {
+            return Triple(State.UNKNOWN, null, judged.third)
+        }
+        return judged
+    }
 
     /** cdn-cgi/trace：loc=XX 是 Cloudflare 按出口判的地区，比 IP 库准。 */
     fun judgeTrace(status: Int, body: String): Triple<State, String?, String> {
@@ -387,6 +405,11 @@ object StreamingUnlock {
         return RESTRICTED_MARKERS.any { it in lower }
     }
 
+    private data class Probe(
+        val status: Int, val body: String,
+        val location: String?, val complete: Boolean,
+    )
+
     /**
      * Netflix 片名页判定（243）：任一探针片 200/3xx 且无受限特征
      * 即片库可达；两片都 404 是片库受限（该地区只有自制或片子
@@ -397,52 +420,64 @@ object StreamingUnlock {
         firstStatus: Int, firstBody: String,
         secondStatus: Int?, secondBody: String?,
         firstLocation: String? = null, secondLocation: String? = null,
+        firstComplete: Boolean = true, secondComplete: Boolean = true,
     ): Triple<State, String?, String> {
-        val probes = listOfNotNull(
-            Triple(firstStatus, firstBody, firstLocation),
-            secondStatus?.let { Triple(it, secondBody ?: "", secondLocation) },
-        )
-        if (probes.any { it.first == 429 }) {
+        val probes = buildList {
+            add(Probe(firstStatus, firstBody, firstLocation, firstComplete))
+            if (secondStatus != null) {
+                add(Probe(secondStatus, secondBody ?: "", secondLocation, secondComplete))
+            }
+        }
+        if (probes.any { it.status == 429 }) {
             return Triple(State.UNKNOWN, null, "HTTP 429")
         }
         // 可达证据：200 无受限特征，或 3xx 仍跳片名页（地区后缀
         // 变体）。302 到 /login、首页、unavailable 不是片库可达，
         // 任意 3xx 报可用是误报绿主通道。
-        fun accessible(p: Triple<Int, String, String?>): Boolean = when {
-            p.first in 200..299 -> !hasRestrictedMarker(p.second)
-            p.first in 300..399 -> {
-                val location = p.third?.lowercase()
+        fun accessible(p: Probe): Boolean = when {
+            // 200 须有正面标记（247 H5）：空 200/截断 body 无
+            // 受限文案不等于片库可达，与 Disney 同口径。
+            p.status in 200..299 -> p.complete &&
+                !hasRestrictedMarker(p.body) &&
+                "netflix" in p.body.lowercase()
+            p.status in 300..399 -> {
+                val location = p.location?.lowercase()
                 location?.contains("/title/") == true &&
                     location.contains("unavailable") != true
             }
             else -> false
         }
         if (probes.any { accessible(it) }) {
-            val code = probes.first { accessible(it) }.first
+            val code = probes.first { accessible(it) }.status
             return Triple(State.AVAILABLE, null, "HTTP $code")
         }
         if (probes.any {
-                it.first in 200..399 &&
-                    (hasRestrictedMarker(it.second) ||
-                        it.third?.lowercase()?.contains("unavailable") == true)
+                it.status in 200..399 &&
+                    (hasRestrictedMarker(it.body) ||
+                        it.location?.lowercase()?.contains("unavailable") == true)
             }
         ) {
             // 200 带受限文案或跳 unavailable：地区受限，不是片库。
             return Triple(State.RESTRICTED, null, "HTTP 200")
         }
-        if (probes.any { it.first in 300..399 }) {
-            // 跳去别处（登录页等）：证据不足，不下结论。
-            val code = probes.first { it.first in 300..399 }.first
+        if (probes.any { it.status in 200..299 }) {
+            // 200 但无正面标记或 body 截断：证据不足（H5）。
+            val code = probes.first { it.status in 200..299 }.status
             return Triple(State.UNKNOWN, null, "HTTP $code")
         }
-        if (probes.all { it.first == 404 }) {
+        if (probes.any { it.status in 300..399 }) {
+            // 跳去别处（登录页等）：证据不足，不下结论。
+            val code = probes.first { it.status in 300..399 }.status
+            return Triple(State.UNKNOWN, null, "HTTP $code")
+        }
+        if (probes.all { it.status == 404 }) {
             return Triple(State.RESTRICTED, null, "HTTP 404")
         }
-        if (probes.any { it.first == 403 || it.first == 451 }) {
-            val code = probes.first { it.first == 403 || it.first == 451 }.first
+        if (probes.any { it.status == 403 || it.status == 451 }) {
+            val code = probes.first { it.status == 403 || it.status == 451 }.status
             return Triple(State.RESTRICTED, null, "HTTP $code")
         }
-        if (probes.any { it.first == 404 }) {
+        if (probes.any { it.status == 404 }) {
             // 一片 404、另一片异常：证据不足，不下结论。
             return Triple(State.UNKNOWN, null, "HTTP 404")
         }
@@ -514,7 +549,7 @@ object StreamingUnlock {
         }
     }
 
-    /** Spotify：受限地区首页带明确文案；200 且无文案判可用。 */
+    /** Spotify：受限地区首页带明确文案；200 须有正面标记才判可用（247 H5，空 200 不报绿）。 */
     fun judgeSpotify(status: Int, body: String): Triple<State, String?, String> {
         val lower = body.lowercase()
         if ("not available in your country" in lower ||
@@ -523,7 +558,11 @@ object StreamingUnlock {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
         return when {
-            status in 200..399 -> Triple(State.AVAILABLE, null, "HTTP $status")
+            status in 200..299 && ("spotify" in lower ||
+                Regex(""""isservicerestricted"\s*:\s*false""").containsMatchIn(lower)) ->
+                Triple(State.AVAILABLE, null, "HTTP $status")
+            status in 200..299 -> Triple(State.UNKNOWN, null, "HTTP $status")
+            status in 300..399 -> Triple(State.AVAILABLE, null, "HTTP $status")
             status == 403 || status == 451 ->
                 Triple(State.RESTRICTED, null, "HTTP $status")
             status == 429 -> Triple(State.UNKNOWN, null, "HTTP $status")

@@ -8,13 +8,16 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import light.rift.R
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutDiagnosticsBinding
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.readableMessage
-import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.core.utils.Socks5Tunnel
+import light.rift.ktx.runOnIoDispatcher
 
 /**
  * 服务诊断页（239）：流媒体解锁的独立精致版，不再是工具卡下拉列表。
@@ -52,6 +55,8 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
 
     override fun onDestroy() {
         testJob?.cancel()
+        // 取消不停阻塞 IO：关活跃 socket 让探测线程立即退出（247 H3）。
+        Socks5Tunnel.closeActiveSockets()
         super.onDestroy()
     }
 
@@ -137,7 +142,7 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
             pill.background = ContextCompat.getDrawable(this, R.drawable.bg_grey_pill)
             pill.setTextColor(getColorAttr(android.R.attr.textColorSecondary))
         }
-        testJob = runOnDefaultDispatcher {
+        testJob = runOnIoDispatcher {
             try {
                 val results = StreamingUnlock.checkAll()
                 onMainDispatcher { render(results) }
@@ -151,9 +156,13 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
                     }
                 }
             } finally {
-                onMainDispatcher {
-                    testing = false
-                    binding.diagRetest.alpha = 1f
+                // 取消后 onMainDispatcher 会抛 CancellationException，
+                // testing 不复位页面永久卡「检测中」（247 M1 同款）。
+                withContext(NonCancellable) {
+                    onMainDispatcher {
+                        testing = false
+                        binding.diagRetest.alpha = 1f
+                    }
                 }
             }
         }
@@ -166,7 +175,7 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
                 result.verdict == StreamingUnlock.Verdict.PRIMARY_ISSUE ->
                     getString(R.string.streaming_primary_issue, result.fallbackCode)
                 result.verdict == StreamingUnlock.Verdict.ADDRESS_UNREACHABLE ->
-                    getString(R.string.streaming_node_ok_address_down)
+                    getString(R.string.streaming_both_unreachable)
                 result.region != null -> "${result.region} · ${result.latencyMs}ms"
                 result.state == StreamingUnlock.State.UNKNOWN ->
                     "${result.detail} · ${result.latencyMs}ms"

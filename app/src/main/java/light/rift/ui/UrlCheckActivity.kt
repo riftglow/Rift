@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import light.rift.R
 import light.rift.core.utils.Socks5Tunnel
 import light.rift.database.DataStore
@@ -79,9 +81,13 @@ class UrlCheckActivity : ThemedActivity() {
                 }
                 onMainDispatcher { binding.urlCheckResult.text = result }
             } finally {
-                onMainDispatcher {
-                    testing = false
-                    binding.urlCheckRetest.alpha = 1f
+                // 切后台取消后 onMainDispatcher 抛 CancellationException，
+                // testing 不复位就永久卡「检测中」（247 M1）。
+                withContext(NonCancellable) {
+                    onMainDispatcher {
+                        testing = false
+                        binding.urlCheckRetest.alpha = 1f
+                    }
                 }
             }
         }

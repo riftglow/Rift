@@ -590,7 +590,7 @@
     <string name="speed_start">Start test</string>
     <string name="streaming_node_down">Node unreachable</string>
     <string name="streaming_primary_issue">Primary address failed (fallback HTTP %1$d)</string>
-    <string name="streaming_node_ok_address_down">Node reachable but test address unreachable</string>
+    <string name="streaming_both_unreachable">Primary and fallback addresses unreachable</string>
     <string name="egress_speed_tap_hint">Tap the IP to test speed</string>
     <string name="egress_speed_testing">Testing speed…</string>
     <string name="egress_speed_result">Downlink about %1$s (%2$s, %3$s)</string>

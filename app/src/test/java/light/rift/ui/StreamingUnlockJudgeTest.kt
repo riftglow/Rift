@@ -72,12 +72,12 @@ class StreamingUnlockJudgeTest {
         // 主探片名页 200 无受限特征：片库可达。
         assertEquals(
             StreamingUnlock.State.AVAILABLE,
-            StreamingUnlock.judgeNetflix(200, "<html>title</html>", null, null).first,
+            StreamingUnlock.judgeNetflix(200, "<html>netflix title</html>", null, null).first,
         )
         // 主探 404、复核 200：仍可达（片子地区库差异）。
         assertEquals(
             StreamingUnlock.State.AVAILABLE,
-            StreamingUnlock.judgeNetflix(404, "", 200, "<html>title</html>").first,
+            StreamingUnlock.judgeNetflix(404, "", 200, "<html>netflix title</html>").first,
         )
         // 两片都 404：片库受限。
         assertEquals(
@@ -193,7 +193,7 @@ class StreamingUnlockJudgeTest {
     fun spotifyAndGeneric() {
         assertEquals(
             StreamingUnlock.State.AVAILABLE,
-            StreamingUnlock.judgeSpotify(200, "<html>music</html>").first,
+            StreamingUnlock.judgeSpotify(200, "<html>spotify music</html>").first,
         )
         assertEquals(
             StreamingUnlock.State.RESTRICTED,
@@ -257,5 +257,54 @@ class StreamingUnlockJudgeTest {
         val ok = StreamingUnlock.judgeGemini(200, """x, 2, 1, 200, "JPN",y""")
         assertEquals(StreamingUnlock.State.AVAILABLE, ok.first)
         assertEquals("JPN", ok.second)
+    }
+
+    @Test
+    fun emptyOrTruncatedBodyNotGreen() {
+        // 空 200 无正面标记：Netflix/Spotify 都不报绿（247 H5）。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeNetflix(200, "", null, null).first,
+        )
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeSpotify(200, "").first,
+        )
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeSpotify(200, "<html>please wait</html>").first,
+        )
+        // 截断 body：Netflix 即使带标记也不报可用。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeNetflix(
+                200, "<html>netflix", null, null, null, null,
+                firstComplete = false,
+            ).first,
+        )
+        // 截断但受限实锤已在手：保留受限结论。
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeNetflix(
+                200, "not available in your country", null, null,
+                null, null, firstComplete = false,
+            ).first,
+        )
+        // judge 入口截断：靠无文案报可用的降 UNKNOWN，
+        // 带地区正面标记的保留。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judge(
+                StreamingUnlock.Kind.SPOTIFY, 200, "<html>spotify</html>",
+                null, complete = false,
+            ).first,
+        )
+        assertEquals(
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judge(
+                StreamingUnlock.Kind.TRACE, 200, "loc=US\n",
+                null, complete = false,
+            ).first,
+        )
     }
 }

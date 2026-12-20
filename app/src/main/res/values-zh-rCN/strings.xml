@@ -546,7 +546,7 @@
     <string name="speed_start">开始测试</string>
     <string name="streaming_node_down">节点连不上</string>
     <string name="streaming_primary_issue">主地址问题（备用地址 HTTP %1$d）</string>
-    <string name="streaming_node_ok_address_down">节点可用但测试地址打不开</string>
+    <string name="streaming_both_unreachable">主备地址均不可达</string>
     <string name="egress_speed_tap_hint">点 IP 测速</string>
     <string name="egress_speed_testing">测速中…</string>
     <string name="egress_speed_result">下行约 %1$s（%2$s，%3$s）</string>

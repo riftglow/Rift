@@ -19,10 +19,8 @@ import light.rift.fmt.TAG_PROXY
 import light.rift.ktx.applyRiftGlass
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
-import light.rift.core.utils.Socks5Tunnel
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.runOnDefaultDispatcher
-import kotlin.math.sqrt
 import org.json.JSONObject
 import java.util.Locale
 
@@ -47,20 +45,25 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     private var shownElapsedMs = 0L
     private var ticker: Job? = null
     // 243：测速异步化后结果经回调回来。代次号丢弃超时/退出后的
-    // 迟到结果；抖动先测完存这里，结果回来再合并。
+    // 迟到结果。抖动 245 起由 Go 侧与空闲延迟同批探针测出，
+    // 随结果 JSON 回来，不再本地先测。
     private var testGeneration = 0
-    private var pendingJitterMs: Int? = null
     private var timeoutJob: Job? = null
     // 244：真实阶段来自 Go 进度回调（0 空闲探针/1 下载/2 上传/
-    // 3 完成），-1 = 还在抖动探针/拉配置的准备期。原按墙钟一半
+    // 3 完成），-1 = 还在空闲探针/拉配置的准备期。原按墙钟一半
     // 猜阶段 + 读 Clash 累计差值：测速流量经出站直拨不进
     // Clash 统计，数字恒 0.0、阶段也错位（实测截图）。
     private var progressPhase = -1
 
     companion object {
+        // 代次号进程级单调：服务层待取消记录只写不清，实例级
+        // 计数重进页面首测恒为 1，会撞上上次退出时的 cancel(1)
+        // 被误判已取消（245 复核）。
+        private val generationCounter =
+            java.util.concurrent.atomic.AtomicInteger(0)
         private const val MAX_RUNTIME_SECONDS = 20
-        // UI 兜底超时：抖动探针（至多 ~20 秒）+ 测速预算 20 秒 +
-        // Go 侧 10 秒宽限之上再留余量；到点主动取消并明示，
+        // UI 兜底超时：Go 侧空闲探针（至多 10 秒）+ 测速预算
+        // 20 秒 + 10 秒宽限之上再留余量；到点主动取消并明示，
         // 不让界面无限转圈。正常路径 Go 侧先超时回调。
         private const val TEST_TIMEOUT_MS = 60_000L
     }
@@ -141,9 +144,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             return
         }
         val outcome = try {
-            val obj = JSONObject(resultJson)
-            pendingJitterMs?.let { obj.put("jitter_ms", it) }
-            Result.success(obj)
+            Result.success(JSONObject(resultJson))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -219,8 +220,8 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             return
         }
         testing = true
-        val generation = ++testGeneration
-        pendingJitterMs = null
+        val generation = generationCounter.incrementAndGet()
+        testGeneration = generation
         startMs = SystemClock.elapsedRealtime()
         shownElapsedMs = 0L
         binding.nqTest.isEnabled = false
@@ -238,24 +239,18 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 onMainDispatcher { updateStatus() }
             }
         }
-        // 243：异步发起。抖动先测（测速刚跑完链路队列未排空，
-        // 数值会系统性偏大），再 oneway 发起测速，结果经
-        // cbNetworkQualityResult 回来；不再同步堵 Binder。
-        runOnDefaultDispatcher {
-            val jitter = measureJitterMs()
-            onMainDispatcher {
-                if (!testing || generation != testGeneration) return@onMainDispatcher
-                pendingJitterMs = jitter
-                try {
-                    val endpoint = currentEndpoint()
-                    service.networkQualityTest(
-                        generation, "", endpoint, true, MAX_RUNTIME_SECONDS,
-                        endpoint == "cloudflare-h3",
-                    )
-                } catch (e: Exception) {
-                    finishTest(Result.failure(e))
-                }
-            }
+        // 243：异步发起，oneway 不堵 Binder，结果经
+        // cbNetworkQualityResult 回来。空闲/抖动探针在 Go 侧
+        // 测速前先跑（245，复用连接往返口径）。
+        try {
+            val endpoint = currentEndpoint()
+            service.networkQualityTest(
+                generation, "", endpoint, true, MAX_RUNTIME_SECONDS,
+                endpoint == "cloudflare-h3",
+            )
+        } catch (e: Exception) {
+            finishTest(Result.failure(e))
+            return
         }
         timeoutJob = runOnDefaultDispatcher {
             delay(TEST_TIMEOUT_MS)
@@ -270,34 +265,6 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 )
             }
         }
-    }
-
-    /**
-     * 抖动：经隧道对 cp.cloudflare.com 连探 5 次取耗时标准差。
-     * 探不到就返回 null，界面显「—」，不造数。
-     */
-    private fun measureJitterMs(): Int? {
-        val samples = ArrayList<Long>()
-        // 总时限封顶 10 秒：httpsGet 每段（SOCKS/TLS/状态行）各有
-        // 独立超时，节点不通时 5 次能拖 40 秒+，会吃掉测速兜底
-        // 超时余量。样本够 3 个且已耗 6 秒就停。
-        val deadline = SystemClock.elapsedRealtime() + 10_000
-        repeat(5) {
-            val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
-            if (remaining <= 0) return@repeat
-            if (samples.size >= 3 && remaining < 4000) return@repeat
-            val start = SystemClock.elapsedRealtime()
-            try {
-                Socks5Tunnel.httpsGet("cp.cloudflare.com", "/", minOf(4000, remaining))
-                samples.add(SystemClock.elapsedRealtime() - start)
-            } catch (_: Exception) {
-                // 单次失败跳过，样本不够整项放弃。
-            }
-        }
-        if (samples.size < 3) return null
-        val mean = samples.average()
-        val variance = samples.sumOf { (it - mean) * (it - mean) } / samples.size
-        return sqrt(variance).toInt()
     }
 
     private fun finishTest(outcome: Result<JSONObject>) {

@@ -6,7 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net"
+	"net/http"
+	"net/http/httptrace"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +37,8 @@ type networkQualityResult struct {
 	UploadCapacityBps         int64  `json:"upload_capacity_bps"`        // 上行容量 bit/s
 	DownloadRPM               int32  `json:"download_rpm"`               // 下行每分钟请求数
 	UploadRPM                 int32  `json:"upload_rpm"`                 // 上行每分钟请求数
-	IdleLatencyMs             int32  `json:"idle_latency_ms"`            // 空闲延迟毫秒
+	IdleLatencyMs             int32  `json:"idle_latency_ms"`            // 空闲延迟毫秒（245 复用连接往返口径）
+	JitterMs                  *int32 `json:"jitter_ms,omitempty"`        // 抖动毫秒（同批样本标准差；测不到不带此字段）
 	DownloadCapacityAccuracy  int32  `json:"download_capacity_accuracy"` // 0 低 / 1 中 / 2 高
 	UploadCapacityAccuracy    int32  `json:"upload_capacity_accuracy"`   // 同上
 	DownloadRPMAccuracy       int32  `json:"download_rpm_accuracy"`      // 同上
@@ -169,6 +175,121 @@ func (d *nqConfigDialer) ListenPacket(
 	return d.base.ListenPacket(ctx, destination)
 }
 
+// 空闲延迟/抖动探针（245）：上游 measureIdleLatency 每探针新建
+// 完整 HTTPS 连接（建连+TLS+请求全程），美国节点显 700ms+，与
+// 节点列表延时（单次往返）不是一个口径、误导。改在 Rift 侧先
+// 预热一条连接、复用它连测往返：中位数为空闲延迟、标准差为
+// 抖动（原 Kotlin 抖动探针同病，一并收进来，省一轮 5 次全建连）。
+// 探针主机与原抖动同为 cp.cloudflare.com（Anycast，出口附近
+// 边缘），恒为 TCP/TLS 复用往返：三个测速点的空闲彼此可比，
+// 但与各自上下行不是同一目标/传输（选 HTTP/3 时上下行走
+// QUIC、空闲仍走 TCP）。探针失败不拖垮整轮测速：调用方回落
+// 上游空闲值、抖动显「—」。
+const idleProbeURL = "https://cp.cloudflare.com/cdn-cgi/trace"
+
+func measureIdleJitter(ctx context.Context, client *http.Client, probeURL string) (idleMs int32, jitterMs int32, err error) {
+	// 总时限封顶 10 秒：节点慢时预热+5 样本也够，节点不通时
+	// 不吃掉测速预算。样本够 3 个后后续失败照样出数。
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	defer client.CloseIdleConnections()
+	// 不跟重定向：跳到别的主机就多一程往返，口径又变了。
+	probeClient := *client
+	probeClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	roundTrip := func() (time.Duration, bool, error) {
+		reqCtx, reqCancel := context.WithTimeout(probeCtx, 4*time.Second)
+		defer reqCancel()
+		reused := false
+		req, err := http.NewRequestWithContext(
+			httptrace.WithClientTrace(reqCtx, &httptrace.ClientTrace{
+				GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused },
+			}),
+			http.MethodGet, probeURL, nil,
+		)
+		if err != nil {
+			return 0, false, err
+		}
+		req.Header.Set("Accept-Encoding", "identity")
+		start := time.Now()
+		resp, err := probeClient.Do(req)
+		if err != nil {
+			return 0, false, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+			return 0, false, E.New("unexpected status: ", resp.Status)
+		}
+		// body 读完连接才能复用；trace 响应只有几百字节，
+		// 超上限说明响应异常，该发不计（未读完的连接会被
+		// 丢弃，下一发非复用样本自动不计）。
+		n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10+1))
+		if err != nil {
+			return 0, false, err
+		}
+		if n > 64<<10 {
+			return 0, false, E.New("idle probe response too large")
+		}
+		return time.Since(start), reused, nil
+	}
+	// 预热：建连+TLS 只付这一次，不计样本。首拨最容易撞上
+	// 链路冷启动/DNS 瞬时失败，失败重试一次再放弃。
+	warmed := false
+	for attempt := 0; attempt < 2 && !warmed; attempt++ {
+		if _, _, err := roundTrip(); err == nil {
+			warmed = true
+		} else if probeCtx.Err() != nil {
+			return 0, 0, err
+		}
+	}
+	if !warmed {
+		return 0, 0, E.New("idle probe warmup failed")
+	}
+	var samples []time.Duration
+	// 非复用样本（服务端关连接等）不计、相当于重新预热；
+	// 单发失败继续尝试（旧抖动探针 5 发容错取 ≥3，同口径）；
+	// 尝试次数封顶防服务端每发都关/都失败时空转到总时限。
+	for attempts := 0; len(samples) < 5 && attempts < 8; attempts++ {
+		elapsed, reused, err := roundTrip()
+		if err != nil {
+			if probeCtx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if reused {
+			samples = append(samples, elapsed)
+		}
+	}
+	if len(samples) < 3 {
+		return 0, 0, E.New("idle probe: only ", len(samples), " reused samples")
+	}
+	idleMs, jitterMs = idleJitterStats(samples)
+	return idleMs, jitterMs, nil
+}
+
+// idleJitterStats 中位数为空闲延迟、总体标准差为抖动（与原
+// Kotlin 抖动口径一致）。
+func idleJitterStats(samples []time.Duration) (idleMs int32, jitterMs int32) {
+	sorted := slices.Clone(samples)
+	slices.Sort(sorted)
+	idleMs = int32(sorted[len(sorted)/2].Milliseconds())
+	var mean float64
+	for _, sample := range samples {
+		mean += float64(sample.Microseconds()) / 1000
+	}
+	mean /= float64(len(samples))
+	var variance float64
+	for _, sample := range samples {
+		diff := float64(sample.Microseconds())/1000 - mean
+		variance += diff * diff
+	}
+	variance /= float64(len(samples))
+	jitterMs = int32(math.Round(math.Sqrt(variance)))
+	return idleMs, jitterMs
+}
+
 // NetworkQualityTest 经指定出站跑网络质量测试。
 // outboundTag == "" 时测默认出站；configURL == "" 时用 Apple 默认配置
 // （https://mensura.cdn-apple.com/api/v1/gm/config）；
@@ -189,7 +310,9 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if i != nil && i.ctx != nil {
 		parent = i.ctx
 	}
-	ctx, cancel := context.WithTimeout(parent, budget+10*time.Second)
+	// 245：空闲/抖动探针（至多 10 秒）也在这个 context 里跑，
+	// 总时限 = 探针 10 + 测速预算 + 10 秒宽限（配置拉取/收尾）。
+	ctx, cancel := context.WithTimeout(parent, budget+20*time.Second)
 	networkQualityMu.Lock()
 	if networkQualityCancel != nil {
 		networkQualityMu.Unlock()
@@ -245,6 +368,15 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 			)
 		}
 	}
+	// 245：先测空闲延迟/抖动（复用连接往返口径，见
+	// measureIdleJitter）。探针主机不通只回落上游空闲值，
+	// 不拖垮整轮测速；用户取消/核心关停则直接失败。
+	idleMs, jitterMs, probeErr := measureIdleJitter(
+		ctx, networkquality.NewHTTPClient(resolvedDialer), idleProbeURL,
+	)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	res, err := networkquality.Run(networkquality.Options{
 		ConfigURL:            configURL,
 		HTTPClient:           httpClient,
@@ -257,12 +389,19 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
+	idleLatencyMs := res.IdleLatencyMs
+	var jitterPtr *int32
+	if probeErr == nil {
+		idleLatencyMs = idleMs
+		jitterPtr = &jitterMs
+	}
 	out, err := json.Marshal(networkQualityResult{
 		DownloadCapacityBps:       res.DownloadCapacity,
 		UploadCapacityBps:         res.UploadCapacity,
 		DownloadRPM:               res.DownloadRPM,
 		UploadRPM:                 res.UploadRPM,
-		IdleLatencyMs:             res.IdleLatencyMs,
+		IdleLatencyMs:             idleLatencyMs,
+		JitterMs:                  jitterPtr,
 		DownloadCapacityAccuracy:  int32(res.DownloadCapacityAccuracy),
 		UploadCapacityAccuracy:    int32(res.UploadCapacityAccuracy),
 		DownloadRPMAccuracy:       int32(res.DownloadRPMAccuracy),

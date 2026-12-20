@@ -166,12 +166,12 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:text="@string/network_quality_diagnosis"
+                    android:text="@string/speed_test_title"
                     android:textAppearance="?attr/textAppearanceHeadline6" />
 
                 <TextView
                     android:id="@+id/networkQualityStart"
-                    android:contentDescription="@string/network_quality_diagnosis"
+                    android:contentDescription="@string/speed_test_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_caramel_light_pill"

@@ -134,12 +134,12 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     // 后台四格 2 秒一刷（239）：CPU 是两次采样差值，首刷显「—」。
     private fun startBackendPolling() {
         backendJob?.cancel()
+        val appContext = context?.applicationContext ?: return
         backendJob = runOnDefaultDispatcher {
             while (true) {
-                val ctx = context ?: break
-                val sample = BackendStats.sample(ctx.applicationContext)
+                val sample = BackendStats.sample(appContext)
                 onMainDispatcher {
-                    if (!isAdded || !::cpuValue.isInitialized) return@onMainDispatcher
+                    if (!isAdded) return@onMainDispatcher
                     cpuValue.text = sample.cpuPercent?.let {
                         String.format(Locale.US, "%.1f%%", it)
                     } ?: "—"

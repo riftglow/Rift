@@ -1,9 +1,10 @@
 package light.rift.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isVisible
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import light.rift.R
@@ -17,7 +18,10 @@ import light.rift.fmt.TAG_PROXY
 import light.rift.ktx.applyRiftGlass
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
+import light.rift.core.utils.Socks5Tunnel
+import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.runOnDefaultDispatcher
+import kotlin.math.sqrt
 import org.json.JSONObject
 import java.util.Locale
 
@@ -52,11 +56,11 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         setContentView(binding.root)
         setSupportActionBar(findViewById(R.id.toolbar))
         supportActionBar?.apply {
-            setTitle(R.string.network_quality_test)
+            setTitle(R.string.speed_test_title)
             setDisplayHomeAsUpEnabled(true)
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
-        binding.nqTest.setOnClickListener { doTest() }
+        binding.nqTest.setOnClickListener { confirmAndTest() }
         updateStatus()
         serviceLink.connect(this, this)
     }
@@ -79,6 +83,21 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         // Service state is already mirrored into DataStore by RiftConnection.
     }
 
+    /** 移动数据先确认（测速耗流量，沿用下载测速的警告口径）。 */
+    private fun confirmAndTest() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm?.isActiveNetworkMetered == true) {
+            RiftAlertDialogBuilder(this)
+                .setTitle(R.string.confirm)
+                .setMessage(R.string.speed_mobile_data)
+                .setPositiveButton(R.string.yes) { _, _ -> doTest() }
+                .setNegativeButton(R.string.no, null)
+                .show()
+            return
+        }
+        doTest()
+    }
+
     /** Start one test on a background thread; the button stays disabled until it ends. */
     fun doTest() {
         if (testing) return
@@ -92,13 +111,17 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         shownElapsedMs = 0L
         binding.nqTest.isEnabled = false
         binding.nqTest.alpha = 0.5f
-        binding.waitLayout.isVisible = true
         clearResults()
         updateStatus()
         ticker = runOnDefaultDispatcher {
             while (testing) {
                 delay(500)
-                onMainDispatcher { updateStatus() }
+                onMainDispatcher {
+                    updateStatus()
+                    binding.nqDial.setFraction(
+                        (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
+                    )
+                }
             }
         }
         runOnDefaultDispatcher {
@@ -110,14 +133,35 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     /** Run the probe synchronously; failures come back as a failed [Result]. */
     private fun runProbe(service: IRiftAppService): Result<JSONObject> {
         return try {
-            Result.success(
-                JSONObject(
-                    service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
-                )
+            val obj = JSONObject(
+                service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
             )
+            measureJitterMs()?.let { obj.put("jitter_ms", it) }
+            Result.success(obj)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * 抖动：经隧道对 cp.cloudflare.com 连探 5 次取耗时标准差。
+     * 探不到就返回 null，界面显「—」，不造数。
+     */
+    private fun measureJitterMs(): Int? {
+        val samples = ArrayList<Long>()
+        repeat(5) {
+            val start = SystemClock.elapsedRealtime()
+            try {
+                Socks5Tunnel.httpsGet("cp.cloudflare.com", "/", 4000)
+                samples.add(SystemClock.elapsedRealtime() - start)
+            } catch (_: Exception) {
+                // 单次失败跳过，样本不够整项放弃。
+            }
+        }
+        if (samples.size < 3) return null
+        val mean = samples.average()
+        val variance = samples.sumOf { (it - mean) * (it - mean) } / samples.size
+        return sqrt(variance).toInt()
     }
 
     private fun finishTest(outcome: Result<JSONObject>) {
@@ -126,7 +170,6 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         ticker = null
         binding.nqTest.isEnabled = true
         binding.nqTest.alpha = 1f
-        binding.waitLayout.isVisible = false
         updateStatus()
         val obj = outcome.getOrNull()
         if (obj == null) {
@@ -162,6 +205,9 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqDownloadRpm.text = "—"
         binding.nqUploadRpm.text = "—"
         binding.nqAccuracy.text = "—"
+        binding.nqJitter.text = "—"
+        binding.nqSpeedValue.text = "—"
+        binding.nqDial.setFraction(0f)
     }
 
     private fun fillResults(obj: JSONObject) {
@@ -172,6 +218,13 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqUploadCapacity.text = formatMbps(obj.optLong("upload_capacity_bps"))
         binding.nqDownloadRpm.text = obj.optInt("download_rpm").toString()
         binding.nqUploadRpm.text = obj.optInt("upload_rpm").toString()
+        val downloadMbps = obj.optLong("download_capacity_bps") / 1_000_000.0
+        binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", downloadMbps)
+        // 表盘弧按对数感缩放：50 Mbps 约半程，快慢都看得出差别。
+        binding.nqDial.setFraction((downloadMbps / (downloadMbps + 50.0)).toFloat())
+        binding.nqJitter.text = if (obj.has("jitter_ms")) {
+            getString(R.string.network_quality_ms, obj.optInt("jitter_ms"))
+        } else "—"
         binding.nqAccuracy.text = listOf(
             accuracyText(obj.optInt("download_capacity_accuracy")),
             accuracyText(obj.optInt("upload_capacity_accuracy")),

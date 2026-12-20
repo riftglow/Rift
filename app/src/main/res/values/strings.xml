@@ -583,6 +583,7 @@
     <string name="speed_node">Node</string>
     <string name="speed_endpoint">Endpoint</string>
     <string name="speed_endpoint_auto">Auto</string>
+    <string name="speed_mobile_data">On mobile data, a speed test uses noticeable traffic. Continue?</string>
     <string name="speed_start">Start test</string>
     <string name="streaming_node_down">Node unreachable</string>
     <string name="streaming_primary_issue">Primary address failed (fallback HTTP %1$d)</string>

@@ -267,6 +267,12 @@
             android:parentActivityName="light.rift.ui.MainActivity" />
 
         <activity
+            android:name="light.rift.ui.ServiceDiagnosticsActivity"
+            android:configChanges="uiMode"
+            android:launchMode="singleTask"
+            android:parentActivityName="light.rift.ui.MainActivity" />
+
+        <activity
             android:name="light.rift.ui.SwitchActivity"
             android:configChanges="uiMode"
             android:excludeFromRecents="true"

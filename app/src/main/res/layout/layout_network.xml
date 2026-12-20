@@ -188,13 +188,6 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="@string/url_check_test_summary"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
 
             <TextView
                 android:id="@+id/urlCheckResult"
@@ -209,8 +202,7 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 流媒体解锁：小表 11 个服务，只判通不通。
-         Netflix、Disney+ 不在表里（解锁要查片库，简单测会误报）。 -->
+    <!-- 服务诊断（239）：独立页 ServiceDiagnosticsActivity，卡片只做入口。 -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -244,12 +236,12 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:text="@string/streaming_test"
+                    android:text="@string/diagnostics_title"
                     android:textAppearance="?attr/textAppearanceHeadline6" />
 
                 <TextView
                     android:id="@+id/streamingTest"
-                    android:contentDescription="@string/streaming_test"
+                    android:contentDescription="@string/diagnostics_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_caramel_light_pill"
@@ -265,31 +257,8 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="@string/streaming_test_summary"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?android:attr/textColorSecondary" />
 
-            <TextView
-                android:id="@+id/streamingResult"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingExtra="4dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
-                android:visibility="gone" />
 
-            <LinearLayout
-                android:id="@+id/streamingResultList"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="vertical"
-                android:visibility="gone" />
 
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

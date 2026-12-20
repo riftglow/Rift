@@ -52,8 +52,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         binding.urlCheckTest.setOnClickListener {
             doUrlCheck()
         }
+        // 239：服务诊断独立页，不再卡片下拉。
         binding.streamingTest.setOnClickListener {
-            doStreamingCheck()
+            startActivity(Intent(requireContext(), ServiceDiagnosticsActivity::class.java))
         }
         // 切页回来/view 重建时按钮与结果区跟在跑任务对齐：
         // 在跑就禁用 + 结果区“检测中”，已出结果（完成/已取消）就把结果摆回来，
@@ -84,14 +85,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
 
     // 在跑的是哪一项 + 两项已出的结果：view 重建时 syncResults 按此同步，
     // 完成/取消落在无 view 的间隙里也不丢。
-    private enum class RunningTest { URL, STREAMING }
+    private enum class RunningTest { URL }
     private var runningTest: RunningTest? = null
     private var urlResultText: String? = null
-    private var streamingResults: List<StreamingUnlock.Result>? = null
-    private var streamingErrorText: String? = null
-    // 流媒体结果是在哪种模式下测的，随结果一起存：重渲染时
-    // VPN 可能已开关，按当前状态现算会把旧结果标错模式。
-    private var streamingModeText: String? = null
 
     /** 把在跑/已出的结果同步到（重建后的）当前 view，不滚动。 */
     private fun syncResults(binding: LayoutNetworkBinding) {
@@ -105,22 +101,10 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
                 binding.urlCheckResult.text = urlResultText
             }
         }
-        when {
-            runningTest == RunningTest.STREAMING -> {
-                binding.streamingResult.isVisible = true
-                binding.streamingResult.text = getString(R.string.egress_check_testing)
-                binding.streamingResultList.isVisible = false
-            }
-            streamingResults != null || streamingErrorText != null ->
-                renderStreaming(
-                    binding, streamingResults, streamingErrorText, streamingModeText
-                )
-        }
     }
 
     private fun setTestsEnabled(binding: LayoutNetworkBinding, enabled: Boolean) {
         setStartEnabled(binding.urlCheckTest, enabled)
-        setStartEnabled(binding.streamingTest, enabled)
     }
 
     // 诊断结果填进去、卡片变高后，把卡片底部滚到可见区（2026-11-21 -44，2026-11-22 -49/-50）：
@@ -333,151 +317,4 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         return out.toString()
     }
 
-    // 流媒体解锁（0.2.29 -26）：11 个服务并行探，结果按表顺序排。
-    private fun doStreamingCheck() {
-        if (testRunning) return
-        val binding = currentBinding ?: return
-        testRunning = true
-        val generation = ++testGeneration
-        runningTest = RunningTest.STREAMING
-        streamingResults = null
-        streamingErrorText = null
-        streamingModeText = null
-        // 本轮实际走的模式先记下，结果出来时随结果一起存。
-        val modeText = app.getString(
-            if (DataStore.serviceState.connected) R.string.url_check_via_node
-            else R.string.url_check_direct
-        )
-        setTestsEnabled(binding, false)
-        binding.streamingResult.isVisible = true
-        binding.streamingResult.text = getString(R.string.egress_check_testing)
-        binding.streamingResultList.isVisible = false
-        binding.streamingResultList.removeAllViews()
-        testJob = runOnLifecycleDispatcher {
-          try {
-            val result: Pair<List<StreamingUnlock.Result>?, String?> = try {
-                // VPN 连着时先探节点活否：不通则整卡判节点连不上，不再逐个探服务。
-                // 直连模式无节点可判，跳过这一步（cp.cloudflare.com 不通即无网，
-                // 各服务自会报不可用，不误标为节点问题）。
-                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
-                    null to getString(R.string.streaming_node_down)
-                } else {
-                    StreamingUnlock.checkAll() to null
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null to getString(R.string.egress_check_error, e.readableMessage)
-            }
-            streamingResults = result.first
-            streamingErrorText = result.second
-            streamingModeText = if (result.first != null) modeText else null
-            onMainDispatcher {
-                val current = currentBinding ?: return@onMainDispatcher
-                if (!isAdded) return@onMainDispatcher
-                renderStreaming(
-                    current, result.first, result.second, streamingModeText
-                )
-                scrollCardBottomIntoView(current.streamingTest)
-            }
-          } catch (e: CancellationException) {
-            // onPause 取消：结果区写已取消，不停在“检测中”（同 doUrlCheck）。
-            // 后台取文案走 app.getString，防 detach 竞态吞掉取消文案。
-            streamingResults = null
-            streamingModeText = null
-            streamingErrorText = app.getString(R.string.route_query_cancelled)
-            withContext(NonCancellable) {
-                onMainDispatcher {
-                    val current = currentBinding ?: return@onMainDispatcher
-                    if (!isAdded) return@onMainDispatcher
-                    renderStreaming(current, null, streamingErrorText, null)
-                }
-            }
-            throw e
-          } finally {
-            // 只收自己这一轮（同 doUrlCheck）：新一轮已开跑时
-            // 不清除它的在跑标记、不启用它刚禁用的按钮。
-            if (generation == testGeneration) {
-                testRunning = false
-                runningTest = null
-            }
-            withContext(NonCancellable) {
-                onMainDispatcher {
-                    if (generation != testGeneration || testRunning) {
-                        return@onMainDispatcher
-                    }
-                    val current = currentBinding ?: return@onMainDispatcher
-                    if (isAdded) setTestsEnabled(current, true)
-                }
-            }
-          }
-        }
-    }
-
-    /** 流媒体结果渲染到给定 view（完成时是当前 view，重建同步时是新 view）。 */
-    private fun renderStreaming(
-        binding: LayoutNetworkBinding,
-        results: List<StreamingUnlock.Result>?,
-        error: String?,
-        modeText: String?,
-    ) {
-        binding.streamingResult.isVisible = true
-        binding.streamingResultList.removeAllViews()
-        if (results == null) {
-            binding.streamingResult.text = error
-            binding.streamingResultList.isVisible = false
-            return
-        }
-        val available = results.count { it.state == StreamingUnlock.State.AVAILABLE }
-        val restricted = results.count { it.state == StreamingUnlock.State.RESTRICTED }
-        val unavailable = results.size - available - restricted
-        // 用随结果存下的 mode，不按当前连接状态现算。
-        val mode = modeText ?: app.getString(
-            if (DataStore.serviceState.connected) R.string.url_check_via_node
-            else R.string.url_check_direct
-        )
-        binding.streamingResult.text = getString(
-            R.string.streaming_summary, available, restricted, unavailable, mode
-        )
-        binding.streamingResultList.isVisible = true
-        for (r in results) {
-            val row = TextView(binding.root.context).apply {
-                text = getString(
-                    R.string.streaming_row,
-                    r.service.name,
-                    stateText(r.state),
-                    r.latencyMs,
-                    when (r.verdict) {
-                        StreamingUnlock.Verdict.PRIMARY_ISSUE ->
-                            getString(R.string.streaming_primary_issue, r.fallbackCode)
-                        StreamingUnlock.Verdict.ADDRESS_UNREACHABLE ->
-                            getString(R.string.streaming_node_ok_address_down)
-                        StreamingUnlock.Verdict.NONE -> r.detail
-                    },
-                )
-                textSize = 13f
-                setTextColor(
-                    ContextCompat.getColor(
-                        binding.root.context,
-                        when (r.state) {
-                            StreamingUnlock.State.AVAILABLE -> R.color.color_rift_success
-                            StreamingUnlock.State.RESTRICTED -> R.color.color_rift_accent
-                            StreamingUnlock.State.UNAVAILABLE -> R.color.color_rift_danger
-                        }
-                    )
-                )
-            }
-            binding.streamingResultList.addView(row)
-        }
-    }
-
-    private fun stateText(state: StreamingUnlock.State): String {
-        return getString(
-            when (state) {
-                StreamingUnlock.State.AVAILABLE -> R.string.streaming_available
-                StreamingUnlock.State.RESTRICTED -> R.string.streaming_restricted
-                StreamingUnlock.State.UNAVAILABLE -> R.string.streaming_unavailable
-            }
-        )
-    }
 }

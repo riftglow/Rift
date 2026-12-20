@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 服务诊断状态胶囊（239 设计图）：淡底 + 同色字，圆角全圆。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="@color/color_rift_success_pill_bg" />
+</shape>

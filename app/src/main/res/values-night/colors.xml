@@ -33,6 +33,7 @@
     <color name="color_rift_success">#93B07C</color>
     <color name="color_rift_danger">#EF5350</color>
     <!-- 无加密/明文标记底（-115 A10）：深红底，红字 #EF5350 对比度 4.26。 -->
+    <color name="color_rift_success_pill_bg">#26331F</color>
     <color name="color_rift_danger_pill_bg">#3D1F1F</color>
     <color name="color_rift_protocol_pill_bg">#2A2A2A</color>
     <!-- 卡片底色：夜间略亮于页面底（#121212），卡片才分得清。 -->

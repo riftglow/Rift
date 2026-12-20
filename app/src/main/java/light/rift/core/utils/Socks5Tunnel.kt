@@ -233,6 +233,90 @@ object Socks5Tunnel {
         }
     }
 
+    /** 状态码 + 限量 body（服务诊断特征串判定用）。 */
+    data class HttpsBodyResult(val statusCode: Int, val body: String)
+
+    /**
+     * 一站式：连通 + TLS + GET，读至多 [maxBytes] 字节 body。
+     * 声明 Accept-Encoding: identity，避免 gzip 后特征串匹配不上；
+     * chunked / Content-Length / 关连接三种收尾都处理，超限即截断关 socket。
+     */
+    @Throws(IOException::class)
+    fun httpsGetBody(
+        host: String,
+        path: String,
+        timeoutMs: Int = 5000,
+        maxBytes: Int = 256 * 1024,
+    ): HttpsBodyResult {
+        val socket = connect(host, 443, timeoutMs)
+        socket.use {
+            val ssl = startTls(it, host, 443, timeoutMs)
+            ssl.use { s ->
+                s.soTimeout = timeoutMs
+                val output = s.outputStream
+                output.write(
+                    ("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: $CHROME_UA\r\n" +
+                        "Accept-Encoding: identity\r\nConnection: close\r\n\r\n")
+                        .toByteArray(Charsets.UTF_8)
+                )
+                output.flush()
+                val input = s.inputStream
+                val headers = readHeaders(input)
+                val statusLine = headers.firstOrNull() ?: throw IOException("empty response")
+                val status = statusLine.split(" ").getOrNull(1)?.toIntOrNull()
+                    ?: throw IOException("bad status line: $statusLine")
+                val headerMap = headers.drop(1).mapNotNull { line ->
+                    val colon = line.indexOf(':')
+                    if (colon > 0) {
+                        line.substring(0, colon).trim().lowercase() to
+                            line.substring(colon + 1).trim()
+                    } else null
+                }.toMap()
+                val bodyBytes = ByteArrayOutputStream()
+                if (headerMap["transfer-encoding"]?.contains("chunked") == true) {
+                    while (bodyBytes.size() < maxBytes) {
+                        val sizeLine = readLine(input) ?: break
+                        val size = sizeLine.substringBefore(';').trim().toLongOrNull(16) ?: break
+                        if (size == 0L) break
+                        val want = minOf(size, (maxBytes - bodyBytes.size()).toLong())
+                        bodyBytes.write(readExactBytes(input, want))
+                        if (want < size) break
+                        readLine(input) // 块后的 CRLF
+                    }
+                } else {
+                    val length = headerMap["content-length"]?.toLongOrNull() ?: -1L
+                    if (length >= 0) {
+                        bodyBytes.write(readExactBytes(input, minOf(length, maxBytes.toLong())))
+                    } else {
+                        val buf = ByteArray(16 * 1024)
+                        while (bodyBytes.size() < maxBytes) {
+                            val n = input.read(
+                                buf, 0, minOf(buf.size, maxBytes - bodyBytes.size())
+                            )
+                            if (n < 0) break
+                            bodyBytes.write(buf, 0, n)
+                        }
+                    }
+                }
+                return HttpsBodyResult(status, bodyBytes.toString(Charsets.UTF_8.name()))
+            }
+        }
+    }
+
+    /** 读至多 n 字节并返回（对端提前关连接就返回已读到的）。 */
+    private fun readExactBytes(input: InputStream, n: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var remaining = n
+        while (remaining > 0) {
+            val read = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            out.write(buf, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
     /** 从原始流读响应头（逐字节读到空行），返回每行（不含 CRLF）。 */
     private fun readHeaders(input: InputStream): List<String> {
         val lines = mutableListOf<String>()

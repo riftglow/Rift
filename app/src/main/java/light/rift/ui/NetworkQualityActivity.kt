@@ -123,22 +123,54 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         clearResults()
         updateStatus()
         ticker = runOnDefaultDispatcher {
+            // 指针按真实流量动（242）：Clash API /connections 的累计
+            // 上下行差值算实时 Mbps，下载段看下行、上传段看上行。
+            // API 没开/取不到就退回耗时扫弧 + 秒数，不造速度。
+            var lastTotals: Pair<Long, Long>? = null
+            var lastAtMs = 0L
             while (testing) {
                 delay(500)
+                val totals = fetchTrafficTotals()
+                val nowMs = SystemClock.elapsedRealtime()
+                var liveMbps: Double? = null
+                if (totals != null && lastTotals != null && nowMs > lastAtMs) {
+                    val downloadPhase = shownElapsedMs < MAX_RUNTIME_MS / 2
+                    val delta = if (downloadPhase) {
+                        totals.first - lastTotals!!.first
+                    } else {
+                        totals.second - lastTotals!!.second
+                    }
+                    if (delta >= 0) {
+                        liveMbps = delta * 8.0 / (nowMs - lastAtMs) / 1000.0
+                    }
+                }
+                if (totals != null) {
+                    lastTotals = totals
+                    lastAtMs = nowMs
+                }
                 onMainDispatcher {
                     updateStatus()
-                    binding.nqDial.setFraction(
-                        (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
+                    if (!testing) return@onMainDispatcher
+                    val phase = getString(
+                        if (shownElapsedMs < MAX_RUNTIME_MS / 2) {
+                            R.string.network_quality_phase_download
+                        } else {
+                            R.string.network_quality_phase_upload
+                        }
                     )
-                    if (testing) {
-                        binding.nqSpeedValue.text = (shownElapsedMs / 1000).toString()
-                        binding.nqSpeedUnit.text = getString(
-                            if (shownElapsedMs < MAX_RUNTIME_MS / 2) {
-                                R.string.network_quality_phase_download
-                            } else {
-                                R.string.network_quality_phase_upload
-                            }
+                    if (liveMbps != null) {
+                        binding.nqDial.setFraction(
+                            (liveMbps / (liveMbps + 50.0)).toFloat()
                         )
+                        binding.nqSpeedValue.text =
+                            String.format(Locale.US, "%.1f", liveMbps)
+                        binding.nqSpeedUnit.text = "Mbps · $phase"
+                    } else {
+                        binding.nqDial.setFraction(
+                            (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
+                        )
+                        binding.nqSpeedValue.text = (shownElapsedMs / 1000).toString()
+                        binding.nqSpeedUnit.text = phase
                     }
                 }
             }
@@ -161,6 +193,36 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             Result.success(obj)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Clash API 累计流量 (downloadTotal, uploadTotal)；API 没开就不
+     * 请求（9090 上可能是别的本地应用，不能把 secret 发过去，
+     * 与 BackendStats 同一规矩），取不到返回 null。
+     */
+    private fun fetchTrafficTotals(): Pair<Long, Long>? {
+        if (!DataStore.serviceState.connected || !DataStore.enableClashAPI) return null
+        return try {
+            val conn = java.net.URL("http://127.0.0.1:9090/connections")
+                .openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
+            conn.apply {
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer ${DataStore.clashApiSecret}")
+                connectTimeout = 1500
+                readTimeout = 1500
+            }
+            val body = try {
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn.disconnect()
+            }
+            val obj = JSONObject(body)
+            if (!obj.has("downloadTotal") || !obj.has("uploadTotal")) return null
+            obj.optLong("downloadTotal") to obj.optLong("uploadTotal")
+        } catch (_: Exception) {
+            null
         }
     }
 

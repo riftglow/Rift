@@ -500,7 +500,9 @@ class MainActivity : ThemedActivity(),
     // 241：流量页后台 CPU/时长，:bg 进程经 binder 上报；未连接或
     // binder 已死返回 null，界面显「—」。
     fun backendStats(): LongArray? = try {
-        connection.service?.backendStats()
+        // 与 urlTest 等对齐：未连接不报，免得空闲 :bg 进程的 CPU/
+        // 时长冒充本次连接口径（binder 因 BIND_AUTO_CREATE 常在）。
+        if (DataStore.serviceState.connected) connection.service?.backendStats() else null
     } catch (_: Exception) {
         null
     }

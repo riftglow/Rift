@@ -262,7 +262,7 @@ class BaseService {
             } else {
                 -1L
             }
-            return longArrayOf(Process.getElapsedCpuTime(), uptimeMs)
+            return longArrayOf(Process.getElapsedCpuTime(), uptimeMs, Process.myPid().toLong())
         }
 
         fun stateChanged(s: State, msg: String?) = launch {

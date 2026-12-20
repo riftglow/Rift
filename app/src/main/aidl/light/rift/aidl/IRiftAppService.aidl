@@ -23,6 +23,7 @@ interface IRiftAppService {
 
   // 241：流量页后台 CPU/运行时长。跨进程读 /proc/<pid>/stat 被系统
   // 拦（hidepid/SELinux），改由 :bg 进程自己上报：
-  // [elapsedCpuTimeMs, processUptimeMs]，取不到的项为 -1。
+  // [elapsedCpuTimeMs, processUptimeMs, pid]，取不到的项为 -1；
+  // pid 供 UI 识别 :bg 重启、重置 CPU 差值基线。
   long[] backendStats();
 }

@@ -33,23 +33,27 @@ object BackendStats {
 
     private var lastCpuMs: Long = -1L
     private var lastSampleMs: Long = 0L
+    private var lastPid: Long = -1L
 
     /**
-     * @param reported :bg binder 上报的 [elapsedCpuTimeMs, uptimeMs]，
+     * @param reported :bg binder 上报的 [elapsedCpuTimeMs, uptimeMs, pid]，
      * 未连接/binder 已死时 null，时长项取不到为 -1。
      */
+    @Synchronized
     fun sample(context: Context, reported: LongArray?): Sample {
         val pid = bgPid(context)
         var cpu: Double? = null
         var memoryMb: Long? = null
         var uptimeMs: Long? = null
-        if (reported != null && reported.size >= 2) {
+        if (reported != null && reported.size >= 3) {
             val cpuMs = reported[0]
+            val reportedPid = reported[2]
             val now = SystemClock.elapsedRealtime()
             // CPU 差值须同进程连续采样：cpuMs 变小说明 :bg 已重启，
             // 间隔太久（离开页面）也不算，免得把整段平均标成实时。
             // 按总算力归一（除核数），不出现 250% 这种没法理解的数。
-            if (lastCpuMs >= 0 && cpuMs >= lastCpuMs && now > lastSampleMs &&
+            if (lastCpuMs >= 0 && reportedPid == lastPid && cpuMs >= lastCpuMs &&
+                now > lastSampleMs &&
                 now - lastSampleMs <= 10_000
             ) {
                 val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
@@ -58,12 +62,15 @@ object BackendStats {
             }
             lastCpuMs = cpuMs
             lastSampleMs = now
+            lastPid = reportedPid
             uptimeMs = reported[1].takeIf { it >= 0 }
         } else {
             lastCpuMs = -1L
             lastSampleMs = 0L
+            lastPid = -1L
         }
-        if (pid != null) {
+        // 四格同口径：未连接全显「—」，不留内存一格报空闲进程。
+        if (pid != null && DataStore.serviceState.connected) {
             memoryMb = try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val info = am.getProcessMemoryInfo(intArrayOf(pid)).firstOrNull()

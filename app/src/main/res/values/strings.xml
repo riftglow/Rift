@@ -555,7 +555,6 @@
     <string name="leak_hint_private_dns">Check system Private DNS; it may bypass the tunnel</string>
     <string name="leak_hint_network">Check the network or whether the node is reachable</string>
     <string name="url_check_test">URL Check</string>
-    <string name="streaming_test">Streaming Unlock</string>
     <string name="streaming_available">Available</string>
     <string name="streaming_restricted">Restricted</string>
     <string name="streaming_unavailable">Unavailable</string>
@@ -567,16 +566,16 @@
     <string name="diagnostics_category_common">Common</string>
     <string name="diagnostics_testing">Testing…</string>
     <string name="diagnostics_region_unknown">Region unknown</string>
-    <string name="usage_this_connection">This connection</string>
+    <string name="usage_this_connection">Backend running</string>
+    <string name="connections_clash_off_short">Clash API off</string>
     <string name="traffic_title">Traffic</string>
     <string name="usage_download">Download</string>
     <string name="usage_upload">Upload</string>
     <string name="usage_backend_cpu">Backend CPU</string>
-    <string name="usage_core_memory">Core memory</string>
+    <string name="usage_core_memory">Backend memory</string>
     <string name="usage_active_connections">Active connections</string>
     <string name="usage_uptime">Uptime</string>
     <string name="usage_last_7_days">Last 7 days</string>
-    <string name="usage_top_nodes">Top nodes</string>
     <string name="usage_realtime_note">Live</string>
     <string name="speed_test_title">Speed test</string>
     <string name="speed_jitter">Jitter</string>

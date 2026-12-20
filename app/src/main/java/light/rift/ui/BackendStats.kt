@@ -44,10 +44,16 @@ object BackendStats {
             val stat = readProcStat(pid)
             if (stat != null) {
                 val now = SystemClock.elapsedRealtime()
-                if (lastPid == pid && lastTicks >= 0 && now > lastSampleMs) {
-                    // USER_HZ=100：tick 差 / 10 = 占用毫秒；单核口径百分比。
+                if (lastPid == pid && lastTicks >= 0 && now > lastSampleMs &&
+                    now - lastSampleMs <= 10_000
+                ) {
+                    // USER_HZ=100：tick 差 / 10 = 占用毫秒；按总算力归一
+                    // （除核数），不出现 250% 这种没法理解的数。间隔太久
+                    // （离开页面）不算，免得把整段平均标成实时。
                     val busyMs = (stat.ticks - lastTicks) * 10.0
-                    cpu = (busyMs / (now - lastSampleMs) * 100.0).coerceIn(0.0, 999.0)
+                    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                    cpu = (busyMs / (now - lastSampleMs) / cores * 100.0)
+                        .coerceIn(0.0, 100.0)
                 }
                 lastPid = pid
                 lastTicks = stat.ticks
@@ -98,7 +104,11 @@ object BackendStats {
     }
 
     private fun connectionCounts(): Triple<Int?, Int?, Int?> {
-        if (!DataStore.serviceState.connected) return Triple(null, null, null)
+        // Clash API 没开就不请求：9090 上可能是别的本地应用，
+        // 不能把 secret 发过去；界面按未开启明示。
+        if (!DataStore.serviceState.connected || !DataStore.enableClashAPI) {
+            return Triple(null, null, null)
+        }
         return try {
             val url = URL("http://127.0.0.1:9090/connections")
             val conn = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection

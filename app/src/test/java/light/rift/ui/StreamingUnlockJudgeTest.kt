@@ -22,8 +22,9 @@ class StreamingUnlockJudgeTest {
             StreamingUnlock.State.UNKNOWN,
             StreamingUnlock.judgeTrace(200, "fl=1\n").first,
         )
+        // 403 可能是人机校验，不是地区结论。
         assertEquals(
-            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.State.UNKNOWN,
             StreamingUnlock.judgeTrace(403, "").first,
         )
         assertEquals(
@@ -77,6 +78,17 @@ class StreamingUnlockJudgeTest {
             StreamingUnlock.judgeCatalog(403, "").first,
         )
         assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeCatalog(429, "").first,
+        )
+        // 500 带特征串也不能判受限，状态码优先。
+        assertEquals(
+            StreamingUnlock.State.UNAVAILABLE,
+            StreamingUnlock.judgeCatalog(
+                500, "not available in your country"
+            ).first,
+        )
+        assertEquals(
             StreamingUnlock.State.RESTRICTED,
             StreamingUnlock.judgeCatalog(
                 200, "Sorry, this title is not available in your country."
@@ -98,6 +110,19 @@ class StreamingUnlockJudgeTest {
             StreamingUnlock.State.RESTRICTED,
             StreamingUnlock.judgeSpotify(
                 200, "Spotify is not available in your country"
+            ).first,
+        )
+        // isServiceRestricted:false 不是受限。
+        assertEquals(
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judgeSpotify(
+                200, """{"isServiceRestricted":false}"""
+            ).first,
+        )
+        assertEquals(
+            StreamingUnlock.State.RESTRICTED,
+            StreamingUnlock.judgeSpotify(
+                200, """{"isServiceRestricted":true}"""
             ).first,
         )
         assertEquals(

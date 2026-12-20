@@ -145,9 +145,13 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
                     } ?: "—"
                     memoryValue.text = sample.memoryMb?.let { "$it MB" } ?: "—"
                     connectionsValue.text = sample.connections?.toString() ?: "—"
-                    connectionsSub.text = if (sample.tcpCount != null) {
-                        "TCP ${sample.tcpCount} · UDP ${sample.udpCount ?: 0}"
-                    } else ""
+                    connectionsSub.text = when {
+                        sample.tcpCount != null ->
+                            "TCP ${sample.tcpCount} · UDP ${sample.udpCount ?: 0}"
+                        !DataStore.enableClashAPI ->
+                            getString(R.string.connections_clash_off_short)
+                        else -> " "
+                    }
                     uptimeValue.text = sample.uptimeMs?.let { formatUptime(it) } ?: "—"
                 }
                 delay(2000)

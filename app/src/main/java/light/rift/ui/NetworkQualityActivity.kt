@@ -2,6 +2,7 @@ package light.rift.ui
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.appcompat.app.AlertDialog
@@ -86,7 +87,15 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     /** 移动数据先确认（测速耗流量，沿用下载测速的警告口径）。 */
     private fun confirmAndTest() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm?.isActiveNetworkMetered == true) {
+        // VPN 模式下活动网络是 VPN 本身（setMetered(false)），
+        // isActiveNetworkMetered 永远 false；看底层非 VPN 网络是不是蜂窝。
+        val onCellular = cm?.allNetworks?.any { network ->
+            val caps = cm.getNetworkCapabilities(network)
+            caps != null &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        } == true
+        if (onCellular) {
             RiftAlertDialogBuilder(this)
                 .setTitle(R.string.confirm)
                 .setMessage(R.string.speed_mobile_data)
@@ -121,6 +130,16 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                     binding.nqDial.setFraction(
                         (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
                     )
+                    if (testing) {
+                        binding.nqSpeedValue.text = (shownElapsedMs / 1000).toString()
+                        binding.nqSpeedUnit.text = getString(
+                            if (shownElapsedMs < MAX_RUNTIME_MS / 2) {
+                                R.string.network_quality_phase_download
+                            } else {
+                                R.string.network_quality_phase_upload
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -133,10 +152,12 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     /** Run the probe synchronously; failures come back as a failed [Result]. */
     private fun runProbe(service: IRiftAppService): Result<JSONObject> {
         return try {
+            // 抖动先测：测速刚跑完链路队列未排空，数值会系统性偏大。
+            val jitter = measureJitterMs()
             val obj = JSONObject(
                 service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
             )
-            measureJitterMs()?.let { obj.put("jitter_ms", it) }
+            jitter?.let { obj.put("jitter_ms", it) }
             Result.success(obj)
         } catch (e: Exception) {
             Result.failure(e)
@@ -220,6 +241,8 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqUploadRpm.text = obj.optInt("upload_rpm").toString()
         val downloadMbps = obj.optLong("download_capacity_bps") / 1_000_000.0
         binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", downloadMbps)
+        binding.nqSpeedUnit.text = "Mbps · " +
+            getString(R.string.network_quality_download_capacity)
         // 表盘弧按对数感缩放：50 Mbps 约半程，快慢都看得出差别。
         binding.nqDial.setFraction((downloadMbps / (downloadMbps + 50.0)).toFloat())
         binding.nqJitter.text = if (obj.has("jitter_ms")) {

@@ -273,8 +273,11 @@ object Socks5Tunnel {
                     } else null
                 }.toMap()
                 val bodyBytes = ByteArrayOutputStream()
+                val deadline = SystemClock.elapsedRealtime() + timeoutMs * 2L
                 if (headerMap["transfer-encoding"]?.contains("chunked") == true) {
-                    while (bodyBytes.size() < maxBytes) {
+                    while (bodyBytes.size() < maxBytes &&
+                        SystemClock.elapsedRealtime() < deadline
+                    ) {
                         val sizeLine = readLine(input) ?: break
                         val size = sizeLine.substringBefore(';').trim().toLongOrNull(16) ?: break
                         if (size == 0L) break
@@ -289,7 +292,9 @@ object Socks5Tunnel {
                         bodyBytes.write(readExactBytes(input, minOf(length, maxBytes.toLong())))
                     } else {
                         val buf = ByteArray(16 * 1024)
-                        while (bodyBytes.size() < maxBytes) {
+                        while (bodyBytes.size() < maxBytes &&
+                            SystemClock.elapsedRealtime() < deadline
+                        ) {
                             val n = input.read(
                                 buf, 0, minOf(buf.size, maxBytes - bodyBytes.size())
                             )
@@ -320,9 +325,11 @@ object Socks5Tunnel {
     /** 从原始流读响应头（逐字节读到空行），返回每行（不含 CRLF）。 */
     private fun readHeaders(input: InputStream): List<String> {
         val lines = mutableListOf<String>()
-        while (true) {
+        var total = 0
+        while (lines.size < 200 && total < 64 * 1024) {
             val line = readLine(input) ?: break
             if (line.isEmpty()) break
+            total += line.length
             lines.add(line)
         }
         return lines

@@ -12,6 +12,7 @@ import light.rift.R
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutDiagnosticsBinding
 import light.rift.ktx.onMainDispatcher
+import light.rift.ktx.getColorAttr
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
 
@@ -36,6 +37,11 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
         setSupportActionBar(findViewById(R.id.toolbar))
         supportActionBar?.apply {
             setTitle(R.string.diagnostics_title)
+            // 明示测的是节点还是直连，未连接时结果不是节点解锁结论。
+            subtitle = getString(
+                if (DataStore.serviceState.connected) R.string.url_check_via_node
+                else R.string.url_check_direct
+            )
             setDisplayHomeAsUpEnabled(true)
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
@@ -101,12 +107,7 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
             val sub = TextView(this).apply {
                 text = getString(R.string.diagnostics_testing)
                 textSize = 11f
-                setTextColor(
-                    ContextCompat.getColor(
-                        this@ServiceDiagnosticsActivity,
-                        android.R.color.darker_gray
-                    )
-                )
+                setTextColor(getColorAttr(android.R.attr.textColorSecondary))
             }
             nameColumn.addView(name)
             nameColumn.addView(sub)
@@ -134,16 +135,12 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
             sub.text = getString(R.string.diagnostics_testing)
             pill.text = getString(R.string.diagnostics_testing)
             pill.background = ContextCompat.getDrawable(this, R.drawable.bg_grey_pill)
+            pill.setTextColor(getColorAttr(android.R.attr.textColorSecondary))
         }
         testJob = runOnDefaultDispatcher {
             try {
-                // VPN 连着时先探节点：不通整页报节点连不上，不逐个误判服务。
-                if (DataStore.serviceState.connected && !StreamingUnlock.probeNodeAlive()) {
-                    onMainDispatcher { showNodeDown() }
-                } else {
-                    val results = StreamingUnlock.checkAll()
-                    onMainDispatcher { render(results) }
-                }
+                val results = StreamingUnlock.checkAll()
+                onMainDispatcher { render(results) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -162,15 +159,6 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
         }
     }
 
-    private fun showNodeDown() {
-        for ((sub, pill) in rowViews.values) {
-            sub.text = getString(R.string.streaming_node_down)
-            pill.text = getString(R.string.streaming_unavailable)
-            pill.background = ContextCompat.getDrawable(this, R.drawable.bg_state_pill_danger)
-            pill.setTextColor(ContextCompat.getColor(this, R.color.color_rift_danger))
-        }
-    }
-
     private fun render(results: List<StreamingUnlock.Result>) {
         for (result in results) {
             val (sub, pill) = rowViews[result.service.name] ?: continue
@@ -181,7 +169,7 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
                     getString(R.string.streaming_node_ok_address_down)
                 result.region != null -> "${result.region} · ${result.latencyMs}ms"
                 result.state == StreamingUnlock.State.UNKNOWN ->
-                    getString(R.string.diagnostics_region_unknown)
+                    "${result.detail} · ${result.latencyMs}ms"
                 else -> "${result.detail} · ${result.latencyMs}ms"
             }
             val (textRes, bgRes, colorRes) = when (result.state) {
@@ -203,12 +191,16 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
                 StreamingUnlock.State.UNKNOWN -> Triple(
                     R.string.streaming_unknown,
                     R.drawable.bg_grey_pill,
-                    android.R.color.darker_gray,
+                    android.R.attr.textColorSecondary,
                 )
             }
             pill.text = getString(textRes)
             pill.background = ContextCompat.getDrawable(this, bgRes)
-            pill.setTextColor(ContextCompat.getColor(this, colorRes))
+            if (result.state == StreamingUnlock.State.UNKNOWN) {
+                pill.setTextColor(getColorAttr(android.R.attr.textColorSecondary))
+            } else {
+                pill.setTextColor(ContextCompat.getColor(this, colorRes))
+            }
         }
     }
 }

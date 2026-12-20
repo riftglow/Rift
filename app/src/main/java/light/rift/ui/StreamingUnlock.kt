@@ -19,8 +19,8 @@ import java.net.URL
  * Gemini 地区标记），不拿缓存出口 IP 冒充。
  * 探测走手动 SOCKS5 隧道（Socks5Tunnel，经 mixed 入站）：App 自身
  * 流量不进 TUN，裸连会测成直连。并发 6、单服务超时 5 秒。
- * 与服务地图共用服务口径（OpenAI/Netflix/Disney/Spotify/Google/
- * GitHub/Telegram/X/Reddit 等同属 21 家清单），不另立一套。
+ * 服务与服务地图 21 家多有重叠（OpenAI/Netflix/Disney/Spotify/Google/
+ * GitHub/Telegram/X/Reddit），诊断表按可判定性取舍，不硬凑。
  */
 object StreamingUnlock {
 
@@ -61,22 +61,20 @@ object StreamingUnlock {
             "https://gemini.google.com/", glyph = "◆"),
         // 流媒体
         Service("YouTube", Category.STREAMING, Kind.YOUTUBE,
-            "https://www.youtube.com/premium?hl=en", glyph = "▶"),
+            "https://www.youtube.com/premium?hl=en", glyph = "▸"),
         Service("Netflix", Category.STREAMING, Kind.CATALOG,
             "https://www.netflix.com/", glyph = "N"),
         Service("Disney+", Category.STREAMING, Kind.CATALOG,
             "https://www.disneyplus.com/", glyph = "D"),
         Service("Spotify", Category.STREAMING, Kind.SPOTIFY,
             "https://open.spotify.com/", glyph = "♪"),
-        Service("Bilibili", Category.STREAMING, Kind.GENERIC,
-            "https://www.bilibili.com/", "https://m.bilibili.com/", glyph = "B"),
         // 常用
         Service("Google", Category.COMMON, Kind.GENERIC,
             "https://www.google.com/generate_204", glyph = "G"),
         Service("GitHub", Category.COMMON, Kind.GENERIC,
             "https://github.com/", "https://api.github.com/", glyph = "⌥"),
         Service("Telegram", Category.COMMON, Kind.GENERIC,
-            "https://telegram.org/", "https://web.telegram.org/", glyph = "✈"),
+            "https://telegram.org/", "https://web.telegram.org/", glyph = "T"),
         Service("X", Category.COMMON, Kind.GENERIC,
             "https://x.com/", "https://twitter.com/", glyph = "X"),
         Service("Reddit", Category.COMMON, Kind.GENERIC,
@@ -86,7 +84,7 @@ object StreamingUnlock {
     )
 
     // ChatGPT / Claude 不开放地区（trace loc 命中即受限）。
-    private val AI_BLOCKED = setOf("AF", "BY", "CN", "CU", "HK", "IR", "KP", "MO", "RU", "SY")
+    private val AI_BLOCKED = setOf("AF", "BY", "CN", "CU", "HK", "IR", "KP", "MO", "RU", "SY", "VE")
     // Gemini 不开放地区三字母码（标记扫到才判，扫不到报无法判断）。
     private val GEMINI_BLOCKED = setOf("CHN", "HKG", "MAC", "RUS", "BLR", "IRN", "PRK", "CUB", "SYR", "AFG")
 
@@ -179,8 +177,10 @@ object StreamingUnlock {
 
     /** cdn-cgi/trace：loc=XX 是 Cloudflare 按出口判的地区，比 IP 库准。 */
     fun judgeTrace(status: Int, body: String): Triple<State, String?, String> {
-        if (status == 403 || status == 451) {
-            return Triple(State.RESTRICTED, null, "HTTP $status")
+        if (status == 451) return Triple(State.RESTRICTED, null, "HTTP $status")
+        if (status == 403 || status == 429) {
+            // 403 可能是人机校验、429 是限流，都不是地区结论。
+            return Triple(State.UNKNOWN, null, "HTTP $status")
         }
         if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val loc = Regex("""(?m)^loc=([A-Z]{2})$""").find(body)?.groupValues?.get(1)
@@ -209,13 +209,14 @@ object StreamingUnlock {
 
     /** YouTube Premium 页 countryCode；测的是 Premium 地区口径。 */
     fun judgeYouTube(status: Int, body: String): Triple<State, String?, String> {
+        if (status == 429) return Triple(State.UNKNOWN, null, "HTTP $status")
+        if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val lower = body.lowercase()
         if ("premium is not available in your country" in lower ||
             "not available in your country/region" in lower
         ) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
-        if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val country = Regex(""""countryCode"\s*:\s*"([A-Z]{2})"""").find(body)
             ?.groupValues?.get(1)
             ?: Regex("""GL["']?\s*[:=]\s*["']([A-Z]{2})["']""").find(body)?.groupValues?.get(1)
@@ -228,6 +229,11 @@ object StreamingUnlock {
      * 403/451 判受限；200 无特征只报无法判断，绝不报可用。
      */
     fun judgeCatalog(status: Int, body: String): Triple<State, String?, String> {
+        if (status == 429) return Triple(State.UNKNOWN, null, "HTTP $status")
+        if (status == 403 || status == 451) {
+            return Triple(State.RESTRICTED, null, "HTTP $status")
+        }
+        if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val lower = body.lowercase()
         val restrictedMarkers = listOf(
             "not available in your country",
@@ -240,24 +246,22 @@ object StreamingUnlock {
         if (restrictedMarkers.any { it in lower }) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
-        return when {
-            status == 403 || status == 451 ->
-                Triple(State.RESTRICTED, null, "HTTP $status")
-            status in 200..399 -> Triple(State.UNKNOWN, null, "HTTP $status")
-            else -> Triple(State.UNAVAILABLE, null, "HTTP $status")
-        }
+        return Triple(State.UNKNOWN, null, "HTTP $status")
     }
 
     /** Spotify：受限地区首页带明确文案；200 且无文案判可用。 */
     fun judgeSpotify(status: Int, body: String): Triple<State, String?, String> {
         val lower = body.lowercase()
-        if ("not available in your country" in lower || "isservicerestricted" in lower) {
+        if ("not available in your country" in lower ||
+            Regex(""""isservicerestricted"\s*:\s*true""").containsMatchIn(lower)
+        ) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
         return when {
             status in 200..399 -> Triple(State.AVAILABLE, null, "HTTP $status")
-            status == 403 || status == 429 || status == 451 ->
+            status == 403 || status == 451 ->
                 Triple(State.RESTRICTED, null, "HTTP $status")
+            status == 429 -> Triple(State.UNKNOWN, null, "HTTP $status")
             else -> Triple(State.UNAVAILABLE, null, "HTTP $status")
         }
     }
@@ -265,7 +269,8 @@ object StreamingUnlock {
     /** 通用通断：200–399 可用，403/429/451 受限，其余不可用。 */
     fun judgeGeneric(status: Int): Pair<State, String> = when (status) {
         in 200..399 -> State.AVAILABLE to "HTTP $status"
-        403, 429, 451 -> State.RESTRICTED to "HTTP $status"
+        403, 451 -> State.RESTRICTED to "HTTP $status"
+        429 -> State.UNKNOWN to "HTTP $status"
         else -> State.UNAVAILABLE to "HTTP $status"
     }
 }

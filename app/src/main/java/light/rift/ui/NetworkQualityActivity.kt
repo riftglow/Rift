@@ -156,7 +156,8 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         if (!testing || requestId != testGeneration) return
         progressPhase = phase
         updateStatus()
-        if (phase == 1 || phase == 2) {
+        // 阶段切换首帧容量为 0，只切文案不塌表盘。
+        if ((phase == 1 || phase == 2) && capacityBps > 0) {
             val mbps = capacityBps / 1_000_000.0
             binding.nqDial.setFraction((mbps / (mbps + 50.0)).toFloat())
             binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", mbps)
@@ -224,9 +225,9 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         shownElapsedMs = 0L
         binding.nqTest.isEnabled = false
         binding.nqTest.alpha = 0.5f
+        progressPhase = -1
         clearResults()
         updateStatus()
-        progressPhase = -1
         // 节点名开测就显，不等结果回来（原测速中一直显 —）。
         binding.nqProfile.text = outboundDisplayName("")
         ticker = runOnDefaultDispatcher {
@@ -311,6 +312,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         updateStatus()
         val obj = outcome.getOrNull()
         if (obj == null) {
+            binding.nqSpeedUnit.text = "Mbps"
             showError(outcome.exceptionOrNull() ?: Exception("unknown error"))
             return
         }
@@ -325,6 +327,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             !testing -> getString(R.string.network_quality_phase_done)
             progressPhase == 1 -> getString(R.string.network_quality_phase_download)
             progressPhase == 2 -> getString(R.string.network_quality_phase_upload)
+            progressPhase == 3 -> getString(R.string.network_quality_phase_done)
             else -> getString(R.string.network_quality_phase_preparing)
         }
         binding.nqStatus.text =
@@ -341,6 +344,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         binding.nqAccuracy.text = "—"
         binding.nqJitter.text = "—"
         binding.nqSpeedValue.text = "—"
+        binding.nqSpeedUnit.text = "Mbps"
         binding.nqDial.setFraction(0f)
     }
 

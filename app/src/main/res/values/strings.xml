@@ -567,6 +567,7 @@
     <string name="diagnostics_category_common">Common</string>
     <string name="diagnostics_testing">Testing…</string>
     <string name="diagnostics_region_unknown">Region unknown</string>
+    <string name="usage_this_connection">This connection</string>
     <string name="traffic_title">Traffic</string>
     <string name="usage_download">Download</string>
     <string name="usage_upload">Upload</string>

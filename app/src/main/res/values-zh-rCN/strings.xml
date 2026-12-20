@@ -523,6 +523,7 @@
     <string name="diagnostics_category_common">常用</string>
     <string name="diagnostics_testing">检测中…</string>
     <string name="diagnostics_region_unknown">地区未判明</string>
+    <string name="usage_this_connection">本次连接</string>
     <string name="traffic_title">流量</string>
     <string name="usage_download">下载</string>
     <string name="usage_upload">上传</string>

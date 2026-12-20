@@ -16,6 +16,9 @@ import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.widget.SparklineView
 import light.rift.widget.UsageChartView
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 /**
  * 用量统计页（2026-11-12，0.2.21）：今日 / 本月（B1，自然月）/
@@ -34,6 +37,15 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     }
 
     private lateinit var todayValue: TextView
+    private lateinit var todayRx: TextView
+    private lateinit var todayTx: TextView
+    private lateinit var chart7d: UsageChartView
+    private lateinit var cpuValue: TextView
+    private lateinit var memoryValue: TextView
+    private lateinit var connectionsValue: TextView
+    private lateinit var connectionsSub: TextView
+    private lateinit var uptimeValue: TextView
+    private var backendJob: Job? = null
     private lateinit var monthCard: View
     private lateinit var monthValue: TextView
     private lateinit var periodValue: TextView
@@ -59,9 +71,17 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        toolbar.setTitle(R.string.menu_usage)
+        toolbar.setTitle(R.string.traffic_title)
 
         todayValue = view.findViewById(R.id.usage_today_value)
+        todayRx = view.findViewById(R.id.usage_today_rx)
+        todayTx = view.findViewById(R.id.usage_today_tx)
+        chart7d = view.findViewById(R.id.usage_chart_7d)
+        cpuValue = view.findViewById(R.id.usage_cpu_value)
+        memoryValue = view.findViewById(R.id.usage_memory_value)
+        connectionsValue = view.findViewById(R.id.usage_connections_value)
+        connectionsSub = view.findViewById(R.id.usage_connections_sub)
+        uptimeValue = view.findViewById(R.id.usage_uptime_value)
         monthCard = view.findViewById(R.id.usage_month_card)
         monthValue = view.findViewById(R.id.usage_month_value)
         periodValue = view.findViewById(R.id.usage_period_value)
@@ -99,9 +119,48 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     override fun onResume() {
         super.onResume()
         refresh()
+        startBackendPolling()
         // 回到用量页时把 service 记的下行历史种进实时曲线（与首页同款），
         // 后台流过的量也有记录；只种一次，live 样本不断就不再重种。
         seedRealtimeFromHistory()
+    }
+
+    override fun onPause() {
+        backendJob?.cancel()
+        backendJob = null
+        super.onPause()
+    }
+
+    // 后台四格 2 秒一刷（239）：CPU 是两次采样差值，首刷显「—」。
+    private fun startBackendPolling() {
+        backendJob?.cancel()
+        backendJob = runOnDefaultDispatcher {
+            while (true) {
+                val ctx = context ?: break
+                val sample = BackendStats.sample(ctx.applicationContext)
+                onMainDispatcher {
+                    if (!isAdded || !::cpuValue.isInitialized) return@onMainDispatcher
+                    cpuValue.text = sample.cpuPercent?.let {
+                        String.format(Locale.US, "%.1f%%", it)
+                    } ?: "—"
+                    memoryValue.text = sample.memoryMb?.let { "$it MB" } ?: "—"
+                    connectionsValue.text = sample.connections?.toString() ?: "—"
+                    connectionsSub.text = if (sample.tcpCount != null) {
+                        "TCP ${sample.tcpCount} · UDP ${sample.udpCount ?: 0}"
+                    } else ""
+                    uptimeValue.text = sample.uptimeMs?.let { formatUptime(it) } ?: "—"
+                }
+                delay(2000)
+            }
+        }
+    }
+
+    private fun formatUptime(ms: Long): String {
+        val totalMinutes = ms / 60000
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return if (hours > 0) String.format(Locale.US, "%d:%02d", hours, minutes)
+        else "${minutes}m"
     }
 
     // MainActivity.cbSpeedUpdate 每秒转发一次（只在连接着时推；未连接
@@ -129,8 +188,12 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         // 后台服务在另一个进程写桶，界面显示前重载一次。
         TrafficStatsStore.refresh()
 
-        val (todayTx, todayRx) = TrafficStatsStore.getToday()
-        todayValue.text = trafficText(todayTx, todayRx)
+        val (todayTxBytes, todayRxBytes) = TrafficStatsStore.getToday()
+        val ctx = requireContext()
+        todayValue.text = Formatter.formatFileSize(ctx, todayTxBytes + todayRxBytes)
+        todayRx.text = Formatter.formatFileSize(ctx, todayRxBytes)
+        todayTx.text = Formatter.formatFileSize(ctx, todayTxBytes)
+        chart7d.setData(TrafficStatsStore.getLast30Days().takeLast(7))
 
         val billingDay = DataStore.trafficBillingDay
         // 结算日=1 时本月与本期是同一区间、数字完全相同，本月卡隐藏，免得两张重复卡。

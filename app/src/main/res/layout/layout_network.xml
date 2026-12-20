@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 工具页网络卡片区：纵向顺加新诊断卡（预留位置 c）。根布局是 ScrollView，
      卡片超出屏高后可滚动到达。
-     卡片：STUN 测试、网络质量诊断、URL Check 诊断、流媒体解锁。
+     卡片：STUN 测试、网络质量诊断、URL Check 诊断、服务诊断，全跳独立页。
      泄露检测另有统一页（工具页第 2 标签）。
      2026-12-18 卡片语言全软件统一：黑细线图标浅暖底小方块 + 标题 +
      开始小按钮靠右淡焦糖底，卡片内边距 14dp，不再全宽实心色块。 -->
@@ -132,8 +132,7 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- URL Check 诊断：真实请求全链路追踪（DNS → 连接 → TLS → HTTP），
-         标出在哪一步失败。目标 www.youtube.com/generate_204，不下载整页。 -->
+    <!-- URL Check 诊断（242）：独立页 UrlCheckActivity，卡片只做入口。 -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -187,17 +186,6 @@
                     android:textColor="@color/color_rift_button_light_text"
                     android:textSize="14sp" />
             </LinearLayout>
-
-
-            <TextView
-                android:id="@+id/urlCheckResult"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingExtra="4dp"
-                android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
-                android:visibility="gone" />
 
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

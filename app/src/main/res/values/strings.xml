@@ -594,7 +594,7 @@
     <string name="url_check_step_dns_ok">DNS: ✓ %1$s (%2$d ms)</string>
     <string name="url_check_step_dns_failed">DNS: ✗ %1$s</string>
     <string name="url_check_step_connect_ok">Connection (%1$s): ✓ %2$d ms</string>
-    <string name="url_check_step_connect_failed">Connection (%1$s): ✗ %1$s</string>
+    <string name="url_check_step_connect_failed">Connection (%1$s): ✗ %2$s</string>
     <string name="url_check_step_tls_ok">TLS: ✓ %1$d ms</string>
     <string name="url_check_step_tls_failed">TLS: ✗ %1$s</string>
     <string name="url_check_step_http_ok">HTTP: ✓ %1$d (%2$d ms)</string>
@@ -606,6 +606,7 @@
     <string name="url_check_conclusion_connect">Connection failed. Check the node or VPN status.</string>
     <string name="url_check_conclusion_tls">TLS handshake failed. The node or network may be blocking TLS.</string>
     <string name="url_check_conclusion_http">HTTP request failed. The node connects but the request did not complete.</string>
+    <string name="url_check_retest">Retest</string>
     <string name="egress_check_unknown">Not provided</string>
     <string name="stun_test">NAT behaviour discovery</string>
     <string name="start">Start</string>

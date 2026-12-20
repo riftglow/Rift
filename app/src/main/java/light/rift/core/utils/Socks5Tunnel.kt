@@ -1,5 +1,6 @@
 package light.rift.core.utils
 
+import android.os.Build
 import android.os.SystemClock
 import light.rift.database.DataStore
 import java.io.ByteArrayOutputStream
@@ -9,6 +10,8 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -215,13 +218,23 @@ object Socks5Tunnel {
         register(ssl)
         // 主机名校验（247 审核 H4）：createSocket 带 host 只设 SNI，
         // 不验对端证书是否属于 host，出口节点可 MITM 伪造响应。
-        // 握手前设 endpointIdentificationAlgorithm，握手时按 HTTPS
-        // 规则验主机名，证书不对名直接握手失败。
-        val params = ssl.sslParameters
-        params.endpointIdentificationAlgorithm = "HTTPS"
-        ssl.sslParameters = params
+        // API 24+ 握手前设 endpointIdentificationAlgorithm，握手时按
+        // HTTPS 规则验主机名，证书不对名直接握手失败；该 setter 是
+        // API 24 才有的，minSdk 21 的老设备调了会 NoSuchMethodError，
+        // 21–23 改握手后用默认 HostnameVerifier 手工验 session。
+        if (Build.VERSION.SDK_INT >= 24) {
+            val params = ssl.sslParameters
+            params.endpointIdentificationAlgorithm = "HTTPS"
+            ssl.sslParameters = params
+        }
         deadline.arm(ssl)
         ssl.startHandshake()
+        if (Build.VERSION.SDK_INT < 24 &&
+            !HttpsURLConnection.getDefaultHostnameVerifier().verify(host, ssl.session)
+        ) {
+            try { ssl.close() } catch (_: IOException) { }
+            throw SSLPeerUnverifiedException("hostname verification failed: $host")
+        }
         return ssl
     }
 

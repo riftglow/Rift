@@ -21,7 +21,7 @@ import java.net.URL
  * 地区取服务响应本身（cdn-cgi/trace 的 loc、YouTube countryCode、
  * Gemini 地区标记），不拿缓存出口 IP 冒充。
  * 探测走手动 SOCKS5 隧道（Socks5Tunnel，经 mixed 入站）：App 自身
- * 流量不进 TUN，裸连会测成直连。并发 6、单服务超时 5 秒。
+ * 流量不进 TUN，裸连会测成直连。并发 6、单服务全程预算 8 秒。
  * 服务与服务地图 21 家多有重叠（OpenAI/Netflix/Disney/Spotify/Google/
  * GitHub/Telegram/X/Reddit），诊断表按可判定性取舍，不硬凑。
  */
@@ -119,7 +119,9 @@ object StreamingUnlock {
     private fun probe(service: Service): Result {
         if (service.kind == Kind.NETFLIX) return probeNetflix(service)
         val start = SystemClock.elapsedRealtime()
-        val primary = probeUrl(service, service.url, 5000)
+        // 预算是连接+TLS+body 全程（247 H2 绝对 deadline），慢节点
+        // 给足 8 秒防假红；备用复核同理 5 秒。
+        val primary = probeUrl(service, service.url, 8000)
         val ms = SystemClock.elapsedRealtime() - start
         // 只有 GENERIC（判通不通）才用备用地址复核；真判定类主地址
         // 结论已定，备用地址判不出地区/受限，复核只会误导。
@@ -128,7 +130,7 @@ object StreamingUnlock {
         }
         val fallbackUrl = service.fallbackUrl
             ?: return Result(service, primary.state, ms, primary.detail, primary.region)
-        val fallback = probeUrl(service, fallbackUrl, 3000)
+        val fallback = probeUrl(service, fallbackUrl, 5000)
         val totalMs = SystemClock.elapsedRealtime() - start
         return when (fallback.state) {
             State.AVAILABLE, State.RESTRICTED -> Result(

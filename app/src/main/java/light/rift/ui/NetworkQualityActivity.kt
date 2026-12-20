@@ -72,8 +72,41 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
         binding.nqTest.setOnClickListener { confirmAndTest() }
+        binding.nqEndpointRow.setOnClickListener { pickEndpoint() }
+        updateEndpointLabel()
         updateStatus()
         serviceLink.connect(this, this)
+    }
+
+    // 测速点（243）：自动 = Apple mensura Anycast；Cloudflare /
+    // Cloudflare HTTP/3 = speed.cloudflare.com 端点（Go 侧合成
+    // config）。选择持久化，下次进页保留。
+    private val endpointValues = listOf("", "cloudflare", "cloudflare-h3")
+
+    private fun endpointLabels(): Array<String> = arrayOf(
+        getString(R.string.speed_endpoint_auto),
+        getString(R.string.speed_endpoint_cloudflare),
+        getString(R.string.speed_endpoint_cloudflare_h3),
+    )
+
+    private fun updateEndpointLabel() {
+        val index = endpointValues.indexOf(DataStore.speedEndpoint).coerceAtLeast(0)
+        binding.nqEndpoint.text = endpointLabels()[index]
+    }
+
+    private fun pickEndpoint() {
+        if (testing) return
+        val current = endpointValues.indexOf(DataStore.speedEndpoint).coerceAtLeast(0)
+        RiftAlertDialogBuilder(this)
+            .setTitle(R.string.speed_endpoint)
+            .setSingleChoiceItems(endpointLabels(), current) { dialog, which ->
+                DataStore.speedEndpoint = endpointValues[which]
+                updateEndpointLabel()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .applyRiftGlass()
     }
 
     override fun onDestroy() {
@@ -232,7 +265,11 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 if (!testing || generation != testGeneration) return@onMainDispatcher
                 pendingJitterMs = jitter
                 try {
-                    service.networkQualityTest(generation, "", "", true, MAX_RUNTIME_SECONDS, false)
+                    val endpoint = DataStore.speedEndpoint
+                    service.networkQualityTest(
+                        generation, "", endpoint, true, MAX_RUNTIME_SECONDS,
+                        endpoint == "cloudflare-h3",
+                    )
                 } catch (e: Exception) {
                     finishTest(Result.failure(e))
                 }
@@ -362,27 +399,30 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
 
     private fun fillResults(obj: JSONObject) {
         binding.nqProfile.text = outboundDisplayName(obj.optString("outbound_tag"))
-        binding.nqIdleLatency.text =
-            getString(R.string.network_quality_ms, obj.optInt("idle_latency_ms"))
+        // 四格卡片只显数字，单位是布局里的静态小字（243 设计图）。
+        binding.nqIdleLatency.text = obj.optInt("idle_latency_ms").toString()
         binding.nqDownloadCapacity.text = formatMbps(obj.optLong("download_capacity_bps"))
         binding.nqUploadCapacity.text = formatMbps(obj.optLong("upload_capacity_bps"))
-        binding.nqDownloadRpm.text = obj.optInt("download_rpm").toString()
-        binding.nqUploadRpm.text = obj.optInt("upload_rpm").toString()
+        binding.nqDownloadRpm.text =
+            String.format(Locale.US, "%,d RPM", obj.optInt("download_rpm"))
+        binding.nqUploadRpm.text =
+            String.format(Locale.US, "%,d RPM", obj.optInt("upload_rpm"))
         val downloadMbps = obj.optLong("download_capacity_bps") / 1_000_000.0
         binding.nqSpeedValue.text = String.format(Locale.US, "%.1f", downloadMbps)
-        binding.nqSpeedUnit.text = "Mbps · " +
-            getString(R.string.network_quality_download_capacity)
+        binding.nqSpeedUnit.text = "Mbps"
         // 表盘弧按对数感缩放：50 Mbps 约半程，快慢都看得出差别。
         binding.nqDial.setFraction((downloadMbps / (downloadMbps + 50.0)).toFloat())
         binding.nqJitter.text = if (obj.has("jitter_ms")) {
-            getString(R.string.network_quality_ms, obj.optInt("jitter_ms"))
+            obj.optInt("jitter_ms").toString()
         } else "—"
-        binding.nqAccuracy.text = listOf(
-            accuracyText(obj.optInt("download_capacity_accuracy")),
-            accuracyText(obj.optInt("upload_capacity_accuracy")),
-            accuracyText(obj.optInt("download_rpm_accuracy")),
-            accuracyText(obj.optInt("upload_rpm_accuracy")),
-        ).joinToString(" / ")
+        // 准确度综合取四项最低档，不造百分比（设计图 98% 无数据来源）。
+        val worstAccuracy = listOf(
+            obj.optInt("download_capacity_accuracy"),
+            obj.optInt("upload_capacity_accuracy"),
+            obj.optInt("download_rpm_accuracy"),
+            obj.optInt("upload_rpm_accuracy"),
+        ).min()
+        binding.nqAccuracy.text = accuracyText(worstAccuracy)
     }
 
     private fun accuracyText(value: Int): String = getString(
@@ -394,7 +434,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     )
 
     private fun formatMbps(bps: Long): String =
-        String.format(Locale.US, "%.2f Mbps", bps / 1_000_000.0)
+        String.format(Locale.US, "%.1f", bps / 1_000_000.0)
 
     /**
      * An outbound tag is not a display name: the single-chain main node's

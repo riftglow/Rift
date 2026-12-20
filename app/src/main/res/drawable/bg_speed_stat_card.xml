@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网速页四格统计卡底（243 设计图）：暖灰底圆角，与图标底座同色系。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="14dp" />
+    <solid android:color="@color/color_rift_icon_tile" />
+</shape>

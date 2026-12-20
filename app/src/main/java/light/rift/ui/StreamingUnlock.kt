@@ -410,9 +410,11 @@ object StreamingUnlock {
         // 任意 3xx 报可用是误报绿主通道。
         fun accessible(p: Triple<Int, String, String?>): Boolean = when {
             p.first in 200..299 -> !hasRestrictedMarker(p.second)
-            p.first in 300..399 ->
-                p.third?.lowercase()?.contains("/title/") == true &&
-                    p.third.lowercase().contains("unavailable") != true
+            p.first in 300..399 -> {
+                val location = p.third?.lowercase()
+                location?.contains("/title/") == true &&
+                    location.contains("unavailable") != true
+            }
             else -> false
         }
         if (probes.any { accessible(it) }) {

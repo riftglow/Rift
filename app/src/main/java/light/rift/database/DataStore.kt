@@ -291,6 +291,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var lastUpdateCheckTime by configurationStore.long(Key.LAST_UPDATE_CHECK) { 0L }
     // 玻璃效果（抽屉景深/抽屉玻璃/弹窗；原底栏玻璃随底栏去掉）：默认开，仅 Android 12+ 且非低内存设备生效。
     var glassEffect by configurationStore.boolean(Key.GLASS_EFFECT) { true }
+    // 243：网速测速点。"" = 自动（Apple Anycast），
+    // "cloudflare" / "cloudflare-h3" = Cloudflare 端点。
+    var speedEndpoint by configurationStore.string(Key.SPEED_ENDPOINT) { "" }
 
     var allowInsecureOnRequest by configurationStore.boolean(Key.ALLOW_INSECURE_ON_REQUEST)
     var networkChangeResetConnections by configurationStore.boolean(Key.NETWORK_CHANGE_RESET_CONNECTIONS) { true }

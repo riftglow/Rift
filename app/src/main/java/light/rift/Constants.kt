@@ -211,6 +211,7 @@ object Key {
 
     const val ACQUIRE_WAKE_LOCK = "acquireWakeLock"
     const val GLASS_EFFECT = "glassEffect"
+    const val SPEED_ENDPOINT = "speedEndpoint"
 
     const val ALLOW_INSECURE_ON_REQUEST = "allowInsecureOnRequest"
 

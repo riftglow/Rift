@@ -1,9 +1,13 @@
 package libcore
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +18,8 @@ import (
 	"github.com/sagernet/sing-box/common/networkquality"
 	sbStun "github.com/sagernet/sing-box/common/stun"
 	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 // 网络质量诊断（A7）：经指定出站跑 Apple mensura 式上下行 + RPM 测试，
@@ -95,6 +101,60 @@ func CancelNetworkQualityTest() {
 	}
 }
 
+// cloudflareNQConfig 合成 mensura 格式 config 指向 Cloudflare
+// speed 端点（小探针 __down?bytes=10、大流量 __down 10GB、
+// 上传 __up，与 cloudflare/networkquality-rs 默认一致）。
+func cloudflareNQConfig(host string) []byte {
+	config := map[string]any{
+		"version":       1,
+		"test_endpoint": host + ":443",
+		"urls": map[string]string{
+			"small_https_download_url": "https://" + host + "/__down?bytes=10",
+			"large_https_download_url": "https://" + host + "/__down?bytes=10000000000",
+			"https_upload_url":         "https://" + host + "/__up",
+		},
+	}
+	out, _ := json.Marshal(config)
+	return out
+}
+
+// nqConfigDialer 截获假域名 rift-nq.local 的拨号，在内存管道上
+// 应答合成 config；其余拨号原样转交节点出站 dialer。
+type nqConfigDialer struct {
+	base   N.Dialer
+	config []byte
+}
+
+func (d *nqConfigDialer) DialContext(
+	ctx context.Context, network string, destination M.Socksaddr,
+) (net.Conn, error) {
+	if destination.Fqdn != "rift-nq.local" {
+		return d.base.DialContext(ctx, network, destination)
+	}
+	client, server := net.Pipe()
+	go func() {
+		defer server.Close()
+		reader := bufio.NewReader(server)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil || strings.TrimRight(line, "\r\n") == "" {
+				break
+			}
+		}
+		fmt.Fprintf(server,
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"+
+				"Content-Length: %d\r\nConnection: close\r\n\r\n%s",
+			len(d.config), d.config)
+	}()
+	return client, nil
+}
+
+func (d *nqConfigDialer) ListenPacket(
+	ctx context.Context, destination M.Socksaddr,
+) (net.PacketConn, error) {
+	return d.base.ListenPacket(ctx, destination)
+}
+
 // NetworkQualityTest 经指定出站跑网络质量测试。
 // outboundTag == "" 时测默认出站；configURL == "" 时用 Apple 默认配置
 // （https://mensura.cdn-apple.com/api/v1/gm/config）；
@@ -134,7 +194,25 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if err != nil {
 		return "", err
 	}
-	httpClient := networkquality.NewHTTPClient(resolvedDialer)
+	// 测速点可选（243）："" = Apple mensura Anycast（默认）；
+	// "cloudflare" / "cloudflare-h3" = Cloudflare speed 端点。
+	// Cloudflare 没有公开 mensura config，本地合成一份指向
+	// speed.cloudflare.com __down/__up（networkquality-rs 同款
+	// 端点），经假域名 rift-nq.local 在 dialer 层截获应答，
+	// 测量流量仍全走节点出站。
+	effectiveDialer := N.Dialer(resolvedDialer)
+	if configURL == "cloudflare" || configURL == "cloudflare-h3" {
+		host := "speed.cloudflare.com"
+		if configURL == "cloudflare-h3" {
+			host = "h3.speed.cloudflare.com"
+		}
+		effectiveDialer = &nqConfigDialer{
+			base:   resolvedDialer,
+			config: cloudflareNQConfig(host),
+		}
+		configURL = "http://rift-nq.local/config"
+	}
+	httpClient := networkquality.NewHTTPClient(effectiveDialer)
 	factory, err := networkquality.NewOptionalHTTP3Factory(resolvedDialer, useHTTP3)
 	if err != nil {
 		return "", err

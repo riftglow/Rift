@@ -537,7 +537,11 @@
     <string name="speed_jitter">抖动</string>
     <string name="speed_node">节点</string>
     <string name="speed_endpoint">测速点</string>
-    <string name="speed_endpoint_auto">自动</string>
+    <string name="speed_endpoint_auto">自动 (Anycast)</string>
+    <string name="speed_endpoint_cloudflare">Cloudflare</string>
+    <string name="speed_endpoint_cloudflare_h3">Cloudflare (HTTP/3)</string>
+    <string name="network_quality_accuracy_short">准确度</string>
+    <string name="speed_accuracy_note">依据下载/上传容量与 RPM 综合评估</string>
     <string name="speed_mobile_data">当前是移动数据，网速测试会消耗较多流量，继续吗？</string>
     <string name="speed_start">开始测试</string>
     <string name="streaming_node_down">节点连不上</string>

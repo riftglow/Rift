@@ -120,6 +120,20 @@ class StreamingUnlockJudgeTest {
         assertNull(
             StreamingUnlock.parseNetflixRegion("https://www.netflix.com/title/80018499")
         )
+        // 302 跳登录页不是片库可达；跳片名页地区变体才是。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeNetflix(
+                302, "", null, null, "https://www.netflix.com/login", null
+            ).first,
+        )
+        assertEquals(
+            StreamingUnlock.State.AVAILABLE,
+            StreamingUnlock.judgeNetflix(
+                301, "", null, null,
+                "https://www.netflix.com/title/81280792-us", null
+            ).first,
+        )
     }
 
     @Test
@@ -147,7 +161,7 @@ class StreamingUnlockJudgeTest {
         // 落地 200：地区门已过。
         assertEquals(
             StreamingUnlock.State.AVAILABLE,
-            StreamingUnlock.judgeDisney(200, "<html>disney</html>", null).first,
+            StreamingUnlock.judgeDisney(200, "<html>disneyplus</html>", null).first,
         )
         // 200 带不支持标记判受限。
         assertEquals(
@@ -167,6 +181,11 @@ class StreamingUnlockJudgeTest {
         assertEquals(
             StreamingUnlock.State.UNAVAILABLE,
             StreamingUnlock.judgeDisney(500, "", null).first,
+        )
+        // plain 200 无正面标记（挑战插页也常是 200）：无法判断。
+        assertEquals(
+            StreamingUnlock.State.UNKNOWN,
+            StreamingUnlock.judgeDisney(200, "<html>please wait</html>", null).first,
         )
     }
 

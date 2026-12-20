@@ -146,17 +146,29 @@ object StreamingUnlock {
      */
     private fun probeNetflix(service: Service): Result {
         val start = SystemClock.elapsedRealtime()
-        fun fetchTitle(id: String): Socks5Tunnel.HttpsBodyResult =
-            Socks5Tunnel.httpsGetBody("www.netflix.com", "/title/$id", 5000, 256 * 1024)
+        // 总预算 15 秒封顶：单次 httpsGetBody 超时是 per-read 的，
+        // 慢节点下三请求串行能拖住整页渲染。按剩余分配单跳超时。
+        val deadline = start + 15_000
+        fun fetchTitle(id: String, maxBytes: Int = 256 * 1024): Socks5Tunnel.HttpsBodyResult {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
+            if (remaining <= 0) throw java.io.IOException("timeout")
+            return Socks5Tunnel.httpsGetBody(
+                "www.netflix.com", "/title/$id", minOf(5000, remaining), maxBytes
+            )
+        }
+        fun fetchRegion(): String? = try {
+            // 只要 Location，body 少读。
+            parseNetflixRegion(fetchTitle("80018499", 16 * 1024).location)
+        } catch (_: Exception) {
+            null
+        }
         return try {
             val first = fetchTitle("81280792")
-            val firstJudged = judgeNetflix(first.statusCode, first.body, null, null)
+            val firstJudged = judgeNetflix(
+                first.statusCode, first.body, null, null, first.location, null
+            )
             if (firstJudged.first == State.AVAILABLE) {
-                val region = try {
-                    parseNetflixRegion(fetchTitle("80018499").location)
-                } catch (_: Exception) {
-                    null
-                }
+                val region = fetchRegion()
                 val ms = SystemClock.elapsedRealtime() - start
                 return Result(service, State.AVAILABLE, ms, region ?: firstJudged.third, region)
             }
@@ -164,16 +176,23 @@ object StreamingUnlock {
                 val ms = SystemClock.elapsedRealtime() - start
                 return Result(service, firstJudged.first, ms, firstJudged.third, null)
             }
-            val second = fetchTitle("70143836")
-            val judged = judgeNetflix(first.statusCode, first.body, second.statusCode, second.body)
-            var region: String? = null
-            if (judged.first == State.AVAILABLE) {
-                region = try {
-                    parseNetflixRegion(fetchTitle("80018499").location)
-                } catch (_: Exception) {
-                    null
+            val second = try {
+                fetchTitle("70143836")
+            } catch (e: Exception) {
+                // 复核失败不吞第一片证据：403 已定受限，404 证据不足。
+                val ms = SystemClock.elapsedRealtime() - start
+                val state = if (first.statusCode == 403 || first.statusCode == 451) {
+                    State.RESTRICTED
+                } else {
+                    State.UNKNOWN
                 }
+                return Result(service, state, ms, "HTTP ${first.statusCode}")
             }
+            val judged = judgeNetflix(
+                first.statusCode, first.body, second.statusCode, second.body,
+                first.location, second.location,
+            )
+            val region = if (judged.first == State.AVAILABLE) fetchRegion() else null
             val ms = SystemClock.elapsedRealtime() - start
             Result(service, judged.first, ms, region ?: judged.third, region)
         } catch (e: Exception) {
@@ -377,24 +396,42 @@ object StreamingUnlock {
     fun judgeNetflix(
         firstStatus: Int, firstBody: String,
         secondStatus: Int?, secondBody: String?,
+        firstLocation: String? = null, secondLocation: String? = null,
     ): Triple<State, String?, String> {
         val probes = listOfNotNull(
-            firstStatus to firstBody,
-            secondStatus?.let { it to (secondBody ?: "") },
+            Triple(firstStatus, firstBody, firstLocation),
+            secondStatus?.let { Triple(it, secondBody ?: "", secondLocation) },
         )
         if (probes.any { it.first == 429 }) {
             return Triple(State.UNKNOWN, null, "HTTP 429")
         }
-        val accessible = probes.any {
-            it.first in 200..399 && !hasRestrictedMarker(it.second)
+        // 可达证据：200 无受限特征，或 3xx 仍跳片名页（地区后缀
+        // 变体）。302 到 /login、首页、unavailable 不是片库可达，
+        // 任意 3xx 报可用是误报绿主通道。
+        fun accessible(p: Triple<Int, String, String?>): Boolean = when {
+            p.first in 200..299 -> !hasRestrictedMarker(p.second)
+            p.first in 300..399 ->
+                p.third?.lowercase()?.contains("/title/") == true &&
+                    p.third.lowercase().contains("unavailable") != true
+            else -> false
         }
-        if (accessible) {
-            val code = probes.first { it.first in 200..399 }.first
+        if (probes.any { accessible(it) }) {
+            val code = probes.first { accessible(it) }.first
             return Triple(State.AVAILABLE, null, "HTTP $code")
         }
-        if (probes.any { it.first in 200..399 }) {
-            // 200 但带受限文案：地区受限页，不是片库。
+        if (probes.any {
+                it.first in 200..399 &&
+                    (hasRestrictedMarker(it.second) ||
+                        it.third?.lowercase()?.contains("unavailable") == true)
+            }
+        ) {
+            // 200 带受限文案或跳 unavailable：地区受限，不是片库。
             return Triple(State.RESTRICTED, null, "HTTP 200")
+        }
+        if (probes.any { it.first in 300..399 }) {
+            // 跳去别处（登录页等）：证据不足，不下结论。
+            val code = probes.first { it.first in 300..399 }.first
+            return Triple(State.UNKNOWN, null, "HTTP $code")
         }
         if (probes.all { it.first == 404 }) {
             return Triple(State.RESTRICTED, null, "HTTP 404")
@@ -418,7 +455,7 @@ object StreamingUnlock {
         } catch (_: Exception) {
             location
         }
-        return Regex("""-([a-z]{2})(?:[/?#]|$)""").find(path)
+        return Regex("""80018499-([a-z]{2})(?:[/?#]|$)""").find(path)
             ?.groupValues?.get(1)?.uppercase()
     }
 
@@ -434,6 +471,7 @@ object StreamingUnlock {
         status: Int, body: String, location: String?,
     ): Triple<State, String?, String> {
         if (status == 429) return Triple(State.UNKNOWN, null, "HTTP $status")
+        if (status >= 500) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         if (!location.isNullOrBlank() &&
             location.lowercase().contains("unavailable")
         ) {
@@ -444,7 +482,7 @@ object StreamingUnlock {
         }
         if (status in 300..399) {
             val locale = location?.let {
-                Regex("""/([a-z]{2})-[a-z]{2}(?:/|$)""").find(it.lowercase())
+                Regex("""/[a-z]{2}-([a-z]{2})(?:/|$)""").find(it.lowercase())
                     ?.groupValues?.get(1)?.uppercase()
             }
             return if (locale != null) {
@@ -460,9 +498,18 @@ object StreamingUnlock {
         ) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }
-        val region = Regex(""""(?:countrycode|region)"\s*:\s*"([A-Z]{2})"""")
+        val region = Regex(""""countryCode"\s*:\s*"([A-Z]{2})"""")
             .find(body)?.groupValues?.get(1)
-        return Triple(State.AVAILABLE, region, region ?: "HTTP $status")
+        // plain 200 不报绿：挑战/拦截插页也常是 200。须有正面
+        // 标记（支持地区标记、countryCode、品牌串）才判可用。
+        val positive = region != null ||
+            Regex(""""insupportedlocation"\s*:\s*true""").containsMatchIn(lower) ||
+            "disneyplus" in lower || "disney+" in lower
+        return if (positive) {
+            Triple(State.AVAILABLE, region, region ?: "HTTP $status")
+        } else {
+            Triple(State.UNKNOWN, null, "HTTP $status")
+        }
     }
 
     /** Spotify：受限地区首页带明确文案；200 且无文案判可用。 */

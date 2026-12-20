@@ -105,22 +105,15 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	if i == nil {
 		i = mainInstance.Load()
 	}
-	resolvedDialer, tag, err := resolveOutboundDialer(i, outboundTag)
-	if err != nil {
-		return "", err
-	}
-	httpClient := networkquality.NewHTTPClient(resolvedDialer)
-	factory, err := networkquality.NewOptionalHTTP3Factory(resolvedDialer, useHTTP3)
-	if err != nil {
-		return "", err
-	}
+	// 注册表先占位再 resolve：取消赶在 resolve/factory 构建期间
+	// 到达时也能生效，不留丢失窗口。
 	budget := time.Duration(maxRuntimeSeconds) * time.Second
 	if budget <= 0 {
 		budget = 20 * time.Second
 	}
-	parent := i.ctx
-	if parent == nil {
-		parent = context.Background()
+	parent := context.Background()
+	if i != nil && i.ctx != nil {
+		parent = i.ctx
 	}
 	ctx, cancel := context.WithTimeout(parent, budget+10*time.Second)
 	networkQualityMu.Lock()
@@ -137,6 +130,15 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 		networkQualityMu.Unlock()
 		cancel()
 	}()
+	resolvedDialer, tag, err := resolveOutboundDialer(i, outboundTag)
+	if err != nil {
+		return "", err
+	}
+	httpClient := networkquality.NewHTTPClient(resolvedDialer)
+	factory, err := networkquality.NewOptionalHTTP3Factory(resolvedDialer, useHTTP3)
+	if err != nil {
+		return "", err
+	}
 	res, err := networkquality.Run(networkquality.Options{
 		ConfigURL:            configURL,
 		HTTPClient:           httpClient,

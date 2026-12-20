@@ -233,8 +233,13 @@ class BaseService {
         // 不叠加。结果经 cbNetworkQualityResult 广播，恰有其一非空。
         private val networkQualityRunning =
             java.util.concurrent.atomic.AtomicBoolean(false)
+        // 取消可能赶在 Go 注册 cancel 之前到（Default 调度窗口）：
+        // 记下待取消的 requestId，测速协程进 Go 前先核对。
+        private val networkQualityCancelId =
+            java.util.concurrent.atomic.AtomicInteger(Int.MIN_VALUE)
 
         override fun networkQualityTest(
+            requestId: Int,
             outboundTag: String,
             configURL: String,
             serial: Boolean,
@@ -244,7 +249,9 @@ class BaseService {
             if (!networkQualityRunning.compareAndSet(false, true)) {
                 launch {
                     broadcast {
-                        it.cbNetworkQualityResult(null, "network quality test already running")
+                        it.cbNetworkQualityResult(
+                            requestId, null, "network quality test already running"
+                        )
                     }
                 }
                 return
@@ -253,22 +260,33 @@ class BaseService {
                 var resultJson: String? = null
                 var errorText: String? = null
                 try {
-                    val box = data?.proxy?.box ?: error("core not started")
-                    resultJson = Libcore.networkQualityTest(
-                        box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
-                    )
+                    if (networkQualityCancelId.get() == requestId) {
+                        errorText = "network quality test cancelled"
+                    } else {
+                        val box = data?.proxy?.box ?: error("core not started")
+                        resultJson = Libcore.networkQualityTest(
+                            box, outboundTag, configURL, serial, maxRuntimeSeconds, useHTTP3
+                        )
+                    }
                 } catch (e: Exception) {
                     errorText = Protocols.genFriendlyMsg(e.readableMessage)
+                }
+                // 先广播再清单飞标志：反过来会放大迟到结果被下一轮
+                // 误收的窗口（UI 另有 requestId 比对兜底）。
+                try {
+                    broadcast {
+                        it.cbNetworkQualityResult(requestId, resultJson, errorText)
+                    }
                 } finally {
                     networkQualityRunning.set(false)
                 }
-                broadcast { it.cbNetworkQualityResult(resultJson, errorText) }
             }
         }
 
-        override fun cancelNetworkQualityTest() {
-            // Go 侧 context 取消；没在跑是 no-op。结果回调仍会到
-            // （带取消错误），UI 按代次丢弃迟到结果。
+        override fun cancelNetworkQualityTest(requestId: Int) {
+            // Go 侧 context 取消；还没进 Go 的由上面的待取消记录拦。
+            // 结果回调仍会到（带取消错误），UI 按 requestId 丢弃。
+            networkQualityCancelId.set(requestId)
             Libcore.cancelNetworkQualityTest()
         }
 

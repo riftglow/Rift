@@ -79,12 +79,12 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     override fun onDestroy() {
         // 退出页面就停测速，不让它在后台继续占节点带宽。
         if (testing) {
-            testGeneration++
-            testing = false
             try {
-                service?.cancelNetworkQualityTest()
+                service?.cancelNetworkQualityTest(testGeneration)
             } catch (_: Exception) {
             }
+            testGeneration++
+            testing = false
         }
         ticker?.cancel()
         timeoutJob?.cancel()
@@ -92,9 +92,10 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         super.onDestroy()
     }
 
-    override fun cbNetworkQualityResult(resultJson: String?, error: String?) {
-        // RiftConnection 已切主线程。非本轮（超时/退出后迟到）丢弃。
-        if (!testing) return
+    override fun cbNetworkQualityResult(requestId: Int, resultJson: String?, error: String?) {
+        // RiftConnection 已切主线程。requestId 不是本轮代次的
+        // （超时/退出后迟到、重复发起的错误）一律丢弃，不误收。
+        if (!testing || requestId != testGeneration) return
         if (error != null || resultJson == null) {
             finishTest(Result.failure(Exception(error ?: "unknown error")))
             return
@@ -115,6 +116,10 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
 
     override fun onServiceDisconnected() {
         service = null
+        // :bg 挂掉/重启时快速失败，不转满 60 秒兜底超时。
+        if (testing) {
+            finishTest(Result.failure(Exception(getString(R.string.route_query_not_connected))))
+        }
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
@@ -227,7 +232,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                 if (!testing || generation != testGeneration) return@onMainDispatcher
                 pendingJitterMs = jitter
                 try {
-                    service.networkQualityTest("", "", true, MAX_RUNTIME_SECONDS, false)
+                    service.networkQualityTest(generation, "", "", true, MAX_RUNTIME_SECONDS, false)
                 } catch (e: Exception) {
                     finishTest(Result.failure(e))
                 }
@@ -238,7 +243,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             onMainDispatcher {
                 if (!testing || generation != testGeneration) return@onMainDispatcher
                 try {
-                    service.cancelNetworkQualityTest()
+                    service.cancelNetworkQualityTest(generation)
                 } catch (_: Exception) {
                 }
                 finishTest(
@@ -284,10 +289,17 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
      */
     private fun measureJitterMs(): Int? {
         val samples = ArrayList<Long>()
+        // 总时限封顶 10 秒：httpsGet 每段（SOCKS/TLS/状态行）各有
+        // 独立超时，节点不通时 5 次能拖 40 秒+，会吃掉测速兜底
+        // 超时余量。样本够 3 个且已耗 6 秒就停。
+        val deadline = SystemClock.elapsedRealtime() + 10_000
         repeat(5) {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
+            if (remaining <= 0) return@repeat
+            if (samples.size >= 3 && remaining < 4000) return@repeat
             val start = SystemClock.elapsedRealtime()
             try {
-                Socks5Tunnel.httpsGet("cp.cloudflare.com", "/", 4000)
+                Socks5Tunnel.httpsGet("cp.cloudflare.com", "/", minOf(4000, remaining))
                 samples.add(SystemClock.elapsedRealtime() - start)
             } catch (_: Exception) {
                 // 单次失败跳过，样本不够整项放弃。

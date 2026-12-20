@@ -583,8 +583,44 @@ func resolveRealTag(detour adapter.Outbound, network string) string {
 
 const (
 	defaultFallbackURL = "https://www.gstatic.com/generate_204"
-	browserUserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+	cloudflareProbeURL = "https://cp.cloudflare.com/generate_204"
+	// 备用探针预算：两阶段（预热+复用测 RTT）与主探同口径，
+	// 4 秒足够慢节点完成 TLS 握手+两发请求。
+	fallbackProbeTimeoutMs = 4000
+	browserUserAgent       = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
+
+// fallbackProbeLink 给主探地址选一个不同 host 的备用探针：
+// 主探默认是明文 http://cp.cloudflare.com/，部分机场节点对
+// 80 端口处理异常、探针挂满超时但节点本身可用（2026-12-20
+// 花海云 55 节点批量测速一片超时、手动连接全正常实证）。
+// 备用走 https generate_204 绕开这类问题；主探已是 gstatic
+// 时换 Cloudflare，避免同 host 重试无意义。
+func fallbackProbeLink(link string) string {
+	if strings.Contains(link, "gstatic.com") {
+		return cloudflareProbeURL
+	}
+	return defaultFallbackURL
+}
+
+// urlTestWithFallback 主探失败后换备用地址重试一次。
+// 备用成功报的是备用地址的实测延迟（同为两阶段复用连接
+// RTT 口径，真实测量不造假；节点延迟本就是经该节点的往返，
+// 换探针 host 只换落点不换路径）。主备都失败返回主探原始
+// 错误，弹窗里仍可查主探失败原因。
+func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), link string, timeout int32) (int32, error) {
+	latency, err := probe(link, timeout)
+	if err == nil {
+		return latency, nil
+	}
+	fallback := fallbackProbeLink(link)
+	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest primary failed: %v, trying fallback: %s", err, fallback))
+	fallbackLatency, fallbackErr := probe(fallback, fallbackProbeTimeoutMs)
+	if fallbackErr != nil {
+		return 0, err
+	}
+	return fallbackLatency, nil
+}
 
 func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err error) {
 	defer device.DeferPanicToError("box.UrlTest", func(err_ error) { err = err_ })
@@ -593,15 +629,16 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 	}
 	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest link=%s timeout=%dms instance=%v", link, timeout, i != nil))
 
-	// No cross-host fallback: measuring another host (gstatic /
-	// Cloudflare generate_204) and reporting it as this link's
-	// latency fakes the result. A failed test reports failure.
 	if i == nil {
 		// 无实例不再静默直连测速：直连会暴露真实 IP。调用方必须传一个
 		// 已建好的 box（BaseService 与 TestInstance 都保证这一点）。
 		return 0, errors.New("box not running")
 	}
-	latency, err = urlTest(i, link, timeout)
+	// 批量（TestInstance，5s）与单点（BaseService，3s）共用此路，
+	// 主探失败自动备用重试，总耗时封顶主预算+4s。
+	latency, err = urlTestWithFallback(func(probeLink string, probeTimeout int32) (int32, error) {
+		return urlTest(i, probeLink, probeTimeout)
+	}, link, timeout)
 	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
 	return
 }

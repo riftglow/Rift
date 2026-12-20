@@ -2,7 +2,6 @@ package light.rift.ui
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Debug
 import android.os.SystemClock
 import light.rift.database.DataStore
 import org.json.JSONObject
@@ -14,7 +13,7 @@ import java.net.URL
 /**
  * 流量页后台四格数据源（239）：后台 CPU / 内核内存 / 活跃连接 / 运行时长。
  * 核心跑在 :bg 进程：同 uid 可读 /proc/<pid>/stat（CPU tick 与启动时刻）
- * 与 Debug.getMemoryInfo 的 PSS；活跃连接走 Clash API /connections
+ * 与 getProcessMemoryInfo 的 PSS；活跃连接走 Clash API /connections
  * （与实时连接页同一通路，Bearer secret）。任一取不到就返回 null，
  * 界面显「—」，不造数。
  */
@@ -57,7 +56,8 @@ object BackendStats {
                 uptimeMs = (now - stat.startTicks * 10L).coerceAtLeast(0L)
             }
             memoryMb = try {
-                val info = Debug.getMemoryInfo(intArrayOf(pid)).firstOrNull()
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val info = am.getProcessMemoryInfo(intArrayOf(pid)).firstOrNull()
                 info?.let { it.totalPss / 1024L }
             } catch (_: Exception) {
                 null

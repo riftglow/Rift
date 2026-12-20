@@ -158,7 +158,14 @@ object StreamingUnlock {
                 val maxBytes = if (service.kind == Kind.GEMINI ||
                     service.kind == Kind.YOUTUBE
                 ) 1024 * 1024 else 256 * 1024
-                val r = fetchFollowingRedirects(url, timeoutMs, maxBytes)
+                // 只有靠页面内容判地区的两家跟跳转，其余单请求不放大。
+                val r = if (service.kind == Kind.GEMINI ||
+                    service.kind == Kind.YOUTUBE
+                ) {
+                    fetchFollowingRedirects(url, timeoutMs, maxBytes)
+                } else {
+                    Socks5Tunnel.httpsGetBody(parsed.host, path, timeoutMs, maxBytes)
+                }
                 val judged = judge(service.kind, r.statusCode, r.body)
                 Outcome(judged.first, judged.third, judged.second, r.statusCode)
             }
@@ -169,19 +176,39 @@ object StreamingUnlock {
 
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
-    /** 跟至多 3 跳 https 跳转；无 Location / 非 https / 超跳数就停在当前响应。 */
+    /**
+     * 跟至多 3 跳 https 跳转；无 Location / 非 https / 超跳数就停在
+     * 当前响应。总预算封顶（单跳超时按剩余给），不让一家拖住整页；
+     * 后跳失败时退回前跳响应判定（302 空 body 判无法判断），
+     * 不把已连通的服务误报不可用。
+     */
     private fun fetchFollowingRedirects(
         url: String, timeoutMs: Int, maxBytes: Int,
     ): Socks5Tunnel.HttpsBodyResult {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs * 2L
         var current = url
         var hops = 0
+        var last: Socks5Tunnel.HttpsBodyResult? = null
         while (true) {
             val u = URL(current)
             val path = buildString {
                 append(u.path.ifBlank { "/" })
                 if (!u.query.isNullOrBlank()) append('?').append(u.query)
             }
-            val r = Socks5Tunnel.httpsGetBody(u.host, path, timeoutMs, maxBytes)
+            val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
+            if (remaining <= 0) {
+                last?.let { return it }
+                throw java.io.IOException("timeout")
+            }
+            val r = try {
+                Socks5Tunnel.httpsGetBody(
+                    u.host, path, minOf(timeoutMs, remaining), maxBytes
+                )
+            } catch (e: Exception) {
+                last?.let { return it }
+                throw e
+            }
+            last = r
             val next = if (r.statusCode in REDIRECT_CODES && hops < 3) {
                 resolveRedirect(current, r.location)
             } else null
@@ -200,6 +227,9 @@ object StreamingUnlock {
             return null
         }
         if (resolved.protocol != "https") return null
+        // 隧道只连 443：显式非 443 端口、含空格的畸形 Location 不跟。
+        if (resolved.port != -1 && resolved.port != 443) return null
+        if (location.any { it == ' ' || it == '\r' || it == '\n' }) return null
         return resolved.toString()
     }
 
@@ -257,8 +287,9 @@ object StreamingUnlock {
         if (status == 429) return Triple(State.UNKNOWN, null, "HTTP $status")
         if (status !in 200..399) return Triple(State.UNAVAILABLE, null, "HTTP $status")
         val lower = body.lowercase()
-        if ("premium is not available in your country" in lower ||
-            "not available in your country/region" in lower
+        if ("premium is not available" in lower ||
+            "not available in your country/region" in lower ||
+            "not available in your country" in lower
         ) {
             return Triple(State.RESTRICTED, null, "HTTP $status")
         }

@@ -128,7 +128,7 @@ class SpeedDialView @JvmOverloads constructor(
             val angle = Math.toRadians((135f + 270f * f).toDouble())
             val major = i % 5 == 0
             val len = size * if (major) 0.045f else 0.026f
-            val paint = if (f <= fraction) tickActivePaint else tickPaint
+            val paint = if (f < fraction || fraction >= 1f) tickActivePaint else tickPaint
             paint.strokeWidth = size * if (major) 0.011f else 0.007f
             canvas.drawLine(
                 cx + (tickOuter - len) * cos(angle).toFloat(),

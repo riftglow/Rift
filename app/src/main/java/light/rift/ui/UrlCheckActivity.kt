@@ -52,6 +52,12 @@ class UrlCheckActivity : ThemedActivity() {
         doTest()
     }
 
+    override fun onStop() {
+        // 切后台即取消，不在后台空跑占流量（旧卡片版行为，242 迁移补回）。
+        testJob?.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         testJob?.cancel()
         super.onDestroy()

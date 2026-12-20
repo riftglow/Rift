@@ -128,6 +128,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
             // API 没开/取不到就退回耗时扫弧 + 秒数，不造速度。
             var lastTotals: Pair<Long, Long>? = null
             var lastAtMs = 0L
+            var liveEstablished = false
             while (testing) {
                 delay(500)
                 val totals = fetchTrafficTotals()
@@ -158,6 +159,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                             R.string.network_quality_phase_upload
                         }
                     )
+                    if (liveMbps != null) liveEstablished = true
                     if (liveMbps != null) {
                         binding.nqDial.setFraction(
                             (liveMbps / (liveMbps + 50.0)).toFloat()
@@ -165,7 +167,9 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
                         binding.nqSpeedValue.text =
                             String.format(Locale.US, "%.1f", liveMbps)
                         binding.nqSpeedUnit.text = "Mbps · $phase"
-                    } else {
+                    } else if (!liveEstablished) {
+                        // 实时模式已建立后偶发取不到就保持上一帧，
+                        // 不在 Mbps 与秒数间闪烁。
                         binding.nqDial.setFraction(
                             (shownElapsedMs.toFloat() / MAX_RUNTIME_MS).coerceIn(0f, 1f)
                         )

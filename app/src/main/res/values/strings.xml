@@ -941,6 +941,11 @@
     <string name="home_empty_add">Add node</string>
     <!-- 节点筛选（同行批第 1 项第一批） -->
     <string name="node_filter_count">Found %1$d</string>
+    <string name="node_filter_all">All</string>
+    <string name="node_filter_available">Available</string>
+    <string name="node_filter_failed">Timeout</string>
+    <string name="node_filter_untested">Untested</string>
+    <string name="connection_test_retest_failed">Retest failed only</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 Settings</string>
     <string name="cag_anytls">AnyTLS Settings</string>

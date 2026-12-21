@@ -1801,6 +1801,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 urlTest()
             }
 
+            R.id.action_connection_retest_failed -> {
+                urlTest(onlyFailed = true)
+            }
+
             R.id.action_connection_download_test -> {
                 downloadTest()
             }
@@ -2372,7 +2376,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     }
 
     @OptIn(DelicateCoroutinesApi::class)
-    fun urlTest() {
+    fun urlTest(onlyFailed: Boolean = false) {
         if (DataStore.runningTest) return else DataStore.runningTest = true
         // Cross-process mutex (step ②): skip while the auto worker is testing.
         // -79 B-I3：原子抢占——两个进程同时读到空键会双双开跑；抢不到
@@ -2398,10 +2402,16 @@ class ConfigurationFragment @JvmOverloads constructor(
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
             // Multi-select (step ②): batch-test only the checked rows.
             val adapter = getCurrentGroupFragment()?.adapter
-            val profilesList =
+            val selectedList =
                 if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
                     allProfiles.filter { it.id in adapter.selectedIds }
                 } else allProfiles
+            // 250：只重测失败——在多选/全量基础上再筛 status 失败，
+            // 与节点筛选 FAILED 同一口径；没有失败节点时弹窗计数 0
+            // 直接结束，不误测可用节点。
+            val profilesList = if (onlyFailed) {
+                selectedList.filter { NodeStatusFilter.isFailed(it.status) }
+            } else selectedList
             test.proxyN = profilesList.size
             val profiles = ConcurrentLinkedQueue(profilesList)
             repeat(DataStore.connectionTestConcurrent) {
@@ -2955,6 +2965,52 @@ class ConfigurationFragment @JvmOverloads constructor(
             configurationListView.adapter = adapter
             configurationListView.setItemViewCacheSize(20)
 
+            // 250：状态筛选 chips。选中态琥珀描边、未选中灰药丸，
+            // 复用 -97 的 chip drawable；点选即叠加筛选。
+            val chipsRow = view.findViewById<LinearLayout>(R.id.node_filter_chips)
+            if (chipsRow != null && chipsRow.childCount == 0) {
+                val chipDefs = listOf(
+                    NodeStatusFilter.ALL to R.string.node_filter_all,
+                    NodeStatusFilter.AVAILABLE to R.string.node_filter_available,
+                    NodeStatusFilter.FAILED to R.string.node_filter_failed,
+                    NodeStatusFilter.UNTESTED to R.string.node_filter_untested,
+                )
+                val chipViews = mutableListOf<Pair<NodeStatusFilter, TextView>>()
+                fun refreshChips() {
+                    val current = adapter?.statusFilter ?: NodeStatusFilter.ALL
+                    for ((filter, chip) in chipViews) {
+                        chip.setBackgroundResource(
+                            if (filter == current) {
+                                R.drawable.bg_node_filter_selected_pill
+                            } else {
+                                R.drawable.bg_grey_pill
+                            }
+                        )
+                    }
+                }
+                for ((filter, labelRes) in chipDefs) {
+                    val chip = TextView(requireContext()).apply {
+                        setText(labelRes)
+                        textSize = 13f
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(dp2px(14), dp2px(6), dp2px(14), dp2px(6))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = dp2px(8) }
+                        setOnClickListener {
+                            adapter?.setStatusFilter(filter)
+                            refreshChips()
+                            syncEmptyState()
+                        }
+                    }
+                    chipViews.add(filter to chip)
+                    chipsRow.addView(chip)
+                }
+                refreshChips()
+            }
+
             // -136：订阅卡两行版。-137：更新按钮以琥珀色文字放回卡片
             // 右侧（横向布局 center_vertical，按钮居中），点一下走
             // GroupUpdater.startUpdate（内部已防重复更新）；⋮ 菜单的
@@ -3204,7 +3260,19 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 文本查询（工具栏搜索）：queryText 非空即筛选，只走 applyFilter()。
             var queryText = ""
 
-            fun isFiltering(): Boolean = queryText.isNotEmpty()
+            // 250：状态筛选 chips，与文本查询叠加；切组各自独立
+            // （每组一个 GroupFragment/adapter），重载不丢（reloadProfiles
+            // 后按 isFiltering 重算）。筛选中禁拖拽与文本筛选同规矩。
+            var statusFilter = NodeStatusFilter.ALL
+
+            fun isFiltering(): Boolean =
+                queryText.isNotEmpty() || statusFilter != NodeStatusFilter.ALL
+
+            fun setStatusFilter(filter: NodeStatusFilter) {
+                if (statusFilter == filter) return
+                statusFilter = filter
+                applyFilter()
+            }
 
             fun exitSelectionMode() {
                 if (!selectionMode && selectedIds.isEmpty()) return
@@ -3256,7 +3324,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             fun filter(name: String) {
                 queryText = name
-                if (name.isEmpty()) {
+                if (name.isEmpty() && statusFilter == NodeStatusFilter.ALL) {
                     reloadProfiles()
                     return
                 }
@@ -3276,10 +3344,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     .associate { it.value to it.index }
                 configurationIdList.clear()
                 configurationIdList.addAll(configurationList.filter { (_, profile) ->
-                    lower.isEmpty() ||
-                        profile.displayName().lowercase().contains(lower) ||
-                        profile.displayType().lowercase().contains(lower) ||
-                        profile.displayAddress().lowercase().contains(lower)
+                    statusFilter.matches(profile.status) &&
+                        (lower.isEmpty() ||
+                            profile.displayName().lowercase().contains(lower) ||
+                            profile.displayType().lowercase().contains(lower) ||
+                            profile.displayAddress().lowercase().contains(lower))
                 }.keys.sortedWith(
                     compareBy(
                         { orderIndex[it] ?: Int.MAX_VALUE },

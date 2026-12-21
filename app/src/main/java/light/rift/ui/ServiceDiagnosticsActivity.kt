@@ -3,6 +3,7 @@ package light.rift.ui
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -60,6 +61,23 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
         super.onDestroy()
     }
 
+    private fun brandIconRes(name: String): Int = when (name) {
+        "ChatGPT" -> R.drawable.ic_brand_chatgpt
+        "Claude" -> R.drawable.ic_brand_claude
+        "Gemini" -> R.drawable.ic_brand_googlegemini
+        "YouTube" -> R.drawable.ic_brand_youtube
+        "Netflix" -> R.drawable.ic_brand_netflix
+        "Disney+" -> R.drawable.ic_brand_disneyplus
+        "Spotify" -> R.drawable.ic_brand_spotify
+        "Google" -> R.drawable.ic_brand_google
+        "GitHub" -> R.drawable.ic_brand_github
+        "Telegram" -> R.drawable.ic_brand_telegram
+        "X" -> R.drawable.ic_brand_x
+        "Reddit" -> R.drawable.ic_brand_reddit
+        "Wikipedia" -> R.drawable.ic_brand_wikipedia
+        else -> R.drawable.ic_brand_google
+    }
+
     private fun containerOf(category: StreamingUnlock.Category): LinearLayout = when (category) {
         StreamingUnlock.Category.AI -> binding.diagAiList
         StreamingUnlock.Category.STREAMING -> binding.diagStreamingList
@@ -86,17 +104,13 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(10), 0, dp(10))
             }
-            val icon = TextView(this).apply {
+            // 250：品牌色圆角底块 + 白色品牌图形（Simple Icons
+            // CC0 路径，商标归品牌方、仅作指代；ChatGPT/Disney+
+            // 无标记走品牌色底 + 自绘近似符号兜底）。
+            val icon = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                background = ContextCompat.getDrawable(
-                    this@ServiceDiagnosticsActivity, R.drawable.bg_icon_tile
-                )
-                gravity = Gravity.CENTER
-                text = service.glyph
-                textSize = 15f
-                setTextColor(
-                    ContextCompat.getColor(this@ServiceDiagnosticsActivity, R.color.color_rift_icon)
-                )
+                setImageResource(brandIconRes(service.name))
+                contentDescription = null
             }
             val nameColumn = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

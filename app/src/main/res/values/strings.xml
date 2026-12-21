@@ -326,7 +326,7 @@
     <string name="apply">Apply</string>
     <string name="need_reload">Reload proxy service to apply changes</string>
     <string name="license">License</string>
-    <string name="license_short">Copyright (C) 2021 by nekohasekai\nCopyright (C) 2026 riftglow\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. The full license text is included in the LICENSE file.</string>
+    <string name="license_short">Copyright (C) 2021 by nekohasekai\nCopyright (C) 2026 riftglow\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. The full license text is included in the LICENSE file.\n\nBrand icons: path data from Simple Icons (CC0); trademarks belong to their respective owners and are used for identification only.</string>
     <string name="route_warn">Custom rules may break your connection</string>
     <string name="lines">%d Lines</string>
     <string name="night_mode">Night Mode</string>

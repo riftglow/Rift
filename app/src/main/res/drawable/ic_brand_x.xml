@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- X brand mark: path data from Simple Icons (CC0), trademark belongs to the brand owner, used for identification only. Brand-color rounded tile + white glyph (250). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp"
+    android:height="34dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.5,0h13a5.5,5.5 0,0 1,5.5 5.5v13a5.5,5.5 0,0 1,-5.5 5.5h-13a5.5,5.5 0,0 1,-5.5 -5.5v-13a5.5,5.5 0,0 1,5.5 -5.5z"
+        android:fillColor="#000000" />
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="4.56"
+        android:translateY="4.56">
+        <path
+            android:pathData="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
+            android:fillColor="#FFFFFF" />
+    </group>
+</vector>

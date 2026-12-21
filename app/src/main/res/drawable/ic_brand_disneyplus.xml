@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Disney+ fallback (250): Simple Icons has no Disney+ mark; brand-navy tile + self-drawn white D and plus, identification only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp"
+    android:height="34dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.5,0h13a5.5,5.5 0,0 1,5.5 5.5v13a5.5,5.5 0,0 1,-5.5 5.5h-13a5.5,5.5 0,0 1,-5.5 -5.5v-13a5.5,5.5 0,0 1,5.5 -5.5z"
+        android:fillColor="#113CCF" />
+    <path
+        android:pathData="M7,6.5h4.2a5.5,5.5 0,0 1,0 11H7z M9.2,8.7v6.6h2a3.3,3.3 0,0 0,0 -6.6z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M17.6,9.4h1.7v2.3h2.3v1.7h-2.3v2.3h-1.7v-2.3h-2.3v-1.7h2.3z"
+        android:fillColor="#FFFFFF" />
+</vector>

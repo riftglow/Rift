@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Netflix brand mark: path data from Simple Icons (CC0), trademark belongs to the brand owner, used for identification only. Brand-color rounded tile + white glyph (250). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp"
+    android:height="34dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.5,0h13a5.5,5.5 0,0 1,5.5 5.5v13a5.5,5.5 0,0 1,-5.5 5.5h-13a5.5,5.5 0,0 1,-5.5 -5.5v-13a5.5,5.5 0,0 1,5.5 -5.5z"
+        android:fillColor="#E50914" />
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="4.56"
+        android:translateY="4.56">
+        <path
+            android:pathData="M5.398 0v.006c3.028 8.556 5.37 15.175 8.348 23.596 2.344.058 4.85.398 4.854.398-2.8-7.924-5.923-16.747-8.487-24zm8.489 0v9.63L18.6 22.951c-.043-7.86-.004-15.913.002-22.95zM5.398 1.05V24c1.873-.225 2.81-.312 4.715-.398v-9.22z"
+            android:fillColor="#FFFFFF" />
+    </group>
+</vector>

@@ -137,15 +137,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val blockStun = findPreference<SwitchPreference>(Key.BLOCK_STUN)
         val forceDotProxy = findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)
         val blockDot = findPreference<SwitchPreference>(Key.BLOCK_DOT)
-        // 182：拦截 DoT supersede 强制代理；拦截开启时置灰强制代理开关，
-        // 避免两个开关看起来同时生效。仅代理模式下 mixed 入站的 853 仍可管，
-        // 所以这里不像 STUN 那样按服务模式置灰。
-        fun syncDotSwitches(blocking: Boolean) {
-            forceDotProxy?.isEnabled = !blocking
-            forceDotProxy?.summary =
-                if (blocking) getString(R.string.force_dot_proxy_summary_blocked) else null
+        // 2026-12-21 设置整理：DoT/DoQ 强制代理与拦截互斥联动（开 A 关 B、
+        // 开 B 关 A、可全关），替掉 182 的置灰。旧存值两者同开时核心本就以
+        // 拦截为准（ConfigBuilder 先判 blockDot），进页把强制代理落回关，
+        // 存值与实际生效一致。程序化 isChecked 只落盘、不触发 change 监听，
+        // 不会递归；reload 提示由拨动那侧的监听统一发。
+        if (forceDotProxy?.isChecked == true && blockDot?.isChecked == true) {
+            forceDotProxy.isChecked = false
         }
-        syncDotSwitches(blockDot?.isChecked == true)
         // 186 危险选项警告：拨向危险值时先拦截（返回 false 不落盘、
         // 开关自动保持原位），确认后才落值+重载提示；取消无事发生。
         // 安全方向保持原 reloadListener 语义。只选四个防泄漏开关，
@@ -154,11 +153,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             dangerousValue: Boolean,
             @StringRes message: Int,
             onConfirmed: () -> Unit = {},
+            onSafe: () -> Unit = {},
         ) {
             this?.setOnPreferenceChangeListener { pref, newValue ->
                 val value = newValue as Boolean
                 if (value != dangerousValue) {
-                    if (pref.key == Key.BLOCK_DOT) syncDotSwitches(false)
+                    onSafe()
                     // 191：手动拨预设开关只清 managed、不取消 pending
                     // （补全保留手动开关现值，见 onPresetSwitchTakeover）。
                     if (pref.key == Key.BLOCK_STUN) {
@@ -383,9 +383,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             false, R.string.danger_system_traffic_protection_off
         )
         blockStun.confirmDangerous(false, R.string.danger_block_stun_off)
-        forceDotProxy.confirmDangerous(false, R.string.danger_force_dot_proxy_off)
+        // DoT/DoQ 互斥：开强制代理自动关拦截；开拦截经危险确认后自动关
+        // 强制代理（取消确认则两者都不动）。关任一侧不影响另一侧，可全关。
+        forceDotProxy.confirmDangerous(
+            false, R.string.danger_force_dot_proxy_off,
+            onSafe = { if (blockDot?.isChecked == true) blockDot.isChecked = false },
+        )
         blockDot.confirmDangerous(true, R.string.danger_block_dot_on) {
-            syncDotSwitches(true)
+            if (forceDotProxy?.isChecked == true) forceDotProxy.isChecked = false
         }
         allowAccess?.onPreferenceChangeListener = reloadListener
 
@@ -420,14 +425,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             sync(Key.FORCE_DOT_PROXY, true)
             sync(Key.BLOCK_DOT, false)
             sync(Key.DNS_SELF_CHECK, true)
-            val blocking = findPreference<SwitchPreference>(Key.BLOCK_DOT)?.isChecked == true
-            findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)?.let {
-                it.isEnabled = !blocking
-                it.summary = if (blocking) {
-                    getString(R.string.force_dot_proxy_summary_blocked)
-                } else {
-                    null
-                }
+            // 外部写入（预设/恢复）把两者写成同开时同样归一：拦截为准，
+            // 与核心实际生效一致。syncingRouteSwitches 守卫防递归。
+            val force = findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)
+            val block = findPreference<SwitchPreference>(Key.BLOCK_DOT)
+            if (force?.isChecked == true && block?.isChecked == true) {
+                force.isChecked = false
             }
         } finally {
             syncingRouteSwitches = false

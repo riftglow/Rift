@@ -16,6 +16,7 @@ import light.rift.bg.proto.ProxyInstance
 import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.ktx.*
+import light.rift.ui.groupMemberTagProfileId
 import light.rift.utils.DefaultNetworkListener
 import light.rift.widget.RiftWidgetProvider
 import kotlinx.coroutines.*
@@ -177,9 +178,10 @@ class BaseService {
         override fun getProfileName(): String = data?.proxy?.displayProfileName ?: "Idle"
 
         // 251 小部件 H5：实际成员 id。核心 active outbound tag
-        // （TrafficLooper 每秒同源）反查 profileTagMap；链式 tag
-        // 形如 "g-<头id>-<成员id>" 取最后一段（同 MainActivity
-        // failover 口径），单节点 tag "proxy" 靠 profileTagMap
+        // （TrafficLooper 每秒同源）反查 profileTagMap；反查不到时
+        // 按组员 tag 解析兜底（链式 c-<链id>-<落地id> 取链 id，
+        // 同 MainActivity failover 口径，272 前取最后一段会误认
+        // 落地节点），单节点 tag "proxy" 靠 profileTagMap
         // 反查。查不到/核心未起（box lateinit 未初始化）回 0，
         // 调用方回落选中节点。顺带把 displayProfileName 跟到
         // 实际成员，getProfileName 的其它消费者也不再拿旧名。
@@ -190,8 +192,7 @@ class BaseService {
             val tagMap = runCatching { proxy.config.profileTagMap }.getOrNull()
                 ?: return 0L
             val id = tagMap.entries.firstOrNull { it.value == tag }?.key
-                ?: tag.substringAfterLast('-').toLongOrNull()
-                    ?.takeIf { it > 0L }
+                ?: groupMemberTagProfileId(tag)?.takeIf { it > 0L }
                 ?: return 0L
             runCatching {
                 RiftDatabase.proxyDao.getById(id)?.let { ent ->

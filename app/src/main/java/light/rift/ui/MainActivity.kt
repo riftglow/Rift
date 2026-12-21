@@ -998,8 +998,11 @@ class MainActivity : ThemedActivity(),
      * -131 D2 / -145：failover 组当前成员变了，显示跟过去——状态卡、
      * 通知栏标题。只在主代理所在分组是 failover 模式时用核心给的
      * 成员名；否则仍显示 selectedProxy（selector/单节点时核心给的 tag
-     * 就是当前选中）。tag 形如 "g-<id>"（链式是 "g-<头id>-<成员id>"，
-     * 取最后一段），"proxy"（单节点主代理）取不到 id，直接跳过。
+     * 就是当前选中）。tag 形如 "g-<id>"（链式成员是
+     * "c-<链id>-<落地id>"，取链 id——272 前取最后一段误认成落地
+     * 节点，链卡没选中竖条），"proxy"（单节点主代理）取不到 id，
+     * 直接跳过。解析走 groupMemberTagProfileId，与小部件/泄露
+     * 检测同一口径。
      * 状态卡不直接写 statusNode：refreshStatusCard 每秒都会按
      * selectedProxy 重算写回去，这里只记 currentFailoverMemberId，
      * 让 refreshStatusCard 自己取成员名和延时；onNodeChanged 顺带清
@@ -1013,7 +1016,7 @@ class MainActivity : ThemedActivity(),
             if (DataStore.groupOutboundMode(profile.groupId) != "failover") {
                 return@runOnDefaultDispatcher
             }
-            val memberId = tag.substringAfterLast('-').toLongOrNull()
+            val memberId = groupMemberTagProfileId(tag)
                 ?: return@runOnDefaultDispatcher
             val entity = ProfileManager.getProfile(memberId)
                 ?: return@runOnDefaultDispatcher

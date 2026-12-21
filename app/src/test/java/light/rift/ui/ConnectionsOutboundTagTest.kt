@@ -24,6 +24,21 @@ class ConnectionsOutboundTagTest {
     }
 
     @Test
+    fun groupMemberTag() {
+        // 272：组员身份解析与出口解析语义相反——链式成员
+        // c-<链id>-<落地id> 取链 id，不是落地 id。取错时
+        // failover 高亮/状态卡跟到落地行，链卡没选中竖条。
+        assertEquals(12L, groupMemberTagProfileId("c-12-7"))
+        assertEquals(12L, groupMemberTagProfileId("c-12-7-2"))
+        assertEquals(7L, groupMemberTagProfileId("g-7"))
+        assertEquals(7L, groupMemberTagProfileId("g-7-1"))
+        assertNull(groupMemberTagProfileId("proxy"))
+        assertNull(groupMemberTagProfileId("日本直连-1"))
+        assertNull(groupMemberTagProfileId("group-花海云"))
+        assertNull(groupMemberTagProfileId(""))
+    }
+
+    @Test
     fun ruleLabel() {
         // 只留规则名：去 " => route(...)" 后半截与 rule_set= 前缀。
         assertEquals("final", connRuleLabel("final => route(bypass)"))

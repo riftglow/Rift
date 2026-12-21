@@ -17,6 +17,20 @@ internal fun outboundTagProfileId(leaf: String): Long? {
 }
 
 /**
+ * 组出站（failover/urltest/balancer）当前成员 tag -> 组成员实体 id。
+ * 与 [outboundTagProfileId] 语义不同：实时连接要的是实际出口（链的
+ * 落地成员），这里要的是组里那一行本身——链式成员 tag
+ * c-<链id>-<落地id> 取链 id，普通成员 g-<id> 取 id。272 前
+ * MainActivity 取最后一段，链式成员被误认成落地节点：状态卡显
+ * 落地名、列表高亮跟到落地行，链卡自己没有选中竖条。
+ */
+internal fun groupMemberTagProfileId(tag: String): Long? {
+    val id = Regex("""^g-(\d+)(?:-\d+)?$""").matchEntire(tag)?.groupValues?.get(1)
+        ?: Regex("""^c-(\d+)-\d+(?:-\d+)?$""").matchEntire(tag)?.groupValues?.get(1)
+    return id?.toLongOrNull()
+}
+
+/**
  * 规则文本只显规则名：核心 rule String 形如
  * "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
  * 去掉 " => route(...)" 后半截与 rule_set= 前缀（234 同口径）。

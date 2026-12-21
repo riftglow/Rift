@@ -411,11 +411,12 @@ object LeakChecks {
         if (tag == TAG_DIRECT || tag == TAG_BYPASS) {
             return app.getString(R.string.webrtc_leak_via_direct)
         }
-        val id: Long? = when {
-            tag == TAG_PROXY -> DataStore.selectedProxy
-            tag.startsWith("c-") -> tag.removePrefix("c-").substringBefore('-').toLongOrNull()
-            tag.startsWith("g-") -> tag.removePrefix("g-").substringBefore('-').toLongOrNull()
-            else -> null
+        // c-/g- 解析与 failover 成员判定共用 groupMemberTagProfileId
+        // （取实体 id，不取链的落地成员 id），防两处口径漂移。
+        val id: Long? = if (tag == TAG_PROXY) {
+            DataStore.selectedProxy
+        } else {
+            groupMemberTagProfileId(tag)
         }
         val name = id?.let {
             runCatching { RiftDatabase.proxyDao.getById(it)?.displayName() }.getOrNull()

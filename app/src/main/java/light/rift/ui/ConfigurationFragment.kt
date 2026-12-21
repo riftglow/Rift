@@ -1109,18 +1109,28 @@ class ConfigurationFragment @JvmOverloads constructor(
     // onMenuItemClick。工具栏按钮 view 要等布局后才有，post 里挂；
     // 找不到就保持系统子菜单，不硬拦。
     // 顶栏右上角三图标微磨玻璃底（2026-12-21 设计图）：半透明暖白 +
-    // 白高光描边（bg_toolbar_glass，含波纹），四周内收出方框间隙；
-    // 点击区域与功能不变。搜索展开时整条拉满，撤底恢复原样，收起
-    // 再套回。锚点底块（GlassMenu 打开时盖的焦糖块）关闭时还原为
-    // 打开前的 background，即这层玻璃底，不冲突。
+    // 白高光描边（bg_toolbar_glass，含波纹）。259 方框按按钮格全宽
+    // 画、太大挤压（真机），260 缩小：视图定 45dp（点击区域不小于
+    // 40dp），背景四周内收 4dp 出 37dp 方框，相邻方框间距 8dp，
+    // 图标 20dp（ic_*_20 变体）。搜索展开时整条拉满，撤底并恢复
+    // 宽高，收起再套回。锚点底块（GlassMenu 打开时盖的焦糖块内收
+    // 同为 4dp，与方框同尺寸）关闭时还原为打开前的 background，
+    // 即这层玻璃底，不冲突。
     private fun applyToolbarGlass(view: View?) {
         view ?: return
-        view.setBackgroundResource(R.drawable.bg_toolbar_glass)
+        view.background = android.graphics.drawable.InsetDrawable(
+            androidx.core.content.ContextCompat.getDrawable(
+                view.context, R.drawable.bg_toolbar_glass
+            ),
+            dp2px(4),
+        )
         (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-            lp.marginStart = dp2px(3)
-            lp.marginEnd = dp2px(3)
-            lp.topMargin = dp2px(5)
-            lp.bottomMargin = dp2px(5)
+            lp.width = dp2px(45)
+            lp.height = dp2px(45)
+            lp.marginStart = 0
+            lp.marginEnd = 0
+            lp.topMargin = 0
+            lp.bottomMargin = 0
             view.layoutParams = lp
         }
     }
@@ -1133,11 +1143,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // 搜索图标换 Tabler 细线，与添加/滑杆同套。
                 searchView.findViewById<android.widget.ImageView>(
                     androidx.appcompat.R.id.search_button
-                )?.setImageResource(R.drawable.ic_baseline_search_24)
+                )?.setImageResource(R.drawable.ic_search_20)
                 applyToolbarGlass(searchView)
                 searchView.setOnSearchClickListener {
                     searchView.background = null
                     (searchView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                        // 展开整条拉满：撤掉收起态的 45dp 定宽高。
+                        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                        lp.height = ViewGroup.LayoutParams.MATCH_PARENT
                         lp.marginStart = 0
                         lp.marginEnd = 0
                         lp.topMargin = 0
@@ -1385,7 +1398,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 root.addView(line)
             }
         }
-        // 真半透明暖白 92%（与抽屉统一；菜单有模糊垫底为 85%），直接透出
+        // 真半透明暖白 92%（与抽屉/右上角菜单统一），直接透出
         // 底下压暗的主界面；玻璃关/低内存回实色。
         val fillAlpha = if (glass) 0xEB else 0xFF // 92%
         val sheetFill = androidx.core.graphics.ColorUtils
@@ -4472,7 +4485,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 showGlassMenu(
                     anchor, listOf(GlassMenuSection(null, items)),
-                    fillAlphaWithBackdrop = 0xC7, // 78%，盖白卡片对齐右上角透感
+                    fillAlpha = 0xE6, // 90% 真半透明，盖白卡片透感稍强于右上角 92%
                 ) { id ->
                     val item = popup.menu.findItem(id) ?: return@showGlassMenu
                     when (item.itemId) {
@@ -4657,7 +4670,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 showGlassMenu(
                     anchor, listOf(GlassMenuSection(null, items)),
-                    fillAlphaWithBackdrop = 0xC7, // 78%，盖白卡片对齐右上角透感
+                    fillAlpha = 0xE6, // 90% 真半透明，盖白卡片透感稍强于右上角 92%
                 ) { id ->
                     popup.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
@@ -4746,6 +4759,11 @@ class ConfigurationFragment @JvmOverloads constructor(
     private fun cancelSearch(searchView: SearchView) {
         searchView.onActionViewCollapsed()
         searchView.clearFocus()
+        // 失焦收起不走 OnCloseListener，玻璃方框须在这里套回
+        //（展开时撤了底并拉满宽高），post 等收起布局落定。
+        searchView.post {
+            if (searchView.isIconified) applyToolbarGlass(searchView)
+        }
     }
 
 }

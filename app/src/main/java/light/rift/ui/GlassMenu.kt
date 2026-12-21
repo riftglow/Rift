@@ -3,13 +3,8 @@ package light.rift.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Outline
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
@@ -35,10 +30,11 @@ import light.rift.ktx.Logs
  * 首页两个菜单（+添加 / ⋮）光影磨砂（2026-12-18 设计文稿）。
  *
  * 暖白磨砂：底色暖白 #F7F3EC（夜间深暖 #171410），非纯白。
- * 玻璃开时截窗口 1/4 缩略图垫底模糊 18dp、暖白 85% 覆其上，
- * 透出底下光影色块但字糊掉不叠（2026-12-18 真机定：菜单有模糊垫底，
- * 92% 太实看不出透，回 85%；协议弹窗/抽屉无模糊，留 92% 压住底下字）；
- * 只菜单一块磨砂，边上保持清楚
+ * 玻璃开时真半透明直接透出底下真实界面（2026-12-21 改：原截窗口
+ * 快照垫底模糊是假磨砂，不透明位图盖住真实界面、填充又与白卡同色，
+ * 节点菜单调 alpha 也透不出来；与抽屉/协议弹窗统一真半透明）。
+ * 右上角菜单 92%（同抽屉/协议弹窗），节点 ⋮/分享 90%；
+ * 只菜单一块半透明，边上保持清楚
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
@@ -78,7 +74,7 @@ fun Menu.findItemDeep(id: Int): MenuItem? {
 }
 
 // 全局只允许一个玻璃弹窗（仅主线程访问）：新开先 dismiss 旧的，
-// 避免 +/⋮ 连点叠两层、旧快照 bitmap 与锚点底块无人回收。
+// 避免 +/⋮ 连点叠两层、旧锚点底块无人还原。
 private var activeGlassPopup: PopupWindow? = null
 
 /**
@@ -90,10 +86,10 @@ fun showGlassMenu(
     anchor: View,
     sections: List<GlassMenuSection>,
     onPopup: ((PopupWindow?) -> Unit)? = null,
-    // 有模糊垫底时的填充 alpha：默认 85%。节点 ⋮/分享菜单盖在白卡片
-    // 上同值显得偏实（2026-12-21 真机），调用方降一档到 78% 对齐
-    // 右上角菜单的透感；无模糊时仍 95% 不透字，不受此参数影响。
-    fillAlphaWithBackdrop: Int = 0xD9,
+    // 真半透明填充 alpha：默认 92%（0xEB，同抽屉/协议弹窗）。
+    // 节点 ⋮/分享菜单盖在白卡片上，调用方传 90%（0xE6）透感
+    // 稍强一档；玻璃关/低内存仍 100% 实色，不受此参数影响。
+    fillAlpha: Int = 0xEB,
     onItem: (Int) -> Unit,
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
@@ -180,7 +176,7 @@ fun showGlassMenu(
                                 if (activeGlassPopup == null) {
                                     showGlassMenu(
                                         anchor, sub(), onPopup,
-                                        fillAlphaWithBackdrop, onItem,
+                                        fillAlpha, onItem,
                                     )
                                 }
                             }
@@ -234,7 +230,7 @@ fun showGlassMenu(
     }
 
     // 定位用 window 坐标、尺寸用窗口大小（分屏时窗口不占满屏幕，
-    // 用屏幕坐标/屏宽会把菜单推偏、backdrop 也对不齐）。
+    // 用屏幕坐标/屏宽会把菜单推偏）。
     val rootView = anchor.rootView
     val windowW = rootView.width.takeIf { it > 0 }
         ?: context.resources.displayMetrics.widthPixels
@@ -287,33 +283,12 @@ fun showGlassMenu(
     if (remainingH <= 0) return
     val height = minOf(wantedH, remainingH).coerceAtLeast(1)
 
-    // 真磨砂：截锚点所在窗口 1/4 缩略图垫在菜单底下模糊（同抽屉
-    // 做法），暖白填充覆其上——透出底下色块、字糊掉不叠。玻璃
-    // 关/低内存/Android<12/截不到时无快照，填充改近实色不透字。
-    val backdropBitmap = if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (rootView.width > 0 && rootView.height > 0) runCatching {
-            Bitmap.createBitmap(
-                (rootView.width / 4).coerceAtLeast(1),
-                (rootView.height / 4).coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888,
-            ).also { bmp ->
-                val canvas = Canvas(bmp)
-                canvas.scale(0.25f, 0.25f)
-                rootView.draw(canvas)
-            }
-        }.getOrNull() else null
-    } else null
-    // 快照根视图在窗口中的偏移：backdrop 平移须扣掉它，分屏/窗口
-    // 不贴屏幕原点时透出的色块才与底下真实内容对齐。
-    val rootLoc = IntArray(2)
-    rootView.getLocationInWindow(rootLoc)
-    var backdropView: ImageView? = null
-    val fillAlpha = when {
-        !glass -> 0xFF
-        backdropBitmap != null -> fillAlphaWithBackdrop // 默认 85%，有模糊垫底不叠字（协议/抽屉无模糊留 92%）
-        else -> 0xF2 // 95%，无模糊时不透字
-    }
-    val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)
+    // 真半透明：填充直接透出底下真实界面，不截快照垫底（快照是
+    // 画上去的假磨砂，抽屉/协议弹窗已改掉，菜单是最后一处，
+    // 2026-12-21）。玻璃关/低内存回 100% 实色；Android<12 同样透，
+    // 无静默回退档。
+    val effectiveAlpha = if (glass) fillAlpha else 0xFF
+    val fill = ColorUtils.setAlphaComponent(fillBase, effectiveAlpha)
 
     val scroll = ScrollView(context).apply {
         isVerticalScrollBarEnabled = false
@@ -332,45 +307,6 @@ fun showGlassMenu(
             val shadow = ColorUtils.setAlphaComponent(0xFF2C2218.toInt(), 0xFF)
             outlineSpotShadowColor = shadow
             outlineAmbientShadowColor = shadow
-        }
-        if (backdropBitmap != null) {
-            backdropView = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.MATRIX
-                setImageBitmap(backdropBitmap)
-                // backdrop 自身圆角 outline 裁剪：带 RenderEffect 的
-                // 硬件层会绕过父级 clipToOutline，只靠容器裁剪会在
-                // 圆角外露直角（协议弹窗 223 教训）。
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        outline.setRoundRect(0, 0, view.width, view.height, radius)
-                    }
-                }
-                clipToOutline = true
-                // 快照放大回窗口尺寸再按菜单在窗口中的位置反向平移
-                // （扣快照根视图自身偏移），透出的色块与底下真实
-                // 内容对齐，超出部分被圆角裁掉。
-                imageMatrix = Matrix().apply {
-                    setScale(
-                        rootView.width.toFloat() / backdropBitmap.width,
-                        rootView.height.toFloat() / backdropBitmap.height,
-                    )
-                    postTranslate(
-                        -(x - rootLoc[0]).toFloat(),
-                        -(y - rootLoc[1]).toFloat(),
-                    )
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val blur = context.dp(18f).toFloat()
-                    setRenderEffect(
-                        RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
-                    )
-                }
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            backdropView?.let { addView(it) }
         }
         addView(View(context).apply {
             background = GradientDrawable().apply {
@@ -397,7 +333,7 @@ fun showGlassMenu(
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
-    // 触发按钮底块，关闭时还原并释放快照。四周内收 4dp，
+    // 触发按钮底块，关闭时还原。四周内收 4dp，
     // 不贴满按钮格、底边不挨导航栏下缘（2026-12-18 细节）。
     val anchorBg = anchor.background
     anchor.background = android.graphics.drawable.InsetDrawable(
@@ -407,19 +343,13 @@ fun showGlassMenu(
         },
         context.dp(4f),
     )
-    // 清理只跑一次：还原锚点底块、backdrop 先摘 bitmap 再 recycle
-    //（直接 recycle 仍挂在 ImageView 上的 bitmap 会画已回收图），
-    // 并清全局单例引用。dismiss 与 show 异常共用这一条路。
+    // 清理只跑一次：还原锚点底块并清全局单例引用。
+    // dismiss 与 show 异常共用这一条路。
     var cleaned = false
     fun cleanup() {
         if (cleaned) return
         cleaned = true
         anchor.background = anchorBg
-        backdropView?.setImageBitmap(null)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            backdropView?.setRenderEffect(null)
-        }
-        backdropBitmap?.takeIf { !it.isRecycled }?.recycle()
         if (activeGlassPopup === popup) activeGlassPopup = null
     }
     popup.setOnDismissListener {
@@ -438,8 +368,8 @@ fun showGlassMenu(
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
         onPopup?.invoke(popup)
     } catch (e: Exception) {
-        // show 异常（如 activity 正在结束的 BadToken）：清理快照与
-        // 底块、不把异常抛给点击处理，菜单没弹出来但不崩。
+        // show 异常（如 activity 正在结束的 BadToken）：清理底块、
+        // 不把异常抛给点击处理，菜单没弹出来但不崩。
         Logs.w(e)
         try {
             popup.dismiss()

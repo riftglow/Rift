@@ -95,6 +95,15 @@
                                 android:text="@string/show_system_apps" />
 
                             <com.google.android.material.chip.Chip
+                                android:id="@+id/show_selected_only"
+                                style="@style/Widget.MaterialComponents.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:layout_marginBottom="4dp"
+                                android:text="@string/show_selected_only" />
+
+                            <com.google.android.material.chip.Chip
                                 android:id="@+id/autoSelectProxyApps"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"

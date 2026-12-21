@@ -66,10 +66,14 @@ class AppManagerActivity : ThemedActivity() {
     private class ProxiedApp(
         private val pm: PackageManager, private val appInfo: ApplicationInfo,
         val packageName: String,
+        // 250：分身/私密空间标签（空 = 只有主用户）；开关按包名
+        // 存、分身与主应用共用一个开关，uid 取主用户口径
+        // （appId 部分），避免分身 uid 与存值对不上。
+        val cloneLabels: List<String> = emptyList(),
     ) {
         val name: CharSequence = appInfo.loadLabel(pm)    // cached: sorting reads it often
         val icon: Drawable get() = appInfo.loadIcon(pm)
-        val uid get() = appInfo.uid
+        val uid get() = appInfo.uid % 100000
         val sys get() = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
     }
 
@@ -90,10 +94,12 @@ class AppManagerActivity : ThemedActivity() {
             // 180：绕过模式 + 系统流量保护开启时，android 行明确标受保护、
             // 开关置灰且恒未勾——它不会进直连名单，勾了不生效不如直接锁住。
             val protected = isSystemTrafficProtected(app)
+            val cloneSuffix = if (app.cloneLabels.isEmpty()) "" else
+                " · ${app.cloneLabels.joinToString("/")}"
             binding.desc.text = if (protected) {
-                "${app.packageName} (${app.uid}) · ${getString(R.string.system_traffic_protection)}"
+                "${app.packageName} (${app.uid}) · ${getString(R.string.system_traffic_protection)}$cloneSuffix"
             } else {
-                "${app.packageName} (${app.uid})"
+                "${app.packageName} (${app.uid})$cloneSuffix"
             }
             binding.itemcheck.isEnabled = !protected
             binding.itemcheck.isChecked = !protected && isProxiedApp(app)
@@ -124,10 +130,27 @@ class AppManagerActivity : ThemedActivity() {
             // 恢复直达本页时 PackageCache 异步 register 可能还没灌
             // 完表，读未初始化 lateinit 直接崩。
             initProxiedUids()
-            apps = sortApps(installedAppMap.mapNotNull { (packageName, packageInfo) ->
+            val mainApps = installedAppMap.mapNotNull { (packageName, packageInfo) ->
                 coroutineContext[Job]!!.ensureActive()
-                packageInfo.applicationInfo?.let { ProxiedApp(packageManager, it, packageName) }
-            })
+                packageInfo.applicationInfo?.let {
+                    ProxiedApp(
+                        packageManager, it, packageName,
+                        PackageCache.cloneProfiles[packageName].orEmpty()
+                    )
+                }
+            }
+            // 250：只装在分身/私密空间的应用也出行（开关按包名存，
+            // 与主应用共用；主用户没装时建 VPN 可能报包不存在，
+            // 日志明示，不假装已覆盖分身流量）。
+            val cloneOnly = PackageCache.cloneOnlyApps
+                .filterKeys { it != BuildConfig.APPLICATION_ID }
+                .map { (packageName, appInfo) ->
+                    ProxiedApp(
+                        packageManager, appInfo, packageName,
+                        PackageCache.cloneProfiles[packageName].orEmpty()
+                    )
+                }
+            apps = sortApps(mainApps + cloneOnly)
         }
 
         override fun onBindViewHolder(holder: AppViewHolder, position: Int) =
@@ -155,6 +178,8 @@ class AppManagerActivity : ThemedActivity() {
                     ) || it.uid.toString().contains(constraint)
                 }
                 if (!sysApps) filteredApps = filteredApps.filter { !it.sys }
+                if (selectedOnly) filteredApps =
+                    filteredApps.filter { isProxiedApp(it) }
                 count = filteredApps.size
                 values = filteredApps
             }
@@ -182,6 +207,7 @@ class AppManagerActivity : ThemedActivity() {
     private var apps = emptyList<ProxiedApp>()
     private val appsAdapter = AppsAdapter()
     private var sysApps = true
+    private var selectedOnly = false
 
     /** Selected apps first, then by name. */
     private fun sortApps(list: List<ProxiedApp>): List<ProxiedApp> =
@@ -205,8 +231,17 @@ class AppManagerActivity : ThemedActivity() {
         // 186：用户手动改名单即接管，首启预设待补全作废，
         // 之后补全流程绝不覆盖手动选择。
         FirstLaunchPreset.onManualTakeover()
-        DataStore.individual = apps.filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
-            .joinToString("\n") { it.packageName }
+        // 250 卸载记忆：存值里已卸载的包名保留，重装自动恢复；
+        // 显式清空走菜单 clear（直接写空），不受记忆影响。
+        val installedSelected = apps
+            .filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
+            .map { it.packageName }
+        val installedPackages = apps.map { it.packageName }.toSet()
+        DataStore.individual = PerAppSelection.mergeForStore(
+            stored = DataStore.individual.lineSequence().toList(),
+            installedSelected = installedSelected,
+            installedPackages = installedPackages,
+        ).joinToString("\n")
     }
 
     private fun applyFilter() {
@@ -226,8 +261,12 @@ class AppManagerActivity : ThemedActivity() {
         }
         proxiedUids.clear()
         for (line in str.lineSequence()) {
-            val app = (installed[line] ?: continue)
-            val uid = app.applicationInfo?.uid ?: continue
+            val pkg = line.trim()
+            if (pkg.isEmpty()) continue
+            // 250：只装在分身的应用按 appId 回填（与行 uid 口径一致）。
+            val uid = installed[pkg]?.applicationInfo?.uid
+                ?: PackageCache.cloneOnlyApps[pkg]?.uid?.rem(100000)
+                ?: continue
             // 存量绕过名单里的系统包（uid 1000，188 按 uid 不只认 android）
             // 在保护开启时不回填勾选态；下一次 refreshIndividual 会把它从
             // 存值里清掉，建 VPN 时也有兜底剔除。
@@ -344,6 +383,12 @@ class AppManagerActivity : ThemedActivity() {
         binding.showSystemApps.isChecked = sysApps
         binding.showSystemApps.setOnCheckedChangeListener { _, isChecked ->
             sysApps = isChecked
+            applyFilter()
+        }
+
+        binding.showSelectedOnly.isChecked = selectedOnly
+        binding.showSelectedOnly.setOnCheckedChangeListener { _, isChecked ->
+            selectedOnly = isChecked
             applyFilter()
         }
     }

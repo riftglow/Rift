@@ -210,6 +210,7 @@
     <string name="clear_selections">Clear selections</string>
     <string name="bypass_apps">Bypass</string>
     <string name="show_system_apps">Show system apps</string>
+    <string name="show_selected_only">Selected only</string>
     <string name="auto_connect">Auto Connect</string>
     <!-- notification category -->
     <string name="service_vpn">VPN Service</string>

@@ -185,10 +185,11 @@ object UdpProbe {
         val registry = Registry()
         activeRegistries.add(registry)
         val job = coroutineContext[Job]
-        // onCancelling=true：取消一发生就关 socket，不等子协程熬完
-        // 阻塞 IO 才完成（普通 invokeOnCompletion 要等全部子协程结束，
-        // 阻塞 receive 不退出就永远等不到，M23）。
-        val handle = job?.invokeOnCompletion(onCancelling = true) { cause ->
+        // 取消时关 socket（M23）。coroutines 1.6.4 的
+        // invokeOnCompletion(onCancelling) 是 internal API 用不了；
+        // 子探测 receive 均带超时并轮询 isCancelled，取消后会
+        // 退出，completion 回调随即关掉残余 socket。
+        val handle = job?.invokeOnCompletion { cause ->
             if (cause != null) registry.closeAll()
         }
         try {

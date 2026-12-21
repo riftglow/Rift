@@ -4,9 +4,12 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlin.coroutines.coroutineContext
 import light.rift.RiftApp
 import light.rift.core.utils.Socks5Tunnel
 import light.rift.database.DataStore
@@ -32,9 +35,13 @@ import java.util.concurrent.ConcurrentHashMap
  *   网络；再把 socket 绑到非 VPN 的底层网络（bindSocket），分应用模式
  *   把自家 uid 拉进 TUN 时也不串道。这条测物理网络封不封 UDP——Hy2/TUIC
  *   的包正是从这条路出去连服务器的。
- * - 节点出口：经 mixed 入站 SOCKS5 UDP ASSOCIATE（[Socks5Udp]），测
- *   当前节点出口的 UDP 通不通（节点不支持 UDP、出口封 443 都在这条现形）。
- *   未连接时不测、明示未连接，不拿直连结果冒充。
+ * - 经核心路由：经 mixed 入站 SOCKS5 UDP ASSOCIATE（[Socks5Udp]）进
+ *   sing-box 路由。SOCKS5 协议与 mixed 入站都没有「指定出站」字段，
+ *   钉不住当前节点（H6 核查结论）：规则模式下探针目标可能被分流规则
+ *   改道直连/其它出站，结果只能归属「核心路由」，界面卡名与小字
+ *   明示，不冒充节点出口；全局模式 final=主代理才必然经节点。
+ *   直连模式（routeMode=2）final=直连、必然不经节点，整卡不测、
+ *   明示未测报 UNKNOWN。未连接时同样不测、明示未连接。
  *
  * 每条路径三件：QUIC 443（真 Initial，见 [QuicInitial]；1.1.1.1 与
  * 8.8.8.8 两目标各最多 3 发、单发等 900ms，任一应答即通）、NTP 123
@@ -48,6 +55,12 @@ object UdpProbe {
 
     enum class PathKind { DIRECT, NODE }
     enum class State { OPEN, BLOCKED, UNKNOWN }
+
+    /** 整卡未测的原因（界面明示、状态 UNKNOWN，不拿别的结果冒充）。 */
+    enum class SkipReason {
+        /** 直连路由模式：核心路由必然不经节点，测了也是直连假归属（H6）。 */
+        DIRECT_ROUTE_MODE,
+    }
 
     /** 直连结论（Hy2/TUIC 能不能放心用），由 [summarize] 纯判定。 */
     enum class Summary {
@@ -84,8 +97,17 @@ object UdpProbe {
         val ntpAvgRttMs: Long?,
         /** TCP 443 对照：true 通、false 不通、null 没测成（出错）。 */
         val tcpOk: Boolean?,
-        /** 路径级错误（找不到物理网络/ASSOCIATE 失败等），有则整条 UNKNOWN。 */
-        val error: String?,
+        /** QUIC 子探测错误（M25 分字段：一件失败不抹另一件的证据）。 */
+        val quicError: String? = null,
+        /** 丢包子探测错误，同上。 */
+        val lossError: String? = null,
+        /**
+         * QUIC 发了几包才收到应答（无应答=总发数，0=没测成）。
+         * 结论分档计成功率用（M21）：1 包就通与第 6 包才通不是一回事。
+         */
+        val quicAttempts: Int = 0,
+        /** 非 null = 整卡未测（见 [SkipReason]），状态恒 UNKNOWN。 */
+        val skipReason: SkipReason? = null,
     )
 
     data class Report(val direct: PathResult, val node: PathResult?)
@@ -103,6 +125,9 @@ object UdpProbe {
 
     private const val QUIC_ATTEMPTS_PER_TARGET = 3
     private const val QUIC_WAIT_MS = 900
+
+    /** 末发尾随等待（M18）：迟到应答别在切目标/收尾时被丢掉。 */
+    private const val QUIC_TAIL_WAIT_MS = 1500
     private const val NTP_SENDS = 10
     private const val NTP_INTERVAL_MS = 250L
     private const val NTP_TAIL_WAIT_MS = 1200L
@@ -111,39 +136,90 @@ object UdpProbe {
 
     private val random = SecureRandom()
 
-    // 活跃 socket/会话登记表：页面销毁时逐个 close，阻塞中的 receive
-    // 立即抛错退出，不靠超时慢慢熬（247 H3 同款）。
-    private val activeCloseables: MutableSet<Closeable> =
+    /**
+     * 一轮探测的 socket/会话登记表（M23）：取消或页面销毁时逐个
+     * close，阻塞中的 connect/receive 立即抛错退出，协程真停，
+     * 不靠超时慢慢熬（247 H3 同款）。按轮次隔离：上一轮的取消
+     * 不误关下一轮刚开的 socket。
+     */
+    private class Registry {
+        private val closeables: MutableSet<Closeable> =
+            Collections.newSetFromMap(ConcurrentHashMap())
+
+        fun register(closeable: Closeable) {
+            closeables.add(closeable)
+        }
+
+        fun unregister(closeable: Closeable) {
+            closeables.remove(closeable)
+        }
+
+        fun closeAll() {
+            for (closeable in closeables) {
+                try {
+                    closeable.close()
+                } catch (_: Exception) {
+                }
+            }
+            closeables.clear()
+        }
+    }
+
+    private val activeRegistries: MutableSet<Registry> =
         Collections.newSetFromMap(ConcurrentHashMap())
 
+    /** 页面销毁兜底：关掉所有在跑轮次的 socket。 */
     fun closeActive() {
-        for (closeable in activeCloseables) {
-            try {
-                closeable.close()
-            } catch (_: IOException) {
+        for (registry in activeRegistries) registry.closeAll()
+    }
+
+    private fun checkCancelled(job: Job?) {
+        if (job?.isCancelled == true) throw CancellationException("udp probe cancelled")
+    }
+
+    /**
+     * 两条路径并行测；未连接时 node 为 null（界面明示未连接）；
+     * 直连路由模式 node 明示未测（H6，见类注释）。
+     */
+    suspend fun probeAll(): Report {
+        val registry = Registry()
+        activeRegistries.add(registry)
+        val job = coroutineContext[Job]
+        // onCancelling=true：取消一发生就关 socket，不等子协程熬完
+        // 阻塞 IO 才完成（普通 invokeOnCompletion 要等全部子协程结束，
+        // 阻塞 receive 不退出就永远等不到，M23）。
+        val handle = job?.invokeOnCompletion(onCancelling = true) { cause ->
+            if (cause != null) registry.closeAll()
+        }
+        try {
+            return coroutineScope {
+                val direct = async(Dispatchers.IO) { probePath(PathKind.DIRECT, registry, job) }
+                val node = when {
+                    !DataStore.serviceState.connected -> null
+                    DataStore.routeMode == 2 -> async(Dispatchers.IO) {
+                        PathResult(
+                            kind = PathKind.NODE,
+                            quicState = State.UNKNOWN,
+                            quicTarget = null,
+                            quicRttMs = null,
+                            lossState = State.UNKNOWN,
+                            lossPercent = null,
+                            ntpSent = 0,
+                            ntpReceived = 0,
+                            ntpAvgRttMs = null,
+                            tcpOk = null,
+                            skipReason = SkipReason.DIRECT_ROUTE_MODE,
+                        )
+                    }
+                    else -> async(Dispatchers.IO) { probePath(PathKind.NODE, registry, job) }
+                }
+                Report(direct.await(), node?.await())
             }
+        } finally {
+            handle?.dispose()
+            activeRegistries.remove(registry)
+            registry.closeAll()
         }
-        activeCloseables.clear()
-    }
-
-    private fun <T : Closeable> register(closeable: T): T {
-        activeCloseables.add(closeable)
-        return closeable
-    }
-
-    private fun unregister(closeable: Closeable) {
-        activeCloseables.remove(closeable)
-    }
-
-    /** 两条路径并行测；未连接时 node 为 null（界面明示未连接）。 */
-    suspend fun probeAll(): Report = coroutineScope {
-        val direct = async(Dispatchers.IO) { probePath(PathKind.DIRECT) }
-        val node = if (DataStore.serviceState.connected) {
-            async(Dispatchers.IO) { probePath(PathKind.NODE) }
-        } else {
-            null
-        }
-        Report(direct.await(), node?.await())
     }
 
     // ---- 纯判定（单测覆盖） ----
@@ -177,13 +253,28 @@ object UdpProbe {
         else -> State.UNKNOWN to null
     }
 
-    /** 直连结论：只看当前网络那条，节点出口不参与 Hy2/TUIC 能否用的判断。 */
+    /**
+     * 直连结论：只看当前网络那条，经核心路由那条不参与 Hy2/TUIC
+     * 能否用的判断。分档计 QUIC 成功率（M21）：第 1–2 发就应答
+     * 不降档，第 3–4 发才应答（成功率约 1/3 以下）至少 LOSSY，
+     * 第 5–6 发才应答至少 UNSTABLE——443 本身就时通时不通，
+     * 不能只看 NTP 丢包低就报「放心用」。
+     */
     fun summarize(direct: PathResult): Summary = when (direct.quicState) {
-        State.OPEN -> when {
-            direct.lossPercent == null -> Summary.UNSTABLE
-            direct.lossPercent <= 10 -> Summary.GOOD
-            direct.lossPercent <= 40 -> Summary.LOSSY
-            else -> Summary.UNSTABLE
+        State.OPEN -> {
+            val byLoss = when {
+                direct.lossPercent == null -> Summary.UNSTABLE
+                direct.lossPercent <= 10 -> Summary.GOOD
+                direct.lossPercent <= 40 -> Summary.LOSSY
+                else -> Summary.UNSTABLE
+            }
+            val byQuicRate = when {
+                direct.quicAttempts >= 5 -> Summary.UNSTABLE
+                direct.quicAttempts >= 3 -> Summary.LOSSY
+                else -> Summary.GOOD
+            }
+            // 两档取差者（GOOD < LOSSY < UNSTABLE）。
+            if (byQuicRate.ordinal > byLoss.ordinal) byQuicRate else byLoss
         }
         State.BLOCKED ->
             if (direct.ntpReceived > 0) Summary.QUIC443_BLOCKED_UDP_OK
@@ -210,7 +301,9 @@ object UdpProbe {
 
         override fun receive(timeoutMs: Int): Socks5Udp.Unwrapped? {
             socket.soTimeout = timeoutMs.coerceAtLeast(1)
-            val buf = ByteArray(2048)
+            // 8192：服务器 Initial 可与 Handshake 合并成大包，2048
+            // 截断后长度字段自洽校验（M24）会把真应答误杀。
+            val buf = ByteArray(8192)
             val packet = DatagramPacket(buf, buf.size)
             return try {
                 socket.receive(packet)
@@ -237,14 +330,31 @@ object UdpProbe {
         }
 
         override fun receive(timeoutMs: Int): Socks5Udp.Unwrapped? {
-            socket.soTimeout = timeoutMs.coerceAtLeast(1)
-            val buf = ByteArray(2048)
-            val packet = DatagramPacket(buf, buf.size)
-            return try {
-                socket.receive(packet)
-                Socks5Udp.unwrap(packet.data, packet.length)
-            } catch (_: SocketTimeoutException) {
-                null
+            // 杂包/伪造包不结束等待：内部循环到 deadline，null 只
+            // 表示真超时（调用方拿 null 当窗口结束，杂包若返 null
+            // 会把本发等待提前截断、假红）。
+            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            while (true) {
+                val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
+                if (remaining <= 0) return null
+                socket.soTimeout = remaining.coerceAtLeast(1)
+                val buf = ByteArray(8192)
+                val packet = DatagramPacket(buf, buf.size)
+                try {
+                    socket.receive(packet)
+                } catch (_: SocketTimeoutException) {
+                    return null
+                }
+                // 只认 relay 本身回的包：本机其它进程往这个临时端口
+                // 塞伪造 SOCKS 头不计数（来源端口/地址对账）。
+                if (packet.port != session.relay.port) continue
+                val relayAddress = session.relay.address
+                if (relayAddress != null && !relayAddress.isAnyLocalAddress &&
+                    packet.address != relayAddress
+                ) {
+                    continue
+                }
+                Socks5Udp.unwrap(packet.data, packet.length)?.let { return it }
             }
         }
 
@@ -254,44 +364,59 @@ object UdpProbe {
         }
     }
 
-    private suspend fun probePath(kind: PathKind): PathResult = coroutineScope {
+    private suspend fun probePath(
+        kind: PathKind,
+        registry: Registry,
+        job: Job?,
+    ): PathResult = coroutineScope {
         // 直连先定底层网络，定不下来整条 UNKNOWN 明示，不裸发冒充直连。
         val underlying = if (kind == PathKind.DIRECT) underlyingNetwork() else null
         if (kind == PathKind.DIRECT && underlying == null) {
             return@coroutineScope unknownPath(kind, "no underlying network")
         }
+        // 子探测按件隔离（M20）：一件通道开不起来/中途出错，只记
+        // 它自己的 error 字段，另一件的证据原样保留参与判定。
         val quic = async(Dispatchers.IO) {
             try {
-                runWithChannel(kind, underlying) { probeQuic(it) }
+                runWithChannel(kind, underlying, registry) { probeQuic(it, job) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // 通道开不起来（ASSOCIATE 失败/绑网络失败）明示 error，
-                // 不吞成无响应、更不让整页崩。
+                checkCancelled(job)
                 Logs.w(e)
-                QuicOutcome(null, null, e.readableMessage)
+                QuicOutcome(null, null, e.readableMessage, 0)
             }
         }
         val ntp = async(Dispatchers.IO) {
             try {
-                runWithChannel(kind, underlying) { probeNtpLoss(it) }
+                runWithChannel(kind, underlying, registry) { probeNtpLoss(it, job) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                checkCancelled(job)
                 Logs.w(e)
                 NtpOutcome(0, 0, null, e.readableMessage)
             }
         }
-        val tcp = async(Dispatchers.IO) { probeTcpControl(kind, underlying) }
+        val tcp = async(Dispatchers.IO) { probeTcpControl(kind, underlying, registry, job) }
         val quicResult = quic.await()
         val ntpResult = ntp.await()
         val tcpOk = tcp.await()
 
-        val error = quicResult.error ?: ntpResult.error
-        val quicState = if (error != null && quicResult.target == null) {
+        val quicState = if (quicResult.error != null && quicResult.target == null) {
             State.UNKNOWN
         } else {
             judgeQuic(quicResult.target != null, ntpResult.received > 0, tcpOk)
         }
-        val (lossState, lossPercent) = judgeLoss(
-            ntpResult.sent, ntpResult.received, quicState == State.OPEN, tcpOk,
-        )
+        // 丢包子探测出错且一包没收到：是没测成，不是 UDP 不通。
+        val (lossState, lossPercent) =
+            if (ntpResult.error != null && ntpResult.received == 0) {
+                State.UNKNOWN to null
+            } else {
+                judgeLoss(
+                    ntpResult.sent, ntpResult.received, quicState == State.OPEN, tcpOk,
+                )
+            }
         PathResult(
             kind = kind,
             quicState = quicState,
@@ -303,7 +428,9 @@ object UdpProbe {
             ntpReceived = ntpResult.received,
             ntpAvgRttMs = ntpResult.avgRttMs,
             tcpOk = tcpOk,
-            error = error,
+            quicError = quicResult.error,
+            lossError = ntpResult.error,
+            quicAttempts = quicResult.attempts,
         )
     }
 
@@ -318,10 +445,16 @@ object UdpProbe {
         ntpReceived = 0,
         ntpAvgRttMs = null,
         tcpOk = null,
-        error = error,
+        quicError = error,
+        lossError = error,
     )
 
-    private class QuicOutcome(val target: String?, val rttMs: Long?, val error: String?)
+    private class QuicOutcome(
+        val target: String?,
+        val rttMs: Long?,
+        val error: String?,
+        val attempts: Int,
+    )
     private class NtpOutcome(
         val sent: Int,
         val received: Int,
@@ -333,63 +466,99 @@ object UdpProbe {
     private fun <T> runWithChannel(
         kind: PathKind,
         underlying: Network?,
+        registry: Registry,
         block: (UdpChannel) -> T,
     ): T {
-        val channel = openChannel(kind, underlying)
-        register(channel)
+        val channel = openChannel(kind, underlying, registry)
+        registry.register(channel)
         try {
             return block(channel)
         } finally {
-            unregister(channel)
+            registry.unregister(channel)
             try {
                 channel.close()
-            } catch (_: IOException) {
+            } catch (_: Exception) {
             }
         }
     }
 
-    private fun openChannel(kind: PathKind, underlying: Network?): UdpChannel = when (kind) {
+    private fun openChannel(
+        kind: PathKind,
+        underlying: Network?,
+        registry: Registry,
+    ): UdpChannel = when (kind) {
         PathKind.DIRECT -> {
             val socket = DatagramSocket()
-            try {
-                bindToUnderlying(socket, underlying)
-            } catch (e: Exception) {
+            registry.register(socket)
+            if (!bindToUnderlying(socket, underlying)) {
+                // 绑不上底层网络就不发：裸发可能串进 TUN，把隧道
+                // 结果冒充直连（假归属）。明示 error、判 UNKNOWN。
                 socket.close()
-                throw e
+                throw IOException("bind underlying network failed")
             }
             DirectChannel(socket)
         }
         PathKind.NODE -> {
-            val session = Socks5Udp.open(ASSOCIATE_TIMEOUT_MS)
-            NodeChannel(session, DatagramSocket())
+            // ASSOCIATE 握手期的 TCP socket 也登记（M23 取消覆盖）。
+            val session = Socks5Udp.open(ASSOCIATE_TIMEOUT_MS) { registry.register(it) }
+            val socket = try {
+                DatagramSocket()
+            } catch (e: Exception) {
+                session.close()
+                throw e
+            }
+            registry.register(socket)
+            NodeChannel(session, socket)
         }
     }
 
     /**
      * 直连 socket 绑底层物理网络：VPN 开着、分应用把自家 uid 拉进 TUN
      * 时也不串道。API < 23 无 bindSocket，靠「自身流量不进 TUN」口径
-     * 裸发（老设备取舍，报告注明）。
+     * 裸发（老设备取舍，报告注明）。绑失败返回 false（M25：调用方
+     * 据此判没测成，不把 bind 异常算成目标不通）。
      */
-    private fun bindToUnderlying(socket: DatagramSocket, underlying: Network?) {
-        if (underlying != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    private fun bindToUnderlying(socket: DatagramSocket, underlying: Network?): Boolean {
+        if (underlying == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return try {
             underlying.bindSocket(socket)
+            true
+        } catch (e: Exception) {
+            Logs.w(e)
+            false
         }
     }
 
-    private fun bindToUnderlying(socket: Socket, underlying: Network?) {
-        if (underlying != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    private fun bindToUnderlying(socket: Socket, underlying: Network?): Boolean {
+        if (underlying == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return try {
             underlying.bindSocket(socket)
+            true
+        } catch (e: Exception) {
+            Logs.w(e)
+            false
         }
     }
 
     /**
-     * 底层物理网络：非 VPN、带 INTERNET，优先已验证、优先 WiFi/以太网
-     * （与 NetworkQualityActivity 的蜂窝判定同口径，待命蜂窝无
-     * VALIDATED 不抢）。找不到返回 null。
+     * 底层物理网络（M17）：优先 [RiftApp.underlyingNetwork]——那是
+     * DefaultNetworkListener 定的、VPN/sing-box 实际走的底层网络，
+     * Hy2/TUIC 的包正是从它出去；此前按「已验证+WiFi 优先」自己挑，
+     * 双网时可能挑到另一张网，测的不是节点实际走的路。它不可用
+     * （空/VPN 传输/无 INTERNET）才退回旧排序。找不到返回 null。
      */
     private fun underlyingNetwork(): Network? {
         return try {
             val cm = RiftApp.connectivity
+            RiftApp.underlyingNetwork?.let { preferred ->
+                val caps = cm.getNetworkCapabilities(preferred)
+                if (caps != null &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                ) {
+                    return preferred
+                }
+            }
             cm.allNetworks
                 .mapNotNull { network ->
                     val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
@@ -416,56 +585,113 @@ object UdpProbe {
         }
     }
 
-    private fun probeQuic(channel: UdpChannel): QuicOutcome {
-        return try {
-            for (target in QUIC_TARGETS) {
-                repeat(QUIC_ATTEMPTS_PER_TARGET) {
-                    val dcid = ByteArray(8).also { random.nextBytes(it) }
-                    val scid = ByteArray(8).also { random.nextBytes(it) }
+    /** 已发目标的 CID 登记：迟到应答跨发/跨目标仍能对账（M18）。 */
+    private class SentQuicTarget(
+        val target: QuicTarget,
+        val dcid: ByteArray,
+        val scid: ByteArray,
+        var lastSentAt: Long = 0,
+    )
+
+    private fun probeQuic(channel: UdpChannel, job: Job?): QuicOutcome {
+        var totalSends = 0
+        var firstError: String? = null
+        val sentTargets = mutableListOf<SentQuicTarget>()
+        for (target in QUIC_TARGETS) {
+            // 同目标同 CID 重发、PN 递增（M18）：此前每发换 CID，
+            // 上一发的迟到应答对不上新 CID 被当杂包丢掉，假红。
+            val sent = SentQuicTarget(
+                target,
+                ByteArray(8).also { random.nextBytes(it) },
+                ByteArray(8).also { random.nextBytes(it) },
+            )
+            sentTargets.add(sent)
+            try {
+                for (attempt in 0 until QUIC_ATTEMPTS_PER_TARGET) {
+                    checkCancelled(job)
                     val packet = QuicInitial.buildInitial(
-                        dcid, scid, target.serverName,
-                        ByteArray(64).also { random.nextBytes(it) },
+                        sent.dcid, sent.scid, target.serverName,
+                        ByteArray(32).also { random.nextBytes(it) },
+                        packetNumber = attempt.toLong(),
                     )
-                    val sentAt = SystemClock.elapsedRealtime()
+                    sent.lastSentAt = SystemClock.elapsedRealtime()
+                    totalSends++
                     channel.send(target.ip, 443, packet)
-                    val deadline = sentAt + QUIC_WAIT_MS
+                    // 末发尾随等待更久（M18），给慢应答留窗口。
+                    val waitMs = if (attempt == QUIC_ATTEMPTS_PER_TARGET - 1) {
+                        QUIC_TAIL_WAIT_MS
+                    } else {
+                        QUIC_WAIT_MS
+                    }
+                    val deadline = sent.lastSentAt + waitMs
                     while (true) {
                         val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
                         if (remaining <= 0) break
                         val received = channel.receive(remaining) ?: break
                         if (received.sourcePort != 443) continue
-                        if (received.sourceHost != target.ip) continue
-                        if (QuicInitial.isServerResponse(
-                                received.payload, received.payload.size, dcid, scid,
-                            )
-                        ) {
-                            return QuicOutcome(
-                                target.ip,
-                                SystemClock.elapsedRealtime() - sentAt,
-                                null,
-                            )
+                        // 对全部已发目标对账：前一目标的迟到应答
+                        // 在后一目标窗口里到，也算通（归属前一目标）。
+                        for (candidate in sentTargets) {
+                            if (received.sourceHost != candidate.target.ip) continue
+                            if (QuicInitial.isServerResponse(
+                                    received.payload, received.payload.size,
+                                    candidate.dcid, candidate.scid,
+                                )
+                            ) {
+                                return QuicOutcome(
+                                    candidate.target.ip,
+                                    SystemClock.elapsedRealtime() - candidate.lastSentAt,
+                                    null,
+                                    totalSends,
+                                )
+                            }
                         }
                         // 杂包不计数，继续等到本发窗口结束。
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                checkCancelled(job)
+                // 按目标隔离（M20）：一目标发送出错（如 ICMP 不可达
+                // 抛错）不抹另一目标，继续测下一个；两目标都无应答
+                // 且有过错才把 error 带出去判 UNKNOWN。
+                Logs.w(e)
+                if (firstError == null) firstError = e.readableMessage
             }
-            QuicOutcome(null, null, null)
-        } catch (e: Exception) {
-            Logs.w(e)
-            QuicOutcome(null, null, e.readableMessage)
         }
+        return QuicOutcome(null, null, firstError, totalSends)
     }
 
-    private fun probeNtpLoss(channel: UdpChannel): NtpOutcome {
+    private fun probeNtpLoss(channel: UdpChannel, job: Job?): NtpOutcome {
+        // 每发一个唯一 transmit 时间戳令牌，服务器原样抄进 originate 对账。
+        val tokenSet = LinkedHashSet<Long>()
+        while (tokenSet.size < NTP_SENDS) tokenSet.add(random.nextLong())
+        val tokens = LongArray(NTP_SENDS) { tokenSet.elementAt(it) }
+        val sentAt = LongArray(NTP_SENDS) { -1 }
+        val rttMs = LongArray(NTP_SENDS) { -1 }
+        var sends = 0
+
+        // 中途出错也保留已发/已收证据（M20），不整件抹成 0/0。
+        fun outcome(error: String?): NtpOutcome {
+            val receivedCount = rttMs.count { it >= 0 }
+            return NtpOutcome(
+                sent = sends,
+                received = receivedCount,
+                avgRttMs = if (receivedCount > 0) {
+                    rttMs.filter { it >= 0 }.average().toLong()
+                } else {
+                    null
+                },
+                error = error,
+            )
+        }
+
         return try {
-            // 每发一个唯一 transmit 时间戳令牌，服务器原样抄进 originate 对账。
-            val tokens = LongArray(NTP_SENDS) { random.nextLong() }
-            val sentAt = LongArray(NTP_SENDS) { -1 }
-            val rttMs = LongArray(NTP_SENDS) { -1 }
-            var sends = 0
             val startAt = SystemClock.elapsedRealtime()
             val endAt = startAt + (NTP_SENDS - 1) * NTP_INTERVAL_MS + NTP_TAIL_WAIT_MS
             while (SystemClock.elapsedRealtime() < endAt) {
+                checkCancelled(job)
                 val now = SystemClock.elapsedRealtime()
                 if (sends < NTP_SENDS && now >= startAt + sends * NTP_INTERVAL_MS) {
                     channel.send(NTP_HOST, NTP_PORT, buildNtpRequest(tokens[sends]))
@@ -487,20 +713,13 @@ object UdpProbe {
                     rttMs[index] = SystemClock.elapsedRealtime() - sentAt[index]
                 }
             }
-            val receivedCount = rttMs.count { it >= 0 }
-            NtpOutcome(
-                sent = sends,
-                received = receivedCount,
-                avgRttMs = if (receivedCount > 0) {
-                    rttMs.filter { it >= 0 }.average().toLong()
-                } else {
-                    null
-                },
-                error = null,
-            )
+            outcome(null)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            checkCancelled(job)
             Logs.w(e)
-            NtpOutcome(0, 0, null, e.readableMessage)
+            outcome(e.readableMessage)
         }
     }
 
@@ -519,6 +738,11 @@ object UdpProbe {
         if (data.size < 48) return null
         val mode = data[0].toInt() and 0x07
         if (mode != 4 && mode != 5) return null
+        // M24：LI=3（未同步）/ stratum 0（Kiss-o'-death）/ stratum>15
+        // 都不是正常应答，不计数。
+        if ((data[0].toInt() shr 6) and 0x03 == 3) return null
+        val stratum = data[1].toInt() and 0xFF
+        if (stratum !in 1..15) return null
         var originate = 0L
         for (i in 0 until 8) {
             originate = (originate shl 8) or (data[24 + i].toLong() and 0xFF)
@@ -532,14 +756,21 @@ object UdpProbe {
      * 连接时调用，它未连接会直连——节点路径只在连接时测，不会串）。
      * 连不上返回 false，出错到分不清返回 null。
      */
-    private fun probeTcpControl(kind: PathKind, underlying: Network?): Boolean? {
+    private fun probeTcpControl(
+        kind: PathKind,
+        underlying: Network?,
+        registry: Registry,
+        job: Job?,
+    ): Boolean? {
         return try {
             when (kind) {
                 PathKind.DIRECT -> {
                     val socket = Socket()
-                    register(socket)
+                    registry.register(socket)
                     try {
-                        bindToUnderlying(socket, underlying)
+                        // bind 异常返 null（M25）：没测成，不能算 TCP
+                        // 不通去污染 judgeQuic 的 BLOCKED 判定。
+                        if (!bindToUnderlying(socket, underlying)) return null
                         socket.connect(
                             InetSocketAddress(
                                 InetAddress.getByName(TCP_CONTROL_HOST),
@@ -548,7 +779,7 @@ object UdpProbe {
                             TCP_TIMEOUT_MS,
                         )
                     } finally {
-                        unregister(socket)
+                        registry.unregister(socket)
                         try {
                             socket.close()
                         } catch (_: IOException) {
@@ -559,18 +790,23 @@ object UdpProbe {
                     val socket = Socks5Tunnel.connect(
                         TCP_CONTROL_HOST, TCP_CONTROL_PORT, TCP_TIMEOUT_MS,
                     )
+                    registry.register(socket)
                     try {
                         socket.close()
                     } catch (_: IOException) {
+                    } finally {
+                        registry.unregister(socket)
                     }
                 }
             }
             true
         } catch (e: IOException) {
+            checkCancelled(job)
             // 连接被拒/超时都是「TCP 不通」的实据，不是判不了。
             Logs.w(e)
             false
         } catch (e: Exception) {
+            checkCancelled(job)
             Logs.w(e)
             null
         }

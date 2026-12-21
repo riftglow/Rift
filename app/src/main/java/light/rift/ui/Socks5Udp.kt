@@ -9,6 +9,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /**
  * 本地 mixed 入站的 SOCKS5 UDP ASSOCIATE 共用件（自 StunProbe 抽出，
@@ -69,19 +70,42 @@ object Socks5Udp {
      * TCP 连接须在整个 UDP 交换期间保持打开（服务端在 TCP 断开时关 relay）。
      */
     @Throws(IOException::class)
-    fun open(timeoutMs: Int): Session {
+    fun open(
+        timeoutMs: Int,
+        onSocketCreated: ((Closeable) -> Unit)? = null,
+    ): Session {
         val tcpSocket = Socket()
+        // M23：握手开始前就把 TCP socket 交调用方登记——取消/页面销毁
+        // 时 close 掉它，阻塞中的 connect/read 立即抛错；此前只在
+        // ASSOCIATE 成功、通道建成后才登记，握手期取消覆盖不到，
+        // 协程要熬满超时才停。
+        onSocketCreated?.invoke(tcpSocket)
         try {
+            // timeoutMs 是整段预算（connect + 握手 + ASSOCIATE），不是
+            // per-read 上限：慢滴流也拖不过 deadline（247 H2 同款）。
+            val deadlineAt = System.currentTimeMillis() + timeoutMs
+            fun remainingMs(): Int {
+                val remaining = deadlineAt - System.currentTimeMillis()
+                if (remaining <= 0) throw SocketTimeoutException("SOCKS associate deadline")
+                return remaining.toInt().coerceAtLeast(1)
+            }
             tcpSocket.connect(
                 InetSocketAddress("127.0.0.1", DataStore.mixedPort),
-                timeoutMs,
+                remainingMs(),
             )
-            tcpSocket.soTimeout = timeoutMs
             val input = tcpSocket.getInputStream()
             val output = tcpSocket.getOutputStream()
-            greetingAuth(input, output)
-            val relay = udpAssociate(input, output)
-            return Session(tcpSocket, relay)
+            greetingAuth(input, output) { tcpSocket.soTimeout = remainingMs() }
+            val relay = udpAssociate(input, output) { tcpSocket.soTimeout = remainingMs() }
+            if (relay.port == 0) throw IOException("SOCKS UDP associate bad relay port")
+            // 有的服务端 BND.ADDR 回 0.0.0.0（意为本机），照字面发
+            // UDP 会发去无路由地址；mixed 入站就在本机，改写回环。
+            val usableRelay = if (relay.address?.isAnyLocalAddress == true) {
+                InetSocketAddress(InetAddress.getByName("127.0.0.1"), relay.port)
+            } else {
+                relay
+            }
+            return Session(tcpSocket, usableRelay)
         } catch (e: Exception) {
             try {
                 tcpSocket.close()
@@ -96,8 +120,9 @@ object Socks5Udp {
      * （不是我们要的包，调用方继续等，不当响应计数）。
      */
     fun unwrap(data: ByteArray, length: Int): Unwrapped? {
-        if (length < 4) return null
-        if (data[2] != 0.toByte()) return null // 分片包不处理
+        if (length < 4 || length > data.size) return null
+        // RSV 两字节须为 0（M24），分片包不处理。
+        if (data[0] != 0.toByte() || data[1] != 0.toByte() || data[2] != 0.toByte()) return null
         var off = 3 // RSV(2) + FRAG(1)
         val atyp = data[off++].toInt() and 0xFF
         val host: String = when (atyp) {
@@ -126,6 +151,7 @@ object Socks5Udp {
         if (off + 2 > length) return null
         val port = ((data[off].toInt() and 0xFF) shl 8) or (data[off + 1].toInt() and 0xFF)
         off += 2
+        if (off >= length) return null // 空载荷不是应答
         return Unwrapped(host, port, data.copyOfRange(off, length))
     }
 
@@ -134,7 +160,7 @@ object Socks5Udp {
      * 只报无认证；账号密码与生成配置的是同一份，不会错配）。两处改了同一份
      * 逻辑时要一起改。
      */
-    private fun greetingAuth(input: InputStream, output: OutputStream) {
+    private fun greetingAuth(input: InputStream, output: OutputStream, arm: () -> Unit) {
         val auth = DataStore.localProxyAuthEnabled
         if (auth) {
             output.write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
@@ -142,8 +168,8 @@ object Socks5Udp {
             output.write(byteArrayOf(0x05, 0x01, 0x00))
         }
         output.flush()
-        val version = readByteOrThrow(input)
-        val method = readByteOrThrow(input)
+        val version = readByteOrThrow(input, arm)
+        val method = readByteOrThrow(input, arm)
         if (version != 0x05) throw IOException("SOCKS bad version: $version")
         when (method) {
             0x00 -> Unit // 无认证
@@ -151,6 +177,10 @@ object Socks5Udp {
                 if (!auth) throw IOException("SOCKS server requires auth")
                 val user = DataStore.mixedInboundUser.toByteArray(Charsets.UTF_8)
                 val pass = DataStore.mixedInboundPass.toByteArray(Charsets.UTF_8)
+                // RFC 1929 长度字段一字节，超长截断会把握手打坏，明示失败。
+                if (user.size > 255 || pass.size > 255) {
+                    throw IOException("SOCKS credentials too long")
+                }
                 val authReq = ByteArrayOutputStream().apply {
                     write(0x01)
                     write(user.size)
@@ -160,8 +190,8 @@ object Socks5Udp {
                 }
                 output.write(authReq.toByteArray())
                 output.flush()
-                val authVersion = readByteOrThrow(input)
-                val status = readByteOrThrow(input)
+                val authVersion = readByteOrThrow(input, arm)
+                val status = readByteOrThrow(input, arm)
                 if (authVersion != 0x01 || status != 0x00) {
                     throw IOException("SOCKS authentication failed")
                 }
@@ -174,46 +204,52 @@ object Socks5Udp {
      * UDP ASSOCIATE（CMD 0x03）：目标地址按 RFC 1928 填 0.0.0.0:0，服务器
      * 在回复的 BND.ADDR/BND.PORT 里给 relay 地址。
      */
-    private fun udpAssociate(input: InputStream, output: OutputStream): InetSocketAddress {
+    private fun udpAssociate(
+        input: InputStream,
+        output: OutputStream,
+        arm: () -> Unit,
+    ): InetSocketAddress {
         output.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
         output.flush()
-        val replyVersion = readByteOrThrow(input)
-        val reply = readByteOrThrow(input)
+        val replyVersion = readByteOrThrow(input, arm)
+        val reply = readByteOrThrow(input, arm)
         if (replyVersion != 0x05 || reply != 0x00) {
             throw IOException("SOCKS UDP associate failed: $reply")
         }
-        readByteOrThrow(input) // RSV
-        return when (val addressType = readByteOrThrow(input)) {
+        readByteOrThrow(input, arm) // RSV
+        return when (val addressType = readByteOrThrow(input, arm)) {
             0x01 -> {
-                val addr = ByteArray(4).also { readFully(input, it) }
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
+                val addr = ByteArray(4).also { readFully(input, it, arm) }
+                val port = (readByteOrThrow(input, arm) shl 8) or readByteOrThrow(input, arm)
                 InetSocketAddress(InetAddress.getByAddress(addr), port)
             }
             0x03 -> {
-                val length = readByteOrThrow(input)
-                val host = ByteArray(length).also { readFully(input, it) }
+                val length = readByteOrThrow(input, arm)
+                val host = ByteArray(length).also { readFully(input, it, arm) }
                     .toString(Charsets.UTF_8)
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
+                val port = (readByteOrThrow(input, arm) shl 8) or readByteOrThrow(input, arm)
                 InetSocketAddress(host, port)
             }
             0x04 -> {
-                val addr = ByteArray(16).also { readFully(input, it) }
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
+                val addr = ByteArray(16).also { readFully(input, it, arm) }
+                val port = (readByteOrThrow(input, arm) shl 8) or readByteOrThrow(input, arm)
                 InetSocketAddress(InetAddress.getByAddress(addr), port)
             }
             else -> throw IOException("SOCKS bad address type: $addressType")
         }
     }
 
-    private fun readByteOrThrow(input: InputStream): Int {
+    private fun readByteOrThrow(input: InputStream, arm: () -> Unit): Int {
+        arm()
         val b = input.read()
         if (b < 0) throw IOException("SOCKS unexpected EOF")
         return b
     }
 
-    private fun readFully(input: InputStream, buf: ByteArray) {
+    private fun readFully(input: InputStream, buf: ByteArray, arm: () -> Unit) {
         var off = 0
         while (off < buf.size) {
+            arm()
             val n = input.read(buf, off, buf.size - off)
             if (n < 0) throw IOException("SOCKS unexpected EOF")
             off += n

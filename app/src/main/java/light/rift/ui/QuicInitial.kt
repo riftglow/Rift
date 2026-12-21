@@ -44,19 +44,22 @@ object QuicInitial {
     /**
      * 造一包可发的 Initial：CRYPTO 帧装 ClientHello（SNI=[serverName]、
      * ALPN h3），补 PADDING 到 [DATAGRAM_SIZE]。
-     * [random] 至少 64 字节（ClientHello random 32 + session id 32 的素材，
-     * key_share 借用前 32——我们不完成握手，服务器回 Initial 即达目的；
-     * key_share 不是真 X25519 公钥也只会换来 alert/close，仍是应答）。
+     * [random] 至少 32 字节（ClientHello random，key_share 借用同一份
+     * ——我们不完成握手，服务器回 Initial 即达目的；key_share 不是真
+     * X25519 公钥也只会换来 alert/close，仍是应答）。
+     * 同一目标重发须同 DCID/SCID、[packetNumber] 递增（M18）：换 CID
+     * 重发等于新连接，迟到应答对不上新 CID 会被当杂包丢掉。
      */
     fun buildInitial(
         dcid: ByteArray,
         scid: ByteArray,
         serverName: String,
         random: ByteArray,
+        packetNumber: Long = 0,
     ): ByteArray {
         require(dcid.size in 1..20 && scid.size in 0..20) { "bad connection id length" }
-        require(random.size >= 64) { "random too short" }
-        val clientHello = buildClientHello(serverName, random)
+        require(random.size >= 32) { "random too short" }
+        val clientHello = buildClientHello(serverName, scid, random)
         val cryptoFrame = ByteArrayOutputStream().apply {
             write(0x06) // CRYPTO 帧
             writeVarint(0) // offset
@@ -68,7 +71,7 @@ object QuicInitial {
         val plaintextLength = DATAGRAM_SIZE - headerLength - 16 // 16 = GCM tag
         require(cryptoFrame.size <= plaintextLength) { "client hello too large" }
         val plaintext = cryptoFrame + ByteArray(plaintextLength - cryptoFrame.size)
-        return protectInitial(dcid, scid, packetNumber = 0, plaintext = plaintext)
+        return protectInitial(dcid, scid, packetNumber = packetNumber, plaintext = plaintext)
     }
 
     /**
@@ -133,7 +136,9 @@ object QuicInitial {
      * 我们的 DCID，对不上视为杂包不计数。解析不了返回 false，不假绿。
      */
     fun isServerResponse(data: ByteArray, length: Int, ourDcid: ByteArray, ourScid: ByteArray): Boolean {
-        if (length < 7) return false
+        // M24：最小长度/CID 校验从严——只对上 CID 的截断包、超长 CID
+        // （v1 上限 20，RFC 9000 §17.2）都不计数，防杂包/伪造假绿。
+        if (length < 7 || length > data.size) return false
         val first = data[0].toInt() and 0xFF
         if (first and 0x80 == 0) return false // 不是长头
         val version = ((data[1].toInt() and 0xFF) shl 24) or
@@ -142,27 +147,75 @@ object QuicInitial {
             (data[4].toInt() and 0xFF)
         var off = 5
         val dcidLen = data[off++].toInt() and 0xFF
-        if (off + dcidLen > length) return false
+        if (dcidLen > 20 || off + dcidLen > length) return false
         val dcid = data.copyOfRange(off, off + dcidLen)
         off += dcidLen
         if (off >= length) return false
         val scidLen = data[off++].toInt() and 0xFF
-        if (off + scidLen > length) return false
+        if (scidLen > 20 || off + scidLen > length) return false
         val scid = data.copyOfRange(off, off + scidLen)
-        return if (version == 0) {
-            // Version Negotiation：DCID=我们的 SCID，SCID=我们的 DCID。
-            dcid.contentEquals(ourScid) && scid.contentEquals(ourDcid)
-        } else {
-            if (version != 1) return false
-            if (first and 0x40 == 0) return false // fixed bit 须为 1
-            val type = (first shr 4) and 0x03
-            // 0=Initial，3=Retry；1=0-RTT、2=Handshake 不该是第一包应答。
-            (type == 0 || type == 3) && dcid.contentEquals(ourScid)
+        off += scidLen
+        if (version == 0) {
+            // Version Negotiation：DCID=我们的 SCID，SCID=我们的 DCID；
+            // 其后是版本列表，至少一个版本、整 4 字节，且不得含我们
+            // 用的 v1（含 v1 的 VN 是伪造/损坏，RFC 9000 §17.2.1）。
+            if (!dcid.contentEquals(ourScid) || !scid.contentEquals(ourDcid)) return false
+            val remaining = length - off
+            if (remaining < 4 || remaining % 4 != 0) return false
+            var i = off
+            while (i < length) {
+                val offered = ((data[i].toInt() and 0xFF) shl 24) or
+                    ((data[i + 1].toInt() and 0xFF) shl 16) or
+                    ((data[i + 2].toInt() and 0xFF) shl 8) or
+                    (data[i + 3].toInt() and 0xFF)
+                if (offered == 1) return false
+                i += 4
+            }
+            return true
+        }
+        if (version != 1) return false
+        if (first and 0x40 == 0) return false // fixed bit 须为 1
+        if (!dcid.contentEquals(ourScid)) return false
+        return when ((first shr 4) and 0x03) {
+            // Initial：token 长度 + Length 字段须自洽，载荷至少容下
+            // PN（≥1）+ AEAD tag（16）；声明长度超出实际包长是截断包。
+            0 -> {
+                val (tokenLen, afterTokenLen) = readVarint(data, off, length) ?: return false
+                var p = afterTokenLen
+                if (tokenLen > (length - p).toLong()) return false
+                p += tokenLen.toInt()
+                val (payloadLen, afterLen) = readVarint(data, p, length) ?: return false
+                payloadLen >= 17 && payloadLen <= (length - afterLen).toLong()
+            }
+            // Retry：SCID 后至少 1 字节 Retry Token + 16 字节完整性标签。
+            3 -> length - off >= 17
+            // 1=0-RTT、2=Handshake 不该是第一包应答。
+            else -> false
         }
     }
 
-    /** 最小 TLS 1.3 ClientHello：SNI + ALPN h3 + x25519 key_share 占位。 */
-    private fun buildClientHello(serverName: String, random: ByteArray): ByteArray {
+    /** 读 QUIC varint（RFC 9000 §16），返回 (值, 下一偏移)；截断返回 null。 */
+    private fun readVarint(data: ByteArray, off: Int, length: Int): Pair<Long, Int>? {
+        if (off >= length) return null
+        val prefix = (data[off].toInt() and 0xFF) shr 6
+        val size = 1 shl prefix
+        if (off + size > length) return null
+        var value = (data[off].toInt() and 0x3F).toLong()
+        for (i in 1 until size) {
+            value = (value shl 8) or (data[off + i].toInt() and 0xFF).toLong()
+        }
+        return value to off + size
+    }
+
+    /**
+     * 最小 TLS 1.3 ClientHello：SNI + ALPN h3 + x25519 key_share 占位 +
+     * quic_transport_parameters（H7）。internal 供单测断言合规字段。
+     */
+    internal fun buildClientHello(
+        serverName: String,
+        scid: ByteArray,
+        random: ByteArray,
+    ): ByteArray {
         val extensions = ByteArrayOutputStream().apply {
             // server_name (0)
             val name = serverName.toByteArray(Charsets.US_ASCII)
@@ -207,13 +260,35 @@ object QuicInitial {
                 writeShort(32)
                 write(random.copyOfRange(0, 32))
             }
+            // quic_transport_parameters (57，RFC 9000 §18 / RFC 9001 §8.2)：
+            // QUIC 的 ClientHello 必须带，缺了严格服务器直接
+            // TRANSPORT_PARAMETER_ERROR 关连接（应答仍算通，但合规
+            // 服务器/中间盒可能静默丢，探测假红）。最小集：流控额度 +
+            // active_connection_id_limit + initial_source_connection_id
+            // （客户端必填，须等于 Initial 头里的 SCID）。
+            writeExtension(57) {
+                writeTransportParam(0x01, 30_000) // max_idle_timeout (ms)
+                writeTransportParam(0x03, 65_527) // max_udp_payload_size
+                writeTransportParam(0x04, 1_048_576) // initial_max_data
+                writeTransportParam(0x05, 262_144) // initial_max_stream_data_bidi_local
+                writeTransportParam(0x06, 262_144) // initial_max_stream_data_bidi_remote
+                writeTransportParam(0x07, 262_144) // initial_max_stream_data_uni
+                writeTransportParam(0x08, 100) // initial_max_streams_bidi
+                writeTransportParam(0x09, 100) // initial_max_streams_uni
+                writeTransportParam(0x0E, 2) // active_connection_id_limit（下限 2）
+                writeVarint(0x0F) // initial_source_connection_id
+                writeVarint(scid.size)
+                write(scid)
+            }
         }.toByteArray()
 
         val body = ByteArrayOutputStream().apply {
             writeShort(0x0303) // legacy_version
             write(random.copyOfRange(0, 32)) // random
-            write(32) // legacy_session_id 长度
-            write(random.copyOfRange(32, 64))
+            // legacy_session_id 零长（H7）：QUIC 里必须为空
+            // （RFC 9001 §8.4），带 32 字节是 TLS over TCP 的做法，
+            // 严格服务器报 PROTOCOL_VIOLATION。
+            write(0)
             writeShort(6) // cipher_suites 长度
             writeShort(0x1301)
             writeShort(0x1302)
@@ -281,6 +356,14 @@ object QuicInitial {
                 write(value and 0xFF)
             }
         }
+    }
+
+    /** 整数型 transport parameter：id + 长度 + 值，三段都是 varint。 */
+    private fun ByteArrayOutputStream.writeTransportParam(id: Int, value: Int) {
+        val encoded = ByteArrayOutputStream().apply { writeVarint(value) }.toByteArray()
+        writeVarint(id)
+        writeVarint(encoded.size)
+        write(encoded)
     }
 
     private fun ByteArrayOutputStream.writeExtension(

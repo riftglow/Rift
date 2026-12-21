@@ -17,9 +17,10 @@ import light.rift.ktx.runOnIoDispatcher
 
 /**
  * UDP/QUIC 探测页：进页自动测一轮，「重新检测」再测。口径在 [UdpProbe]
- * （直连绑底层网络测当前网络、经 mixed 入站测节点出口），卡片标题
+ * （直连绑底层网络测当前网络、经 mixed 入站测核心路由），卡片标题
  * 明示哪条是哪条；结论卡只看直连那条——Hy2/TUIC 的包走的就是它。
- * 判不了报无法判断，不假绿。
+ * 判不了报无法判断，不假绿。经核心路由那条钉不住出站（H6），
+ * 卡名与小字披露可能被分流改道；直连模式整卡明示未测。
  */
 class UdpProbeActivity : ThemedActivity() {
 
@@ -68,7 +69,7 @@ class UdpProbeActivity : ThemedActivity() {
                 withContext(NonCancellable) {
                     onMainDispatcher {
                         testing = false
-                        binding.udpRetest.alpha = 1f
+                        if (!isDestroyed) binding.udpRetest.alpha = 1f
                     }
                 }
             }
@@ -90,6 +91,7 @@ class UdpProbeActivity : ThemedActivity() {
     }
 
     private fun render(report: UdpProbe.Report) {
+        if (isDestroyed) return
         binding.udpSummary.text = getString(
             when (UdpProbe.summarize(report.direct)) {
                 UdpProbe.Summary.GOOD -> R.string.udp_probe_summary_good
@@ -122,6 +124,27 @@ class UdpProbeActivity : ThemedActivity() {
                 getString(R.string.streaming_unknown),
                 UdpProbe.State.UNKNOWN,
             )
+        } else if (node.skipReason != null) {
+            // 直连路由模式：明示未测、报无法判断，不拿直连结果
+            // 冒充经节点（H6 假归属）。
+            val skipped = getString(
+                when (node.skipReason!!) {
+                    UdpProbe.SkipReason.DIRECT_ROUTE_MODE ->
+                        R.string.udp_probe_direct_mode_not_tested
+                },
+            )
+            binding.nodeQuicSub.text = skipped
+            binding.nodeLossSub.text = skipped
+            setPill(
+                binding.nodeQuicPill,
+                getString(R.string.streaming_unknown),
+                UdpProbe.State.UNKNOWN,
+            )
+            setPill(
+                binding.nodeLossPill,
+                getString(R.string.streaming_unknown),
+                UdpProbe.State.UNKNOWN,
+            )
         } else {
             renderPath(
                 node,
@@ -144,7 +167,7 @@ class UdpProbeActivity : ThemedActivity() {
                 result.quicTarget,
                 result.quicRttMs ?: 0,
             )
-            result.error != null -> result.error
+            result.quicError != null -> result.quicError
             result.quicState == UdpProbe.State.BLOCKED ->
                 getString(R.string.udp_probe_quic_no_reply)
             else -> getString(R.string.udp_probe_no_network_detail)
@@ -168,7 +191,7 @@ class UdpProbeActivity : ThemedActivity() {
                 result.ntpReceived,
                 result.ntpAvgRttMs ?: 0,
             )
-            result.error != null -> result.error
+            result.lossError != null -> result.lossError
             result.lossState == UdpProbe.State.BLOCKED ->
                 getString(R.string.udp_probe_udp_no_reply)
             result.quicState == UdpProbe.State.OPEN ->
@@ -195,6 +218,7 @@ class UdpProbeActivity : ThemedActivity() {
     }
 
     private fun renderError(message: String) {
+        if (isDestroyed) return
         binding.udpSummary.text = getString(R.string.udp_probe_summary_unknown)
         for ((sub, pill) in listOf(
             binding.directQuicSub to binding.directQuicPill,

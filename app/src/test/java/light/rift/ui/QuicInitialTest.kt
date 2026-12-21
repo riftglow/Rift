@@ -69,23 +69,98 @@ class QuicInitialTest {
     }
 
     @Test
+    fun clientHelloIsQuicCompliant() {
+        // H7：legacy_session_id 零长 + quic_transport_parameters 最小集
+        // （含 initial_source_connection_id = SCID）。
+        val scid = hex("1112131415161718")
+        val hello = QuicInitial.buildClientHello(
+            "cloudflare-dns.com", scid, ByteArray(32) { it.toByte() },
+        )
+        assertEquals(0x01, hello[0].toInt() and 0xFF)
+        var off = 4 // type + 3 字节长度
+        off += 2 // legacy_version
+        off += 32 // random
+        assertEquals(0, hello[off].toInt() and 0xFF) // legacy_session_id 零长
+        off += 1
+        val cipherSuitesLen = u16(hello, off)
+        off += 2 + cipherSuitesLen
+        val compressionLen = hello[off].toInt() and 0xFF
+        off += 1 + compressionLen
+        val extensionsLen = u16(hello, off)
+        off += 2
+        val extensionsEnd = off + extensionsLen
+        assertEquals(hello.size, extensionsEnd)
+        var transportParams: ByteArray? = null
+        while (off < extensionsEnd) {
+            val type = u16(hello, off)
+            val len = u16(hello, off + 2)
+            if (type == 57) transportParams = hello.copyOfRange(off + 4, off + 4 + len)
+            off += 4 + len
+        }
+        val params = transportParams ?: error("missing quic_transport_parameters")
+        // 逐个解析 (id, len, value) varint 三元组。
+        val seen = mutableMapOf<Int, ByteArray>()
+        var p = 0
+        while (p < params.size) {
+            val (id, afterId) = readVarint(params, p)
+            val (len, afterLen) = readVarint(params, afterId)
+            seen[id.toInt()] = params.copyOfRange(afterLen, afterLen + len.toInt())
+            p = afterLen + len.toInt()
+        }
+        assertEquals(params.size, p)
+        // initial_source_connection_id (0x0f) 必须等于 SCID。
+        assertEquals(scid.toHex(), seen[0x0F]?.toHex())
+        // 流控最小集都在。
+        for (id in listOf(0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0E)) {
+            assertTrue("missing transport param $id", seen.containsKey(id))
+        }
+    }
+
+    private fun u16(data: ByteArray, off: Int): Int =
+        ((data[off].toInt() and 0xFF) shl 8) or (data[off + 1].toInt() and 0xFF)
+
+    private fun readVarint(data: ByteArray, off: Int): Pair<Long, Int> {
+        val size = 1 shl ((data[off].toInt() and 0xFF) shr 6)
+        var value = (data[off].toInt() and 0x3F).toLong()
+        for (i in 1 until size) {
+            value = (value shl 8) or (data[off + i].toInt() and 0xFF).toLong()
+        }
+        return value to off + size
+    }
+
+    @Test
     fun serverResponseRecognition() {
         val ourDcid = hex("0102030405060708")
         val ourScid = hex("1112131415161718")
-        // 服务器 Initial：DCID = 我们的 SCID。
+        // 服务器 Initial：DCID = 我们的 SCID，token 长 0、Length=32。
         val initial = hex("c00000000108") + ourScid + hex("08") + hex("2122232425262728") +
-            ByteArray(40)
+            hex("0020") + ByteArray(32)
         assertTrue(QuicInitial.isServerResponse(initial, initial.size, ourDcid, ourScid))
-        // Retry（type 3）：同样认。
+        // Retry（type 3）：SCID 后 token + 16 字节完整性标签，同样认。
         val retry = hex("f00000000108") + ourScid + hex("08") + hex("2122232425262728") +
             ByteArray(40)
         assertTrue(QuicInitial.isServerResponse(retry, retry.size, ourDcid, ourScid))
-        // Version Negotiation：版本 0，DCID=我们的 SCID、SCID=我们的 DCID。
-        val vn = hex("800000000008") + ourScid + hex("08") + ourDcid + hex("00000001")
+        // Version Negotiation：版本 0，DCID=我们的 SCID、SCID=我们的 DCID，
+        // 版本列表不含 v1。
+        val vn = hex("800000000008") + ourScid + hex("08") + ourDcid + hex("6b3343cf")
         assertTrue(QuicInitial.isServerResponse(vn, vn.size, ourDcid, ourScid))
         // DCID 对不上（杂包/伪造）不计数。
         val stray = hex("c00000000108") + hex("9999999999999999") + hex("00") + ByteArray(40)
         assertFalse(QuicInitial.isServerResponse(stray, stray.size, ourDcid, ourScid))
+        // M24：截断 Initial（声明 Length 超出实际包长）不认。
+        val truncated = hex("c00000000108") + ourScid + hex("08") + hex("2122232425262728") +
+            hex("0020") + ByteArray(8)
+        assertFalse(QuicInitial.isServerResponse(truncated, truncated.size, ourDcid, ourScid))
+        // M24：太短的 Retry（容不下 token + 完整性标签）不认。
+        val shortRetry = hex("f00000000108") + ourScid + hex("08") + hex("2122232425262728") +
+            ByteArray(8)
+        assertFalse(QuicInitial.isServerResponse(shortRetry, shortRetry.size, ourDcid, ourScid))
+        // M24：VN 版本列表含 v1 是伪造/损坏，不认。
+        val vnWithV1 = hex("800000000008") + ourScid + hex("08") + ourDcid + hex("00000001")
+        assertFalse(QuicInitial.isServerResponse(vnWithV1, vnWithV1.size, ourDcid, ourScid))
+        // M24：CID 长度超 v1 上限 20 不认。
+        val longCid = hex("c00000000115") + ByteArray(21) + hex("00") + ByteArray(40)
+        assertFalse(QuicInitial.isServerResponse(longCid, longCid.size, ourDcid, ourScid))
         // 短头、截断、空包都不认。
         assertFalse(QuicInitial.isServerResponse(ByteArray(40), 40, ourDcid, ourScid))
         assertFalse(QuicInitial.isServerResponse(initial, 6, ourDcid, ourScid))

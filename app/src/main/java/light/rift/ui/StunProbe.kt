@@ -100,17 +100,29 @@ object StunProbe {
                 if (remaining <= 0) return null
                 udp.send(DatagramPacket(packet, packet.size, session.relay))
                 sends++
-                udp.soTimeout = minOf(RESEND_INTERVAL_MS, remaining)
-                val buf = ByteArray(2048)
-                val recv = DatagramPacket(buf, buf.size)
-                try {
-                    udp.receive(recv)
-                } catch (_: SocketTimeoutException) {
-                    continue // 没回包就重发一遍，到 3 次或超时为止
+                // 本发窗口内持续收：杂包/对不上 transaction ID 的包
+                // 不烧掉一次重发机会，等到窗口结束才重发。
+                val windowEnd = minOf(
+                    SystemClock.elapsedRealtime() + RESEND_INTERVAL_MS,
+                    deadline,
+                )
+                while (true) {
+                    val waitMs = (windowEnd - SystemClock.elapsedRealtime()).toInt()
+                    if (waitMs <= 0) break
+                    udp.soTimeout = waitMs.coerceAtLeast(1)
+                    val buf = ByteArray(2048)
+                    val recv = DatagramPacket(buf, buf.size)
+                    try {
+                        udp.receive(recv)
+                    } catch (_: SocketTimeoutException) {
+                        break // 没回包就重发一遍，到 3 次或超时为止
+                    }
+                    // 只认 relay 回的包，伪造 SOCKS 头不计数。
+                    if (recv.port != session.relay.port) continue
+                    val payload = Socks5Udp.unwrap(recv.data, recv.length)?.payload
+                        ?: continue
+                    parseStunResponse(payload, transactionId)?.let { return it }
                 }
-                val payload = Socks5Udp.unwrap(recv.data, recv.length)?.payload ?: continue
-                parseStunResponse(payload, transactionId)?.let { return it }
-                // 不是我们要的响应（transaction ID 对不上等）：继续等，算在同一次超时里。
             }
             return null
         }

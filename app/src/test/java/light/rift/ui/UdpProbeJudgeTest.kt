@@ -69,6 +69,7 @@ class UdpProbeJudgeTest {
         quicState: UdpProbe.State,
         lossPercent: Int?,
         ntpReceived: Int,
+        quicAttempts: Int = 1,
     ) = UdpProbe.PathResult(
         kind = UdpProbe.PathKind.DIRECT,
         quicState = quicState,
@@ -80,7 +81,7 @@ class UdpProbeJudgeTest {
         ntpReceived = ntpReceived,
         ntpAvgRttMs = null,
         tcpOk = true,
-        error = null,
+        quicAttempts = quicAttempts,
     )
 
     @Test
@@ -118,6 +119,33 @@ class UdpProbeJudgeTest {
         assertEquals(
             UdpProbe.Summary.UNKNOWN,
             UdpProbe.summarize(direct(UdpProbe.State.UNKNOWN, null, 0)),
+        )
+    }
+
+    @Test
+    fun summaryCountsQuicSuccessRate() {
+        // M21：第 2 发就通不降档；第 3–4 发才通至少 LOSSY，
+        // 第 5–6 发才通至少 UNSTABLE，哪怕 NTP 丢包为 0。
+        assertEquals(
+            UdpProbe.Summary.GOOD,
+            UdpProbe.summarize(direct(UdpProbe.State.OPEN, 0, 10, quicAttempts = 2)),
+        )
+        assertEquals(
+            UdpProbe.Summary.LOSSY,
+            UdpProbe.summarize(direct(UdpProbe.State.OPEN, 0, 10, quicAttempts = 3)),
+        )
+        assertEquals(
+            UdpProbe.Summary.LOSSY,
+            UdpProbe.summarize(direct(UdpProbe.State.OPEN, 0, 10, quicAttempts = 4)),
+        )
+        assertEquals(
+            UdpProbe.Summary.UNSTABLE,
+            UdpProbe.summarize(direct(UdpProbe.State.OPEN, 0, 10, quicAttempts = 6)),
+        )
+        // 丢包档更差时取丢包档，不被 QUIC 成功率抬高。
+        assertEquals(
+            UdpProbe.Summary.UNSTABLE,
+            UdpProbe.summarize(direct(UdpProbe.State.OPEN, 60, 4, quicAttempts = 1)),
         )
     }
 }

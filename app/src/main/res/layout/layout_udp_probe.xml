@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- UDP/QUIC 探测页：结论卡 + 当前网络（直连）卡 + 节点出口卡，
+<!-- UDP/QUIC 探测页：结论卡 + 当前网络（直连）卡 + 经核心路由卡，
      每卡 UDP 443 与 UDP 丢包两行（名/小字 + 右状态胶囊，与服务诊断
      同行语言），底部淡焦糖「重新检测」药丸。口径靠卡片标题明示，
      不写说明段落。 -->
@@ -189,6 +189,15 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/udp_probe_node_title"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="11sp" />
+
+                    <!-- H6 披露：经核心路由钉不住出站，规则模式可能改道 -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/udp_probe_node_routing_note"
                         android:textColor="?android:attr/textColorSecondary"
                         android:textSize="11sp" />
 

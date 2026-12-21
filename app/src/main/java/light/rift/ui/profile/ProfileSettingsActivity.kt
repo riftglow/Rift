@@ -117,9 +117,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     abstract fun T.serialize()
 
     // 节点编辑卡片模板（2026-12-21）：圆角卡片分组、顶栏只留 ✕+✓、
-    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。链设置另有改版
-    // 安排，暂不套模板、保持原菜单；自定义配置已套模板。
+    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。自定义配置已套模板。
     open val useCardTemplate: Boolean = true
+
+    // 链设置图形化（2026-12-21）：套卡片模板的顶栏与名称卡样式，
+    // 但「更多操作」与删除卡不追加进 Preference 区——链页下方是
+    // 自定义单选卡，删除按钮在页面最底部，由链页自己放。
+    open val appendTemplateActions: Boolean = true
 
     val proxyEntity by lazy { RiftDatabase.proxyDao.getById(DataStore.editingId) }
     protected var isSubscription by Delegates.notNull<Boolean>()
@@ -381,7 +385,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
                     createPreferences(savedInstanceState, rootKey)
                     if (useCardTemplate) {
-                        appendActionsAndDelete()
+                        if (appendTemplateActions) appendActionsAndDelete()
                         applyCardStyling()
                     }
                 }

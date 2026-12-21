@@ -531,6 +531,28 @@
     <string name="diagnostics_category_common">常用</string>
     <string name="diagnostics_testing">检测中…</string>
     <string name="diagnostics_region_unknown">地区未判明</string>
+    <string name="udp_probe_title">UDP / QUIC 探测</string>
+    <string name="udp_probe_summary_title">当前网络用 Hysteria2 / TUIC</string>
+    <string name="udp_probe_direct_title">当前网络 · 直连</string>
+    <string name="udp_probe_node_title">节点出口 · 经节点</string>
+    <string name="udp_probe_quic_row">UDP 443（QUIC）</string>
+    <string name="udp_probe_loss_row">UDP 丢包</string>
+    <string name="udp_probe_open">通</string>
+    <string name="udp_probe_blocked">不通</string>
+    <string name="udp_probe_loss_percent">丢包 %1$d%%</string>
+    <string name="udp_probe_quic_ok_detail">%1$s 已应答 · %2$d ms</string>
+    <string name="udp_probe_quic_no_reply">两个 QUIC 目标均无应答</string>
+    <string name="udp_probe_loss_detail">发 %1$d · 收 %2$d · 平均 %3$d ms</string>
+    <string name="udp_probe_udp_no_reply">UDP 全无应答，TCP 正常</string>
+    <string name="udp_probe_loss_unmeasurable">丢包探针无应答，测不出</string>
+    <string name="udp_probe_no_network_detail">网络本身不通</string>
+    <string name="udp_probe_not_connected">未连接，未测</string>
+    <string name="udp_probe_summary_good">UDP 443 通、丢包低，Hy2/TUIC 可放心用</string>
+    <string name="udp_probe_summary_lossy">UDP 443 通但丢包偏高，能用、稳定性打折</string>
+    <string name="udp_probe_summary_unstable">UDP 443 通，稳定性无法保证</string>
+    <string name="udp_probe_summary_443_blocked">UDP 通但 443 不通，Hy2/TUIC 换非 443 端口</string>
+    <string name="udp_probe_summary_udp_blocked">当前网络封 UDP，Hy2/TUIC 连不上</string>
+    <string name="udp_probe_summary_unknown">无法判断，检查网络后重测</string>
     <string name="usage_this_connection">后台运行</string>
     <string name="connections_clash_off_short">Clash API 未开启</string>
     <string name="traffic_title">流量</string>
@@ -882,6 +904,16 @@
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">已连接</string>
     <string name="home_status_disconnected">未连接</string>
+    <!-- 桌面小部件（2026-12-21） -->
+    <string name="widget_name">Rift 开关</string>
+    <string name="widget_desc">连接状态、当前节点与一键开关</string>
+    <string name="widget_status_connected">已连接</string>
+    <string name="widget_status_connecting">连接中…</string>
+    <string name="widget_status_stopping">停止中…</string>
+    <string name="widget_status_unknown">状态未知</string>
+    <string name="widget_action_connect">连接</string>
+    <string name="widget_action_disconnect">断开</string>
+    <string name="widget_toggle_failed">联系不上服务，正在打开 Rift</string>
     <string name="home_status_used_traffic">▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">用量统计</string>

@@ -575,6 +575,28 @@
     <string name="diagnostics_category_common">Common</string>
     <string name="diagnostics_testing">Testing…</string>
     <string name="diagnostics_region_unknown">Region unknown</string>
+    <string name="udp_probe_title">UDP / QUIC probe</string>
+    <string name="udp_probe_summary_title">Hysteria2 / TUIC on this network</string>
+    <string name="udp_probe_direct_title">Current network · direct</string>
+    <string name="udp_probe_node_title">Node egress · via node</string>
+    <string name="udp_probe_quic_row">UDP 443 (QUIC)</string>
+    <string name="udp_probe_loss_row">UDP packet loss</string>
+    <string name="udp_probe_open">Open</string>
+    <string name="udp_probe_blocked">Blocked</string>
+    <string name="udp_probe_loss_percent">%1$d%% loss</string>
+    <string name="udp_probe_quic_ok_detail">%1$s replied · %2$d ms</string>
+    <string name="udp_probe_quic_no_reply">No reply from either QUIC target</string>
+    <string name="udp_probe_loss_detail">%1$d sent · %2$d received · avg %3$d ms</string>
+    <string name="udp_probe_udp_no_reply">No UDP reply at all, TCP works</string>
+    <string name="udp_probe_loss_unmeasurable">Loss probe got no reply, cannot measure</string>
+    <string name="udp_probe_no_network_detail">Network itself unreachable</string>
+    <string name="udp_probe_not_connected">Not connected, not tested</string>
+    <string name="udp_probe_summary_good">UDP 443 open, loss low — Hysteria2/TUIC fine here</string>
+    <string name="udp_probe_summary_lossy">UDP 443 open but loss is high — usable, less stable</string>
+    <string name="udp_probe_summary_unstable">UDP 443 open, stability not assured</string>
+    <string name="udp_probe_summary_443_blocked">UDP works but 443 is blocked — use a non-443 port</string>
+    <string name="udp_probe_summary_udp_blocked">UDP blocked on this network — Hysteria2/TUIC will not connect</string>
+    <string name="udp_probe_summary_unknown">Cannot tell — check the network and retest</string>
     <string name="usage_this_connection">Backend running</string>
     <string name="connections_clash_off_short">Clash API off</string>
     <string name="traffic_title">Traffic</string>
@@ -927,6 +949,16 @@
     <!-- 卡顶状态行（2026-11-12 首页重设计 -4）：绿“已连接” / 灰“未连接”。 -->
     <string name="home_status_connected">Connected</string>
     <string name="home_status_disconnected">Disconnected</string>
+    <!-- Home-screen widget (2026-12-21) -->
+    <string name="widget_name">Rift Switch</string>
+    <string name="widget_desc">Connection status, current node and one-tap on/off</string>
+    <string name="widget_status_connected">Connected</string>
+    <string name="widget_status_connecting">Connecting…</string>
+    <string name="widget_status_stopping">Stopping…</string>
+    <string name="widget_status_unknown">Status unknown</string>
+    <string name="widget_action_connect">Connect</string>
+    <string name="widget_action_disconnect">Disconnect</string>
+    <string name="widget_toggle_failed">Could not reach the service, opening Rift</string>
     <string name="home_status_used_traffic">▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">Usage</string>

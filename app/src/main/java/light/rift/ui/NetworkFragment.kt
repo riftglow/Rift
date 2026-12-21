@@ -8,7 +8,7 @@ import light.rift.databinding.LayoutNetworkBinding
 import light.rift.ktx.app
 
 /**
- * 工具页网络卡片区：四张卡全是入口，点「开始」跳独立页面
+ * 工具页网络卡片区：五张卡全是入口，点「开始」跳独立页面
  * （242 起 URL Check 也独立，不再卡片下拉，一个页面一种逻辑）。
  */
 class NetworkFragment : NamedFragment(R.layout.layout_network) {
@@ -30,6 +30,9 @@ class NetworkFragment : NamedFragment(R.layout.layout_network) {
         }
         binding.streamingTest.setOnClickListener {
             startActivity(Intent(requireContext(), ServiceDiagnosticsActivity::class.java))
+        }
+        binding.udpProbeTest.setOnClickListener {
+            startActivity(Intent(requireContext(), UdpProbeActivity::class.java))
         }
     }
 }

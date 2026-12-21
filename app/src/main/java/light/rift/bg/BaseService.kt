@@ -17,6 +17,7 @@ import light.rift.database.DataStore
 import light.rift.database.RiftDatabase
 import light.rift.ktx.*
 import light.rift.utils.DefaultNetworkListener
+import light.rift.widget.RiftWidgetProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -139,6 +140,11 @@ class BaseService {
                     DataStore.lastServiceError = ""
             }
             binder.stateChanged(s, msg)
+            // 桌面小部件（2026-12-21）：状态变化事件驱动重画，
+            // 不轮询。没放小部件时 requestRefresh 查完 ids 直接
+            // 返回，不唤醒主进程；广播里不塞状态，provider 自己
+            // bind 问 binder 真实状态。
+            (service as? Context)?.let { RiftWidgetProvider.requestRefresh(it) }
         }
     }
 

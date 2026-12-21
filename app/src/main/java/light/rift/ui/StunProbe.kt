@@ -6,16 +6,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
-import light.rift.database.DataStore
 import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlin.random.Random
 
@@ -26,7 +20,8 @@ import kotlin.random.Random
  * （NetworkFragment.kt:499 的注释：“App 自身流量默认不进 TUN”），WebView 的
  * STUN UDP 包走直连，拦截开关对它永远不起作用，检测会永远报泄露。
  * 所以检测流量必须进 sing-box 的路由：走本地 mixed 入站（127.0.0.1:mixedPort，
- * SOCKS5），和出口自检、URL Check 同一条路。
+ * SOCKS5），和出口自检、URL Check 同一条路。ASSOCIATE 握手在 [Socks5Udp]，
+ * 与 UDP/QUIC 探测共用。
  *
  * 做法：TCP 连 mixed 入站做 SOCKS5 握手 + UDP ASSOCIATE，拿 relay 地址；
  * 再用 UDP socket 经 relay 发 STUN Binding Request，解析 XOR-MAPPED-ADDRESS。
@@ -78,105 +73,13 @@ object StunProbe {
     }
 
     /**
-     * TCP 连 mixed 入站做握手 + UDP ASSOCIATE，拿 relay 地址；再用 UDP socket
-     * 经 relay 发 STUN。TCP 连接在整个 UDP 交换期间保持打开（服务端在 TCP
-     * 断开时关 relay），跑完再关。
+     * 经 [Socks5Udp] 的 relay 发 STUN。TCP 控制连接在整个 UDP 交换期间
+     * 保持打开（服务端在 TCP 断开时关 relay），跑完再关。
      */
     private fun stunViaSocks5(server: Server): ServerResult {
-        val tcpSocket = Socket()
-        try {
-            tcpSocket.connect(
-                InetSocketAddress("127.0.0.1", DataStore.mixedPort),
-                PER_SERVER_TIMEOUT_MS,
-            )
-            tcpSocket.soTimeout = PER_SERVER_TIMEOUT_MS
-            val input = tcpSocket.getInputStream()
-            val output = tcpSocket.getOutputStream()
-            socks5GreetingAuth(input, output)
-            val relay = socks5UdpAssociate(input, output)
-            val srflx = stunExchange(relay, server)
+        Socks5Udp.open(PER_SERVER_TIMEOUT_MS).use { session ->
+            val srflx = stunExchange(session, server)
             return ServerResult(server.key, srflx, true)
-        } finally {
-            try {
-                tcpSocket.close()
-            } catch (_: IOException) {
-            }
-        }
-    }
-
-    /**
-     * SOCKS5 握手：照 Socks5Tunnel.connect 的写法抄（有认证报两种方式、无认证
-     * 只报无认证；账号密码与生成配置的是同一份，不会错配）。两处改了同一份
-     * 逻辑时要一起改。
-     */
-    private fun socks5GreetingAuth(input: InputStream, output: OutputStream) {
-        val auth = DataStore.localProxyAuthEnabled
-        if (auth) {
-            output.write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
-        } else {
-            output.write(byteArrayOf(0x05, 0x01, 0x00))
-        }
-        output.flush()
-        val version = readByteOrThrow(input)
-        val method = readByteOrThrow(input)
-        if (version != 0x05) throw IOException("SOCKS bad version: $version")
-        when (method) {
-            0x00 -> Unit // 无认证
-            0x02 -> {
-                if (!auth) throw IOException("SOCKS server requires auth")
-                val user = DataStore.mixedInboundUser.toByteArray(Charsets.UTF_8)
-                val pass = DataStore.mixedInboundPass.toByteArray(Charsets.UTF_8)
-                val authReq = ByteArrayOutputStream().apply {
-                    write(0x01)
-                    write(user.size)
-                    write(user)
-                    write(pass.size)
-                    write(pass)
-                }
-                output.write(authReq.toByteArray())
-                output.flush()
-                val authVersion = readByteOrThrow(input)
-                val status = readByteOrThrow(input)
-                if (authVersion != 0x01 || status != 0x00) {
-                    throw IOException("SOCKS authentication failed")
-                }
-            }
-            else -> throw IOException("SOCKS no acceptable methods: $method")
-        }
-    }
-
-    /**
-     * UDP ASSOCIATE（CMD 0x03）：目标地址按 RFC 1928 填 0.0.0.0:0，服务器
-     * 在回复的 BND.ADDR/BND.PORT 里给 relay 地址。
-     */
-    private fun socks5UdpAssociate(input: InputStream, output: OutputStream): InetSocketAddress {
-        output.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
-        output.flush()
-        val replyVersion = readByteOrThrow(input)
-        val reply = readByteOrThrow(input)
-        if (replyVersion != 0x05 || reply != 0x00) {
-            throw IOException("SOCKS UDP associate failed: $reply")
-        }
-        readByteOrThrow(input) // RSV
-        return when (val addressType = readByteOrThrow(input)) {
-            0x01 -> {
-                val addr = ByteArray(4).also { readFully(input, it) }
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
-                InetSocketAddress(InetAddress.getByAddress(addr), port)
-            }
-            0x03 -> {
-                val length = readByteOrThrow(input)
-                val host = ByteArray(length).also { readFully(input, it) }
-                    .toString(Charsets.UTF_8)
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
-                InetSocketAddress(host, port)
-            }
-            0x04 -> {
-                val addr = ByteArray(16).also { readFully(input, it) }
-                val port = (readByteOrThrow(input) shl 8) or readByteOrThrow(input)
-                InetSocketAddress(InetAddress.getByAddress(addr), port)
-            }
-            else -> throw IOException("SOCKS bad address type: $addressType")
         }
     }
 
@@ -185,28 +88,17 @@ object StunProbe {
      * 最多 3 次，4 秒总预算内没拿到有效响应即该路无公网候选（返回 null，
      * 不抛异常——STUN 被拦时服务器本就不回包）。
      */
-    private fun stunExchange(relay: InetSocketAddress, server: Server): String? {
+    private fun stunExchange(session: Socks5Udp.Session, server: Server): String? {
         val transactionId = Random.Default.nextBytes(12)
         val request = buildStunRequest(transactionId)
-        val hostBytes = server.host.toByteArray(Charsets.UTF_8)
-        val packet = ByteArrayOutputStream().apply {
-            write(0x00)
-            write(0x00) // RSV
-            write(0x00) // FRAG：不支持分片
-            write(0x03) // ATYP 域名：让 sing-box 侧解析
-            write(hostBytes.size)
-            write(hostBytes)
-            write(server.port shr 8)
-            write(server.port and 0xFF)
-            write(request)
-        }.toByteArray()
+        val packet = session.wrap(server.host, server.port, request)
         DatagramSocket().use { udp ->
             val deadline = SystemClock.elapsedRealtime() + PER_SERVER_TIMEOUT_MS.toLong()
             var sends = 0
             while (sends < MAX_SENDS) {
                 val remaining = (deadline - SystemClock.elapsedRealtime()).toInt()
                 if (remaining <= 0) return null
-                udp.send(DatagramPacket(packet, packet.size, relay))
+                udp.send(DatagramPacket(packet, packet.size, session.relay))
                 sends++
                 udp.soTimeout = minOf(RESEND_INTERVAL_MS, remaining)
                 val buf = ByteArray(2048)
@@ -216,7 +108,8 @@ object StunProbe {
                 } catch (_: SocketTimeoutException) {
                     continue // 没回包就重发一遍，到 3 次或超时为止
                 }
-                parseStunResponse(recv.data, recv.length, transactionId)?.let { return it }
+                val payload = Socks5Udp.unwrap(recv.data, recv.length)?.payload ?: continue
+                parseStunResponse(payload, transactionId)?.let { return it }
                 // 不是我们要的响应（transaction ID 对不上等）：继续等，算在同一次超时里。
             }
             return null
@@ -239,39 +132,26 @@ object StunProbe {
     }
 
     /**
-     * 解析 relay 回来的包：先跳过 SOCKS5 UDP 头（RSV + FRAG + 地址 + 端口），
-     * 再解析 STUN 响应。只认 Binding Success（0x0101）且 transaction ID
-     * 对得上的；取 XOR-MAPPED-ADDRESS（0x0020），MAPPED-ADDRESS（0x0001）
+     * 解析 STUN 响应载荷（SOCKS5 UDP 头已由 [Socks5Udp.unwrap] 拆掉）。
+     * 只认 Binding Success（0x0101）且 transaction ID 对得上的；
+     * 取 XOR-MAPPED-ADDRESS（0x0020），MAPPED-ADDRESS（0x0001）
      * 作后备；只取 IPv4。解析不上返回 null。
      */
-    private fun parseStunResponse(data: ByteArray, length: Int, transactionId: ByteArray): String? {
-        if (length < 4) return null
-        if (data[2] != 0.toByte()) return null // 分片包不处理
-        var off = 3 // RSV(2) + FRAG(1)
-        val atyp = data[off++].toInt() and 0xFF
-        val addrLen = when (atyp) {
-            0x01 -> 4
-            0x03 -> {
-                if (off >= length) return null
-                data[off++].toInt() and 0xFF
-            }
-            0x04 -> 16
-            else -> return null
-        }
-        off += addrLen + 2 // 地址 + 端口
-        if (off + 20 > length) return null
-        val type = ((data[off].toInt() and 0xFF) shl 8) or (data[off + 1].toInt() and 0xFF)
+    private fun parseStunResponse(data: ByteArray, transactionId: ByteArray): String? {
+        val length = data.size
+        if (length < 20) return null
+        val type = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
         if (type != 0x0101) return null
-        val msgLen = ((data[off + 2].toInt() and 0xFF) shl 8) or (data[off + 3].toInt() and 0xFF)
-        val cookie = ((data[off + 4].toLong() and 0xFF) shl 24) or
-            ((data[off + 5].toLong() and 0xFF) shl 16) or
-            ((data[off + 6].toLong() and 0xFF) shl 8) or
-            (data[off + 7].toLong() and 0xFF)
+        val msgLen = ((data[2].toInt() and 0xFF) shl 8) or (data[3].toInt() and 0xFF)
+        val cookie = ((data[4].toLong() and 0xFF) shl 24) or
+            ((data[5].toLong() and 0xFF) shl 16) or
+            ((data[6].toLong() and 0xFF) shl 8) or
+            (data[7].toLong() and 0xFF)
         if (cookie != 0x2112A442L) return null
-        if (!data.copyOfRange(off + 8, off + 20).contentEquals(transactionId)) return null
+        if (!data.copyOfRange(8, 20).contentEquals(transactionId)) return null
         var mapped: String? = null
-        var p = off + 20
-        val end = minOf(off + 20 + msgLen, length)
+        var p = 20
+        val end = minOf(20 + msgLen, length)
         while (p + 4 <= end) {
             val attrType = ((data[p].toInt() and 0xFF) shl 8) or (data[p + 1].toInt() and 0xFF)
             val attrLen = ((data[p + 2].toInt() and 0xFF) shl 8) or (data[p + 3].toInt() and 0xFF)
@@ -292,20 +172,5 @@ object StunProbe {
             p = v + ((attrLen + 3) / 4) * 4
         }
         return mapped
-    }
-
-    private fun readByteOrThrow(input: InputStream): Int {
-        val b = input.read()
-        if (b < 0) throw IOException("SOCKS unexpected EOF")
-        return b
-    }
-
-    private fun readFully(input: InputStream, buf: ByteArray) {
-        var off = 0
-        while (off < buf.size) {
-            val n = input.read(buf, off, buf.size - off)
-            if (n < 0) throw IOException("SOCKS unexpected EOF")
-            off += n
-        }
     }
 }

@@ -367,4 +367,14 @@
     <color name="color_log_highlight">#2F5DA3</color>
     <!-- 分类 chip 选中字：白天选中底是深色用白字，夜间选中底是浅色改深字。 -->
     <color name="color_log_chip_selected_text">#FFFFFF</color>
+
+    <!-- 桌面小部件（2026-12-21）：暖白底 #FFFDF8 + 藏青 #152342 +
+         琥珀金 #F59E1B，与新图标同语言。颜色由启动器进程按系统
+         uiMode 解析（values-night 对应），provider 不程序设色。 -->
+    <color name="widget_bg">#FFFDF8</color>
+    <color name="widget_stroke">#E7E2DA</color>
+    <color name="widget_text">#152342</color>
+    <color name="widget_subtext">#5B6B7A</color>
+    <color name="widget_power_on_bg">#152342</color>
+    <color name="widget_power_off_bg">#E8E4DC</color>
 </resources>

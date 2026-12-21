@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 工具页网络卡片区：纵向顺加新诊断卡（预留位置 c）。根布局是 ScrollView，
      卡片超出屏高后可滚动到达。
-     卡片：STUN 测试、网络质量诊断、URL Check 诊断、服务诊断，全跳独立页。
+     卡片：STUN 测试、网络质量诊断、URL Check 诊断、服务诊断、UDP/QUIC
+     探测，全跳独立页。
      泄露检测另有统一页（工具页第 2 标签）。
      2026-12-18 卡片语言全软件统一：黑细线图标浅暖底小方块 + 标题 +
      开始小按钮靠右淡焦糖底，卡片内边距 14dp，不再全宽实心色块。 -->
@@ -247,6 +248,64 @@
 
 
 
+
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- UDP/QUIC 探测：独立页 UdpProbeActivity，卡片只做入口。 -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="8dp"
+        >
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:contentDescription="@null"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_icon_tile"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_baseline_waves_24"
+                    android:tint="@color/color_rift_icon" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="@string/udp_probe_title"
+                    android:textAppearance="?attr/textAppearanceHeadline6" />
+
+                <TextView
+                    android:id="@+id/udpProbeTest"
+                    android:contentDescription="@string/udp_probe_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_caramel_light_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
+                    android:text="@string/start"
+                    android:textColor="@color/color_rift_button_light_text"
+                    android:textSize="14sp" />
+            </LinearLayout>
 
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

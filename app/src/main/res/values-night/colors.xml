@@ -80,4 +80,13 @@
     <color name="color_log_highlight">#8FB4E8</color>
     <!-- 分类 chip 选中字夜间深字：选中底是浅色，白字对比不足。 -->
     <color name="color_log_chip_selected_text">#1C1C1C</color>
+
+    <!-- 桌面小部件夜间：藏青黑底、暖白字；电源开态藏青提亮一档，
+         在深底上分得清，琥珀金图标不变。 -->
+    <color name="widget_bg">#171C26</color>
+    <color name="widget_stroke">#2A3348</color>
+    <color name="widget_text">#F3EDE4</color>
+    <color name="widget_subtext">#8A9BA8</color>
+    <color name="widget_power_on_bg">#24365E</color>
+    <color name="widget_power_off_bg">#2A2A2A</color>
 </resources>

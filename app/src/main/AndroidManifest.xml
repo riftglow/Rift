@@ -279,6 +279,12 @@
             android:parentActivityName="light.rift.ui.MainActivity" />
 
         <activity
+            android:name="light.rift.ui.UdpProbeActivity"
+            android:configChanges="uiMode"
+            android:launchMode="singleTask"
+            android:parentActivityName="light.rift.ui.MainActivity" />
+
+        <activity
             android:name="light.rift.ui.SwitchActivity"
             android:configChanges="uiMode"
             android:excludeFromRecents="true"
@@ -337,6 +343,27 @@
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             tools:node="remove" />
+
+        <!-- 桌面小部件（2026-12-21）：provider 与开关接收器都
+             exported=false——系统 APPWIDGET_UPDATE 由系统进程
+             发送不受限制，开关只认本应用 PendingIntent，
+             别的应用不能借广播开关 VPN。主进程运行，bind 问
+             :bg binder 真实状态，见 RiftWidgetProvider。 -->
+        <receiver
+            android:name="light.rift.widget.RiftWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/rift_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="light.rift.widget.RiftWidgetToggleReceiver"
+            android:exported="false" />
 
         <receiver
             android:name="light.rift.BootReceiver"

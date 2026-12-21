@@ -18,6 +18,7 @@ import light.rift.ktx.app
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.utils.DefaultNetworkListener
 import light.rift.utils.PackageCache
+import light.rift.widget.RiftWidgetProvider
 import kotlinx.coroutines.runBlocking
 import libcore.BoxPlatformInterface
 import libcore.InterfaceUpdateListener
@@ -213,6 +214,10 @@ class NativeInterface : BoxPlatformInterface, RiftInterface {
                 data.binder.broadcast { b ->
                     b.cbSelectorUpdate(id)
                 }
+                // 桌面小部件：selector 切了节点、状态没变，
+                // changeState 钩子不会响，这里补一次重画，
+                // 节点名才跟得上（没小部件时直接返回）。
+                RiftWidgetProvider.requestRefresh(app)
             }
         }
     }

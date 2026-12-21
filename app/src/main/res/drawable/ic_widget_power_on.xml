@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 电源图标开态：琥珀金 #F59E1B（与新图标下半同色），
+     路径同 ic_home_power（Tabler power）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7 6a7.75 7.75 0 1 0 10 0"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FFF59E1B"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M12 4l0 8"
+        android:strokeWidth="1.75"
+        android:strokeColor="#FFF59E1B"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

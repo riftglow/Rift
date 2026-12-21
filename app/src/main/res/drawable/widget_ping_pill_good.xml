@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 延时胶囊低延时（<200ms）：绿描边，同首页状态卡分档。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="24dp" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#6B8F4E" />
+</shape>

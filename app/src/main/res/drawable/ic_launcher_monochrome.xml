@@ -5,11 +5,11 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 单色深石板蓝 #1E293B（状态栏/主题图标）；R 高约 40%，启动器约 1.5× 放大后渲染约 60% -->
+    <!-- 单色深藏青 #152342（状态栏/主题图标）；R 高约 40%，启动器约 1.5× 放大后渲染约 60% -->
     <group>
         <clip-path android:pathData="M0,0 L108,0 L108,1.9 L1.9,108 L0,108 Z" />
         <path
-            android:fillColor="#1E293B"
+            android:fillColor="#152342"
             android:pathData="M37.2,32.5 H57.3 C65,32.5 70.8,37.9 70.8,44.9 C70.8,50.7 66.7,55.4 60.8,56.6 L71.5,75.5 H60.7 L51.3,57.3 H47.3 V75.5 H37.2 Z M47.3,40.2 V49.8 H56.4 C59.4,49.8 61.5,47.7 61.5,44.9 C61.5,42.3 59.4,40.2 56.4,40.2 Z" />
     </group>
 
@@ -18,7 +18,7 @@
         android:translateY="0.47">
         <clip-path android:pathData="M108,3.2 L108,108 L3.2,108 Z" />
         <path
-            android:fillColor="#1E293B"
+            android:fillColor="#152342"
             android:pathData="M37.2,32.5 H57.3 C65,32.5 70.8,37.9 70.8,44.9 C70.8,50.7 66.7,55.4 60.8,56.6 L71.5,75.5 H60.7 L51.3,57.3 H47.3 V75.5 H37.2 Z M47.3,40.2 V49.8 H56.4 C59.4,49.8 61.5,47.7 61.5,44.9 C61.5,42.3 59.4,40.2 56.4,40.2 Z" />
     </group>
 

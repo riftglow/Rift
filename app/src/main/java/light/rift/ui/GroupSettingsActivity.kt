@@ -212,13 +212,12 @@ class GroupSettingsActivity(
         }
 
         val groupType = findPreference<SimpleMenuPreference>(Key.GROUP_TYPE)!!
+        // 订阅设置第 4 张卡（2026-12-21）：原「订阅设置」+「更新设置」
+        // 两区合并一卡，仅订阅型分组显示，链式代理卡保留在它上方。
         val groupSubscription = findPreference<PreferenceCategory>(Key.GROUP_SUBSCRIPTION)!!
-        val subscriptionUpdate = findPreference<PreferenceCategory>(Key.SUBSCRIPTION_UPDATE)!!
 
         fun updateGroupType(groupType: Int = DataStore.groupType) {
-            val isSubscription = groupType == GroupType.SUBSCRIPTION
-            groupSubscription.isVisible = isSubscription
-            subscriptionUpdate.isVisible = isSubscription
+            groupSubscription.isVisible = groupType == GroupType.SUBSCRIPTION
         }
         updateGroupType()
         groupType.setOnPreferenceChangeListener { _, newValue ->
@@ -231,7 +230,8 @@ class GroupSettingsActivity(
         val subscriptionAutoUpdateDelay =
             findPreference<EditTextPreference>(Key.SUBSCRIPTION_AUTO_UPDATE_DELAY)!!
 
-        subscriptionAutoUpdateDelay.isEnabled = subscriptionAutoUpdate.isChecked
+        // 自动更新关时折叠更新间隔（不再置灰占位），存值保留。
+        subscriptionAutoUpdateDelay.isVisible = subscriptionAutoUpdate.isChecked
         subscriptionAutoUpdateDelay.setOnPreferenceChangeListener { _, newValue ->
             val delay = (newValue as String).toIntOrNull()
             if (delay == null) {
@@ -241,7 +241,7 @@ class GroupSettingsActivity(
             }
         }
         subscriptionAutoUpdate.setOnPreferenceChangeListener { _, newValue ->
-            subscriptionAutoUpdateDelay.isEnabled = (newValue as Boolean)
+            subscriptionAutoUpdateDelay.isVisible = (newValue as Boolean)
             true
         }
         // 186 过滤正则：非法正则拒绝保存并提示；更新层另有兜底

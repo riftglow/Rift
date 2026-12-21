@@ -16,7 +16,7 @@
     <string name="log_auto_scroll">↓ 自动滚动</string>
     <string name="menu_configuration">配置</string>
     <string name="menu_group">分组</string>
-    <string name="drawer_section_tools">工具</string>
+    <string name="drawer_section_tools">诊断与监控</string>
     <string name="menu_about">关于</string>
     <string name="group_default">未分组</string>
     <string name="quick_toggle">切换</string>
@@ -183,7 +183,10 @@
     <string name="route_opt_block_ads">屏蔽广告</string>
     <string name="route_opt_block_quic">屏蔽 QUIC</string>
     <string name="traffic_sniffing">启用流量探测</string>
-    <string name="cag_misc">杂项</string>
+    <string name="cag_misc">测速与高级</string>
+    <string name="cag_protocol">协议设置</string>
+    <string name="settings_group_hysteria2">Hysteria2</string>
+    <string name="settings_group_anytls">AnyTLS</string>
     <string name="enable_mux">启用多路复用</string>
     <string name="mux_concurrency">复用最大并发</string>
     <string name="ws_host">WebSocket 主机</string>

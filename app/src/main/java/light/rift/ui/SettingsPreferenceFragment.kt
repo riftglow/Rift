@@ -27,15 +27,15 @@ import light.rift.core.ui.*
 class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     OnPreferenceDataStoreChangeListener {
 
-    // 设置分类（2026-11-11 -7）：长设置页拆成 7 个子页，每类一个 XML。
+    // 设置分类（2026-11-11 -7 拆 7 页；2026-12-21 设置整理合并为 6 页，
+    // Hysteria2/AnyTLS 并入协议设置双卡片，杂项更名测速与高级）。
     // 子页只加载自己的 XML，所以下面所有 findPreference 都判空——某类页里
     // 没有的偏好就是 null，只跳过、不设监听、不崩溃。
     enum class Category(@XmlRes val xmlRes: Int, @StringRes val titleRes: Int) {
         GENERAL(R.xml.settings_general, R.string.general_settings),
         ROUTE(R.xml.settings_route, R.string.cag_route),
         DNS(R.xml.settings_dns, R.string.cag_dns),
-        HYSTERIA2(R.xml.settings_hysteria2, R.string.cag_hysteria2),
-        ANYTLS(R.xml.settings_anytls, R.string.cag_anytls),
+        PROTOCOL(R.xml.settings_protocol, R.string.cag_protocol),
         INBOUND(R.xml.settings_inbound, R.string.inbound_settings),
         MISC(R.xml.settings_misc, R.string.cag_misc),
     }

@@ -11,8 +11,8 @@ import androidx.recyclerview.widget.RecyclerView
 import light.rift.R
 import light.rift.ktx.FixedLinearLayoutManager
 
-// 设置分类总表（2026-11-11 -9）：7 个分类各占一张独立小卡片（像单间），
-// 不再是 -8 的七行共用一张大卡。点一行进该分类子页，返回键回总表。
+// 设置分类总表（2026-11-11 -9 起，2026-12-21 设置整理精简为 6 项）：
+// 每项一张独立小卡片、无副标题。点一行进该分类子页，返回键回总表。
 // hub 只是导航入口，不用 Preference 框架，改用普通 Fragment + RecyclerView。
 // 页底用 colorPrimary（白天 #F2F4F3、夜间 #121212），跟备份页一致；
 // 背景只设在 hub 自己的根视图上，不碰共用的 layout_config_settings，
@@ -25,8 +25,7 @@ class SettingsHubFragment : Fragment() {
         SettingsPreferenceFragment.Category.GENERAL,
         SettingsPreferenceFragment.Category.ROUTE,
         SettingsPreferenceFragment.Category.DNS,
-        SettingsPreferenceFragment.Category.HYSTERIA2,
-        SettingsPreferenceFragment.Category.ANYTLS,
+        SettingsPreferenceFragment.Category.PROTOCOL,
         SettingsPreferenceFragment.Category.INBOUND,
         SettingsPreferenceFragment.Category.MISC,
     )
@@ -79,9 +78,7 @@ class SettingsHubFragment : Fragment() {
         SettingsPreferenceFragment.Category.GENERAL -> R.drawable.ic_action_settings
         SettingsPreferenceFragment.Category.ROUTE -> R.drawable.ic_maps_directions
         SettingsPreferenceFragment.Category.DNS -> R.drawable.ic_action_dns
-        SettingsPreferenceFragment.Category.HYSTERIA2 ->
-            R.drawable.ic_baseline_rocket_launch_24
-        SettingsPreferenceFragment.Category.ANYTLS -> R.drawable.ic_action_lock
+        SettingsPreferenceFragment.Category.PROTOCOL -> R.drawable.ic_action_lock
         SettingsPreferenceFragment.Category.INBOUND -> R.drawable.ic_baseline_input_24
         SettingsPreferenceFragment.Category.MISC -> R.drawable.baseline_widgets_24
     }

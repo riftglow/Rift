@@ -19,7 +19,7 @@
     <string name="log_auto_scroll">↓ Auto scroll</string>
     <string name="menu_configuration">Configuration</string>
     <string name="menu_group">Group</string>
-    <string name="drawer_section_tools">Tools</string>
+    <string name="drawer_section_tools">Diagnostics &amp; Monitoring</string>
     <string name="menu_about">About</string>
     <string name="group_default">Ungrouped</string>
     <string name="quick_toggle">Toggle</string>
@@ -65,7 +65,10 @@
     <string name="cag_ws">WebSocket Settings</string>
     <string name="ws_max_early_data" translatable="false">Max early data</string>
     <string name="speed_interval">Speed Notification Update Interval</string>
-    <string name="cag_misc">Misc Settings</string>
+    <string name="cag_misc">Speed Test &amp; Advanced</string>
+    <string name="cag_protocol">Protocol Settings</string>
+    <string name="settings_group_hysteria2">Hysteria2</string>
+    <string name="settings_group_anytls">AnyTLS</string>
     <string name="show_direct_speed">Show Direct Speed</string>
     <string name="security_settings">TLS Security Settings</string>
     <string name="allow_insecure">Allow Insecure</string>

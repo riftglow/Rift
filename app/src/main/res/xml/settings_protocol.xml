@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- 协议设置合并页（2026-12-21 设置整理）：原 Hysteria2 设置与 AnyTLS 设置
+         合并为单页双卡片，key/默认值与合并前逐项一致，旧存值不丢。 -->
+    <PreferenceCategory app:title="@string/settings_group_hysteria2">
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue=""
+            app:entries="@array/hy2_bbr_profile_entries"
+            app:entryValues="@array/hy2_bbr_profile_values"
+            app:icon="@drawable/ic_baseline_waves_24"
+            app:key="hy2BbrProfile"
+            app:title="@string/hy2_bbr_profile"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_visibility_off_24"
+            app:key="hy2DisableChromeParrot"
+            app:title="@string/hy2_disable_chrome_parrot" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue=""
+            app:entries="@array/hy2_hop_interval_max_entries"
+            app:entryValues="@array/hy2_hop_interval_max_values"
+            app:icon="@drawable/ic_baseline_repeat_24"
+            app:key="hy2HopIntervalMax"
+            app:title="@string/hy2_hop_interval_max"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_bug_report_24"
+            app:key="hy2BrutalDebug"
+            app:title="@string/hy2_brutal_debug" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/settings_group_anytls">
+        <EditTextPreference
+            app:defaultValue=""
+            app:icon="@drawable/ic_baseline_timelapse_24"
+            app:key="anytlsIdleCheckInterval"
+            app:title="@string/anytls_idle_check_interval"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue=""
+            app:icon="@drawable/ic_baseline_hourglass_empty_24"
+            app:key="anytlsIdleTimeout"
+            app:title="@string/anytls_idle_timeout"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue=""
+            app:icon="@drawable/ic_baseline_layers_24"
+            app:key="anytlsMinIdleSession"
+            app:title="@string/anytls_min_idle_session"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+</PreferenceScreen>

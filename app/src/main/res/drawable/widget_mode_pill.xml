@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 模式标签胶囊（2026-12-21）：琥珀金 #F59E1B 描边，与图标
-     下半同色；不填底，字色走 @color/widget_text 保证对比。 -->
+<!-- 模式标签胶囊（微调批 2026-12-21）：无描边浅暖杏实底，
+     深琥珀字（字色 @color/widget_mode_text，布局里设）；
+     夜间深琥珀棕底+浅杏字（values-night）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="24dp" />
-    <stroke
-        android:width="1.5dp"
-        android:color="#F59E1B" />
+    <solid android:color="@color/widget_mode_bg" />
 </shape>

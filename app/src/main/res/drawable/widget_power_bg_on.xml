@@ -1,6 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 电源键开态：藏青圆底（夜间提亮一档），琥珀金图标。 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="@color/widget_power_on_bg" />
-</shape>
+<!-- 电源键开态（微调批 2026-12-21）：layer-list 两层圆——外层
+     暖杏环（主页同款光晕的静态版，4dp 环宽），内层藏青圆
+     inset 4dp（夜间提亮一档），琥珀金图标。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_power_ring_on" />
+        </shape>
+    </item>
+    <item
+        android:left="4dp"
+        android:top="4dp"
+        android:right="4dp"
+        android:bottom="4dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_power_on_bg" />
+        </shape>
+    </item>
+</layer-list>

@@ -4,9 +4,13 @@
      模式）/ 速度行（↓下载 ↑上传，未连接显 —，有失败原因时
      该行让给错误文案）。点卡片开应用、点电源键开关。颜色全
      走 @color，由启动器按系统 uiMode 解析昼夜，provider 不
-     程序设色。253 放大：状态 22sp/节点 17sp/标签 14sp/速度 15sp、
-     开关 92dp。真机 4x2 格高远超 110dp 下限，旧版空荡；
-     内容约 125dp，矮格启动器上下居中裁边距不裁字。 -->
+     程序设色。底纯暖白实底不半透明（widget_bg）。
+     253 放大：状态 22sp/节点 17sp/标签 14sp。
+     微调批：开关 92→72dp（信息区松开 20dp，图标 46→34dp，
+     外环 4dp 含在 72 内）；标签无描边浅色实底（延迟鼠尾草
+     绿/协议暖灰/规则暖杏，各配深字）；速度 15→14sp、字色
+     浅一档到 subtext、tnum 等宽数字防刷新抖动；节点名单行
+     ellipsize end。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -77,7 +81,7 @@
                 android:paddingTop="2dp"
                 android:paddingEnd="11dp"
                 android:paddingBottom="2dp"
-                android:textColor="@color/widget_text"
+                android:textColor="@color/widget_ping_text"
                 android:textSize="14sp"
                 android:visibility="gone" />
 
@@ -93,7 +97,7 @@
                 android:paddingTop="2dp"
                 android:paddingEnd="11dp"
                 android:paddingBottom="2dp"
-                android:textColor="@color/widget_text"
+                android:textColor="@color/widget_protocol_text"
                 android:textSize="14sp"
                 android:visibility="gone" />
 
@@ -106,7 +110,7 @@
                 android:paddingTop="2dp"
                 android:paddingEnd="11dp"
                 android:paddingBottom="2dp"
-                android:textColor="@color/widget_text"
+                android:textColor="@color/widget_mode_text"
                 android:textSize="14sp" />
         </LinearLayout>
 
@@ -122,18 +126,20 @@
                 android:id="@+id/widget_speed_down"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
                 android:text="↓ —"
-                android:textColor="@color/widget_text"
-                android:textSize="15sp" />
+                android:textColor="@color/widget_subtext"
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/widget_speed_up"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="20dp"
+                android:fontFeatureSettings="tnum"
                 android:text="↑ —"
                 android:textColor="@color/widget_subtext"
-                android:textSize="15sp" />
+                android:textSize="14sp" />
         </LinearLayout>
 
         <TextView
@@ -150,16 +156,16 @@
 
     <FrameLayout
         android:id="@+id/widget_power"
-        android:layout_width="92dp"
-        android:layout_height="92dp"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
         android:layout_marginStart="16dp"
         android:background="@drawable/widget_power_bg_off"
         android:contentDescription="@string/widget_action_connect">
 
         <ImageView
             android:id="@+id/widget_power_icon"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_power_off" />

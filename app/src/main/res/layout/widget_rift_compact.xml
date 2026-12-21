@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 桌面小部件紧凑布局（2x2，2026-12-21）：电源键居中，
      下状态/节点/延时。错误行放不下，只在宽布局显示；
-     未连接状态本身如实，详情点卡片进应用看。
-     253 放大：开关 72dp、状态 19sp、节点 15sp、延时 14sp。
-     真机 2x2 格高远超 110dp 下限，旧版空荡。 -->
+     未连接状态本身如实，详情点卡片进应用看。底纯暖白实底
+     不半透明（widget_bg），颜色走 @color 昼夜解析。
+     253 放大：状态 19sp、节点 15sp、延时 14sp。
+     微调批：开关 72→66dp（收小 6dp 匀上下留白，图标
+     36→32dp，外环 4dp 含在 66 内）；延时胶囊同 4x2
+     浅鼠尾草绿实底+深绿字；节点名单行 ellipsize end。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -15,15 +18,15 @@
 
     <FrameLayout
         android:id="@+id/widget_power"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="66dp"
+        android:layout_height="66dp"
         android:background="@drawable/widget_power_bg_off"
         android:contentDescription="@string/widget_action_connect">
 
         <ImageView
             android:id="@+id/widget_power_icon"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_power_off" />
@@ -32,7 +35,7 @@
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -70,13 +73,13 @@
         android:id="@+id/widget_ping"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/widget_ping_pill_ok"
         android:paddingStart="10dp"
         android:paddingTop="0dp"
         android:paddingEnd="10dp"
         android:paddingBottom="0dp"
-        android:textColor="@color/widget_text"
+        android:textColor="@color/widget_ping_text"
         android:textSize="14sp"
         android:visibility="gone" />
 </LinearLayout>

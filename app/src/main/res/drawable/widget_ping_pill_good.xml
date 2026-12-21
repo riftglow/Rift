@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 延时胶囊（微调批 2026-12-21）：无描边浅色实底，浅鼠尾草绿
-     底 + 深绿字（字色 @color/widget_ping_text，布局里设）。
-     三档（good/ok/bad）按确认设计统一同色，provider 分档选
-     drawable 的通路保留，视觉不再分档。夜间深苔绿底+浅绿字
-     （values-night）。 -->
+<!-- 延时胶囊流畅档（<250ms，2026-12-21 分档配色）：无描边
+     低饱和浅底，浅鼠尾草绿底 + 深松绿字（字色
+     @color/widget_ping_good_text，布局里设）；夜间深松绿底
+     + 浅绿字（values-night）。四档各一个 drawable + 一个
+     TextView，字色随启动器 uiMode 解析，provider 不程序设色
+     （系统切夜间时烘焙色值会滞后）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="24dp" />
-    <solid android:color="@color/widget_ping_bg" />
+    <solid android:color="@color/widget_ping_good_bg" />
 </shape>

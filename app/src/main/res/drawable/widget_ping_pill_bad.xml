@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 延时胶囊高档：与 good/ok 同为浅鼠尾草绿实底无描边
-     （微调批 2026-12-21 确认设计统一同色，见 good 注释）。 -->
+<!-- 延时胶囊高延迟/超时档（>500ms 或测速超时）：浅赤陶雾底
+     + 暖砖红字，警觉但不刺眼；夜间深赤陶底 + 浅陶红字。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="24dp" />
-    <solid android:color="@color/widget_ping_bg" />
+    <solid android:color="@color/widget_ping_bad_bg" />
 </shape>

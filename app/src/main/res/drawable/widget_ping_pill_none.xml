@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 延时胶囊无数据档（未测速/断开）：中性浅暖灰底 + 浅陶灰
+     字，与协议标签（暖灰底+深灰字）同系但字色更浅可区分；
+     夜间暖深灰底 + 浅陶灰字。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="24dp" />
+    <solid android:color="@color/widget_ping_none_bg" />
+</shape>

@@ -373,13 +373,23 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 selectedName,
                 selected?.let { runCatching { ServiceNotification.genTitle(it) }.getOrNull() },
             )
-            val ping = when {
-                shown != null && shownId != selectedId -> shown.ping
-                WidgetState.pingBelongsToShownNode(binderName, candidateNames) ->
-                    selected?.ping ?: 0
-                else -> 0
+            // ping 与 status 同源取（分档要 status 区分超时/未测）：
+            // 实际成员走 shown，选中节点走 selected，名字对不上
+            // （selector 已切、selectedProxy 未跟）两者都不取。
+            val pingEntity = when {
+                shown != null && shownId != selectedId -> shown
+                WidgetState.pingBelongsToShownNode(binderName, candidateNames) -> selected
+                else -> null
             }
-            val pingText = WidgetState.pingText(state, ping)
+            val ping = pingEntity?.ping ?: 0
+            val pingStatus = pingEntity?.status ?: 0
+            val pingText = WidgetState.pingText(state, ping, pingStatus)
+                ?: if (WidgetState.pingTimedOut(state, pingStatus)) {
+                    context.getString(R.string.connection_test_timeout)
+                } else {
+                    PING_PLACEHOLDER
+                }
+            val pingLevel = WidgetState.pingLevel(state, ping, pingStatus)
             val errorLine = WidgetState.errorLine(state, DataStore.lastServiceError)
             // 协议标签跟显示节点走（实际成员/选中节点，同节点名
             // 口径）；取不到隐藏，不假报。模式标签读 DataStore
@@ -430,19 +440,17 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     R.id.widget_node,
                     nodeName ?: context.getString(R.string.home_status_node_none),
                 )
-                if (pingText != null) {
-                    views.setViewVisibility(R.id.widget_ping, View.VISIBLE)
-                    views.setTextViewText(R.id.widget_ping, pingText)
-                    views.setInt(
-                        R.id.widget_ping, "setBackgroundResource",
-                        when (WidgetState.pingLevel(ping)) {
-                            WidgetPingLevel.GOOD -> R.drawable.widget_ping_pill_good
-                            WidgetPingLevel.BAD -> R.drawable.widget_ping_pill_bad
-                            else -> R.drawable.widget_ping_pill_ok
-                        },
-                    )
-                } else {
-                    views.setViewVisibility(R.id.widget_ping, View.GONE)
+                // 延时胶囊四档各一个 TextView（底色+字色都在布局
+                // 资源里，启动器按 uiMode 解析昼夜；程序设字色会在
+                // 系统切夜间时滞后）。只显当前档，其余隐藏；无数据
+                // 档常显中性「— ms」，布局高度不跳。
+                for ((level, viewId) in PING_VIEWS) {
+                    if (level == pingLevel) {
+                        views.setViewVisibility(viewId, View.VISIBLE)
+                        views.setTextViewText(viewId, pingText)
+                    } else {
+                        views.setViewVisibility(viewId, View.GONE)
+                    }
                 }
                 if (!compact) {
                     if (protocolText != null) {
@@ -497,6 +505,15 @@ class RiftWidgetProvider : AppWidgetProvider() {
 
         private const val SPEED_PLACEHOLDER_DOWN = "↓ —"
         private const val SPEED_PLACEHOLDER_UP = "↑ —"
+        private const val PING_PLACEHOLDER = "— ms"
+
+        /** 延时分档 → 胶囊 TextView（两布局同 id 集）。 */
+        private val PING_VIEWS = listOf(
+            WidgetPingLevel.GOOD to R.id.widget_ping_good,
+            WidgetPingLevel.OK to R.id.widget_ping_ok,
+            WidgetPingLevel.BAD to R.id.widget_ping_bad,
+            WidgetPingLevel.NONE to R.id.widget_ping_none,
+        )
 
         // 速度局部更新去重（:bg 进程内）：文案没变不重复发
         // RemoteViews（空闲 0 B/s 时每秒一发纯浪费）；但留

@@ -76,21 +76,36 @@ class WidgetStateTest {
 
     @Test
     fun `ping only shown connected and measured`() {
-        assertEquals("86 ms", WidgetState.pingText(WidgetConnState.CONNECTED, 86))
-        // 未连接时旧 ping 不冒充当前延时，同首页状态卡。
-        assertNull(WidgetState.pingText(WidgetConnState.DISCONNECTED, 86))
-        assertNull(WidgetState.pingText(WidgetConnState.CONNECTING, 86))
-        assertNull(WidgetState.pingText(WidgetConnState.CONNECTED, 0))
-        assertNull(WidgetState.pingText(WidgetConnState.CONNECTED, -1))
+        assertEquals("86 ms", WidgetState.pingText(WidgetConnState.CONNECTED, 86, 1))
+        // 未连接时旧 ping 不冒充当前延时，落中性无数据档。
+        assertNull(WidgetState.pingText(WidgetConnState.DISCONNECTED, 86, 1))
+        assertNull(WidgetState.pingText(WidgetConnState.CONNECTING, 86, 1))
+        assertNull(WidgetState.pingText(WidgetConnState.CONNECTED, 0, 0))
+        assertNull(WidgetState.pingText(WidgetConnState.CONNECTED, -1, 1))
+        // 测速失败后旧 ping 不冒充，显「超时」走高延迟档。
+        assertNull(WidgetState.pingText(WidgetConnState.CONNECTED, 86, 2))
+        assertTrue(WidgetState.pingTimedOut(WidgetConnState.CONNECTED, 2))
+        assertTrue(WidgetState.pingTimedOut(WidgetConnState.CONNECTED, 3))
+        assertFalse(WidgetState.pingTimedOut(WidgetConnState.DISCONNECTED, 2))
     }
 
     @Test
-    fun `ping level matches status card thresholds`() {
-        assertEquals(WidgetPingLevel.NONE, WidgetState.pingLevel(0))
-        assertEquals(WidgetPingLevel.GOOD, WidgetState.pingLevel(199))
-        assertEquals(WidgetPingLevel.OK, WidgetState.pingLevel(200))
-        assertEquals(WidgetPingLevel.OK, WidgetState.pingLevel(400))
-        assertEquals(WidgetPingLevel.BAD, WidgetState.pingLevel(401))
+    fun `ping level thresholds 250 and 500 with timeout bad`() {
+        val c = WidgetConnState.CONNECTED
+        assertEquals(WidgetPingLevel.NONE, WidgetState.pingLevel(c, 0, 0))
+        assertEquals(WidgetPingLevel.GOOD, WidgetState.pingLevel(c, 249, 1))
+        assertEquals(WidgetPingLevel.OK, WidgetState.pingLevel(c, 250, 1))
+        assertEquals(WidgetPingLevel.OK, WidgetState.pingLevel(c, 500, 1))
+        assertEquals(WidgetPingLevel.BAD, WidgetState.pingLevel(c, 501, 1))
+        assertEquals(WidgetPingLevel.BAD, WidgetState.pingLevel(c, 86, 2))
+        assertEquals(
+            WidgetPingLevel.NONE,
+            WidgetState.pingLevel(WidgetConnState.DISCONNECTED, 86, 1),
+        )
+        assertEquals(
+            WidgetPingLevel.NONE,
+            WidgetState.pingLevel(WidgetConnState.DISCONNECTED, 86, 2),
+        )
     }
 
     @Test

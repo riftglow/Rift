@@ -9,9 +9,11 @@ package light.rift.widget
  * 规则与现有入口对齐，不自创一套：
  * - 开关动作同 TileService / QuickToggleShortcut：canStop
  *   （Connecting/Connected）停、Stopped 启、Stopping 等它落定。
- * - 延时只在已连接且测过（ping > 0）时显示，同首页状态卡；
- *   未连接时旧 ping 不冒充当前延时。
- * - 延时分档同状态卡：<200 好、<=400 中、>400 差。
+ * - 延时数值只在已连接且测过（status=1、ping > 0）时显示；
+ *   未连接时旧 ping 不冒充当前延时，胶囊落中性无数据档。
+ * - 延时分档（2026-12-21 用户定，异于状态卡的 200/400）：
+ *   <250 流畅、250–500 一般、>500 或测速超时（status 2/3）
+ *   高延迟、未测/断开无数据。
  */
 enum class WidgetConnState {
     CONNECTED, CONNECTING, STOPPING, DISCONNECTED, UNKNOWN,
@@ -91,14 +93,29 @@ object WidgetState {
         return candidateNames.any { it.trim() == binderName }
     }
 
-    /** 延时文案：只在已连接且 ping > 0 时给，其余 null（隐藏）。 */
-    fun pingText(state: WidgetConnState, ping: Int): String? =
-        if (state == WidgetConnState.CONNECTED && ping > 0) "$ping ms" else null
+    /**
+     * 延时文案：只在已连接且最近测速可用（status=1、ping > 0）
+     * 时给数值；超时/未测/断开返回 null，provider 分别显
+     * 「超时」与中性「— ms」，旧 ping 不冒充当前延时。
+     * status 口径同节点列表：0 未测、1 可用、2/3 失败。
+     */
+    fun pingText(state: WidgetConnState, ping: Int, status: Int): String? =
+        if (state == WidgetConnState.CONNECTED && status == 1 && ping > 0) {
+            "$ping ms"
+        } else {
+            null
+        }
 
-    fun pingLevel(ping: Int): WidgetPingLevel = when {
-        ping <= 0 -> WidgetPingLevel.NONE
-        ping < 200 -> WidgetPingLevel.GOOD
-        ping <= 400 -> WidgetPingLevel.OK
+    /** 已连接且最近测速失败/超时：胶囊显「超时」走高延迟档。 */
+    fun pingTimedOut(state: WidgetConnState, status: Int): Boolean =
+        state == WidgetConnState.CONNECTED && (status == 2 || status == 3)
+
+    fun pingLevel(state: WidgetConnState, ping: Int, status: Int): WidgetPingLevel = when {
+        pingTimedOut(state, status) -> WidgetPingLevel.BAD
+        state != WidgetConnState.CONNECTED || status != 1 || ping <= 0 ->
+            WidgetPingLevel.NONE
+        ping < 250 -> WidgetPingLevel.GOOD
+        ping <= 500 -> WidgetPingLevel.OK
         else -> WidgetPingLevel.BAD
     }
 

@@ -372,8 +372,11 @@
          + 藏青 #152342 + 琥珀金 #F59E1B，与新图标同语言。颜色
          由启动器进程按系统 uiMode 解析（values-night 对应），
          provider 不程序设色。微调批：标签全无描边浅色实底胶囊
-         （延迟浅鼠尾草绿/协议浅暖灰/规则浅暖杏，各配深字）；
-         电源键暖杏外环，开态显、关态变淡近底色。 -->
+         （协议浅暖灰/规则浅暖杏，各配深字）；电源键暖杏外环，
+         开态显、关态变淡近底色。延迟保留分档变色（2026-12-21
+         用户定）：全档低饱和无描边浅底，流畅浅鼠尾草绿/一般
+         浅暖杏/高延迟超时浅赤陶雾/未测断开中性浅暖灰（字色
+         浅陶灰，与协议标签的深灰字区分）。 -->
     <color name="widget_bg">#FFFDF8</color>
     <color name="widget_stroke">#E7E2DA</color>
     <color name="widget_text">#152342</color>
@@ -382,8 +385,14 @@
     <color name="widget_power_off_bg">#E8E4DC</color>
     <color name="widget_power_ring_on">#F6D29A</color>
     <color name="widget_power_ring_off">#F1E7D3</color>
-    <color name="widget_ping_bg">#E2EBD6</color>
-    <color name="widget_ping_text">#3E5C2B</color>
+    <color name="widget_ping_good_bg">#E8F4EC</color>
+    <color name="widget_ping_good_text">#2E6B46</color>
+    <color name="widget_ping_ok_bg">#FBF0E3</color>
+    <color name="widget_ping_ok_text">#9C5D18</color>
+    <color name="widget_ping_bad_bg">#FBECEB</color>
+    <color name="widget_ping_bad_text">#B0413E</color>
+    <color name="widget_ping_none_bg">#F0ECE4</color>
+    <color name="widget_ping_none_text">#8A8171</color>
     <color name="widget_tag_bg">#EDE8DF</color>
     <color name="widget_protocol_text">#4B5563</color>
     <color name="widget_mode_bg">#FBE7C8</color>

@@ -7,8 +7,9 @@
      程序设色。底纯暖白实底不半透明（widget_bg）。
      253 放大：状态 22sp/节点 17sp/标签 14sp。
      微调批：开关 92→72dp（信息区松开 20dp，图标 46→34dp，
-     外环 4dp 含在 72 内）；标签无描边浅色实底（延迟鼠尾草
-     绿/协议暖灰/规则暖杏，各配深字）；速度 15→14sp、字色
+     外环 4dp 含在 72 内）；标签无描边浅色实底（协议暖灰/规则暖杏，各配深字）；
+     延迟四档分色胶囊各一 TextView 只显一档（流畅鼠尾草绿/
+     一般暖杏/高延迟超时赤陶/无数据中性暖灰显 — ms）；速度 15→14sp、字色
      浅一档到 subtext、tnum 等宽数字防刷新抖动；节点名单行
      ellipsize end。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -72,7 +73,21 @@
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/widget_ping"
+                android:id="@+id/widget_ping_good"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_ping_pill_good"
+                android:paddingStart="11dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="11dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_ping_good_text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_ok"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
@@ -81,9 +96,37 @@
                 android:paddingTop="2dp"
                 android:paddingEnd="11dp"
                 android:paddingBottom="2dp"
-                android:textColor="@color/widget_ping_text"
+                android:textColor="@color/widget_ping_ok_text"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_bad"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_ping_pill_bad"
+                android:paddingStart="11dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="11dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_ping_bad_text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_none"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_ping_pill_none"
+                android:paddingStart="11dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="11dp"
+                android:paddingBottom="2dp"
+                android:text="— ms"
+                android:textColor="@color/widget_ping_none_text"
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/widget_protocol"

@@ -83,8 +83,10 @@
 
     <!-- 桌面小部件夜间：藏青黑实底、暖白字；电源开态藏青提亮
          一档，在深底上分得清，琥珀金图标不变。微调批夜间适配：
-         标签胶囊改深底浅字（延迟深苔绿/协议暖深灰/规则深琥珀
-         棕），电源外环开态深杏棕、关态变淡近底色。 -->
+         标签胶囊改深底浅字（协议暖深灰/规则深琥珀棕），电源
+         外环开态深杏棕、关态变淡近底色。延迟分档夜间双份：
+         流畅深松绿/一般深暖杏棕/高延迟深赤陶/未测中性暖深灰，
+         均低饱和深底配浅字。 -->
     <color name="widget_bg">#171C26</color>
     <color name="widget_stroke">#2A3348</color>
     <color name="widget_text">#F3EDE4</color>
@@ -93,8 +95,14 @@
     <color name="widget_power_off_bg">#2A2A2A</color>
     <color name="widget_power_ring_on">#7A5222</color>
     <color name="widget_power_ring_off">#20242E</color>
-    <color name="widget_ping_bg">#2C3B26</color>
-    <color name="widget_ping_text">#B7D69B</color>
+    <color name="widget_ping_good_bg">#1E3328</color>
+    <color name="widget_ping_good_text">#9FD3AE</color>
+    <color name="widget_ping_ok_bg">#3D2E1B</color>
+    <color name="widget_ping_ok_text">#E8B877</color>
+    <color name="widget_ping_bad_bg">#3E2426</color>
+    <color name="widget_ping_bad_text">#F0A8A0</color>
+    <color name="widget_ping_none_bg">#2E2C28</color>
+    <color name="widget_ping_none_text">#A79E8F</color>
     <color name="widget_tag_bg">#322F2A</color>
     <color name="widget_protocol_text">#D6CFC2</color>
     <color name="widget_mode_bg">#4A3418</color>

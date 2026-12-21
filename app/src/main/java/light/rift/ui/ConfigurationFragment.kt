@@ -3000,7 +3000,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { marginEnd = dp2px(8) }
                         setOnClickListener {
-                            adapter?.setStatusFilter(filter)
+                            adapter?.applyStatusFilter(filter)
                             refreshChips()
                             syncEmptyState()
                         }
@@ -3268,7 +3268,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             fun isFiltering(): Boolean =
                 queryText.isNotEmpty() || statusFilter != NodeStatusFilter.ALL
 
-            fun setStatusFilter(filter: NodeStatusFilter) {
+            fun applyStatusFilter(filter: NodeStatusFilter) {
                 if (statusFilter == filter) return
                 statusFilter = filter
                 applyFilter()

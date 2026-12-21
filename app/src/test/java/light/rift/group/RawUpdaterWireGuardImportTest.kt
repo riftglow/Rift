@@ -123,8 +123,9 @@ class RawUpdaterWireGuardImportTest {
                 it.contains("warp") && it.contains("allowed_ips")
             }
         )
-        // 全路由不报。
-        assertTrue(skipped.none { it.contains("full") })
+        // 全路由不报。不能只查 "full"：warp 那条记账文案
+        // "(imported as full tunnel)" 本身含 full。
+        assertTrue(skipped.none { it.contains("full allowed_ips") })
     }
 
     @Test

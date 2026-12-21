@@ -38,7 +38,9 @@ import light.rift.ktx.Logs
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
- * 宽度按最长一项收窄贴右上角，不留大片空白。图标与文字
+ * 宽度按最长一项收窄贴右上角，不留大片空白。行高定死 42dp
+ * （2026-12-21 用户定，避 44），图标 20dp、字 15sp 不变，
+ * 分组标题行同步收紧。图标与文字
  * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加内收 4dp、
  * 圆角 9dp 暖琥珀 20% 底块标明归属。尾标 ✓/› 贴菜单右缘。
  *
@@ -127,15 +129,16 @@ fun showGlassMenu(
         if (index > 0) list.addView(View(context).apply {
             setBackgroundColor(dividerColor)
             layoutParams = LinearLayout.LayoutParams(0, context.dp(0.75f))
-                .apply { topMargin = context.dp(1f); bottomMargin = context.dp(1f) }
             dividers += this
         })
         section.title?.let { title ->
             list.addView(TextView(context).apply {
                 text = title
                 textSize = 12f
+                // 标题行同步收紧：去字体内边距、上留白 4→2dp。
+                includeFontPadding = false
                 setTextColor(headerColor)
-                setPadding(context.dp(16f), context.dp(4f), context.dp(16f), 0)
+                setPadding(context.dp(16f), context.dp(2f), context.dp(16f), 0)
             })
         }
         section.items.forEachIndexed { itemIndex, item ->
@@ -152,7 +155,13 @@ fun showGlassMenu(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = context.dp(40f)
+                // 行高定死 42dp（用户定，避 44）：不用 minimumHeight，
+                // 免得字体内边距/字号缩放把行撑高、每台机行距不一。
+                // 宽保持 WRAP_CONTENT：MATCH_PARENT 会在 AT_MOST 测量时
+                // 把菜单撑到最大宽，收窄失效（同分割线先宽 0 的教训）。
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(42f)
+                )
                 setPadding(context.dp(16f), 0, context.dp(16f), 0)
                 isEnabled = item.enabled
                 alpha = if (item.enabled) 1f else 0.4f
@@ -200,6 +209,7 @@ fun showGlassMenu(
             val titleView = TextView(context).apply {
                 text = item.title
                 textSize = 15f
+                includeFontPadding = false
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(if (item.enabled) textColor else headerColor)

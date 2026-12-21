@@ -288,8 +288,8 @@
     <color name="color_rift_group_dot">#C2703D</color>
     <color name="color_rift_accent_dark">#B45309</color>
     <color name="color_rift_100">#FDF0DC</color>
-    <!-- 节点筛选 chip 选中底（-97）：浅橙，白天 #FDF0E0。 -->
-    <color name="color_rift_filter_chip_selected_bg">#FDF0E0</color>
+    <!-- 药丸选中底（-97）：浅橙，白天 #FDF0E0。 -->
+    <color name="color_rift_selected_pill_bg">#FDF0E0</color>
     <color name="color_rift_300">#F4F2EE</color>
     <color name="color_rift_primary_text">#16224A</color>
     <color name="color_rift_secondary_text">#5B6B7A</color>
@@ -377,4 +377,5 @@
     <color name="widget_subtext">#5B6B7A</color>
     <color name="widget_power_on_bg">#152342</color>
     <color name="widget_power_off_bg">#E8E4DC</color>
+    <color name="widget_tag_bg">#F3EDE2</color>
 </resources>

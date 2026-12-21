@@ -25,6 +25,11 @@ enum class WidgetPingLevel {
     NONE, GOOD, OK, BAD,
 }
 
+/** 分流模式标签（2026-12-21）：与 DataStore.routeMode 同口径。 */
+enum class WidgetRouteMode {
+    RULE, GLOBAL, DIRECT,
+}
+
 object WidgetState {
 
     /** binder getProfileName() 在无 proxy 时的占位值（BaseService.Binder）。 */
@@ -124,6 +129,27 @@ object WidgetState {
             if (binderProfileId > 0L) binderProfileId else selectedId
         else -> selectedId
     }
+
+    /**
+     * routeMode 存值 → 标签。1=全局、2=直连、其余（含默认 0 与
+     * 损坏值）=规则，与 ConfigBuilder 的判定一致——核心实际就
+     * 按规则跑，标签如实报，不另造“未知模式”。
+     */
+    fun routeMode(mode: Int): WidgetRouteMode = when (mode) {
+        1 -> WidgetRouteMode.GLOBAL
+        2 -> WidgetRouteMode.DIRECT
+        else -> WidgetRouteMode.RULE
+    }
+
+    /**
+     * 协议标签：取显示节点的 displayType()。取不到（无节点/
+     * bean 损坏抛错由 provider 兜成 null）或未知类型占位
+     * （"Undefined type N"）一律隐藏，不假报协议。
+     */
+    fun protocolLabel(displayType: String?): String? =
+        displayType?.trim()?.takeIf {
+            it.isNotEmpty() && !it.startsWith("Undefined type")
+        }
 
     /**
      * M10 去抖判定：距上次广播已满窗口才立刻发，否则等窗口尾

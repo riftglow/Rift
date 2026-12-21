@@ -106,6 +106,10 @@ class BaseService {
                         runOnMainDispatcher { service.reload() }
                     }
                     runOnMainDispatcher { service.data.notification?.refreshActions() }
+                    // 小部件模式标签跟上（2026-12-21）：reload 若
+                    // 不走 changeState（selector 快捷路径），光靠
+                    // 状态钩子标签会停在旧模式。
+                    requestWidgetRefresh()
                 }
 
                 else -> service.stopRunner()

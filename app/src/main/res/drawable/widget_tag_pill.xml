@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 协议标签胶囊（2026-12-21）：暖灰实底（夜间藏青灰），
+     字色走 @color/widget_text，昼夜都可读。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="24dp" />
+    <solid android:color="@color/widget_tag_bg" />
+</shape>

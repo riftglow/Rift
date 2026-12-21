@@ -375,6 +375,24 @@ fun expandShadowTlsFronts(
 }
 
 /**
+ * 深链导入的 scheme 白名单（2026-12-21）：与 AndroidManifest
+ * 里 MainActivity 的 VIEW intent-filter 一一对应（clash/sn
+ * 订阅 + 各协议节点链接）。MainActivity.onNewIntent 只解析
+ * 白名单内的 data——应用内部 Intent（小部件打开首页、通知
+ * 等）即使带了 data 也不误触发链接导入。新增协议深链时
+ * manifest 与这里同步加。
+ */
+private val IMPORTABLE_LINK_SCHEMES = setOf(
+    "clash", "sn",
+    "ss", "ssr", "socks", "socks4", "socks4a", "socksa", "socks5",
+    "vmess", "vless", "trojan", "hysteria2", "hy2",
+    "tuic", "anytls", "snell", "masque",
+)
+
+fun isImportableLinkScheme(scheme: String?): Boolean =
+    scheme?.lowercase() in IMPORTABLE_LINK_SCHEMES
+
+/**
  * [inSubscription]：正文已经是订阅内容（订阅更新抓回来的）时为 true。
  * 此时正文里一条带路径的 http(s) 信息链接（官网/续费页）只是跳过记账，
  * 不能抛 SubscriptionFoundException 把整份订阅打失败、弹窗只剩类名

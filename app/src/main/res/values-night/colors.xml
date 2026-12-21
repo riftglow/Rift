@@ -15,9 +15,9 @@
     <color name="color_rift_accent_dark">#E8A33D</color>
     <!-- 淡底夜色：审计批深暖色 #2A2113。 -->
     <color name="color_rift_100">#2A2113</color>
-    <!-- 节点筛选 chip 选中底（-97）：暗琥珀，比现有夜间暖色 #2A2113 略亮，
+    <!-- 药丸选中底（-97）：暗琥珀，比现有夜间暖色 #2A2113 略亮，
          在夜间灰药丸（#2A2A2A）与页面底（#121212）上才分得清。 -->
-    <color name="color_rift_filter_chip_selected_bg">#3A2C16</color>
+    <color name="color_rift_selected_pill_bg">#3A2C16</color>
     <color name="color_rift_300">#121212</color>
     <color name="color_rift_primary_text">#A7BBC0</color>
     <color name="color_rift_secondary_text">#8A9BA8</color>
@@ -89,4 +89,5 @@
     <color name="widget_subtext">#8A9BA8</color>
     <color name="widget_power_on_bg">#24365E</color>
     <color name="widget_power_off_bg">#2A2A2A</color>
+    <color name="widget_tag_bg">#24304A</color>
 </resources>

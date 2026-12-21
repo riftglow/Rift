@@ -11,7 +11,9 @@ import light.rift.database.TrafficStatsStore
 import light.rift.fmt.TAG_BYPASS
 import light.rift.fmt.TAG_PROXY
 import light.rift.ktx.Logs
+import light.rift.ktx.app
 import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.widget.RiftWidgetProvider
 import kotlinx.coroutines.*
 
 class TrafficLooper
@@ -52,6 +54,9 @@ class TrafficLooper
     private val rxRateWindow = ArrayDeque<Long>(3)
 
     suspend fun stop() {
+        // 小部件速度去重缓存清掉：重连首帧必发，不被上一会话
+        // 的相同文案挡住（全量 render 已摆占位）。
+        RiftWidgetProvider.clearSpeedCache()
         // 先 join 循环协程再做收尾：idMap / pendingTx / sparklineHistory
         // 都不是线程安全的，cancel 不 join 会与 updateAll() 抢同一批状态。
         job?.cancelAndJoin()
@@ -384,6 +389,17 @@ class TrafficLooper
             // ServiceNotification
             data.notification?.apply {
                 if (listenPostSpeed) postNotificationSpeedUpdate(speed)
+            }
+
+            // 桌面小部件实时速度（2026-12-21）：复用本轮流量
+            // 事件做局部更新，不新增轮询。没放宽小部件时
+            // updateSpeed 查完 ids 直接返回；文案去重在
+            // provider 侧。只在已连接时报，断开靠 changeState
+            // 全量 render 盖回占位。
+            if (data.state == BaseService.State.Connected) {
+                RiftWidgetProvider.updateSpeed(
+                    app, speed.txRateProxy, speed.rxRateProxy
+                )
             }
 
             delay(delayMs)

@@ -174,4 +174,25 @@ class WidgetStateTest {
         assertFalse(gate.isCurrent(1, second))
         assertTrue(gate.isCurrent(2, other))
     }
+
+    @Test
+    fun `route mode label mirrors core rule global direct`() {
+        // 0=规则（默认）、1=全局、2=直连，同 ConfigBuilder；
+        // 损坏值核心按规则跑，标签也报规则。
+        assertEquals(WidgetRouteMode.RULE, WidgetState.routeMode(0))
+        assertEquals(WidgetRouteMode.GLOBAL, WidgetState.routeMode(1))
+        assertEquals(WidgetRouteMode.DIRECT, WidgetState.routeMode(2))
+        assertEquals(WidgetRouteMode.RULE, WidgetState.routeMode(99))
+        assertEquals(WidgetRouteMode.RULE, WidgetState.routeMode(-1))
+    }
+
+    @Test
+    fun `protocol label hides unknown instead of faking`() {
+        assertEquals("Hysteria2", WidgetState.protocolLabel("Hysteria2"))
+        assertEquals("VLESS", WidgetState.protocolLabel(" VLESS "))
+        assertNull(WidgetState.protocolLabel(null))
+        assertNull(WidgetState.protocolLabel("  "))
+        // displayType() 未知类型占位不能上桌面。
+        assertNull(WidgetState.protocolLabel("Undefined type 42"))
+    }
 }

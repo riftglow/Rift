@@ -58,6 +58,7 @@ import light.rift.ktx.Logs
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.alert
 import light.rift.ktx.getColorAttr
+import light.rift.ktx.isImportableLinkScheme
 import light.rift.ktx.isPlay
 import light.rift.ktx.isPreview
 import light.rift.ktx.launchCustomTab
@@ -441,6 +442,13 @@ class MainActivity : ThemedActivity(),
         if (handleOpenLeakCheck(intent)) return
 
         val uri = intent.data ?: return
+        // 2026-12-21：只解析深链白名单 scheme（clash/sn 订阅 +
+        // 协议节点链接，与 manifest VIEW filter 对齐）。应用
+        // 内部 Intent（小部件点主体打开首页等）带 data 进来时
+        // 不误当节点链接解析——旧版小部件 data
+        // rift://widget/<id>/open 就这么弹了「未在此链接内
+        // 找到服务器配置」。非白名单直接当普通打开首页。
+        if (!isImportableLinkScheme(uri.scheme)) return
 
         runOnDefaultDispatcher {
             if (uri.scheme == "sn" && uri.host == "subscription" || uri.scheme == "clash") {

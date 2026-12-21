@@ -8,12 +8,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.format.Formatter
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -38,7 +38,17 @@ import light.rift.ui.VpnRequestActivity
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 桌面小部件（2026-12-21）：状态 + 当前节点/延时 + 一键开关。
+ * 桌面小部件（2026-12-21）：4x2 左信息（状态/节点/延时+
+ * 协议+模式标签/实时速度）右开关；2x2 紧凑（开关/状态/
+ * 节点/延时）。
+ *
+ * 速度（2026-12-21 优化）：不新增轮询。:bg 的 TrafficLooper
+ * 本就每 speedInterval（默认 1 秒）算一轮平滑速率，算完顺手
+ * 调 updateSpeed 做 RemoteViews 局部更新（只改速度两行字，
+ * 不 bind、不读库）；没放宽小部件时查完 ids 直接返回。未
+ * 连接时速度行显「↓ — ↑ —」占位（行高不跳），有失败原因
+ * 时该行让给错误文案。全量 render 不知道当前速率（binder
+ * 无速度口），先摆占位，下一轮流量事件（≤1 秒）填真值。
  *
  * 状态源与刷新：
  * - 权威状态在 :bg 进程 BaseService.Data.state，经 binder
@@ -220,7 +230,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 key: String,
             ) {
                 when (key) {
-                    Key.PROFILE_ID, Key.SERVICE_MODE, "lastServiceError" ->
+                    // ROUTE_MODE：应用内切分流模式，模式标签跟上
+                    // （通知栏切模式在 :bg 改值，靠 reload 的
+                    // changeState + BaseService 显式刷新）。
+                    Key.PROFILE_ID, Key.SERVICE_MODE, Key.ROUTE_MODE,
+                    "lastServiceError" ->
                         hookContext?.let { requestRefresh(it) }
                 }
             }
@@ -367,6 +381,19 @@ class RiftWidgetProvider : AppWidgetProvider() {
             }
             val pingText = WidgetState.pingText(state, ping)
             val errorLine = WidgetState.errorLine(state, DataStore.lastServiceError)
+            // 协议标签跟显示节点走（实际成员/选中节点，同节点名
+            // 口径）；取不到隐藏，不假报。模式标签读 DataStore
+            // routeMode，与核心 ConfigBuilder 同判定。
+            val protocolText = WidgetState.protocolLabel(
+                shown?.let { runCatching { it.displayType() }.getOrNull() }
+            )
+            val modeText = context.getString(
+                when (WidgetState.routeMode(DataStore.routeMode)) {
+                    WidgetRouteMode.GLOBAL -> R.string.route_mode_global
+                    WidgetRouteMode.DIRECT -> R.string.route_mode_direct
+                    WidgetRouteMode.RULE -> R.string.route_mode_rule
+                }
+            )
 
             for ((id, generation) in generations) {
                 // M12：更新的刷新已启动，这帧旧结果整帧丢弃。
@@ -418,11 +445,27 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.widget_ping, View.GONE)
                 }
                 if (!compact) {
+                    if (protocolText != null) {
+                        views.setViewVisibility(R.id.widget_protocol, View.VISIBLE)
+                        views.setTextViewText(R.id.widget_protocol, protocolText)
+                    } else {
+                        views.setViewVisibility(R.id.widget_protocol, View.GONE)
+                    }
+                    views.setTextViewText(R.id.widget_mode, modeText)
+                    // 速度行与错误行共用一行高：有失败原因时错误
+                    // 优先（未连接才有错误行）；其余显速度行，
+                    // 先摆「—」占位，已连接时下一轮流量事件的
+                    // 局部更新（updateSpeed）填真值，未连接就
+                    // 一直是「—」，旧速率不冒充。
                     if (errorLine != null) {
                         views.setViewVisibility(R.id.widget_error, View.VISIBLE)
                         views.setTextViewText(R.id.widget_error, errorLine)
+                        views.setViewVisibility(R.id.widget_speed_row, View.GONE)
                     } else {
                         views.setViewVisibility(R.id.widget_error, View.GONE)
+                        views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
+                        views.setTextViewText(R.id.widget_speed_down, SPEED_PLACEHOLDER_DOWN)
+                        views.setTextViewText(R.id.widget_speed_up, SPEED_PLACEHOLDER_UP)
                     }
                 }
                 val powerOn = WidgetState.powerOn(state)
@@ -452,6 +495,76 @@ class RiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private const val SPEED_PLACEHOLDER_DOWN = "↓ —"
+        private const val SPEED_PLACEHOLDER_UP = "↑ —"
+
+        // 速度局部更新去重（:bg 进程内）：文案没变不重复发
+        // RemoteViews（空闲 0 B/s 时每秒一发纯浪费）；但留
+        // 15 秒心跳重发——小部件在连接中途被添加/改尺寸后
+        // 全量 render 摆的是占位，文案恰好与缓存相同时靠
+        // 心跳补上真值。停服务时 TrafficLooper.stop 清缓存，
+        // 重连首帧必发。
+        private var lastSpeedText: String? = null
+        private var lastSpeedSentAt = 0L
+
+        fun clearSpeedCache() {
+            synchronized(refreshLock) {
+                lastSpeedText = null
+                lastSpeedSentAt = 0L
+            }
+        }
+
+        /**
+         * 实时速度局部更新（2026-12-21）：TrafficLooper 每轮
+         * 流量事件调这里，只改宽布局速度行两处文案，不 bind、
+         * 不读库、不走全量刷新代次。txRate/rxRate 是平滑后的
+         * 代理速率（与通知/状态卡同口径，直连不计）。调用方
+         * 保证已连接；断开后的迟到帧会被紧随的 changeState
+         * 全量 render 盖回占位/错误行。
+         */
+        fun updateSpeed(context: Context, txRate: Long, rxRate: Long) {
+            try {
+                val appContext = context.applicationContext
+                val ids = widgetIds(appContext)
+                if (ids.isEmpty()) return
+                val down = "↓ " + appContext.getString(
+                    R.string.speed, Formatter.formatFileSize(appContext, rxRate)
+                )
+                val up = "↑ " + appContext.getString(
+                    R.string.speed, Formatter.formatFileSize(appContext, txRate)
+                )
+                val now = SystemClock.elapsedRealtime()
+                synchronized(refreshLock) {
+                    if ("$down|$up" == lastSpeedText &&
+                        now - lastSpeedSentAt < SPEED_HEARTBEAT_MS
+                    ) {
+                        return
+                    }
+                    lastSpeedText = "$down|$up"
+                    lastSpeedSentAt = now
+                }
+                val manager = AppWidgetManager.getInstance(appContext)
+                for (id in ids) {
+                    val minWidth = manager.getAppWidgetOptions(id)
+                        ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+                    // 紧凑布局没有速度行，跳过（局部更新的布局
+                    // 须与当前布局一致）。
+                    if (minWidth in 1 until WIDE_MIN_WIDTH_DP) continue
+                    val views = RemoteViews(appContext.packageName, R.layout.widget_rift)
+                    views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_error, View.GONE)
+                    views.setTextViewText(R.id.widget_speed_down, down)
+                    views.setTextViewText(R.id.widget_speed_up, up)
+                    manager.partiallyUpdateAppWidget(id, views)
+                }
+            } catch (e: Exception) {
+                // 速度刷不上不能拖垮流量循环；下一轮再试。
+                Logs.w(e)
+            }
+        }
+
+        private const val SPEED_HEARTBEAT_MS = 15_000L
+
         private fun pendingFlags(): Int =
             PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -461,14 +574,22 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 }
 
         // PendingIntent 身份不含 extras：requestCode 按动作分段
-        // （开应用 2*id、电源键 2*id+1）再带 data URI 双保险，
-        // 多个小部件/两个动作互不碰撞覆盖。
+        // （开应用 2*id、电源键 2*id+1），再加各自 action 双
+        // 保险，多个小部件/两个动作互不碰撞覆盖。
+        // 2026-12-21 修点击报错：旧版靠 data URI
+        // （rift://widget/<id>/open）区分身份，但 MainActivity
+        // 已运行时点主体走 onNewIntent，data 被当节点链接解析，
+        // 弹「未在此链接内找到服务器配置」。打开首页的 Intent
+        // 绝不能带 data——身份区分用 action + requestCode 足够。
+        // MainActivity 侧另加 scheme 白名单兜底（见 onNewIntent）。
+        private const val ACTION_OPEN = "light.rift.widget.OPEN"
+
         private fun openAppIntent(context: Context, widgetId: Int): PendingIntent =
             PendingIntent.getActivity(
                 context,
                 widgetId * 2,
                 Intent(context, MainActivity::class.java)
-                    .setData(Uri.parse("rift://widget/$widgetId/open"))
+                    .setAction(ACTION_OPEN)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -482,7 +603,6 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 widgetId * 2 + 1,
                 Intent(context, RiftWidgetToggleActivity::class.java)
                     .setAction(RiftWidgetToggleActivity.ACTION_TOGGLE)
-                    .setData(Uri.parse("rift://widget/$widgetId/toggle"))
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -1019,6 +1019,7 @@
     <string name="dns_optimistic_timeout_24h">24 hours</string>
     <string name="dns_optimistic_timeout_72h">72 hours</string>
     <!-- 设置子页卡片分组标题（2026-11-15）：每组一项，子页按组收进白圆角卡片。 -->
+    <string name="settings_group_appearance">Appearance</string>
     <string name="settings_group_basic_connection">Basic Connection</string>
     <string name="settings_group_network_core">Network &amp; Core</string>
     <string name="settings_group_notification_usage">Notifications &amp; Usage</string>

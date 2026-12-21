@@ -3,12 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <!-- 设置子页卡片分组（2026-11-15）：每组收进一张白圆角卡片，标题为分组名。
          分组由 SettingsCardItemDecoration 按 PreferenceCategory 画卡片背景。 -->
-    <PreferenceCategory app:title="@string/settings_group_basic_connection">
-        <SwitchPreference
-            app:defaultValue="false"
-            app:icon="@drawable/ic_communication_phonelink_ring"
-            app:key="isAutoConnect"
-            app:title="@string/auto_connect" />
+    <PreferenceCategory app:title="@string/settings_group_appearance">
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="0"
             app:entries="@array/night_mode"
@@ -17,6 +12,18 @@
             app:key="nightTheme"
             app:title="@string/night_mode"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_blur_on_24"
+            app:key="glassEffect"
+            app:title="@string/glass_effect" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/settings_group_basic_connection">
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_bolt_24"
+            app:key="isAutoConnect"
+            app:title="@string/auto_connect" />
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="vpn"
             app:entries="@array/service_modes"
@@ -43,14 +50,6 @@
             app:icon="@drawable/ic_baseline_straighten_24"
             app:key="mtu"
             app:title="@string/mtu" />
-        <light.rift.core.ui.SimpleMenuPreference
-            app:defaultValue="1000"
-            app:entries="@array/notification_entry"
-            app:entryValues="@array/notification_value"
-            app:icon="@drawable/ic_baseline_shutter_speed_24"
-            app:key="speedInterval"
-            app:title="@string/speed_interval"
-            app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:icon="@drawable/ic_device_data_usage"
             app:key="meteredNetwork"
@@ -61,6 +60,14 @@
             app:title="@string/acquire_wake_lock" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_notification_usage">
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="1000"
+            app:entries="@array/notification_entry"
+            app:entryValues="@array/notification_value"
+            app:icon="@drawable/ic_baseline_shutter_speed_24"
+            app:key="speedInterval"
+            app:title="@string/speed_interval"
+            app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:defaultValue="true"
             app:icon="@drawable/ic_baseline_stream_24"

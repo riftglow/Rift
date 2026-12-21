@@ -48,7 +48,7 @@ import java.util.function.Consumer
  * 弹窗暖白圆角磨砂（2026-12-21 统一，265 优化）：与玻璃
  * 菜单/抽屉/协议弹窗同一套语言——暖白 #F7F3EC（夜间深暖
  * #171410）、圆角 18dp、1dp 白高光内描边；宿主画面快照
- * 逐级减半过滤缩小到 1/32 模糊垫底 + 90% 填充真磨玻璃
+ * 逐级减半过滤缩小到 1/16 模糊垫底 + 82% 填充真磨玻璃
  * （抓不到退 92% 真半透明）；
  * 弹窗收窄 84% 屏宽、上下留白加大；标题/正文近黑暖棕
  * （夜间暖白）、确定浅暖杏胶囊、取消纯文字、输入框半透明
@@ -63,9 +63,14 @@ import java.util.function.Consumer
  */
 private const val DIALOG_GLASS_BLUR_RADIUS = 60
 private const val DIALOG_FILL_ALPHA = 0xEB // 92%，同玻璃菜单（无快照时）
-private const val DIALOG_FROST_FILL_ALPHA = 0xE6 // 90%，快照模糊垫底时（265 真机 82% 透字发脏）
+// 82%，快照模糊垫底时。266 真机 90%+1/32 糊看不出透明：
+// 快照是不透明位图，鬼影只剩填充透出的那部分，90% 只透
+// 10% 还被糊掉边缘；菜单 92% 真半透透的是锐边反而显透。
+// 265 的 82% 发脏是快照点采样之过，266 逐级减半已修
+// 干净，填充降回 82%（透 18% 模糊色块）才有玻璃感。
+private const val DIALOG_FROST_FILL_ALPHA = 0xD1
 
-// 快照模糊状态：弹窗 -> 1/32 缩小快照；attempted 防重复抓取，
+// 快照模糊状态：弹窗 -> 1/16 缩小快照；attempted 防重复抓取，
 // padded 防留白重复叠加。WeakHashMap 随弹窗回收，不泄漏。
 private val dialogSnapshots = WeakHashMap<Dialog, Bitmap>()
 private val dialogSnapshotAttempted: MutableSet<Dialog> =
@@ -171,7 +176,7 @@ private fun Dialog.padDialog(window: Window) {
 
 /**
  * 真磨玻璃快照（2026-12-21）：抓宿主 Activity 在弹窗区域的画面，
- * 全尺寸绘制后逐级减半、过滤缩小到 1/32，放大双线性即模糊，
+ * 全尺寸绘制后逐级减半、过滤缩小到 1/16，放大双线性即模糊，
  * 底字糊成色块不透字。不能直接 1/16 缩小绘制——那是点采样，
  * 字笔画碎成黑斑、放大后发花发脏（265 真机）。不用
  * RenderEffect——硬件层会绕过圆角裁剪露直角（224 教训）；
@@ -233,7 +238,8 @@ private fun captureSnapshot(dialog: Dialog, window: Window): Bitmap? {
     val hostLoc = IntArray(2).also { host.getLocationOnScreen(it) }
     // 全尺寸抓取（超宽弹窗先半尺寸，防瞬时内存过大），再逐级
     // 减半过滤缩小：每级都是面积平均，字笔画化成均匀色块，
-    // 不留点采样的黑斑。目标约 1/32，底字不可辨。
+    // 不留点采样的黑斑。目标约 1/16，底字不可辨、色块形状
+    // 还在（1/32 糊过头，266 真机看不出透明）。
     val preScale = if (decor.width > 1600 || decor.height > 2400) 0.5f else 1f
     var bitmap = Bitmap.createBitmap(
         maxOf(1, (decor.width * preScale).toInt()),
@@ -251,8 +257,8 @@ private fun captureSnapshot(dialog: Dialog, window: Window): Bitmap? {
         if (dialog.context.isNight) 0xFF121212.toInt() else 0xFFF4F1EB.toInt()
     )
     host.draw(canvas)
-    val targetW = maxOf(1, decor.width / 32)
-    val targetH = maxOf(1, decor.height / 32)
+    val targetW = maxOf(1, decor.width / 16)
+    val targetH = maxOf(1, decor.height / 16)
     while (bitmap.width > targetW * 2 || bitmap.height > targetH * 2) {
         val next = Bitmap.createScaledBitmap(
             bitmap,

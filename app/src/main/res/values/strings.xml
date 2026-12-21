@@ -31,6 +31,8 @@
     <!-- group -->
     <string name="group_name">Group name</string>
     <string name="group_update">Update</string>
+    <string name="subscription_provider_web">Website</string>
+    <string name="subscription_provider_support">Support</string>
     <string name="group_subscription_link">Subscription Link</string>
     <string name="group_create">Create group</string>
     <string name="update_all_subscription">Update all subscriptions</string>

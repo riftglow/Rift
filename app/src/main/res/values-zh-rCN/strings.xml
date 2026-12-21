@@ -25,6 +25,8 @@
     <!-- group -->
     <string name="group_name">分组名</string>
     <string name="group_update">更新</string>
+    <string name="subscription_provider_web">官网</string>
+    <string name="subscription_provider_support">客服</string>
     <string name="group_subscription_link">订阅链接</string>
     <string name="group_create">创建分组</string>
     <string name="group_status_empty">空</string>

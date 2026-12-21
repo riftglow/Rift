@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.MenuItem
@@ -392,9 +393,26 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         PopupMenu.OnMenuItemClickListener {
 
         lateinit var proxyGroup: ProxyGroup
+
+        private fun openProviderUrl(url: String) {
+            // 解析层已校验 http/https；这里再挡一层 scheme，
+            // 防旁路被旧备份塞进异 scheme 后借点击注入。
+            val uri = Uri.parse(url)
+            if (uri.scheme != "http" && uri.scheme != "https") return
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
+        }
+
         val groupName = binding.groupName
         val groupStatus = binding.groupStatus
         val groupTraffic = binding.groupTraffic
+        val groupProvider = binding.groupProvider
+        val groupPlanName = binding.groupPlanName
+        val groupProviderWeb = binding.groupProviderWeb
+        val groupProviderSupport = binding.groupProviderSupport
         val groupUser = binding.groupUser
         val editButton = binding.edit
         val optionsButton = binding.options
@@ -585,6 +603,25 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             }
 
             groupUser.text = subscription?.username ?: ""
+
+            // 250：服务商入口（响应头解析存旁路）。有才显示，
+            // 点开浏览器；链接已在解析层校验 http/https。
+            val provider = if (proxyGroup.type == GroupType.SUBSCRIPTION) {
+                SubscriptionExtras.providerInfo(proxyGroup.id)
+            } else {
+                SubscriptionExtras.ProviderInfo()
+            }
+            groupProvider.isVisible = !provider.isEmpty
+            groupPlanName.isVisible = provider.planName != null
+            groupPlanName.text = provider.planName ?: ""
+            groupProviderWeb.isVisible = provider.webPageUrl != null
+            groupProviderSupport.isVisible = provider.supportUrl != null
+            groupProviderWeb.setOnClickListener {
+                provider.webPageUrl?.let { openProviderUrl(it) }
+            }
+            groupProviderSupport.setOnClickListener {
+                provider.supportUrl?.let { openProviderUrl(it) }
+            }
 
             runOnDefaultDispatcher {
                 val size = RiftDatabase.proxyDao.countByGroup(group.id)

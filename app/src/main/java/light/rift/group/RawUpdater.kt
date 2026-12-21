@@ -122,6 +122,10 @@ object RawUpdater : GroupUpdater() {
         // lastGoodSource 已指向新来源、校验头还属于旧来源，下次
         // 自动更新拿旧头问新来源可能假 304，节点永远不刷新。
         var pendingSourceIndex = -1
+        // 250：服务商入口头同规矩，本地暂存、事务后落盘；
+        // headersPresent = 本次响应带了任一入口头。
+        var pendingProviderInfo: SubscriptionExtras.ProviderInfo? = null
+        var pendingProviderHeadersPresent = false
         // 201 第 2 批：更新过程明示行（镜像切换、过滤计数），
         // 随 onUpdateSuccess 弹窗，不静默。
         val notices = mutableListOf<String>()
@@ -247,6 +251,14 @@ object RawUpdater : GroupUpdater() {
                                 body = Util.getStringBox(response.contentString)
                                 userinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
                                 disposition = Util.getStringBox(response.getHeader("content-disposition"))
+                                // 250：服务商入口头（官网/客服/套餐名）。
+                                val webPage = Util.getStringBox(response.getHeader("profile-web-page-url"))
+                                val support = Util.getStringBox(response.getHeader("support-url"))
+                                val plan = Util.getStringBox(response.getHeader("plan-name"))
+                                pendingProviderHeadersPresent =
+                                    webPage.isNotBlank() || support.isNotBlank() || plan.isNotBlank()
+                                pendingProviderInfo =
+                                    SubscriptionExtras.providerInfoFromHeaders(webPage, support, plan)
                                 // 190 诊断日志：抓取元信息（状态/类型/长度），
                                 // 不记链接与正文，导出脱敏免疫。source 只记序号。
                                 Logs.d(
@@ -284,6 +296,11 @@ object RawUpdater : GroupUpdater() {
                             SubscriptionExtras.recordLastGoodSource(
                                 proxyGroup.id, sourceIndex
                             )
+                            pendingProviderInfo?.let {
+                                SubscriptionExtras.recordProviderInfo(
+                                    proxyGroup.id, it, pendingProviderHeadersPresent
+                                )
+                            }
                             finishUpdate(proxyGroup)
                             userInterface?.onUpdateSuccess(
                                 proxyGroup, 0, emptyList(), emptyMap(), emptyList(), emptyList(), byUser, emptyList(), emptyList()
@@ -334,6 +351,8 @@ object RawUpdater : GroupUpdater() {
                         newEtag = ""
                         newLastModified = ""
                         pendingSourceIndex = -1
+                        pendingProviderInfo = null
+                        pendingProviderHeadersPresent = false
                         if (sourceIndex < candidates.lastIndex) {
                             Logs.w(
                                 "Subscription source ${sourceIndex + 1}/" +
@@ -1005,6 +1024,11 @@ object RawUpdater : GroupUpdater() {
         if (pendingSourceIndex >= 0) {
             SubscriptionExtras.recordLastGoodSource(
                 proxyGroup.id, pendingSourceIndex
+            )
+        }
+        pendingProviderInfo?.let {
+            SubscriptionExtras.recordProviderInfo(
+                proxyGroup.id, it, pendingProviderHeadersPresent
             )
         }
         Logs.d("Inserted profiles: ${toAdd.size}")

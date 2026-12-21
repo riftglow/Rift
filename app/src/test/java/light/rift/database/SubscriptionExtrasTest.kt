@@ -151,4 +151,44 @@ class SubscriptionExtrasTest {
         )
         assertNull(HttpBean().apply { security = "tls" }.insecureReason())
     }
+
+    // 250：服务商入口头解析与 scheme 校验
+    @Test
+    fun providerInfoFromHeaders_parsesValid() {
+        val info = SubscriptionExtras.providerInfoFromHeaders(
+            " https://panel.example.com/user ",
+            "https://t.me/example_support",
+            " Pro 月付 "
+        )
+        assertEquals("https://panel.example.com/user", info.webPageUrl)
+        assertEquals("https://t.me/example_support", info.supportUrl)
+        assertEquals("Pro 月付", info.planName)
+        assertFalse(info.isEmpty)
+    }
+
+    @Test
+    fun sanitizeProviderUrl_rejectsDangerousSchemes() {
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("intent://x#Intent;end"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("file:///etc/passwd"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("javascript:alert(1)"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("data:text/html,hi"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("//example.com/path"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("https://"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl("https://exa mple.com"))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl(""))
+        assertNull(SubscriptionExtras.sanitizeProviderUrl(null))
+        assertEquals(
+            "HTTP://example.com/a?b=c",
+            SubscriptionExtras.sanitizeProviderUrl("HTTP://example.com/a?b=c")
+        )
+    }
+
+    @Test
+    fun providerInfoFrom_toleratesBadExtras() {
+        assertTrue(SubscriptionExtras.providerInfoFrom(null).isEmpty)
+        val extras = JSONObject()
+            .put(SubscriptionExtras.KEY_PROFILE_WEB_PAGE_URL, "intent://evil")
+            .put(SubscriptionExtras.KEY_PLAN_NAME, "  ")
+        assertTrue(SubscriptionExtras.providerInfoFrom(extras).isEmpty)
+    }
 }

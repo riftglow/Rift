@@ -26,6 +26,12 @@ object SubscriptionExtras {
     const val KEY_FILTER_UNSAFE = "filterUnsafe"
     const val KEY_LAST_GOOD_SOURCE = "lastGoodSource"
     const val KEY_LAST_GOOD_AT = "lastGoodAt"
+    // 250：订阅响应头里的服务商入口（profile-web-page-url /
+    // support-url / plan-name，Remnawave 等面板规范）。只存
+    // http/https 链接，解析不到就不显示、不猜。
+    const val KEY_PROFILE_WEB_PAGE_URL = "profileWebPageUrl"
+    const val KEY_SUPPORT_URL = "supportUrl"
+    const val KEY_PLAN_NAME = "planName"
 
     /** 镜像个数上限：再多也只是把失败拖长（每个来源最长等
      *  libcore 30s 超时），8 个足够覆盖机场多域名。 */
@@ -86,7 +92,93 @@ object SubscriptionExtras {
         return out
     }
 
+    /** 服务商入口信息；任一字段可空，UI 按有无显示。 */
+    data class ProviderInfo(
+        val webPageUrl: String? = null,
+        val supportUrl: String? = null,
+        val planName: String? = null,
+    ) {
+        val isEmpty: Boolean
+            get() = webPageUrl == null && supportUrl == null && planName == null
+    }
+
+    /**
+     * 响应头值 → 安全链接：只放 http/https 且带主机名，
+     * 防恶意订阅头塞 intent:/file:/javascript: 等 scheme
+     * 借点击入口注入。空白/控制字符直接拒。
+     */
+    fun sanitizeProviderUrl(raw: String?): String? {
+        val url = raw?.trim().orEmpty()
+        if (url.isEmpty() || url.length > 2048) return null
+        if (url.any { it <= ' ' || it == '\u007F' }) return null
+        val lower = url.lowercase()
+        val rest = when {
+            lower.startsWith("https://") -> url.substring(8)
+            lower.startsWith("http://") -> url.substring(7)
+            else -> return null
+        }
+        val host = rest.substringBefore('/').substringBefore('?')
+            .substringBefore('#').substringAfter('@')
+        if (host.isBlank() || host.startsWith(".") || host.startsWith("-")) {
+            return null
+        }
+        return url
+    }
+
+    /** plan-name 归一化：去空白、截长、拒控制字符。 */
+    fun sanitizePlanName(raw: String?): String? {
+        val name = raw?.trim().orEmpty()
+        if (name.isEmpty()) return null
+        if (name.any { it < ' ' || it == '\u007F' }) return null
+        return name.take(64)
+    }
+
+    /** 三个响应头 → ProviderInfo（纯解析，可单测）。 */
+    fun providerInfoFromHeaders(
+        webPageUrl: String?,
+        supportUrl: String?,
+        planName: String?,
+    ): ProviderInfo = ProviderInfo(
+        webPageUrl = sanitizeProviderUrl(webPageUrl),
+        supportUrl = sanitizeProviderUrl(supportUrl),
+        planName = sanitizePlanName(planName),
+    )
+
+    fun providerInfoFrom(extras: JSONObject?): ProviderInfo {
+        if (extras == null) return ProviderInfo()
+        return ProviderInfo(
+            webPageUrl = sanitizeProviderUrl(
+                extras.optString(KEY_PROFILE_WEB_PAGE_URL)
+            ),
+            supportUrl = sanitizeProviderUrl(
+                extras.optString(KEY_SUPPORT_URL)
+            ),
+            planName = sanitizePlanName(extras.optString(KEY_PLAN_NAME)),
+        )
+    }
+
     // ---- DataStore 读写 ----
+
+    fun providerInfo(groupId: Long): ProviderInfo =
+        if (groupId == 0L) ProviderInfo()
+        else providerInfoFrom(DataStore.subscriptionExtras(groupId))
+
+    /**
+     * 更新成功后落盘服务商入口：本次响应头给了什么就更新什么；
+     * 三个头全缺失时保留旧值（镜像/304 可能不带头，不清掉
+     * 已有入口）；给了但不合法的链接删键，不留旧的冒充。
+     */
+    fun recordProviderInfo(groupId: Long, info: ProviderInfo, headersPresent: Boolean) {
+        if (groupId == 0L || !headersPresent) return
+        DataStore.updateSubscriptionExtras(groupId) { extras ->
+            fun putOrRemove(key: String, value: String?) {
+                if (value == null) extras.remove(key) else extras.put(key, value)
+            }
+            putOrRemove(KEY_PROFILE_WEB_PAGE_URL, info.webPageUrl)
+            putOrRemove(KEY_SUPPORT_URL, info.supportUrl)
+            putOrRemove(KEY_PLAN_NAME, info.planName)
+        }
+    }
 
     fun mirrorLinks(groupId: Long): List<String> =
         if (groupId == 0L) emptyList()

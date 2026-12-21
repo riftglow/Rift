@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分组设置卡内分组标题（2026-12-21）：标题在卡片内部顶部，
+     与行图标左缘对齐。PreferenceCategory 把标题绑到 @android:id/title。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/title"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:paddingStart="16dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="2dp"
+    android:textColor="?android:attr/textColorSecondary"
+    android:textSize="14sp" />

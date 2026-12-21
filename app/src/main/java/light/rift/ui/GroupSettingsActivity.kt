@@ -183,6 +183,20 @@ class GroupSettingsActivity(
         rootKey: String?,
     ) {
         addPreferencesFromResource(R.xml.group_preferences)
+        applyCardStyling()
+
+        // 删除分组底部按钮：二次确认弹窗（原顶栏垃圾桶同流程）；
+        // 新建分组（id=0）与种子组（未分组）隐藏，见 refreshDeleteVisibility。
+        findPreference<Preference>("deleteGroup")?.setOnPreferenceClickListener {
+            if (DataStore.editingId != 0L && !editingUngrouped) {
+                DeleteConfirmationDialogFragment().apply {
+                    arg(GroupIdArg(DataStore.editingId))
+                    key()
+                }.show(childFragmentManager, null)
+            }
+            true
+        }
+        refreshDeleteVisibility()
 
         frontProxyPreference = findPreference(Key.GROUP_FRONT_PROXY)!!
         frontProxyPreference.bindProxyPicker {
@@ -304,6 +318,46 @@ class GroupSettingsActivity(
             }
     }
 
+    // 分组设置卡片化（2026-12-21）：分组标题进卡内、行套图标块布局、
+    // 可跳转项右侧箭头（出站模式右侧显当前值，单独 widget 布局）；
+    // 删除按钮套砖红居中布局。卡片背景由 SettingsCardItemDecoration 画。
+    private fun PreferenceFragmentCompat.applyCardStyling() {
+        fun walk(group: PreferenceGroup) {
+            for (i in 0 until group.preferenceCount) {
+                val pref = group.getPreference(i)
+                when {
+                    pref is PreferenceCategory -> {
+                        pref.layoutResource = R.layout.preference_category_header_inside
+                        walk(pref)
+                    }
+                    pref is PreferenceGroup -> walk(pref)
+                    pref.key == "deleteGroup" ->
+                        pref.layoutResource = R.layout.preference_delete_group
+                    else -> {
+                        pref.layoutResource = R.layout.preference_row_group
+                        if (pref.isSelectable && pref !is SwitchPreference) {
+                            pref.widgetLayoutResource =
+                                if (pref.key == Key.GROUP_OUTBOUND_MODE) {
+                                    R.layout.preference_widget_value_chevron
+                                } else {
+                                    R.layout.preference_chevron
+                                }
+                        }
+                    }
+                }
+            }
+        }
+        preferenceScreen?.let { walk(it) }
+    }
+
+    // 删除按钮显隐：新建分组无可删、种子组（未分组）不可删，其余显示。
+    // 旋转重建时 createPreferences 可能先于 editingUngrouped 恢复，
+    // fragment onResume 再刷一次兜底。
+    fun PreferenceFragmentCompat.refreshDeleteVisibility() {
+        findPreference<Preference>("deleteGroup")?.isVisible =
+            DataStore.editingId != 0L && !editingUngrouped
+    }
+
     class UnsavedChangesDialogFragment : AlertDialogFragment<Empty, Empty>() {
         override fun AlertDialog.Builder.prepare(listener: DialogInterface.OnClickListener) {
             setTitle(R.string.unsaved_changes_prompt)
@@ -352,7 +406,8 @@ class GroupSettingsActivity(
         supportActionBar?.apply {
             setTitle(R.string.group_settings)
             setDisplayHomeAsUpEnabled(true)
-            setHomeAsUpIndicator(R.drawable.ic_navigation_close)
+            // 2026-12-21 重构：顶栏只留返回箭头 + 保存 ✓（设计图口径）。
+            setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
         }
 
         if (savedInstanceState == null) {
@@ -376,14 +431,13 @@ class GroupSettingsActivity(
 
                 onMainDispatcher {
                     editingUngrouped = ungrouped
-                    invalidateOptionsMenu()
                     attachPreferenceFragment()
                 }
             }
 
         } else {
             // 旋转重建：editingUngrouped 不再走加载分支，从 bundle 恢复，
-            // 否则未分组的删除菜单会复现（库层有底线防线删不掉，但菜单不该出现）。
+            // 否则未分组的删除按钮会复现（库层有底线防线删不掉，但按钮不该出现）。
             editingUngrouped = savedInstanceState.getBoolean(KEY_EDITING_UNGROUPED, false)
             // 188：旋转重建也要重注册 dirty 监听（attachPreferenceFragment
             // 只在首次创建走），否则旋转后改任何设置都不置 dirty，
@@ -468,14 +522,10 @@ class GroupSettingsActivity(
     val child by lazy { supportFragmentManager.findFragmentById(R.id.settings) as MyPreferenceFragmentCompat }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.profile_config_menu, menu)
+        // 2026-12-21 重构：顶栏只留保存 ✓。删除挪页面底部按钮；
+        // 原 ⋮ 里唯一的「从剪贴板粘贴」在本页无处理函数，是死项，去掉。
+        menuInflater.inflate(R.menu.group_config_menu, menu)
         return true
-    }
-
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        // 未分组是种子组：可以改名，不可以删除。
-        menu.findItem(R.id.action_delete)?.isVisible = !editingUngrouped
-        return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem) = child.onOptionsItemSelected(item)
@@ -525,22 +575,21 @@ class GroupSettingsActivity(
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
 
+            // 卡片分组装饰（标题入卡）+ 关框架分隔线，与设置子页同法。
+            listView.addItemDecoration(
+                SettingsCardItemDecoration(requireContext(), headerInsideCard = true)
+            )
+            setDivider(null)
+
             ViewCompat.setOnApplyWindowInsetsListener(listView, ListListener)
         }
 
-        override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
-            R.id.action_delete -> {
-                if (DataStore.editingId == 0L) {
-                    requireActivity().finish()
-                } else {
-                    DeleteConfirmationDialogFragment().apply {
-                        arg(GroupIdArg(DataStore.editingId))
-                        key()
-                    }.show(parentFragmentManager, null)
-                }
-                true
-            }
+        override fun onResume() {
+            super.onResume()
+            activity?.apply { refreshDeleteVisibility() }
+        }
 
+        override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
             R.id.action_apply -> {
                 runOnDefaultDispatcher {
                     activity?.saveAndExit()

@@ -1,54 +1,69 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="groupName"
-        app:title="@string/group_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 分组设置重构（2026-12-21）：三组圆角卡片，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。 -->
+    <PreferenceCategory app:title="@string/group_basic_config">
 
-    <light.rift.core.ui.SimpleMenuPreference
-        app:defaultValue="0"
-        app:entries="@array/group_types"
-        app:entryValues="@array/int_array_2"
-        app:icon="@drawable/ic_baseline_layers_24"
-        app:key="groupType"
-        app:title="@string/group_type"
-        app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="groupName"
+            app:title="@string/group_name"
+            app:useSimpleSummaryProvider="true" />
 
-    <light.rift.core.ui.SimpleMenuPreference
-        app:defaultValue="0"
-        app:entries="@array/group_orders"
-        app:entryValues="@array/int_array_3"
-        app:icon="@drawable/ic_baseline_low_priority_24"
-        app:key="groupOrder"
-        app:title="@string/group_order"
-        app:useSimpleSummaryProvider="true" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="0"
+            app:entries="@array/group_types"
+            app:entryValues="@array/int_array_2"
+            app:icon="@drawable/ic_baseline_layers_24"
+            app:key="groupType"
+            app:title="@string/group_type"
+            app:useSimpleSummaryProvider="true" />
 
-    <SwitchPreference
-        app:icon="@drawable/ic_baseline_manage_search_24"
-        app:key="groupIsSelector"
-        app:title="@string/use_selector" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="0"
+            app:entries="@array/group_orders"
+            app:entryValues="@array/int_array_3"
+            app:icon="@drawable/ic_baseline_low_priority_24"
+            app:key="groupOrder"
+            app:title="@string/group_order"
+            app:useSimpleSummaryProvider="true" />
 
-    <light.rift.core.ui.SimpleMenuPreference
-        app:defaultValue="selector"
-        app:entries="@array/group_outbound_modes"
-        app:entryValues="@array/group_outbound_mode_values"
-        app:icon="@drawable/ic_baseline_low_priority_24"
-        app:key="groupOutboundMode"
-        app:summary="@string/group_outbound_mode_summary"
-        app:title="@string/group_outbound_mode" />
+    </PreferenceCategory>
 
-    <light.rift.widget.OutboundPreference
-        app:icon="@drawable/ic_hardware_router"
-        app:key="groupFrontProxy"
-        app:title="@string/front_proxy"
-        app:useSimpleSummaryProvider="true" />
+    <PreferenceCategory app:title="@string/group_outbound_switch">
 
-    <light.rift.widget.OutboundPreference
-        app:icon="@drawable/baseline_public_24"
-        app:key="groupLandingProxy"
-        app:title="@string/landing_proxy"
-        app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_tune_24"
+            app:key="groupIsSelector"
+            app:summary="@string/use_selector_summary"
+            app:title="@string/use_selector" />
+
+        <light.rift.widget.GroupOutboundModePreference
+            app:defaultValue="selector"
+            app:entries="@array/group_outbound_modes"
+            app:entryValues="@array/group_outbound_mode_values"
+            app:icon="@drawable/ic_baseline_alt_route_24"
+            app:key="groupOutboundMode"
+            app:summary="@string/group_outbound_mode_summary"
+            app:title="@string/group_outbound_mode" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/group_chain_proxy">
+
+        <light.rift.widget.OutboundPreference
+            app:icon="@drawable/ic_baseline_link_24"
+            app:key="groupFrontProxy"
+            app:title="@string/front_proxy"
+            app:useSimpleSummaryProvider="true" />
+
+        <light.rift.widget.OutboundPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="groupLandingProxy"
+            app:title="@string/landing_proxy"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
 
     <PreferenceCategory
         app:key="groupSubscription"
@@ -117,5 +132,11 @@
             app:title="@string/auto_update_delay"
             app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
+
+    <!-- 删除分组：底部独立卡片砖红按钮，点击二次确认；
+         新建分组与种子组（未分组）由代码隐藏。 -->
+    <Preference
+        app:key="deleteGroup"
+        app:title="@string/delete_this_group" />
 
 </PreferenceScreen>

@@ -467,7 +467,11 @@
     <string name="group_order_by_delay">By Delay</string>
     <string name="group_order_by_speed">By Speed</string>
     <string name="group_outbound_mode">Group outbound mode</string>
-    <string name="group_outbound_mode_summary">Applies as the main group and in routing rules; changing it while connected reloads the service</string>
+    <string name="group_outbound_mode_summary">Applies when referenced · auto reload</string>
+    <string name="group_basic_config">Basic</string>
+    <string name="group_outbound_switch">Outbound &amp; Switching</string>
+    <string name="group_chain_proxy">Chain Proxy</string>
+    <string name="delete_this_group">Delete this group</string>
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>
     <string name="group_outbound_mode_failover">Auto failover</string>
@@ -852,7 +856,8 @@
     <string name="xtls_flow">Flow</string>
     <string name="bypass_lan_in_core">Bypass LAN in Core</string>
     <string name="need_restart">Restart APP to apply changes</string>
-    <string name="use_selector">Use selector (switch nodes without reload)</string>
+    <string name="use_selector">Use selector</string>
+    <string name="use_selector_summary">Switch nodes without reload</string>
     <string name="front_proxy">Front proxy</string>
     <string name="front_proxy_none">None</string>
     <string name="set_dns">Set DNS</string>

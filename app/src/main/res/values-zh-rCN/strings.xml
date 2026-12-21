@@ -428,7 +428,11 @@
     <string name="group_order_by_delay">以延时</string>
     <string name="group_order_by_speed">以速度</string>
     <string name="group_outbound_mode">分组出站模式</string>
-    <string name="group_outbound_mode_summary">主分组与路由规则引用时均生效；连接中修改会自动重载生效</string>
+    <string name="group_outbound_mode_summary">主分组引用时生效 · 自动重载</string>
+    <string name="group_basic_config">基础配置</string>
+    <string name="group_outbound_switch">出站与切换</string>
+    <string name="group_chain_proxy">链式代理</string>
+    <string name="delete_this_group">删除该分组</string>
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
     <string name="group_outbound_mode_failover">自动故障切换</string>
@@ -809,7 +813,8 @@
     <string name="xtls_flow">Flow</string>
     <string name="log_level">日志级别</string>
     <string name="need_restart">重新启动应用程序以应用更改</string>
-    <string name="use_selector">启用 selector （免重载切换节点）</string>
+    <string name="use_selector">启用 selector</string>
+    <string name="use_selector_summary">免重载切换节点</string>
     <string name="front_proxy">前置代理</string>
     <string name="front_proxy_none">无</string>
     <string name="set_dns">设置 DNS</string>

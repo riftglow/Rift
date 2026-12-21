@@ -26,7 +26,12 @@ import light.rift.R
  *
  * 圆角与 App 内其他卡片一致取 20dp（抽屉卡片同款），不用设计稿的 16dp。
  */
-class SettingsCardItemDecoration(context: Context) : RecyclerView.ItemDecoration() {
+class SettingsCardItemDecoration(
+    context: Context,
+    // 分组设置页（2026-12-21）：分组标题进卡片内部顶部，与行同卡；
+    // 设置子页保持标题在卡外（默认）。
+    private val headerInsideCard: Boolean = false,
+) : RecyclerView.ItemDecoration() {
 
     private val density = context.resources.displayMetrics.density
 
@@ -97,6 +102,17 @@ class SettingsCardItemDecoration(context: Context) : RecyclerView.ItemDecoration
         if (position == RecyclerView.NO_POSITION) return
         val pref = preferenceAt(parent, position) ?: return
         if (isCategory(pref)) {
+            if (headerInsideCard) {
+                // 标题在卡内：左右卡片边距，顶部间距首卡 12dp、其余由
+                // 上一张卡的底间距提供；与首行之间不留额外间距。
+                outRect.set(
+                    marginHorizontal,
+                    if (position == 0) spacingBetweenCards else 0,
+                    marginHorizontal,
+                    0,
+                )
+                return
+            }
             // 分组标题：与卡片左对齐；上方留间距（首项 12dp、其余由上一张卡的底间距提供，
             // 故只在首项加），下方与卡片留 8dp。
             outRect.set(
@@ -125,8 +141,9 @@ class SettingsCardItemDecoration(context: Context) : RecyclerView.ItemDecoration
             val position = parent.getChildAdapterPosition(child)
             if (position == RecyclerView.NO_POSITION) continue
             val pref = preferenceAt(parent, position) ?: continue
-            if (isCategory(pref)) continue
-            val key: Any = pref.parent ?: pref
+            if (isCategory(pref) && !headerInsideCard) continue
+            // 标题入卡时 Category 本身与它的子项同 key（子项 parent 即 Category）。
+            val key: Any = if (isCategory(pref)) pref else pref.parent ?: pref
             if (!groups.containsKey(key)) {
                 groups[key] = ArrayList()
                 groupOrder.add(key)
@@ -142,7 +159,9 @@ class SettingsCardItemDecoration(context: Context) : RecyclerView.ItemDecoration
             var hasLast = false
             for (v in views) {
                 val position = parent.getChildAdapterPosition(v)
-                if (isFirstInGroup(parent, position)) hasFirst = true
+                if (isFirstInGroup(parent, position) ||
+                    (headerInsideCard && isCategory(preferenceAt(parent, position)))
+                ) hasFirst = true
                 if (isLastInGroup(parent, position)) hasLast = true
                 if (v.top < top) top = v.top
                 if (v.bottom > bottom) bottom = v.bottom
@@ -186,6 +205,8 @@ class SettingsCardItemDecoration(context: Context) : RecyclerView.ItemDecoration
                 val upperPos = parent.getChildAdapterPosition(upper)
                 val lowerPos = parent.getChildAdapterPosition(lower)
                 if (lowerPos != upperPos + 1) continue
+                // 标题入卡时标题与首行之间不画分隔线。
+                if (headerInsideCard && isCategory(preferenceAt(parent, upperPos))) continue
                 val y = upper.bottom.toFloat()
                 if (y < topY || y > bottomY) continue
                 canvas.drawRect(

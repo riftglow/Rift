@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分组设置顶栏（2026-12-21 重构）：只留保存 ✓。
+     原 profile_config_menu 的删除已挪页面底部按钮；⋮ 里唯一的
+     「从剪贴板粘贴」在本页无处理函数、是死项，一并去掉。 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_apply"
+        android:alphabeticShortcut="s"
+        android:icon="@drawable/ic_action_done"
+        android:title="@string/apply"
+        app:showAsAction="always" />
+</menu>

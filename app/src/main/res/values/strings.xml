@@ -60,6 +60,10 @@
     <string name="local_proxy_password">Local Proxy Password</string>
     <string name="cag_route">Route Settings</string>
     <string name="allow_access">Allow Connections from the LAN</string>
+    <string name="settings_group_external_control">External Control</string>
+    <string name="lan_address">LAN Address</string>
+    <string name="lan_address_no_wifi">Not connected to Wi-Fi</string>
+    <string name="lan_address_copied">LAN address copied</string>
     <string name="inbound_settings">Inbound Settings</string>
     <string name="general_settings">App Settings</string>
     <string name="cag_ws">WebSocket Settings</string>

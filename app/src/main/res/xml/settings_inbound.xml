@@ -12,7 +12,6 @@
         app:key="localProxyAuth"
         app:title="@string/local_proxy_auth" />
     <EditTextPreference
-        app:dependency="localProxyAuth"
         app:icon="@drawable/ic_baseline_password_24"
         app:key="mixedInboundPass"
         app:title="@string/local_proxy_password" />
@@ -26,4 +25,17 @@
         app:icon="@drawable/ic_baseline_nat_24"
         app:key="allowAccess"
         app:title="@string/allow_access" />
+    <Preference
+        app:icon="@drawable/ic_baseline_lan_24"
+        app:key="lanAddress"
+        app:persistent="false"
+        app:title="@string/lan_address" />
+    <!-- 外部控制（2026-12-21 设置整理）：启用 Clash API 自杂项迁入。 -->
+    <PreferenceCategory app:title="@string/settings_group_external_control">
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_api_24"
+            app:key="enableClashAPI"
+            app:title="@string/enable_clash_api" />
+    </PreferenceCategory>
 </PreferenceScreen>

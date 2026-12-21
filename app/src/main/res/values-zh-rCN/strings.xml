@@ -48,6 +48,10 @@
     <string name="local_proxy_auth">本地代理认证</string>
     <string name="local_proxy_password">本地代理密码</string>
     <string name="allow_access">允许来自局域网的连接</string>
+    <string name="settings_group_external_control">外部控制</string>
+    <string name="lan_address">局域网地址</string>
+    <string name="lan_address_no_wifi">未连接 Wi-Fi</string>
+    <string name="lan_address_copied">已复制局域网地址</string>
     <string name="cag_dns">DNS 设置</string>
     <string name="cag_route">路由设置</string>
     <string name="inbound_settings">入站设置</string>

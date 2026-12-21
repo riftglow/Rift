@@ -63,10 +63,6 @@
             app:key="autoSpeedTestLastTime"
             app:summary="@string/auto_speed_test_never"
             app:title="@string/auto_speed_test_last_time" />
-        <SwitchPreference
-            app:icon="@drawable/ic_baseline_api_24"
-            app:key="enableClashAPI"
-            app:title="@string/enable_clash_api" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_reconnect">
         <SwitchPreference

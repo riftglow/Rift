@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.content.Intent
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -24,6 +25,7 @@ import light.rift.ktx.*
 import light.rift.ui.profile.ProfileSettingsActivity.PasswordSummaryProvider
 import light.rift.utils.Theme
 import java.io.File
+import java.net.Inet4Address
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
@@ -131,6 +133,22 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val mixedInboundPass = findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)
         // 183：列表摘要只显示掩码圆点，点行进编辑弹窗仍可查看/修改原文。
         mixedInboundPass?.summaryProvider = PasswordSummaryProvider
+        // 2026-12-21 设置整理：本地代理认证关时折叠隐藏密码行（原 dependency
+        // 置灰），存值保留。局域网地址行随允许局域网连接展开，点击复制。
+        mixedInboundPass?.isVisible = localProxyAuth?.isChecked == true
+        findPreference<Preference>("lanAddress")?.setOnPreferenceClickListener { pref ->
+            val address = pref.summary?.toString()
+            if (!address.isNullOrEmpty() &&
+                address != getString(R.string.lan_address_no_wifi) &&
+                RiftApp.trySetPrimaryClip(address)
+            ) {
+                Toast.makeText(
+                    requireContext(), R.string.lan_address_copied, Toast.LENGTH_SHORT
+                ).show()
+            }
+            true
+        }
+        refreshLanAddress()
         val serviceMode = findPreference<Preference>(Key.SERVICE_MODE)
         val allowAccess = findPreference<Preference>(Key.ALLOW_ACCESS)
         val appendHttpProxy = findPreference<SwitchPreference>(Key.APPEND_HTTP_PROXY)
@@ -353,11 +371,19 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         mixedPort?.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ ->
             DataStore.mixedPortAuto = false
             needReload()
+            // 端口落盘在监听返回之后，下一帧再刷新地址行才读到新端口。
+            view?.post { if (isAdded) refreshLanAddress() }
             true
         }
         // 本地代理认证开关/密码改动也要重载服务：运行中的核心仍用旧 users 配置，
         // 而诊断侧每次读最新 DataStore，错配会导致 URL 检查/流媒体报认证失败。
-        localProxyAuth?.onPreferenceChangeListener = reloadListener
+        localProxyAuth?.onPreferenceChangeListener =
+            Preference.OnPreferenceChangeListener { _, newValue ->
+                mixedInboundPass?.isVisible = newValue as Boolean
+                needReload()
+                view?.post { if (isAdded) refreshLanAddress() }
+                true
+            }
         mixedInboundPass?.onPreferenceChangeListener = reloadListener
         appendHttpProxy?.onPreferenceChangeListener = reloadListener
         showDirectSpeed?.onPreferenceChangeListener = reloadListener
@@ -402,7 +428,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         blockDot.confirmDangerous(true, R.string.danger_block_dot_on) {
             if (forceDotProxy?.isChecked == true) forceDotProxy.isChecked = false
         }
-        allowAccess?.onPreferenceChangeListener = reloadListener
+        allowAccess?.onPreferenceChangeListener =
+            Preference.OnPreferenceChangeListener { _, _ ->
+                needReload()
+                view?.post { if (isAdded) refreshLanAddress() }
+                true
+            }
 
         acquireWakeLock?.onPreferenceChangeListener = reloadListener
         if (::globalCustomConfig.isInitialized) {
@@ -413,6 +444,36 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 186：外部写入（首启预设后台落盘等）后设置页开关 UI 必须跟上，
     // 不能出现存值已开、界面还显示关的陈旧状态。onResume 全量同步
     // 路由页开关，页面打开期间的外部写入经数据存储监听即时同步。
+    // 局域网地址行（2026-12-21 设置整理）：允许局域网连接开才展开，
+    // 显示本机 Wi-Fi 地址:代理端口，点击复制。只认 Wi-Fi 网络的私网
+    // IPv4——蜂窝网络的地址是运营商内网 IP，展示出来既连不上又误导，
+    // 未连 Wi-Fi 明示。VPN 开着时 activeNetwork 是 VPN，须遍历
+    // allNetworks 找 Wi-Fi 那条。
+    private fun refreshLanAddress() {
+        val pref = findPreference<Preference>("lanAddress") ?: return
+        // 与核心 lanListenEnabled 同口径：认证关时入站只绑 127.0.0.1，
+        // 地址行展开了也是假的，两开关都开才显示。
+        val allow = findPreference<SwitchPreference>(Key.ALLOW_ACCESS)
+        val auth = findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)
+        pref.isVisible = allow?.isChecked == true && auth?.isChecked == true
+        if (!pref.isVisible) return
+        val cm = RiftApp.connectivity
+        val wifiIp = cm.allNetworks.firstNotNullOfOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                return@firstNotNullOfOrNull null
+            }
+            cm.getLinkProperties(network)?.linkAddresses
+                ?.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress }
+                ?.address?.hostAddress
+        }
+        pref.summary = if (wifiIp != null) {
+            "$wifiIp:${DataStore.mixedPort}"
+        } else {
+            getString(R.string.lan_address_no_wifi)
+        }
+    }
+
     // 清空 DNS 缓存（2026-12-21 设置整理）：清 FakeIP 映射 + DNS 缓存。
     // 途径按核心状态分三路，失败明示、不假报成功：
     // ① 连接中且 Clash API 开：POST /cache/dns/flush + /cache/fakeip/flush
@@ -506,6 +567,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         super.onResume()
         DataStore.configurationStore.registerChangeListener(this)
         syncRouteSwitches()
+        refreshLanAddress()
 
         if (::globalCustomConfig.isInitialized) {
             globalCustomConfig.notifyChanged()

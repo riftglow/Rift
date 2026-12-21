@@ -4408,7 +4408,30 @@ class ConfigurationFragment @JvmOverloads constructor(
                     popup.menu.removeItem(R.id.action_item_set_primary)
                 }
                 popup.menu.findItem(R.id.action_item_delete)?.isEnabled = !started
-                popup.setOnMenuItemClickListener { item ->
+                // 套右上角 GlassMenu 磨砂套（2026-12-21 真机：纯白
+                // PopupMenu 与整套暖白不像同一软件）：图标/行距/分割
+                // 线/字体与 ⋮ 菜单一致；项的显隐与置灰仍读上面原
+                // menu 的删项/禁用结果，功能不变。原 menu 只作数据源，
+                // 不再 show。
+                val icons = mapOf(
+                    R.id.action_item_test to R.drawable.ic_baseline_bolt_24,
+                    R.id.action_item_set_primary to R.drawable.ic_baseline_map_pin_24,
+                    R.id.action_item_edit to R.drawable.ic_image_edit,
+                    R.id.action_item_set_dns to R.drawable.ic_action_dns,
+                    R.id.action_item_share to R.drawable.ic_social_share,
+                    R.id.action_item_qr to R.drawable.ic_image_camera_alt,
+                    R.id.action_item_delete to R.drawable.ic_action_delete,
+                )
+                val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
+                    .filter { it.isVisible }
+                    .map {
+                        GlassMenuItem(
+                            it.itemId, it.title ?: "",
+                            icons[it.itemId] ?: 0, enabled = it.isEnabled,
+                        )
+                    }
+                showGlassMenu(anchor, listOf(GlassMenuSection(null, items))) { id ->
+                    val item = popup.menu.findItem(id) ?: return@showGlassMenu
                     when (item.itemId) {
                         R.id.action_item_test -> (parentFragment as? ConfigurationFragment)
                             ?.testSingleProfile(proxyEntity)
@@ -4429,9 +4452,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         R.id.action_item_qr -> showQrCode(proxyEntity)
                         R.id.action_item_delete -> deleteProfile(proxyEntity)
                     }
-                    true
                 }
-                popup.show()
             }
 
             /** ⋮ 菜单“设置 DNS”：给这个节点单独指定解析它服务器域名用的
@@ -4556,8 +4577,44 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                 }
 
-                popup.setOnMenuItemClickListener(this@ConfigurationHolder)
-                popup.show()
+                // 同节点菜单套 GlassMenu 磨砂（2026-12-21）：三组带
+                // 子菜单，显隐仍读原 menu 删项结果，点击把原 MenuItem
+                // 交回 onMenuItemClick，分享逻辑不变。
+                val groupIcons = mapOf(
+                    R.id.action_group_qr to R.drawable.ic_image_camera_alt,
+                    R.id.action_group_clipboard to R.drawable.ic_baseline_content_paste_24,
+                    R.id.action_group_configuration to R.drawable.ic_action_description,
+                )
+                val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
+                    .filter { it.isVisible }
+                    .map { group ->
+                        val sub = group.subMenu
+                        GlassMenuItem(
+                            group.itemId, group.title ?: "",
+                            groupIcons[group.itemId] ?: 0,
+                            enabled = group.isEnabled,
+                            submenu = if (sub == null) null else {
+                                {
+                                    listOf(
+                                        GlassMenuSection(
+                                            null,
+                                            (0 until sub.size()).map { sub.getItem(it) }
+                                                .filter { it.isVisible }
+                                                .map {
+                                                    GlassMenuItem(
+                                                        it.itemId, it.title ?: "",
+                                                        enabled = it.isEnabled,
+                                                    )
+                                                },
+                                        )
+                                    )
+                                }
+                            },
+                        )
+                    }
+                showGlassMenu(anchor, listOf(GlassMenuSection(null, items))) { id ->
+                    popup.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
+                }
             }
 
             /** ⋮ 菜单“二维码”：有标准链接就出标准码，没有就出通用码。 */

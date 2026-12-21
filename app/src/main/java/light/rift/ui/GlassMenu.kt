@@ -259,18 +259,26 @@ fun showGlassMenu(
     val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
     val x = if (rtl) context.dp(8f)
     else (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
-    val y = loc[1] + anchor.height + context.dp(6f)
+    var y = loc[1] + anchor.height + context.dp(6f)
 
     // 高度封顶：72% 窗口高与锚点下方剩余窗口高取小者，长菜单
-    // 内部滚动；剩余不够放（锚点已贴窗口底）直接不弹。
-    val remainingH = windowH - y - context.dp(8f)
-    if (remainingH <= 0) return
+    // 内部滚动。节点 ⋮ 菜单锚点在列表中下部（2026-12-21 套
+    // 磨砂）：下方剩余不足以放下菜单且上方更宽裕时翻到锚点
+    // 上方展开，不贴底截断、也不直接不弹。
     list.measure(
         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.UNSPECIFIED
     )
-    val height = minOf(list.measuredHeight, windowH * 72 / 100, remainingH)
-        .coerceAtLeast(1)
+    val wantedH = minOf(list.measuredHeight, windowH * 72 / 100)
+    val belowH = windowH - y - context.dp(8f)
+    val aboveH = loc[1] - context.dp(6f) - context.dp(8f)
+    if (belowH < wantedH && aboveH > belowH) {
+        val heightUp = minOf(wantedH, aboveH).coerceAtLeast(1)
+        y = loc[1] - context.dp(6f) - heightUp
+    }
+    val remainingH = windowH - y - context.dp(8f)
+    if (remainingH <= 0) return
+    val height = minOf(wantedH, remainingH).coerceAtLeast(1)
 
     // 真磨砂：截锚点所在窗口 1/4 缩略图垫在菜单底下模糊（同抽屉
     // 做法），暖白填充覆其上——透出底下色块、字糊掉不叠。玻璃

@@ -65,10 +65,15 @@
         android:paddingStart="8dp" />
 
     <!-- SimpleMenuPreference/DropDownPreference 的下拉锚点：值已由
-         副标题/右侧值显示，Spinner 本身隐藏但必须存在，否则绑定崩溃。 -->
+         副标题/右侧值显示，Spinner 本身隐藏但必须存在，否则绑定崩溃。
+         background 必须 @null：默认下拉背景的三角箭头按固有尺寸
+         画出 1dp 边界、alpha=0 也压不住（2026-12-21 真机双箭头，
+         开关行三角被开关压住），去掉背景只留锚点，行右侧只剩
+         chevron 一个箭头；弹窗仍锚在此 view 上。 -->
     <Spinner
         android:id="@+id/spinner"
         android:layout_width="1dp"
         android:layout_height="1dp"
-        android:alpha="0" />
+        android:alpha="0"
+        android:background="@null" />
 </LinearLayout>

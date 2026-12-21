@@ -416,11 +416,22 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceManager.preferenceDataStore = DataStore.profileCacheStore
             try {
-                activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
+                // activity 先赋值、卡片样式先套（2026-12-21 真机节点
+                // 编辑整页老平铺）：此前 activity 在 apply 块返回后才
+                // 赋值、样式排在追加卡之后，追加/创建任一步抛异常被
+                // 下方 catch 吞掉后，样式与 onViewCreated 的卡片装饰
+                // 一并跳过，整页退回原生平铺且无提示。现样式紧跟
+                // createPreferences，追加卡各自隔离异常只记日志。
+                activity = requireActivity() as ProfileSettingsActivity<*>
+                activity!!.apply {
                     createPreferences(savedInstanceState, rootKey)
                     if (useCardTemplate) {
-                        if (appendTemplateActions) appendMoreActions()
-                        if (appendTemplateDelete) appendDeleteCard()
+                        applyCardStyling()
+                        if (appendTemplateActions) runCatching { appendMoreActions() }
+                            .onFailure { Logs.e(it) }
+                        if (appendTemplateDelete) runCatching { appendDeleteCard() }
+                            .onFailure { Logs.e(it) }
+                        // 追加卡的行也要套样式（更多操作/删除行）。
                         applyCardStyling()
                     }
                 }
@@ -443,6 +454,10 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     SettingsCardItemDecoration(requireContext(), headerInsideCard = true)
                 )
                 setDivider(null)
+                // 兜底复套行样式并刷新：onCreatePreferences 若有一步
+                // 异常跳过样式，这里补上，不让整页退回原生平铺。
+                applyCardStyling()
+                listView.adapter?.notifyDataSetChanged()
             }
 
             ViewCompat.setOnApplyWindowInsetsListener(listView, ListListener)

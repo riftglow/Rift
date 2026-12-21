@@ -1030,6 +1030,10 @@
     <string name="settings_group_remote_dns">Remote DNS</string>
     <string name="settings_group_direct_dns">Direct DNS</string>
     <string name="settings_group_dns_features">DNS Features</string>
+    <string name="clear_dns_cache">Clear DNS Cache</string>
+    <string name="dns_cache_cleared">DNS cache cleared</string>
+    <string name="dns_cache_clear_failed">Failed to clear DNS cache</string>
+    <string name="dns_cache_clear_clash_api_off">Connected with Clash API off; disconnect first, then clear</string>
     <string name="settings_group_connection_api">Connection Test &amp; API</string>
     <string name="settings_group_reconnect">Reconnect</string>
     <string name="settings_group_security_display">Security &amp; Display</string>

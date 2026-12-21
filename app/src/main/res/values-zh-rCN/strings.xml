@@ -996,6 +996,10 @@
     <string name="settings_group_remote_dns">远程 DNS</string>
     <string name="settings_group_direct_dns">直连 DNS</string>
     <string name="settings_group_dns_features">DNS 功能</string>
+    <string name="clear_dns_cache">清空 DNS 缓存</string>
+    <string name="dns_cache_cleared">DNS 缓存已清空</string>
+    <string name="dns_cache_clear_failed">清空 DNS 缓存失败</string>
+    <string name="dns_cache_clear_clash_api_off">连接中且 Clash API 未开启，无法清空；断开连接后可清空</string>
     <string name="settings_group_connection_api">连接测试与接口</string>
     <string name="settings_group_reconnect">断线重连</string>
     <string name="settings_group_security_display">安全与界面</string>

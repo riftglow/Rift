@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.annotation.XmlRes
 import androidx.core.app.ActivityCompat
@@ -22,6 +23,10 @@ import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.ktx.*
 import light.rift.ui.profile.ProfileSettingsActivity.PasswordSummaryProvider
 import light.rift.utils.Theme
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
 import light.rift.core.ui.*
 
 class SettingsPreferenceFragment : PreferenceFragmentCompat(),
@@ -225,16 +230,21 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val directDns = findPreference<EditTextPreference>(Key.DIRECT_DNS)
         val enableDnsRouting = findPreference<SwitchPreference>(Key.ENABLE_DNS_ROUTING)
         val enableFakeDns = findPreference<SwitchPreference>(Key.ENABLE_FAKEDNS)
-        // Optimistic DNS（第 14 项）：超时下拉只在开关开着时可选。
+        // Optimistic DNS（第 14 项；2026-12-21 设置整理改折叠）：开关关时
+        // 隐藏缓存有效期，不再置灰占位。存值保留，重新打开仍是原值。
         val dnsOptimisticEnabled = findPreference<SwitchPreference>(Key.DNS_OPTIMISTIC_ENABLED)
         val dnsOptimisticTimeout = findPreference<SimpleMenuPreference>(Key.DNS_OPTIMISTIC_TIMEOUT)
         if (dnsOptimisticEnabled != null && dnsOptimisticTimeout != null) {
-            dnsOptimisticTimeout.isEnabled = dnsOptimisticEnabled.isChecked
+            dnsOptimisticTimeout.isVisible = dnsOptimisticEnabled.isChecked
             dnsOptimisticEnabled.setOnPreferenceChangeListener { _, newValue ->
-                dnsOptimisticTimeout.isEnabled = newValue as Boolean
+                dnsOptimisticTimeout.isVisible = newValue as Boolean
                 needReload()
                 true
             }
+        }
+        findPreference<Preference>("clearDnsCache")?.setOnPreferenceClickListener {
+            clearDnsCache()
+            true
         }
 
         // Hysteria2 增强（第 13 项）与 AnyTLS 会话复用（第 14 项）：全局设置，
@@ -403,6 +413,56 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 186：外部写入（首启预设后台落盘等）后设置页开关 UI 必须跟上，
     // 不能出现存值已开、界面还显示关的陈旧状态。onResume 全量同步
     // 路由页开关，页面打开期间的外部写入经数据存储监听即时同步。
+    // 清空 DNS 缓存（2026-12-21 设置整理）：清 FakeIP 映射 + DNS 缓存。
+    // 途径按核心状态分三路，失败明示、不假报成功：
+    // ① 连接中且 Clash API 开：POST /cache/dns/flush + /cache/fakeip/flush
+    //    （sing-box experimental/clashapi/cache.go，内存与 cache.db 一并清，
+    //    是唯一能清运行中内存缓存的正规接口；libcore 未暴露等价方法）。
+    // ② 连接中但 Clash API 关：核心占着 cache.db 的 bbolt 锁且内存缓存
+    //    无接口可达，删文件也只删到下次启动、当前映射还在——不做假动作，
+    //    明示断开后可清。
+    // ③ 未连接：删 no_backup/cache.db（核心工作目录，InitCore chdir 处）。
+    //    同库还存 selector/mode 等少量状态，一并重置无碍；规则集是本地
+    //    .srs 文件，不受影响。文件不存在视为已清。
+    private fun clearDnsCache() {
+        val ctx = context ?: return
+        if (DataStore.serviceState.started && !DataStore.enableClashAPI) {
+            Toast.makeText(ctx, R.string.dns_cache_clear_clash_api_off, Toast.LENGTH_LONG).show()
+            return
+        }
+        runOnIoDispatcher {
+            val ok = runCatching {
+                if (DataStore.serviceState.started) {
+                    listOf("dns", "fakeip").all { kind ->
+                        val conn = URL("http://127.0.0.1:9090/cache/$kind/flush")
+                            .openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                        try {
+                            conn.requestMethod = "POST"
+                            conn.setRequestProperty(
+                                "Authorization", "Bearer ${DataStore.clashApiSecret}"
+                            )
+                            conn.connectTimeout = 3000
+                            conn.readTimeout = 3000
+                            conn.responseCode in 200..299
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }
+                } else {
+                    val cacheDb = File(RiftApp.application.noBackupFilesDir, "cache.db")
+                    !cacheDb.exists() || cacheDb.delete()
+                }
+            }.getOrDefault(false)
+            runOnMainDispatcher {
+                Toast.makeText(
+                    ctx,
+                    if (ok) R.string.dns_cache_cleared else R.string.dns_cache_clear_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     private var syncingRouteSwitches = false
     private var dangerDialogShowing = false
 

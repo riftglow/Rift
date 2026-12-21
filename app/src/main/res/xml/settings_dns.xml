@@ -66,5 +66,10 @@
             app:key="dnsOptimisticTimeout"
             app:title="@string/dns_optimistic_timeout"
             app:useSimpleSummaryProvider="true" />
+        <Preference
+            app:icon="@drawable/ic_action_delete"
+            app:key="clearDnsCache"
+            app:persistent="false"
+            app:title="@string/clear_dns_cache" />
     </PreferenceCategory>
 </PreferenceScreen>

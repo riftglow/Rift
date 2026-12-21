@@ -434,9 +434,20 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
     }
 
     private fun showError(error: Throwable) {
+        // 253：原始英文错误（fetch config: context canceled 等）
+        // 用户看不懂，映射成明示文案；原始错误已由 Go 侧
+        // NetworkQualityTrace 留日志。
+        val raw = error.readableMessage
+        val message = if (
+            raw.contains("context canceled") || raw.contains("fetch config")
+        ) {
+            getString(R.string.network_quality_unreachable)
+        } else {
+            raw
+        }
         AlertDialog.Builder(this@NetworkQualityActivity)
             .setTitle(R.string.error_title)
-            .setMessage(error.readableMessage)
+            .setMessage(message)
             .setPositiveButton(android.R.string.ok, null)
             .runCatching { show().also { it.applyRiftGlass() } }
     }

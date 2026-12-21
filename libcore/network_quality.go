@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -415,9 +416,18 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 	// 245：先测空闲延迟/抖动（复用连接往返口径，见
 	// measureIdleJitter）。探针主机不通只回落上游空闲值，
 	// 不拖垮整轮测速；用户取消/核心关停则直接失败。
+	// 253 诊断：2026-12-21 真机测速准备阶段报 fetch config:
+	// context canceled 连测三次，日志无拨号记录、核心未重启、
+	// 无接口变化，根因未坐实。先留痕（端点/出站/探针结果/
+	// 失败耗时/ctx 状态），下次复现凭日志定位，不猜改逻辑。
+	nqStarted := time.Now()
+	log.Printf("NetworkQualityTrace start endpoint=%q outbound=%q serial=%v budget=%s http3=%v",
+		configURL, tag, serial, budget, useHTTP3)
 	idleMs, jitterMs, probeErr := measureIdleJitter(
 		ctx, networkquality.NewHTTPClient(resolvedDialer), idleProbeURL,
 	)
+	log.Printf("NetworkQualityTrace idle probe elapsed=%s idleMs=%d probeErr=%v ctxErr=%v",
+		time.Since(nqStarted), idleMs, probeErr, ctx.Err())
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -431,6 +441,8 @@ func NetworkQualityTest(i *BoxInstance, outboundTag string, configURL string, se
 		OnProgress:           onProgress,
 	})
 	if err != nil {
+		log.Printf("NetworkQualityTrace run failed elapsed=%s ctxErr=%v error=%v",
+			time.Since(nqStarted), ctx.Err(), err)
 		return "", err
 	}
 	// 246：测速后出口健康检查，失败随结果带回界面明示。测前

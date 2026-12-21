@@ -2,9 +2,8 @@
 <!-- 桌面小部件紧凑布局（2x2，2026-12-21）：电源键居中，
      下状态/节点/延时。错误行放不下，只在宽布局显示；
      未连接状态本身如实，详情点卡片进应用看。
-     M13：2 行高约 110dp，内容须压进 110dp 内——旧版电源键
-     52 + 三行文字 + 12dp 内边距约 147dp，2x2 下上下裁字。
-     现电源键 42、内边距 7、三行字号 13/11/10，合计约 107dp。 -->
+     253 放大：开关 72dp、状态 19sp、节点 15sp、延时 14sp。
+     真机 2x2 格高远超 110dp 下限，旧版空荡。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -12,19 +11,19 @@
     android:background="@drawable/widget_bg"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="7dp">
+    android:padding="10dp">
 
     <FrameLayout
         android:id="@+id/widget_power"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
         android:background="@drawable/widget_power_bg_off"
         android:contentDescription="@string/widget_action_connect">
 
         <ImageView
             android:id="@+id/widget_power_icon"
-            android:layout_width="21dp"
-            android:layout_height="21dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_power_off" />
@@ -33,14 +32,14 @@
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="7dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <ImageView
             android:id="@+id/widget_dot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
             android:contentDescription="@null"
             android:src="@drawable/widget_dot_off" />
 
@@ -48,10 +47,10 @@
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="8dp"
             android:text="@string/home_status_disconnected"
             android:textColor="@color/widget_text"
-            android:textSize="13sp"
+            android:textSize="19sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -59,25 +58,25 @@
         android:id="@+id/widget_node"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
+        android:layout_marginTop="3dp"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
         android:text="@string/home_status_node_none"
         android:textColor="@color/widget_subtext"
-        android:textSize="11sp" />
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/widget_ping"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="5dp"
         android:background="@drawable/widget_ping_pill_ok"
-        android:paddingStart="7dp"
+        android:paddingStart="10dp"
         android:paddingTop="0dp"
-        android:paddingEnd="7dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="0dp"
         android:textColor="@color/widget_text"
-        android:textSize="10sp"
+        android:textSize="14sp"
         android:visibility="gone" />
 </LinearLayout>

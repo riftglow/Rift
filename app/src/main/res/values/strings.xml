@@ -1048,6 +1048,7 @@
     <string name="network_quality_phase_upload">Upload</string>
     <string name="network_quality_phase_done">Done</string>
     <string name="network_quality_phase_checking">Checking exit</string>
+    <string name="network_quality_unreachable">Could not reach the speed test endpoint through this node. Try again, switch the test endpoint, or switch nodes.</string>
     <string name="network_quality_timeout">Speed test timed out. The node may not reach the test endpoint.</string>
     <string name="network_quality_exit_unhealthy_title">Node may be rate-limited</string>
     <string name="network_quality_exit_unhealthy">The exit check failed after the test. The node may be rate-limited by its server — wait a bit or switch nodes.</string>

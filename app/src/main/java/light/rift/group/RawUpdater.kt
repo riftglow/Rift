@@ -885,6 +885,10 @@ object RawUpdater : GroupUpdater() {
 
         var userOrder = 1L
         var changed = 0
+        // 263 复核 M6：订阅更新把 WG 节点换了 privateKey（或换
+        // 成非 WG）时，旧 warpMeta（token/license 绑定）即时清，
+        // 不等下次 hasMeta 懒清——旧 token 不能挂新密钥头上。
+        val warpMetaClearIds = mutableSetOf<Long>()
         for ((name, bean) in nameMap.entries) {
             // 按名对上或按连接参数认领对上，都走同一条更新路：复用
             // 旧 entity，putBean 只换 bean，前置与按节点 DNS 在
@@ -900,6 +904,12 @@ object RawUpdater : GroupUpdater() {
                 when {
                     existsBean != bean -> {
                         changed++
+                        if (existsBean is WireGuardBean &&
+                            (bean !is WireGuardBean ||
+                                bean.privateKey != existsBean.privateKey)
+                        ) {
+                            warpMetaClearIds.add(entity.id)
+                        }
                         // A11：连接字段变了（身份已变），旧测速结果已
                         // 过期，清零再写库；未变节点不走这条路，延迟
                         // 照常保留。字段默认值见 ProxyEntity。
@@ -992,6 +1002,8 @@ object RawUpdater : GroupUpdater() {
             }
             RiftDatabase.groupDao.updateGroup(proxyGroup)
         }
+        // M6：入库事务提交后即时清换密钥节点的 warpMeta。
+        warpMetaClearIds.forEach { DataStore.setWarpMeta(it, null) }
         if (toDelete.isNotEmpty()) {
             // 与手动删节点同清理：节点动态 key、本组主节点 key。
             // 选中/主节点已被保护不删，这里是兜底清理。
@@ -1245,8 +1257,16 @@ object RawUpdater : GroupUpdater() {
     }
 
     private fun looksLikeWireGuardConf(text: String): Boolean {
-        if (!text.contains("[Interface]")) return false
-        return runCatching { Ini(StringReader(text))["Interface"] != null }.getOrDefault(false)
+        // 段名大小写不敏感（[interface] 也是 conf，别落穿明文
+        // 分支捡假节点）；parseWireGuard 同口径取段/键。
+        if (!Regex("(?im)^\\s*\\[interface\\]\\s*$").containsMatchIn(text)) {
+            return false
+        }
+        return runCatching {
+            Ini(StringReader(text)).keys.any {
+                it.equals("Interface", ignoreCase = true)
+            }
+        }.getOrDefault(false)
     }
 
     /**
@@ -1345,6 +1365,7 @@ object RawUpdater : GroupUpdater() {
                     // dialer-proxy 记账用：when 每分支只加一个 bean，记下
                     // 加之前的长度，事后就知道本次加的是哪一个。
                     val sizeBefore = proxies.size
+                    val skippedBefore = skipped.size
                     when (proxy["type"] as String) {
                         "socks5" -> {
                             proxies.add(SOCKSBean().apply {
@@ -1855,6 +1876,36 @@ object RawUpdater : GroupUpdater() {
                             // 参数改握手、Rift 不支持，整节点跳过明示，
                             // 不导一个连不上的半成品。
                             val wgName = proxy["name"]?.toString() ?: ""
+                            // 263 复核 M5：allowed-ips 非全路由、dns
+                            // 字段 Rift 存不下，明示丢弃不静默按全
+                            // 隧道导入（同 .conf 口径）。
+                            fun allowedIpsText(raw: Any?): List<String> =
+                                when (raw) {
+                                    is List<*> -> raw.map { it.toString().trim() }
+                                    null -> emptyList()
+                                    else -> raw.toString().split(",")
+                                        .map { it.trim() }
+                                }.filter { it.isNotEmpty() }
+                            noteNonFullAllowedIps(
+                                wgName, "allowed-ips",
+                                allowedIpsText(proxy["allowed-ips"]), skipped,
+                            )
+                            (proxy["peers"] as? List<*>)
+                                ?.filterIsInstance<Map<String, Any?>>()
+                                ?.forEach { peer ->
+                                    noteNonFullAllowedIps(
+                                        wgName, "allowed-ips",
+                                        allowedIpsText(peer["allowed-ips"]),
+                                        skipped,
+                                    )
+                                }
+                            val dnsField = proxy["dns"]
+                            if ((dnsField as? List<*>)?.isNotEmpty() == true ||
+                                (dnsField !is List<*> &&
+                                    dnsField?.toString()?.isNotBlank() == true)
+                            ) {
+                                skipped.add("$wgName dns (not imported)")
+                            }
                             if (proxy.containsKey("amnezia-wg-option")) {
                                 skipped.add(
                                     "$wgName (wireguard amnezia-wg-option unsupported)"
@@ -1935,11 +1986,29 @@ object RawUpdater : GroupUpdater() {
                     // 的进跳过，不静默丢。ss+shadow-tls 插件的情形下，尾部
                     // expand 会把这条链接改指到兄弟 ShadowTLS 节点上
                     // （SS 的前置是兄弟，dialer-proxy 是兄弟的前置）。
-                    if (proxies.size > sizeBefore) {
-                        proxy["dialer-proxy"]?.toString()?.takeIf { it.isNotBlank() }?.let { frontName ->
-                            frontLinks.add(FrontLink(proxies[sizeBefore], FrontTarget.ByName(frontName)))
+                    proxy["dialer-proxy"]?.toString()
+                        ?.takeIf { it.isNotBlank() }?.let { frontName ->
+                            if (proxies.size > sizeBefore) {
+                                // 多 Peer 的 wireguard 一次加多个
+                                // bean：每个都挂前置，只挂第一个
+                                // 其余的 dialer-proxy 就静默丢了。
+                                for (i in sizeBefore until proxies.size) {
+                                    frontLinks.add(
+                                        FrontLink(
+                                            proxies[i],
+                                            FrontTarget.ByName(frontName),
+                                        )
+                                    )
+                                }
+                            } else if (skipped.size == skippedBefore) {
+                                // 节点没导进来又没记账时，dialer-proxy
+                                // 丢弃也要明示（已记账的跳过不重复报）。
+                                skipped.add(
+                                    "${proxy["name"]?.toString() ?: "?"} " +
+                                        "dialer-proxy (not imported)"
+                                )
+                            }
                         }
-                    }
                     } catch (e: Exception) {
                         Logs.w(e)
                         skipped.add(
@@ -2106,6 +2175,25 @@ object RawUpdater : GroupUpdater() {
     }
 
     /**
+     * allowed-ips 非全路由明示（263 复核 M5）：Rift 的 WG 固定
+     * 全隧道（0.0.0.0/0 + ::/0），原配置只走部分网段时导入后
+     * 行为不同，必须记 skipped 说清。空/全路由不报。
+     */
+    private fun noteNonFullAllowedIps(
+        label: String,
+        field: String,
+        allowed: List<String>,
+        skipped: MutableList<String>,
+    ) {
+        if (allowed.isEmpty()) return
+        val set = allowed.toSet()
+        if (set == setOf("0.0.0.0/0", "::/0") ||
+            set == setOf("0.0.0.0/0")
+        ) return
+        skipped.add("$label $field (imported as full tunnel)")
+    }
+
+    /**
      * WireGuard .conf 解析（263 审核）：坏 Peer 逐个记 [skipped]
      * 点名原因，不再静默 continue；Rift 存不下的字段（Interface
      * DNS/Table/PreUp 等脚本、ListenPort、Peer AllowedIPs 非全
@@ -2124,14 +2212,33 @@ object RawUpdater : GroupUpdater() {
             config.isMultiSection = true
             load(StringReader(conf))
         }
-        val iface = ini["Interface"] ?: error("Missing 'Interface' selection")
+        // 段名/键名大小写不敏感：[interface]/privatekey 这类
+        // 小写 conf 此前整段认不出或字段全空。
+        fun sections(name: String): List<Ini.Section> =
+            ini.keys.filter { it.equals(name, ignoreCase = true) }
+                .flatMap { ini.getAll(it).orEmpty() }
+        fun values(section: Ini.Section, key: String): List<String> =
+            section.keys.filter { it.equals(key, ignoreCase = true) }
+                .flatMap { section.getAll(it).orEmpty() }
+        fun value(section: Ini.Section, key: String): String? =
+            values(section, key).firstOrNull()
+        val iface = sections("Interface").firstOrNull()
+            ?: error("Missing 'Interface' selection")
         val bean = WireGuardBean().applyDefaultValues()
-        val localAddresses = iface.getAll("Address")
-        if (localAddresses.isNullOrEmpty()) error("Empty address in 'Interface' selection")
+        val localAddresses = values(iface, "Address")
+        if (localAddresses.isEmpty()) error("Empty address in 'Interface' selection")
         bean.localAddress = localAddresses.flatMap { it.split(",") }
             .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
-        bean.privateKey = iface["PrivateKey"]?.trim() ?: ""
-        bean.mtu = iface["MTU"]?.toIntOrNull() ?: 1420
+        bean.privateKey = value(iface, "PrivateKey")?.trim() ?: ""
+        val mtuRaw = value(iface, "MTU")?.trim()
+        bean.mtu = mtuRaw?.toIntOrNull() ?: 1420
+        if (!mtuRaw.isNullOrBlank() && mtuRaw.toIntOrNull() == null) {
+            // MTU 写了非数字不静默回落 1420，明示丢弃。
+            skipped.add(
+                "WireGuard .conf Interface MTU=$mtuRaw " +
+                    "(invalid, using 1420)"
+            )
+        }
         // Interface 丢弃字段明示（大小写不敏感比对 ini 键）。
         val droppedIface = listOf(
             "DNS", "Table", "ListenPort", "FwMark", "SaveConfig",
@@ -2145,12 +2252,12 @@ object RawUpdater : GroupUpdater() {
                     "(not imported)"
             )
         }
-        val peers = ini.getAll("Peer")
-        if (peers.isNullOrEmpty()) error("Missing 'Peer' selections")
+        val peers = sections("Peer")
+        if (peers.isEmpty()) error("Missing 'Peer' selections")
         val beans = mutableListOf<WireGuardBean>()
         peers.forEachIndexed { index, peer ->
             val label = "WireGuard .conf Peer ${index + 1}"
-            val endpoint = peer["Endpoint"]?.trim()
+            val endpoint = value(peer, "Endpoint")?.trim()
             if (endpoint.isNullOrBlank() || !endpoint.contains(":")) {
                 skipped.add("$label (missing/invalid Endpoint)")
                 return@forEachIndexed
@@ -2160,7 +2267,7 @@ object RawUpdater : GroupUpdater() {
                 skipped.add("$label (invalid Endpoint port)")
                 return@forEachIndexed
             }
-            val publicKey = peer["PublicKey"]?.trim()
+            val publicKey = value(peer, "PublicKey")?.trim()
             if (publicKey.isNullOrBlank()) {
                 skipped.add("$label (missing PublicKey)")
                 return@forEachIndexed
@@ -2168,15 +2275,14 @@ object RawUpdater : GroupUpdater() {
             // Peer 丢弃字段明示：AllowedIPs 非全路由意味着原配置
             // 只走部分网段，Rift 按全隧道导入，行为不同必须说清；
             // PersistentKeepalive Rift 固定 25s，不同值不保留。
-            val allowed = peer["AllowedIPs"]?.split(",")
-                ?.map { it.trim() }?.filter { it.isNotEmpty() }
-            if (!allowed.isNullOrEmpty() &&
-                allowed.toSet() != setOf("0.0.0.0/0", "::/0") &&
-                allowed.toSet() != setOf("0.0.0.0/0")
-            ) {
-                skipped.add("$label AllowedIPs (imported as full tunnel)")
-            }
-            val keepalive = peer["PersistentKeepalive"]?.trim()?.toIntOrNull()
+            noteNonFullAllowedIps(
+                label, "AllowedIPs",
+                value(peer, "AllowedIPs")?.split(",")
+                    ?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                skipped,
+            )
+            val keepalive = value(peer, "PersistentKeepalive")?.trim()?.toIntOrNull()
             if (keepalive != null && keepalive != 25) {
                 skipped.add(
                     "$label PersistentKeepalive=$keepalive (Rift uses 25)"
@@ -2188,7 +2294,7 @@ object RawUpdater : GroupUpdater() {
                 .trim().removeSurrounding("[", "]")
             peerBean.serverPort = port
             peerBean.peerPublicKey = publicKey
-            peerBean.peerPreSharedKey = peer["PresharedKey"]?.trim() ?: ""
+            peerBean.peerPreSharedKey = value(peer, "PresharedKey")?.trim() ?: ""
             beans.add(peerBean.applyDefaultValues())
         }
         if (beans.isEmpty()) error("Empty available peer list")
@@ -2238,6 +2344,13 @@ object RawUpdater : GroupUpdater() {
                 }
 
                 json.has("outbounds") || json.has("endpoints") -> {
+                    // 263 复核 M5：sing-box dns 段不导入（Rift 有
+                    // 自己的 DNS 设置），明示丢弃不静默（同 Clash
+                    // dns 段口径）。
+                    val dnsSection = json.optJSONObject("dns")
+                    if (dnsSection != null && dnsSection.length() > 0) {
+                        skipped.add("dns (not imported)")
+                    }
                     val beans = ArrayList<AbstractBean>()
                     // 191 B⑧：direct/block 等非节点出站正常订阅里都有，
                     // 不能逐条记 skipped 污染成功弹窗；只计数，全零时
@@ -2324,6 +2437,15 @@ object RawUpdater : GroupUpdater() {
                                     mtu = entry.getIntNya("mtu") ?: 1420
                                     name = tag
                                 }
+                                noteNonFullAllowedIps(
+                                    tag.ifBlank { "?" }, "allowed_ips",
+                                    entry.optJSONArray("allowed_ips")?.let { arr ->
+                                        (0 until arr.length())
+                                            .map { arr.optString(it).trim() }
+                                            .filter { it.isNotEmpty() }
+                                    }.orEmpty(),
+                                    skipped,
+                                )
                                 beans.add(bean)
                                 if (detourTag != null) {
                                     links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
@@ -2396,6 +2518,15 @@ object RawUpdater : GroupUpdater() {
                                     tag
                                 }
                             }
+                            noteNonFullAllowedIps(
+                                bean.name.ifBlank { "?" }, "allowed_ips",
+                                peer.optJSONArray("allowed_ips")?.let { arr ->
+                                    (0 until arr.length())
+                                        .map { arr.optString(it).trim() }
+                                        .filter { it.isNotEmpty() }
+                                }.orEmpty(),
+                                skipped,
+                            )
                             beans.add(bean)
                             if (detourTag != null) {
                                 links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))

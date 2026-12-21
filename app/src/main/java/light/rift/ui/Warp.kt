@@ -70,7 +70,11 @@ object Warp {
 
     data class BindResult(
         val plus: Boolean,
-        val configRefreshed: Boolean,
+        // 绑定后配置刷新没成（GET 失败/无可用字段/回写失败）：
+        // 绑定本身成功，但节点配置可能还是旧的，文案须区分。
+        val refreshFailed: Boolean,
+        // 刷新回写真改了节点配置（运行中需重连才生效）。
+        val configChanged: Boolean,
     )
 
     private data class ScanHit(val ip: String, val port: Int, val rttMs: Long)
@@ -292,7 +296,8 @@ object Warp {
         meta.put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
         DataStore.setWarpMeta(fresh.id, meta.toString())
 
-        var refreshed = false
+        var changed = false
+        var refreshFailed = !result.optBoolean("config_refreshed", false)
         val addressV4 = result.optString("address_v4")
         val addressV6 = result.optString("address_v6")
         val peerKey = result.optString("peer_public_key")
@@ -304,7 +309,7 @@ object Warp {
                     DataStore.warpMeta(latest.id), latestBean.privateKey,
                 )
             ) {
-                var changed = false
+                var dirty = false
                 if (addressV4.isNotBlank()) {
                     val existingV6 = latestBean.localAddress
                         .split('\n', ',', ';').map { it.trim() }
@@ -315,24 +320,33 @@ object Warp {
                     val joined = newLocal.joinToString("\n")
                     if (joined != latestBean.localAddress) {
                         latestBean.localAddress = joined
-                        changed = true
+                        dirty = true
                     }
                 }
                 if (peerKey.isNotBlank() && peerKey != latestBean.peerPublicKey) {
                     latestBean.peerPublicKey = peerKey
-                    changed = true
+                    dirty = true
                 }
-                if (changed && validateBean(latestBean) == null) {
-                    latest.putBean(latestBean)
-                    if (RiftDatabase.proxyDao.updateProxy(latest) == 1) {
-                        ProfileManager.postUpdate(latest)
-                        AutoBackup.schedule()
-                        refreshed = true
+                if (dirty) {
+                    if (validateBean(latestBean) == null) {
+                        latest.putBean(latestBean)
+                        if (RiftDatabase.proxyDao.updateProxy(latest) == 1) {
+                            ProfileManager.postUpdate(latest)
+                            AutoBackup.schedule()
+                            changed = true
+                        } else {
+                            refreshFailed = true
+                        }
+                    } else {
+                        refreshFailed = true
                     }
                 }
+            } else {
+                // 刷新数据在手却回写不了（节点没了/身份对不上）。
+                refreshFailed = true
             }
         }
-        BindResult(plus, refreshed)
+        BindResult(plus, refreshFailed, changed)
     }
 
     /**
@@ -361,37 +375,59 @@ object Warp {
             ip to ports[i % ports.size]
         }.distinct()
         val hits = mutableListOf<ScanHit>()
+        var bindFailed = false
         for (batch in candidates.chunked(SCAN_PARALLEL)) {
             if (isCancelled()) throw CancellationException("warp scan cancelled")
             val packet = buildInitiation(bean)
                 ?: return ScanResult(ScanOutcome.NOT_MEASURED)
-            val batchHits = coroutineScope {
+            val batchResults = coroutineScope {
                 batch.map { (ip, port) ->
                     async(Dispatchers.IO) {
                         probeEndpoint(packet, ip, port, underlying)
-                            ?.let { rtt -> ScanHit(ip, port, rtt) }
                     }
                 }.awaitAll()
             }
-            hits += batchHits.filterNotNull()
+            // 取消时 socket 被 close、整批快速返回空：批次后查
+            // 标志抛取消，不把取消误报成「全不通」（263 复核 M3）。
+            if (isCancelled()) throw CancellationException("warp scan cancelled")
+            if (batchResults.any { it.bindFailed }) bindFailed = true
+            hits += batchResults.mapNotNull { result ->
+                result.rttMs?.let { ScanHit(result.ip, result.port, it) }
+            }
         }
-        if (hits.isEmpty()) return ScanResult(ScanOutcome.NONE)
+        if (hits.isEmpty()) {
+            // 绑不上底层网络时一个包都没真发出去，判没测成，
+            // 不冒充「全不通」。
+            return ScanResult(
+                if (bindFailed) ScanOutcome.NOT_MEASURED
+                else ScanOutcome.NONE
+            )
+        }
         // 前几名复测：每轮换新包，每名测 RETEST_ROUNDS 次取
         // 中位；复测全失败的淘汰（首轮可能是伪造/串包）。
         val finalists = hits.sortedBy { it.rttMs }.take(RETEST_TOP)
         val retestSamples = mutableListOf<ScanHit>()
+        var retestBindFailed = false
         for (round in 0 until RETEST_ROUNDS) {
             if (isCancelled()) throw CancellationException("warp scan cancelled")
-            val packet = buildInitiation(bean) ?: break
-            val roundHits = coroutineScope {
+            // 复测建包失败是没测成，不是复测全灭判 NONE。
+            val packet = buildInitiation(bean)
+                ?: return ScanResult(ScanOutcome.NOT_MEASURED)
+            val roundResults = coroutineScope {
                 finalists.map { hit ->
                     async(Dispatchers.IO) {
                         probeEndpoint(packet, hit.ip, hit.port, underlying)
-                            ?.let { rtt -> hit.copy(rttMs = rtt) }
                     }
                 }.awaitAll()
-            }.filterNotNull()
-            retestSamples += roundHits
+            }
+            if (isCancelled()) throw CancellationException("warp scan cancelled")
+            if (roundResults.any { it.bindFailed }) retestBindFailed = true
+            retestSamples += roundResults.mapNotNull { result ->
+                result.rttMs?.let { ScanHit(result.ip, result.port, it) }
+            }
+        }
+        if (retestSamples.isEmpty() && retestBindFailed) {
+            return ScanResult(ScanOutcome.NOT_MEASURED)
         }
         val winner = retestSamples.groupBy { it.ip to it.port }.entries
             .mapNotNull { (key, samples) ->
@@ -411,17 +447,28 @@ object Warp {
         null
     }
 
+    private data class ProbeResult(
+        val ip: String,
+        val port: Int,
+        val rttMs: Long? = null,
+        // 绑不上底层网络：包没发出去，与「发了没回」分开记，
+        // 上层判 NOT_MEASURED 而非 NONE。
+        val bindFailed: Boolean = false,
+    )
+
     private fun probeEndpoint(
         packet: ByteArray,
         ip: String,
         port: Int,
         underlying: android.net.Network?,
-    ): Long? {
+    ): ProbeResult {
         var socket: DatagramSocket? = null
         return try {
             socket = DatagramSocket()
             activeSockets.add(socket)
-            if (!UdpProbe.bindToUnderlying(socket, underlying)) return null
+            if (!UdpProbe.bindToUnderlying(socket, underlying)) {
+                return ProbeResult(ip, port, bindFailed = true)
+            }
             socket.soTimeout = SCAN_TIMEOUT_MS
             val target = InetAddress.getByName(ip)
             val address = InetSocketAddress(target, port)
@@ -432,16 +479,16 @@ object Warp {
             socket.receive(reply)
             val fromTarget = reply.address == target && reply.port == port
             if (fromTarget && WarpScan.isValidReply(packet, buf, reply.length)) {
-                (System.nanoTime() - start) / 1_000_000
+                ProbeResult(ip, port, (System.nanoTime() - start) / 1_000_000)
             } else {
-                null
+                ProbeResult(ip, port)
             }
         } catch (e: SocketTimeoutException) {
-            null
+            ProbeResult(ip, port)
         } catch (e: Exception) {
             // 取消时 socket 被 close，receive 抛 SocketException，
-            // 按没测到处理，取消由批次间标志统一抛。
-            null
+            // 按没测到处理，取消由批次后标志统一抛。
+            ProbeResult(ip, port)
         } finally {
             socket?.let {
                 activeSockets.remove(it)

@@ -123,6 +123,17 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
                                     )
                                 }
                                 .build())
+                        .addItem(
+                            MaterialAboutActionItem.Builder()
+                                .icon(R.drawable.ic_baseline_bug_report_24)
+                                .text(R.string.feedback_issue)
+                                .subText(R.string.feedback_issue_sum)
+                                .setOnClickAction {
+                                    requireContext().launchCustomTab(
+                                        "https://github.com/riftglow/Rift/issues"
+                                    )
+                                }
+                                .build())
 
                         .build())
                 .build()

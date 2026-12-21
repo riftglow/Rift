@@ -1916,8 +1916,15 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
                 val keep = pid != null && bean != null &&
                     WarpMetaIdentity.matches(pair.string, bean.privateKey)
-                if (!keep && pid != null) {
-                    DataStore.setWarpMeta(pid, null)
+                if (!keep) {
+                    // 非数字后缀的 warpMeta 孤儿键 setWarpMeta
+                    // 够不着（要 Long id），按原键名直接删，
+                    // 不留含 token 的孤儿凭据。
+                    if (pid != null) {
+                        DataStore.setWarpMeta(pid, null)
+                    } else {
+                        DataStore.configurationStore.remove(pair.key)
+                    }
                     warpMetaDropped++
                 }
             }

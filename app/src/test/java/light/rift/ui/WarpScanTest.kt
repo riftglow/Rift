@@ -48,6 +48,17 @@ class WarpScanTest {
     }
 
     @Test
+    fun zeroReservedReplyAccepted() {
+        // 服务端回包 reserved 全零（不回显 client_id）也收；
+        // 非零且对不上仍拒（见 wrongReservedOrReceiverRejected）。
+        val init = initiation()
+        val zeroed = reply(2, 92).also { it[1] = 0; it[2] = 0; it[3] = 0 }
+        assertTrue(WarpScan.isValidReply(init, zeroed, 92))
+        val zeroedCookie = reply(3, 64).also { it[1] = 0; it[2] = 0; it[3] = 0 }
+        assertTrue(WarpScan.isValidReply(init, zeroedCookie, 64))
+    }
+
+    @Test
     fun medianRtt() {
         assertNull(WarpScan.medianRtt(emptyList()))
         assertEquals(20L, WarpScan.medianRtt(listOf(30L, 10L, 20L)))

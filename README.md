@@ -4,9 +4,9 @@
 
 # 🌌 Rift
 
-**一款按自己心意打造的代理软件！**
+**好用、好看、防泄露的 Android 代理客户端**
 
-Rift 是一款基于 sing-box 内核的 Android 代理客户端，最初是作者按自己心意做的个人版，从 NekoBoxForAndroid 分叉而来。支持 VLESS（REALITY、XHTTP）、Hysteria2、AnyTLS 等协议，带分应用代理、规则分流、故障切换与泄露检测。
+Rift 是一款基于 sing-box 内核的 Android 代理客户端，从 NekoBoxForAndroid 分叉而来。支持 VLESS（REALITY、XHTTP）、Hysteria2、AnyTLS、WireGuard 等协议，带分应用代理、规则分流、故障切换与泄露检测。
 
 An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria2 support, forked from NekoBoxForAndroid.
 
@@ -24,7 +24,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 * **一键预设**：首次打开选「应用推荐预设」，常用国外应用走代理、其余与局域网直连、WebRTC STUN 拦截一次配好；之后新装的国内应用会自动归入直连名单，不用自己维护。想自己配也可以跳过。
 * **分组自动选节点**：分组可设为自动选择最优（自动测速选最快）、自动故障切换（拨号失败自动换下一个节点重试一次）或负载均衡，主节点断了不用手动换。
 * **服务地图**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
-* **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻、迷你栏常驻，随时点测速。
+* **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻，连接开关就在状态卡右侧，随时点测速。
 
 | 首页 | 服务地图 |
 | --- | --- |
@@ -53,14 +53,14 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 ## 🛠 支持协议
 
-* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE。
-* **说明**：WireGuard 已在 sing-box 1.15 中移除，因此本项目不再包含。
+* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、WireGuard。
+* **WireGuard / WARP**：WireGuard 以 endpoint 形态支持，可导入 .conf、Clash、sing-box 格式的节点；没有机场也能一键生成 WARP 节点、优选 endpoint，还可绑定自备的 WARP+ license。
 
 ---
 
 ## 🎯 我们的取舍（图什么）
 
-* **我们的取舍：功能补齐，做成自己喜欢的样子！**
+* **我们的取舍：功能补齐，细节打磨到位！**
 * 规则集内置于安装包，默认每天自动检查更新，变了才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚。手动更新仍在资源页。
 * **真机实测**：VLESS + REALITY、Hysteria2、链式 XHTTP、AnyTLS、Snell 均经过真机实测；其余协议主要依赖框架与核心层支持，未逐一深度测试。
 
@@ -78,7 +78,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 1. 首次打开选「应用推荐预设」，常用国外应用走代理、其余与局域网直连一次配好；想自己配也可以选「自己设置」跳过。
 2. 点击右上角 **「+」**，通过订阅链接、二维码或剪贴板将节点导入。
 3. 点击选中一个节点，点击 **「重测」** 检查当前延迟。
-4. 点击底部中央的圆形按钮建立连接（首次使用会请求 VPN 权限）。
+4. 点击状态卡右侧的圆形连接按钮建立连接（首次使用会请求 VPN 权限）。
 5. **日常配置建议（未用预设时）**：
    * **国内直连**：将分流切至「规则」，并开启「绕过中国大陆」。
    * **部分代理**：若只想让特定应用走代理，请前往路由设置中按需勾选。
@@ -88,6 +88,12 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 ## ⚠️ 注意事项
 
 部分机场的订阅链接存在几分钟极速失效的限制。若遇到订阅过期导致更新失败，属于机场侧限制，并非 Rift 的问题。
+
+---
+
+## 💬 反馈问题
+
+Rift 还在打磨中，用的人越多、问题暴露得越全。遇到 bug、连不上、界面别扭，或者有想要的功能，欢迎到 [GitHub Issues](https://github.com/riftglow/Rift/issues) 提一提——说清现象和复现步骤就行，导出的日志已自动隐藏敏感信息，可以放心附上。每一条反馈都会看。
 
 ---
 

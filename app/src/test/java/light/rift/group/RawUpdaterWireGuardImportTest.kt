@@ -68,6 +68,66 @@ class RawUpdaterWireGuardImportTest {
     }
 
     @Test
+    fun confLowercaseKeysAndBadMtuNoted() {
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseWireGuard(
+            """
+            [interface]
+            privatekey = $key
+            address = 172.16.0.2/32
+            mtu = abc
+
+            [peer]
+            publickey = $key
+            presharedkey = $key
+            endpoint = 162.159.192.1:2408
+            allowedips = 0.0.0.0/0
+            """.trimIndent(),
+            skipped,
+        )
+        assertEquals(1, beans.size)
+        assertEquals(1420, beans[0].mtu)
+        assertEquals(key, beans[0].peerPreSharedKey)
+        assertTrue(skipped.any { it.contains("MTU=abc") })
+    }
+
+    @Test
+    fun jsonAllowedIpsAndDnsNoted() {
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """
+                {"dns":{"servers":["1.1.1.1"]},
+                 "endpoints":[
+                  {"type":"wireguard","tag":"warp","mtu":1280,
+                   "address":["172.16.0.2/32"],
+                   "private_key":"$key",
+                   "peers":[{"address":"162.159.192.1","port":2408,
+                             "public_key":"$key",
+                             "allowed_ips":["10.0.0.0/8"]}]},
+                  {"type":"wireguard","tag":"full","mtu":1280,
+                   "address":["172.16.0.2/32"],
+                   "private_key":"$key",
+                   "peers":[{"address":"162.159.192.1","port":2408,
+                             "public_key":"$key",
+                             "allowed_ips":["0.0.0.0/0","::/0"]}]}
+                ]}
+                """.trimIndent()
+            ),
+            skipped,
+        )
+        assertEquals(2, beans.size)
+        assertTrue(skipped.any { it.contains("dns (not imported)") })
+        assertTrue(
+            skipped.any {
+                it.contains("warp") && it.contains("allowed_ips")
+            }
+        )
+        // 全路由不报。
+        assertTrue(skipped.none { it.contains("full") })
+    }
+
+    @Test
     fun jsonEndpointsWireGuardParsedOthersSkipped() {
         val skipped = mutableListOf<String>()
         val beans = RawUpdater.parseJSON(

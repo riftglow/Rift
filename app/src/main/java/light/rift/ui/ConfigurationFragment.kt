@@ -1465,9 +1465,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                         showWarpLongSnackbar(
                             getString(
                                 when {
-                                    result.plus && warpRunning(profile) ->
+                                    result.plus && result.refreshFailed ->
+                                        R.string.warp_license_refresh_failed
+                                    result.plus && result.configChanged &&
+                                        warpRunning(profile) ->
                                         R.string.warp_license_ok_reconnect
                                     result.plus -> R.string.warp_license_ok
+                                    result.refreshFailed ->
+                                        R.string.warp_license_not_plus_refresh_failed
                                     else -> R.string.warp_license_not_plus
                                 }
                             )

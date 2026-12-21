@@ -554,6 +554,10 @@ func WarpRegister(apiVersion, userAgent, clientVersion, model string) (string, e
 type warpBindResult struct {
 	WarpPlus    bool   `json:"warp_plus"`
 	AccountType string `json:"account_type"`
+	// 绑定后 GET 刷新是否真拿到可回写配置（地址或 peer 公钥）。
+	// 刷新失败回绑定响应时为 false，Kotlin 文案区分「已绑定
+	// 但配置没刷新」，不假报全好（263 复核 M2）。
+	ConfigRefreshed bool `json:"config_refreshed"`
 	// 绑定后 GET 刷新回来的配置（可能为空串/空集，Kotlin 侧
 	// 有值才回写节点，不拿空值盖现有配置）。
 	AddressV4     string `json:"address_v4"`
@@ -656,6 +660,8 @@ func parseWarpRefreshResponse(body []byte) (string, error) {
 		result.EndpointV6 = normalizeWarpEndpoint(peer.Endpoint.V6, 6)
 		result.Ports = normalizeWarpPorts(peer.Endpoint.Ports)
 	}
+	result.ConfigRefreshed = result.AddressV4 != "" ||
+		result.PeerPublicKey != ""
 	out, err := json.Marshal(result)
 	if err != nil {
 		return "", fmt.Errorf("warp_api: encode refresh result failed")
@@ -889,7 +895,9 @@ func WarpBuildInitiation(privateKey, peerPublicKey, reserved string) ([]byte, er
 
 	packet := make([]byte, warpInitiationSize)
 	packet[0] = 1 // MessageInitiationType
-	copy(packet[1:4], reservedBytes[:])
+	// reserved（WARP client_id）先留零：mac1 必须按 reserved
+	// 为零的包算（Cloudflare 侧验 mac1 时把 reserved 视为零），
+	// 算完再盖上 reserved。顺序反了服务端直接丢包、扫描全灭。
 	copy(packet[4:8], senderBytes[:])
 	copy(packet[8:40], ephemeralPublic)
 	copy(packet[40:88], encryptedStatic)
@@ -905,6 +913,7 @@ func WarpBuildInitiation(privateKey, peerPublicKey, reserved string) ([]byte, er
 	}
 	mac1.Write(packet[:116])
 	copy(packet[116:132], mac1.Sum(nil))
+	copy(packet[1:4], reservedBytes[:])
 	// mac2 保持全零（无 cookie）。
 	return packet, nil
 }

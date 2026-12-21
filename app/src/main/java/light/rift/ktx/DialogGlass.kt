@@ -13,12 +13,15 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.RadioButton
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputLayout
 import light.rift.database.DataStore
 import java.util.function.Consumer
 
@@ -101,36 +104,74 @@ private fun styleDialogContent(root: View) {
     val night = context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val secondaryColor = ColorUtils.setAlphaComponent(textColor, 0xB3)
-    fun walk(view: View) {
+    fun walk(view: View, inTextInputLayout: Boolean) {
         when (view) {
-            is EditText -> styleDialogEditText(view, night, textColor)
+            // TextInputLayout 内的输入框自带框体（描边/底色由
+            // TIL 画），再套一层圆角底就是双框——只统一字色。
+            is EditText -> styleDialogEditText(
+                view, night, textColor, frame = !inTextInputLayout
+            )
+            // CheckBox/RadioButton 是 Button 子类，此前被按钮
+            // 分支吞掉、文字留系统色；与正文同色。
+            is CheckBox, is RadioButton -> view.setTextColor(secondaryColor)
             is Button -> Unit // 按钮在 styleDialogButtons 按角色配色
-            is ListView -> view.divider = ColorDrawable(
-                if (night) 0x24FFFFFF else 0x1A2C2218
-            ).apply { view.dividerHeight = context.dp(0.75f) }
+            is ListView -> {
+                // 先换 divider 再设高度：setDivider 会把
+                // dividerHeight 重置为新 drawable 的固有高度
+                // （ColorDrawable 为 0），顺序反了分割线消失。
+                view.divider = ColorDrawable(
+                    if (night) 0x24FFFFFF else 0x1A2C2218
+                )
+                view.dividerHeight = context.dp(0.75f)
+            }
             is TextView -> {
                 // 标题近黑、正文次要色；列表项等普通文本同正文色，
-                // 不再留系统纯黑/纯白与暖白底打架。
-                val isTitle = view.id ==
-                    androidx.appcompat.R.id.alertTitle
-                view.setTextColor(if (isTitle) textColor else secondaryColor)
+                // 不再留系统纯黑/纯白与暖白底打架。语义色（红
+                // 警告等带色相的文字）不全量覆盖，保留原色。
+                if (!view.hasSemanticTextColor()) {
+                    val isTitle = view.id ==
+                        androidx.appcompat.R.id.alertTitle
+                    view.setTextColor(
+                        if (isTitle) textColor else secondaryColor
+                    )
+                }
             }
         }
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            val childInTil = inTextInputLayout || view is TextInputLayout
+            for (i in 0 until view.childCount) {
+                walk(view.getChildAt(i), childInTil)
+            }
         }
     }
-    walk(root)
+    walk(root, inTextInputLayout = false)
 }
 
-private fun styleDialogEditText(field: EditText, night: Boolean, textColor: Int) {
+/**
+ * 文字是否带语义色相（红警告/绿成功等）：RGB 通道差够大才算
+ * 带色；黑/白/灰/暖棕正文通道差小，照常统一。alpha 不计。
+ */
+private fun TextView.hasSemanticTextColor(): Boolean {
+    val color = currentTextColor
+    val r = Color.red(color)
+    val g = Color.green(color)
+    val b = Color.blue(color)
+    return maxOf(r, g, b) - minOf(r, g, b) > 48
+}
+
+private fun styleDialogEditText(
+    field: EditText,
+    night: Boolean,
+    textColor: Int,
+    frame: Boolean = true,
+) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
     // 默认下划线样式的换暖白圆角底。判据：背景为空或为系统
     // edit_text drawable 时才换。
     val bgName = field.background?.javaClass?.simpleName
-    if (field.background == null || bgName == "InsetDrawable" ||
-        bgName == "StateListDrawable"
+    if (frame && (field.background == null || bgName == "InsetDrawable" ||
+        bgName == "StateListDrawable")
     ) {
         field.background = GradientDrawable().apply {
             cornerRadius = context.dp(12f).toFloat()

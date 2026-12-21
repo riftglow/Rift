@@ -59,7 +59,9 @@ func TestWarpBuildInitiationStructureAndMAC1(t *testing.T) {
 		t.Fatal("mac2 must be all zero")
 	}
 
-	// mac1 自验：按 WireGuard 规则重算比对。
+	// mac1 自验：WARP 口径——清零 reserved 后重算才成立
+	// （mac1 按 reserved 为零算、算完再盖 client_id）；不清零
+	// 直接算必然对不上，这正是顺序写反时服务端丢包的原因。
 	mac1KeyHash, _ := blake2s.New256(nil)
 	mac1KeyHash.Write([]byte("mac1----"))
 	mac1KeyHash.Write(peerPublic)
@@ -67,9 +69,11 @@ func TestWarpBuildInitiationStructureAndMAC1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mac1.Write(packet[:116])
+	zeroed := bytes.Clone(packet)
+	clear(zeroed[1:4])
+	mac1.Write(zeroed[:116])
 	if !bytes.Equal(mac1.Sum(nil), packet[116:132]) {
-		t.Fatal("mac1 mismatch")
+		t.Fatal("mac1 mismatch after zeroing reserved")
 	}
 }
 
@@ -296,6 +300,11 @@ func TestParseWarpBindResponse(t *testing.T) {
 	if !result.WarpPlus || result.AccountType != "unlimited" {
 		t.Fatalf("unexpected bind result: %+v", result)
 	}
+	// 绑定响应本身不算配置已刷新（刷新失败回此结果时 Kotlin
+	// 靠它区分文案）。
+	if result.ConfigRefreshed {
+		t.Fatal("bind result must not claim config refreshed")
+	}
 
 	// account_type == "plus" 即使 warp_plus 缺失也判 Plus。
 	out, err = parseWarpBindResponse([]byte(
@@ -344,6 +353,21 @@ func TestParseWarpRefreshResponse(t *testing.T) {
 	}
 	if len(result.Ports) != 2 || result.Ports[0] != 2408 || result.Ports[1] != 500 {
 		t.Fatalf("ports not filtered/deduped: %v", result.Ports)
+	}
+	if !result.ConfigRefreshed {
+		t.Fatal("refresh with address/peer must claim config refreshed")
+	}
+	// 刷新响应没有可用配置字段：不算刷新成。
+	out, err = parseWarpRefreshResponse([]byte(
+		`{"account":{"account_type":"plus"},"config":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.ConfigRefreshed {
+		t.Fatal("refresh without config must not claim refreshed")
 	}
 }
 

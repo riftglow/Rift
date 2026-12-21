@@ -12,7 +12,8 @@ object WarpScan {
     /**
      * 校验 WG 回包：handshake response 恰 92 字节 type 2，
      * cookie reply 恰 64 字节 type 3；reserved 三字节须与发出
-     * 的 initiation 一致（WARP client_id），receiver index
+     * 的 initiation 一致（WARP client_id）或全零（服务端回包
+     * 不回显 client_id 时为零，放宽收），receiver index
      * （回包 8..12 小端）须等于 initiation 的 sender index
      * （4..8 小端）。任一不对都不是这次握手的回包（伪造/串包
      * /随机 UDP 垃圾），不算通。
@@ -32,8 +33,11 @@ object WarpScan {
             else -> false
         }
         if (!sizeOk) return false
-        for (i in 1..3) {
-            if (reply[i] != initiation[i]) return false
+        val reservedZero = (1..3).all { reply[it].toInt() == 0 }
+        if (!reservedZero) {
+            for (i in 1..3) {
+                if (reply[i] != initiation[i]) return false
+            }
         }
         for (i in 0..3) {
             if (reply[8 + i] != initiation[4 + i]) return false

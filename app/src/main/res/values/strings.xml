@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">Rift</string>
     <string name="app_name_long" translatable="false">Rift for Android</string>
-    <string name="app_desc">Rift for Android: a polished, leak-proof Android proxy client built on sing-box.</string>
+    <string name="app_desc">An Android proxy client built on sing-box.</string>
     <string name="project">Project</string>
     <string name="github">Source code</string>
     <string name="feedback_issue">Report an issue</string>

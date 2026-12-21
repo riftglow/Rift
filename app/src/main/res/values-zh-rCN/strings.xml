@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_desc">Rift for Android：好用、好看、防泄露的 Android 代理客户端，基于 sing-box。</string>
+    <string name="app_desc">基于 sing-box 的 Android 代理客户端。</string>
     <string name="project">项目</string>
     <string name="github">源代码</string>
     <string name="feedback_issue">反馈问题</string>

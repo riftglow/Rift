@@ -1,17 +1,32 @@
 package light.rift.ktx
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -19,18 +34,25 @@ import android.widget.RadioButton
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputLayout
+import light.rift.R
 import light.rift.database.DataStore
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.function.Consumer
 
 /**
- * 弹窗暖白圆角磨砂（2026-12-21 统一）：与玻璃菜单/抽屉/协议
- * 弹窗同一套语言——暖白 #F7F3EC（夜间深暖 #171410）真半透明
- * 92%、圆角 18dp、1dp 暖灰描边；标题/正文近黑暖棕（夜间
- * 暖白）、确定按钮焦糖色、取消/中性按钮次要色、输入框暖白
- * 圆角底。玻璃关或低内存机改实色，形状/配色不变。
+ * 弹窗暖白圆角磨砂（2026-12-21 统一，265 优化）：与玻璃
+ * 菜单/抽屉/协议弹窗同一套语言——暖白 #F7F3EC（夜间深暖
+ * #171410）、圆角 18dp、1dp 白高光内描边；宿主画面 1/16
+ * 快照模糊垫底 + 82% 填充真磨玻璃（抓不到退 92% 真半透明）；
+ * 弹窗收窄 84% 屏宽、上下留白加大；标题/正文近黑暖棕
+ * （夜间暖白）、确定浅暖杏胶囊、取消纯文字、输入框半透明
+ * 浅白底淡描边 + × 清空、英文字段默认英文键盘。玻璃关或
+ * 低内存机改实色，形状/配色不变。遮罩不加深。
  *
  * 此前（-35 起）只做 cross-window blur + 背景 alpha，2026-12-02
  * 真机结论小米 blur 不生效后 alpha 回 255，弹窗实际是系统纯白
@@ -39,7 +61,17 @@ import java.util.function.Consumer
  * 时叠加半径。功能与按钮逻辑不变，只动外观。
  */
 private const val DIALOG_GLASS_BLUR_RADIUS = 60
-private const val DIALOG_FILL_ALPHA = 0xEB // 92%，同玻璃菜单
+private const val DIALOG_FILL_ALPHA = 0xEB // 92%，同玻璃菜单（无快照时）
+private const val DIALOG_FROST_FILL_ALPHA = 0xD1 // 82%，快照模糊垫底时
+
+// 快照模糊状态：弹窗 -> 1/16 缩小快照；attempted 防重复抓取，
+// padded 防留白重复叠加。WeakHashMap 随弹窗回收，不泄漏。
+private val dialogSnapshots = WeakHashMap<Dialog, Bitmap>()
+private val dialogSnapshotAttempted: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
+private val dialogPadded: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
+private val clearIcons = WeakHashMap<EditText, Drawable>()
 
 private fun Context.dp(v: Float): Int =
     (v * resources.displayMetrics.density).toInt()
@@ -69,9 +101,25 @@ fun Dialog.applyRiftGlass() {
     val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE)
         as? ActivityManager)?.isLowRamDevice == true
     val glass = DataStore.glassEffect && !lowRam
-    styleDialogWindow(window, glass)
-    styleDialogContent(window.decorView)
+    if (this is AlertDialog) {
+        narrowDialog(window)
+        padDialog(window)
+    }
+    styleDialogWindow(window, glass, dialogSnapshots[this])
+    // 英文字段（服务器/SNI/UUID 等）默认英文键盘；名称类弹窗
+    // （配置名称/分组名/路由名称）保留中文输入。按标题判，
+    // 数字/密码/多行 URI 等已有 inputType 不动。
+    val title = window.decorView
+        .findViewById<TextView>(androidx.appcompat.R.id.alertTitle)
+        ?.text?.toString()
+    val nameTitles = setOf(
+        context.getString(R.string.profile_name),
+        context.getString(R.string.group_name),
+        context.getString(R.string.route_name),
+    )
+    styleDialogContent(window.decorView, englishInput = title !in nameTitles)
     if (this is AlertDialog) styleDialogButtons(this)
+    if (glass) scheduleSnapshot(this, window)
     if (!glass || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val windowManager = context.getSystemService(WindowManager::class.java)
         ?: return
@@ -95,26 +143,199 @@ fun Dialog.applyRiftGlass() {
     window.setBackgroundBlurRadius(DIALOG_GLASS_BLUR_RADIUS)
 }
 
-private fun styleDialogWindow(window: Window, glass: Boolean) {
+/** 弹窗收窄：屏宽 84%、上限 380dp，不贴边（二维码等非 AlertDialog 不动）。 */
+private fun Dialog.narrowDialog(window: Window) {
+    val screenW = context.resources.displayMetrics.widthPixels
+    val target = minOf((screenW * 0.84f).toInt(), context.dp(380f))
+        .coerceAtLeast(minOf(context.dp(300f), screenW - context.dp(32f)))
+    val attrs = window.attributes
+    if (attrs.width != target) {
+        attrs.width = target
+        window.attributes = attrs
+    }
+}
+
+/** 上下留白加大：parentPanel 顶部 +8dp、底部 +4dp，只加一次。 */
+private fun Dialog.padDialog(window: Window) {
+    if (!dialogPadded.add(this)) return
+    val panel = window.decorView
+        .findViewById<View>(androidx.appcompat.R.id.parentPanel) ?: return
+    panel.setPadding(
+        panel.paddingLeft,
+        panel.paddingTop + context.dp(8f),
+        panel.paddingRight,
+        panel.paddingBottom + context.dp(4f),
+    )
+}
+
+/**
+ * 真磨玻璃快照（2026-12-21）：抓宿主 Activity 在弹窗区域的画面，
+ * 1/16 缩小绘制、放大双线性过滤即模糊，底字糊成色块不透字。
+ * 不用 RenderEffect——硬件层会绕过圆角裁剪露直角（224 教训）；
+ * 裁剪在 FrostedDrawable 里用 clipPath 做。抓不到（无宿主/
+ * 尺寸未定）就保持 92% 真半透明，不假报。
+ */
+private fun scheduleSnapshot(dialog: Dialog, window: Window) {
+    if (dialogSnapshots.containsKey(dialog)) return
+    if (!dialogSnapshotAttempted.add(dialog)) return
+    // 双 post：等收窄后的布局落定再抓，位置/尺寸才准。
+    window.decorView.post {
+        window.decorView.post {
+            val bitmap = captureSnapshot(dialog, window)
+            if (bitmap == null) {
+                dialogSnapshotAttempted.remove(dialog)
+                return@post
+            }
+            dialogSnapshots[dialog] = bitmap
+            val lowRam = (dialog.context
+                .getSystemService(Context.ACTIVITY_SERVICE)
+                as? ActivityManager)?.isLowRamDevice == true
+            styleDialogWindow(
+                window, DataStore.glassEffect && !lowRam, bitmap
+            )
+            window.decorView.addOnAttachStateChangeListener(
+                object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = Unit
+                    override fun onViewDetachedFromWindow(v: View) {
+                        v.removeOnAttachStateChangeListener(this)
+                        dialogSnapshots.remove(dialog)?.recycle()
+                        dialogSnapshotAttempted.remove(dialog)
+                        // dialogPadded 不清：同一弹窗重显时面板留白
+                        // 已在，不能再叠一遍。
+                    }
+                }
+            )
+        }
+    }
+}
+
+private fun captureSnapshot(dialog: Dialog, window: Window): Bitmap? {
+    val activity = dialog.ownerActivity ?: run {
+        var ctx: Context? = dialog.context
+        var found: Activity? = null
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) {
+                found = ctx
+                break
+            }
+            ctx = ctx.baseContext
+        }
+        found
+    } ?: return null
+    val decor = window.decorView
+    val host = activity.window?.decorView ?: return null
+    if (decor.width <= 0 || decor.height <= 0 || host === decor) return null
+    if (!dialog.isShowing) return null
+    val dialogLoc = IntArray(2).also { decor.getLocationOnScreen(it) }
+    val hostLoc = IntArray(2).also { host.getLocationOnScreen(it) }
+    val bitmap = Bitmap.createBitmap(
+        maxOf(1, decor.width / 16), maxOf(1, decor.height / 16),
+        Bitmap.Config.ARGB_8888,
+    )
+    val canvas = Canvas(bitmap)
+    canvas.scale(1f / 16f, 1f / 16f)
+    canvas.translate(
+        -(dialogLoc[0] - hostLoc[0]).toFloat(),
+        -(dialogLoc[1] - hostLoc[1]).toFloat(),
+    )
+    // 宿主画面先铺页面底色，透明区域不露黑。
+    canvas.drawColor(
+        if (dialog.context.isNight) 0xFF121212.toInt() else 0xFFF4F1EB.toInt()
+    )
+    host.draw(canvas)
+    return bitmap
+}
+
+/** 快照模糊 + 暖白填充 + 1dp 白高光内描边，圆角裁剪一体。 */
+private class FrostedDrawable(
+    private val snapshot: Bitmap,
+    private val fillColor: Int,
+    private val strokeColor: Int,
+    private val cornerRadius: Float,
+    private val strokeWidth: Float,
+) : Drawable() {
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = strokeColor
+        style = Paint.Style.STROKE
+        this.strokeWidth = strokeWidth
+    }
+    private var drawableAlpha = 0xFF
+
+    override fun draw(canvas: Canvas) {
+        val rect = RectF(bounds)
+        val path = Path().apply { addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(path)
+        bitmapPaint.alpha = drawableAlpha
+        canvas.drawBitmap(snapshot, null, rect, bitmapPaint)
+        fillPaint.alpha = Color.alpha(fillColor) * drawableAlpha / 0xFF
+        canvas.drawRect(rect, fillPaint)
+        canvas.restore()
+        val inset = strokeWidth / 2f
+        val strokeRect = RectF(rect).apply { inset(inset, inset) }
+        strokePaint.alpha = Color.alpha(strokeColor) * drawableAlpha / 0xFF
+        canvas.drawRoundRect(
+            strokeRect,
+            cornerRadius - inset, cornerRadius - inset, strokePaint,
+        )
+    }
+
+    override fun setAlpha(alpha: Int) {
+        drawableAlpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        bitmapPaint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+private fun styleDialogWindow(window: Window, glass: Boolean, snapshot: Bitmap?) {
     val context = window.context
     val night = context.isNight
     val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+    val frosted = glass && snapshot != null && !snapshot.isRecycled
     val fill = ColorUtils.setAlphaComponent(
-        fillBase, if (glass) DIALOG_FILL_ALPHA else 0xFF
+        fillBase,
+        when {
+            !glass -> 0xFF
+            frosted -> DIALOG_FROST_FILL_ALPHA
+            else -> DIALOG_FILL_ALPHA
+        },
     )
-    val stroke = if (night) {
-        ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
-    } else {
-        ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+    // 玻璃态 1dp 白高光内描边；实色态保留暖灰描边。
+    val stroke = when {
+        glass && night -> ColorUtils.setAlphaComponent(Color.WHITE, 0x33)
+        glass -> ColorUtils.setAlphaComponent(Color.WHITE, 0xD9)
+        night -> ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+        else -> ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
     }
-    window.setBackgroundDrawable(GradientDrawable().apply {
-        cornerRadius = context.dp(18f).toFloat()
-        setColor(fill)
-        setStroke(context.dp(1f), stroke)
-    })
+    if (frosted) {
+        window.setBackgroundDrawable(
+            FrostedDrawable(
+                snapshot!!, fill, stroke,
+                context.dp(18f).toFloat(), context.dp(1f).toFloat(),
+            )
+        )
+    } else {
+        window.setBackgroundDrawable(GradientDrawable().apply {
+            cornerRadius = context.dp(18f).toFloat()
+            setColor(fill)
+            setStroke(context.dp(1f), stroke)
+        })
+    }
 }
 
-private fun styleDialogContent(root: View) {
+private fun styleDialogContent(root: View, englishInput: Boolean) {
     val context = root.context
     val night = context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
@@ -124,7 +345,8 @@ private fun styleDialogContent(root: View) {
             // TextInputLayout 内的输入框自带框体（描边/底色由
             // TIL 画），再套一层圆角底就是双框——只统一字色。
             is EditText -> styleDialogEditText(
-                view, night, textColor, frame = !inTextInputLayout
+                view, night, textColor,
+                frame = !inTextInputLayout, englishInput = englishInput,
             )
             // CheckBox/RadioButton 是 Button 子类，此前被按钮
             // 分支吞掉、文字留系统色；与正文同色。
@@ -179,11 +401,12 @@ private fun styleDialogEditText(
     night: Boolean,
     textColor: Int,
     frame: Boolean = true,
+    englishInput: Boolean = false,
 ) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
-    // 默认下划线样式的换暖白圆角底。判据：背景为空或为系统
-    // edit_text drawable 时才换。
+    // 默认下划线样式的换半透明浅白底 + 极淡白描边（去深色
+    // 硬描边）。判据：背景为空或为系统 edit_text drawable。
     val bgName = field.background?.javaClass?.simpleName
     if (frame && (field.background == null || bgName == "InsetDrawable" ||
         bgName == "StateListDrawable")
@@ -192,30 +415,134 @@ private fun styleDialogEditText(
             cornerRadius = context.dp(12f).toFloat()
             setColor(
                 if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x14)
-                else ColorUtils.setAlphaComponent(Color.WHITE, 0x8C)
+                else ColorUtils.setAlphaComponent(Color.WHITE, 0x66)
             )
             setStroke(
                 context.dp(1f),
                 if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
-                else ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+                else ColorUtils.setAlphaComponent(Color.WHITE, 0x99)
             )
         }
+        // 右侧留 × 清空位。
         field.setPadding(
             context.dp(16f), context.dp(12f),
-            context.dp(16f), context.dp(12f),
+            context.dp(40f), context.dp(12f),
         )
     }
     field.setTextColor(textColor)
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
+    if (frame) installClearButton(field, night, textColor)
+    if (englishInput) applyEnglishInput(field)
+}
+
+/**
+ * 英文字段默认英文键盘：普通文本 variation 换 URI +
+ * NO_SUGGESTIONS（保留多行等 flag、去掉大写 flag）；数字/
+ * 密码/已 URI 的不动。改完若已聚焦，重启输入法生效。
+ */
+private fun applyEnglishInput(field: EditText) {
+    val type = field.inputType
+    if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return
+    val variation = type and InputType.TYPE_MASK_VARIATION
+    if (variation != InputType.TYPE_TEXT_VARIATION_NORMAL) return
+    val flags = type and InputType.TYPE_MASK_FLAGS
+    val keptFlags = flags and (
+        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        )
+    field.inputType = InputType.TYPE_CLASS_TEXT or
+        InputType.TYPE_TEXT_VARIATION_URI or
+        keptFlags or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    if (field.isFocused) {
+        (field.context.getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager)?.restartInput(field)
+    }
+}
+
+/** 输入框右侧 × 一键清空：有字才显示，点右侧区域清空。 */
+private fun installClearButton(field: EditText, night: Boolean, textColor: Int) {
+    if (clearIcons.containsKey(field)) return
+    val context = field.context
+    // 已有尾部 drawable 的不抢位。
+    if (field.compoundDrawablesRelative[2] != null) return
+    val icon = ContextCompat.getDrawable(context, R.drawable.ic_navigation_close)
+        ?.mutate() ?: return
+    icon.setTint(ColorUtils.setAlphaComponent(textColor, 0x80))
+    val size = context.dp(18f)
+    icon.setBounds(0, 0, size, size)
+    clearIcons[field] = icon
+    if (field.paddingEnd < context.dp(40f)) {
+        field.setPadding(
+            field.paddingLeft, field.paddingTop,
+            context.dp(40f), field.paddingBottom,
+        )
+    }
+    fun refresh() {
+        val drawables = field.compoundDrawablesRelative
+        field.setCompoundDrawablesRelative(
+            drawables[0], drawables[1],
+            if (field.text.isNullOrEmpty()) null else icon,
+            drawables[3],
+        )
+    }
+    field.addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        override fun afterTextChanged(s: Editable?) = refresh()
+    })
+    field.setOnTouchListener { v, event ->
+        val rtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val inClearArea = if (rtl) {
+            event.x < context.dp(40f)
+        } else {
+            event.x > v.width - context.dp(40f)
+        }
+        if (inClearArea && !field.text.isNullOrEmpty()) {
+            if (event.action == MotionEvent.ACTION_UP) {
+                field.setText("")
+                field.setSelection(0)
+            }
+            true
+        } else {
+            false
+        }
+    }
+    refresh()
 }
 
 private fun styleDialogButtons(dialog: AlertDialog) {
     val night = dialog.context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
-    // 确定焦糖色（同玻璃菜单锚点琥珀语言、压暗保对比），
-    // 取消/中性次要色；按钮逻辑与文案不变。
+    // 确定焦糖字 + 浅暖杏胶囊底（主操作一眼锁定），取消/中性
+    // 纯文字次要色；按钮逻辑与文案不变。
     val accent = if (night) 0xFFE8B36A.toInt() else 0xFFA66A1F.toInt()
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.let { button ->
+        val context = button.context
+        button.setTextColor(accent)
+        fun capsule(color: Int) = GradientDrawable().apply {
+            cornerRadius = context.dp(999f).toFloat()
+            setColor(color)
+        }
+        button.background = StateListDrawable().apply {
+            addState(
+                intArrayOf(android.R.attr.state_pressed),
+                capsule(if (night) 0xFF3D2E1B.toInt() else 0xFFF6D29A.toInt()),
+            )
+            addState(
+                intArrayOf(),
+                capsule(if (night) 0xFF2A2113.toInt() else 0xFFFFEBD4.toInt()),
+            )
+        }
+        button.stateListAnimator = null
+        button.setPadding(
+            context.dp(20f), context.dp(8f),
+            context.dp(20f), context.dp(8f),
+        )
+        (button.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.marginStart = context.dp(8f)
+            button.layoutParams = lp
+        }
+    }
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
         ?.setTextColor(ColorUtils.setAlphaComponent(textColor, 0xB3))
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL)

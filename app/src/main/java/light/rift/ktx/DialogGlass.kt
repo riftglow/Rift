@@ -1,18 +1,10 @@
 package light.rift.ktx
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.app.Dialog
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -45,36 +37,26 @@ import java.util.WeakHashMap
 import java.util.function.Consumer
 
 /**
- * 弹窗暖白圆角磨砂（2026-12-21 统一，265 优化）：与玻璃
- * 菜单/抽屉/协议弹窗同一套语言——暖白 #F7F3EC（夜间深暖
- * #171410）、圆角 18dp、1dp 白高光内描边；宿主画面快照
- * 逐级减半过滤缩小到 1/16 模糊垫底 + 82% 填充真磨玻璃
- * （抓不到退 92% 真半透明）；
- * 弹窗收窄 84% 屏宽、上下留白加大；标题/正文近黑暖棕
- * （夜间暖白）、确定浅暖杏胶囊、取消纯文字、输入框半透明
- * 浅白底淡描边 + × 清空、英文字段默认英文键盘。玻璃关或
- * 低内存机改实色，形状/配色不变。遮罩不加深。
+ * 弹窗暖白圆角玻璃（2026-12-21 统一）：与玻璃菜单/抽屉/
+ * 协议弹窗同一套语言——暖白 #F7F3EC（夜间深暖 #171410）、
+ * 圆角 18dp、1dp 白高光内描边、约 90% 填充真半透明
+ * （同玻璃菜单档，透上来的是底下真实画面）；弹窗收窄
+ * 84% 屏宽、上下留白加大；标题/正文近黑暖棕（夜间暖白）、
+ * 确定浅暖杏胶囊、取消纯文字、输入框半透明浅白底淡描边
+ * + × 清空、英文字段默认英文键盘。玻璃关或低内存机改实色，
+ * 形状/配色不变。遮罩不加深。
  *
- * 此前（-35 起）只做 cross-window blur + 背景 alpha，2026-12-02
- * 真机结论小米 blur 不生效后 alpha 回 255，弹窗实际是系统纯白
- * 直角框，与现设计不一致；本次改为直接换窗口背景 drawable
- * 真半透明（同 GlassMenu 口径，不依赖系统 blur），blur 可用
- * 时叠加半径。功能与按钮逻辑不变，只动外观。
+ * 265–267 试过宿主画面快照模糊垫底画磨玻璃，真机结论：
+ * 快照位置对不上、点块与底下真实内容不符，看着脏且假
+ * （267 用户定「不要快照画的，要真透明」）。269 删快照层，
+ * 只留窗口背景 drawable 真半透明（同 GlassMenu 口径，不
+ * 依赖系统 blur），cross-window blur 可用时叠加半径。
+ * 功能与按钮逻辑不变，只动外观。
  */
 private const val DIALOG_GLASS_BLUR_RADIUS = 60
-private const val DIALOG_FILL_ALPHA = 0xEB // 92%，同玻璃菜单（无快照时）
-// 82%，快照模糊垫底时。266 真机 90%+1/32 糊看不出透明：
-// 快照是不透明位图，鬼影只剩填充透出的那部分，90% 只透
-// 10% 还被糊掉边缘；菜单 92% 真半透透的是锐边反而显透。
-// 265 的 82% 发脏是快照点采样之过，266 逐级减半已修
-// 干净，填充降回 82%（透 18% 模糊色块）才有玻璃感。
-private const val DIALOG_FROST_FILL_ALPHA = 0xD1
+private const val DIALOG_FILL_ALPHA = 0xE6 // 约 90%，同玻璃菜单档
 
-// 快照模糊状态：弹窗 -> 1/16 缩小快照；attempted 防重复抓取，
 // padded 防留白重复叠加。WeakHashMap 随弹窗回收，不泄漏。
-private val dialogSnapshots = WeakHashMap<Dialog, Bitmap>()
-private val dialogSnapshotAttempted: MutableSet<Dialog> =
-    Collections.newSetFromMap(WeakHashMap())
 private val dialogPadded: MutableSet<Dialog> =
     Collections.newSetFromMap(WeakHashMap())
 private val clearIcons = WeakHashMap<EditText, Drawable>()
@@ -111,7 +93,7 @@ fun Dialog.applyRiftGlass() {
         narrowDialog(window)
         padDialog(window)
     }
-    styleDialogWindow(window, glass, dialogSnapshots[this])
+    styleDialogWindow(window, glass)
     // 英文字段（服务器/SNI/UUID 等）默认英文键盘；名称类弹窗
     // （配置名称/分组名/路由名称）保留中文输入。按标题判，
     // 数字/密码/多行 URI 等已有 inputType 不动。
@@ -125,7 +107,6 @@ fun Dialog.applyRiftGlass() {
     )
     styleDialogContent(window.decorView, englishInput = title !in nameTitles)
     if (this is AlertDialog) styleDialogButtons(this)
-    if (glass) scheduleSnapshot(this, window)
     if (!glass || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val windowManager = context.getSystemService(WindowManager::class.java)
         ?: return
@@ -174,174 +155,15 @@ private fun Dialog.padDialog(window: Window) {
     )
 }
 
-/**
- * 真磨玻璃快照（2026-12-21）：抓宿主 Activity 在弹窗区域的画面，
- * 全尺寸绘制后逐级减半、过滤缩小到 1/16，放大双线性即模糊，
- * 底字糊成色块不透字。不能直接 1/16 缩小绘制——那是点采样，
- * 字笔画碎成黑斑、放大后发花发脏（265 真机）。不用
- * RenderEffect——硬件层会绕过圆角裁剪露直角（224 教训）；
- * 裁剪在 FrostedDrawable 里用 clipPath 做。抓不到（无宿主/
- * 尺寸未定）就保持 92% 真半透明，不假报。
- */
-private fun scheduleSnapshot(dialog: Dialog, window: Window) {
-    if (dialogSnapshots.containsKey(dialog)) return
-    if (!dialogSnapshotAttempted.add(dialog)) return
-    // 双 post：等收窄后的布局落定再抓，位置/尺寸才准。
-    window.decorView.post {
-        window.decorView.post {
-            val bitmap = captureSnapshot(dialog, window)
-            if (bitmap == null) {
-                dialogSnapshotAttempted.remove(dialog)
-                return@post
-            }
-            dialogSnapshots[dialog] = bitmap
-            val lowRam = (dialog.context
-                .getSystemService(Context.ACTIVITY_SERVICE)
-                as? ActivityManager)?.isLowRamDevice == true
-            styleDialogWindow(
-                window, DataStore.glassEffect && !lowRam, bitmap
-            )
-            window.decorView.addOnAttachStateChangeListener(
-                object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) = Unit
-                    override fun onViewDetachedFromWindow(v: View) {
-                        v.removeOnAttachStateChangeListener(this)
-                        dialogSnapshots.remove(dialog)?.recycle()
-                        dialogSnapshotAttempted.remove(dialog)
-                        // dialogPadded 不清：同一弹窗重显时面板留白
-                        // 已在，不能再叠一遍。
-                    }
-                }
-            )
-        }
-    }
-}
-
-private fun captureSnapshot(dialog: Dialog, window: Window): Bitmap? {
-    val activity = dialog.ownerActivity ?: run {
-        var ctx: Context? = dialog.context
-        var found: Activity? = null
-        while (ctx is ContextWrapper) {
-            if (ctx is Activity) {
-                found = ctx
-                break
-            }
-            ctx = ctx.baseContext
-        }
-        found
-    } ?: return null
-    val decor = window.decorView
-    val host = activity.window?.decorView ?: return null
-    if (decor.width <= 0 || decor.height <= 0 || host === decor) return null
-    if (!dialog.isShowing) return null
-    val dialogLoc = IntArray(2).also { decor.getLocationOnScreen(it) }
-    val hostLoc = IntArray(2).also { host.getLocationOnScreen(it) }
-    // 全尺寸抓取（超宽弹窗先半尺寸，防瞬时内存过大），再逐级
-    // 减半过滤缩小：每级都是面积平均，字笔画化成均匀色块，
-    // 不留点采样的黑斑。目标约 1/16，底字不可辨、色块形状
-    // 还在（1/32 糊过头，266 真机看不出透明）。
-    val preScale = if (decor.width > 1600 || decor.height > 2400) 0.5f else 1f
-    var bitmap = Bitmap.createBitmap(
-        maxOf(1, (decor.width * preScale).toInt()),
-        maxOf(1, (decor.height * preScale).toInt()),
-        Bitmap.Config.ARGB_8888,
-    )
-    val canvas = Canvas(bitmap)
-    canvas.scale(preScale, preScale)
-    canvas.translate(
-        -(dialogLoc[0] - hostLoc[0]).toFloat(),
-        -(dialogLoc[1] - hostLoc[1]).toFloat(),
-    )
-    // 宿主画面先铺页面底色，透明区域不露黑。
-    canvas.drawColor(
-        if (dialog.context.isNight) 0xFF121212.toInt() else 0xFFF4F1EB.toInt()
-    )
-    host.draw(canvas)
-    val targetW = maxOf(1, decor.width / 16)
-    val targetH = maxOf(1, decor.height / 16)
-    while (bitmap.width > targetW * 2 || bitmap.height > targetH * 2) {
-        val next = Bitmap.createScaledBitmap(
-            bitmap,
-            maxOf(targetW, bitmap.width / 2),
-            maxOf(targetH, bitmap.height / 2),
-            true,
-        )
-        if (next !== bitmap) bitmap.recycle()
-        bitmap = next
-    }
-    if (bitmap.width != targetW || bitmap.height != targetH) {
-        val next = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
-        if (next !== bitmap) bitmap.recycle()
-        bitmap = next
-    }
-    return bitmap
-}
-
-/** 快照模糊 + 暖白填充 + 1dp 白高光内描边，圆角裁剪一体。 */
-private class FrostedDrawable(
-    private val snapshot: Bitmap,
-    private val fillColor: Int,
-    private val strokeColor: Int,
-    private val cornerRadius: Float,
-    private val strokeWidth: Float,
-) : Drawable() {
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = fillColor
-        style = Paint.Style.FILL
-    }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = strokeColor
-        style = Paint.Style.STROKE
-        this.strokeWidth = strokeWidth
-    }
-    private var drawableAlpha = 0xFF
-
-    override fun draw(canvas: Canvas) {
-        val rect = RectF(bounds)
-        val path = Path().apply { addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(path)
-        bitmapPaint.alpha = drawableAlpha
-        canvas.drawBitmap(snapshot, null, rect, bitmapPaint)
-        fillPaint.alpha = Color.alpha(fillColor) * drawableAlpha / 0xFF
-        canvas.drawRect(rect, fillPaint)
-        canvas.restore()
-        val inset = strokeWidth / 2f
-        val strokeRect = RectF(rect).apply { inset(inset, inset) }
-        strokePaint.alpha = Color.alpha(strokeColor) * drawableAlpha / 0xFF
-        canvas.drawRoundRect(
-            strokeRect,
-            cornerRadius - inset, cornerRadius - inset, strokePaint,
-        )
-    }
-
-    override fun setAlpha(alpha: Int) {
-        drawableAlpha = alpha
-        invalidateSelf()
-    }
-
-    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-        bitmapPaint.colorFilter = colorFilter
-        invalidateSelf()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-}
-
-private fun styleDialogWindow(window: Window, glass: Boolean, snapshot: Bitmap?) {
+private fun styleDialogWindow(window: Window, glass: Boolean) {
     val context = window.context
     val night = context.isNight
     val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
-    val frosted = glass && snapshot != null && !snapshot.isRecycled
+    // 真半透明：约 90% 填充，底下真实画面透上来（同玻璃
+    // 菜单档）；玻璃关/低内存实色。
     val fill = ColorUtils.setAlphaComponent(
         fillBase,
-        when {
-            !glass -> 0xFF
-            frosted -> DIALOG_FROST_FILL_ALPHA
-            else -> DIALOG_FILL_ALPHA
-        },
+        if (glass) DIALOG_FILL_ALPHA else 0xFF,
     )
     // 玻璃态 1dp 白高光内描边；实色态保留暖灰描边。
     val stroke = when {
@@ -350,20 +172,11 @@ private fun styleDialogWindow(window: Window, glass: Boolean, snapshot: Bitmap?)
         night -> ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
         else -> ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
     }
-    if (frosted) {
-        window.setBackgroundDrawable(
-            FrostedDrawable(
-                snapshot!!, fill, stroke,
-                context.dp(18f).toFloat(), context.dp(1f).toFloat(),
-            )
-        )
-    } else {
-        window.setBackgroundDrawable(GradientDrawable().apply {
-            cornerRadius = context.dp(18f).toFloat()
-            setColor(fill)
-            setStroke(context.dp(1f), stroke)
-        })
-    }
+    window.setBackgroundDrawable(GradientDrawable().apply {
+        cornerRadius = context.dp(18f).toFloat()
+        setColor(fill)
+        setStroke(context.dp(1f), stroke)
+    })
 }
 
 private fun styleDialogContent(root: View, englishInput: Boolean) {

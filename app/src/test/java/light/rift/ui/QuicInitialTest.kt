@@ -46,7 +46,7 @@ class QuicInitialTest {
         // 头部保护后首字节 c3→c0、PN 被掩，整段前缀与 RFC 一致。
         assertEquals(
             "c000000001088394c8f03e5157080000449e7b9aec34d1b1c98dd7689fb8ec11",
-            packet.copyOf(30).toHex(),
+            packet.copyOf(32).toHex(),
         )
     }
 

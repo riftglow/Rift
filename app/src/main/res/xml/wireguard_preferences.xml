@@ -1,19 +1,25 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="name"
-        app:title="@string/profile_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 节点编辑重构（2026-12-21）：圆角卡片分组，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。
+         配置名称单独一卡、无卡标题（nameCategory 标题行隐藏）。 -->
+    <PreferenceCategory app:key="nameCategory">
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="name"
+            app:title="@string/profile_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/proxy_cat">
+    <PreferenceCategory
+        app:title="@string/proxy_cat">
         <EditTextPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="serverAddress"
             app:title="@string/server_address"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_maps_directions_boat"
+            app:icon="@drawable/ic_baseline_hash_24"
             app:key="serverPort"
             app:title="@string/server_port"
             app:useSimpleSummaryProvider="true" />
@@ -28,7 +34,7 @@
             app:title="@string/ssh_private_key"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_action_copyright"
+            app:icon="@drawable/ic_baseline_encrypted_24"
             app:key="peerPublicKey"
             app:title="@string/wireguard_public_key"
             app:useSimpleSummaryProvider="true" />
@@ -37,9 +43,13 @@
             app:icon="@drawable/ic_settings_password"
             app:key="peerPreSharedKey"
             app:title="@string/wireguard_psk" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/advanced_options">
         <EditTextPreference
             app:defaultValue="1420"
-            app:icon="@drawable/baseline_public_24"
+            app:icon="@drawable/ic_baseline_straighten_24"
             app:key="mtu"
             app:title="@string/mtu"
             app:useSimpleSummaryProvider="true" />

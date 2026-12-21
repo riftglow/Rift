@@ -1,20 +1,25 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="name"
-        app:title="@string/profile_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 节点编辑重构（2026-12-21）：圆角卡片分组，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。
+         配置名称单独一卡、无卡标题（nameCategory 标题行隐藏）。 -->
+    <PreferenceCategory app:key="nameCategory">
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="name"
+            app:title="@string/profile_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/proxy_cat">
-
+    <PreferenceCategory
+        app:title="@string/proxy_cat">
         <EditTextPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="serverAddress"
             app:title="@string/server_address"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_maps_directions_boat"
+            app:icon="@drawable/ic_baseline_hash_24"
             app:key="serverPort"
             app:title="@string/server_port"
             app:useSimpleSummaryProvider="true" />
@@ -34,7 +39,7 @@
             app:key="uuid"
             app:title="@string/uuid" />
         <EditTextPreference
-            app:icon="@drawable/ic_maps_360"
+            app:icon="@drawable/ic_baseline_swap_vert_24"
             app:key="alterId"
             app:title="@string/alter_id"
             app:useSimpleSummaryProvider="true" />
@@ -48,7 +53,7 @@
         <light.rift.core.ui.SimpleMenuPreference
             app:entries="@array/packet_encoding_entry"
             app:entryValues="@array/int_array_3"
-            app:icon="@drawable/baseline_widgets_24"
+            app:icon="@drawable/ic_baseline_grid_3x3_24"
             app:key="packetEncoding"
             app:title="@string/packet_encoding"
             app:useSimpleSummaryProvider="true" />
@@ -60,44 +65,27 @@
             app:title="@string/network"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_airplanemode_active_24"
+            app:icon="@drawable/ic_baseline_domain_24"
             app:key="host"
             app:title="@string/http_host"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_format_align_left_24"
+            app:icon="@drawable/ic_baseline_route_24"
             app:key="path"
             app:title="@string/http_path"
             app:useSimpleSummaryProvider="true" />
-        <light.rift.core.ui.SimpleMenuPreference
-            app:entries="@array/transport_layer_encryption_value"
-            app:entryValues="@array/transport_layer_encryption_value"
-            app:icon="@drawable/ic_baseline_layers_24"
-            app:key="security"
-            app:title="@string/security"
-            app:useSimpleSummaryProvider="true" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        app:key="serverWsCategory"
-        app:title="@string/cag_ws">
+        <!-- WS / XHTTP 子项随传输协议显隐（原独立分类并入服务器卡）。 -->
         <EditTextPreference
             app:defaultValue="0"
-            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:icon="@drawable/ic_baseline_speed_24"
             app:key="wsMaxEarlyData"
             app:title="@string/ws_max_early_data"
             app:useSimpleSummaryProvider="true" />
-
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_stream_24"
+            app:icon="@drawable/ic_baseline_article_24"
             app:key="earlyDataHeaderName"
             app:title="@string/early_data_header_name"
             app:useSimpleSummaryProvider="true" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        app:key="serverXhttpCategory"
-        app:title="@string/xhttp_settings">
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="auto"
             app:entries="@array/xhttp_mode_entry"
@@ -117,22 +105,29 @@
             app:title="@string/xhttp_xmux_keep_alive_period"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_action_settings"
+            app:icon="@drawable/ic_baseline_code_24"
             app:key="xhttpExtra"
             app:title="@string/xhttp_extra"
+            app:useSimpleSummaryProvider="true" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:entries="@array/transport_layer_encryption_value"
+            app:entryValues="@array/transport_layer_encryption_value"
+            app:icon="@drawable/ic_baseline_layers_24"
+            app:key="security"
+            app:title="@string/security"
             app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
 
     <PreferenceCategory
         app:key="serverSecurityCategory"
-        app:title="@string/security_settings">
+        app:title="@string/tls_security_camouflage">
         <EditTextPreference
-            app:icon="@drawable/ic_action_copyright"
+            app:icon="@drawable/baseline_public_24"
             app:key="sni"
             app:title="@string/sni"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:icon="@drawable/ic_baseline_article_24"
             app:key="alpn"
             app:title="@string/alpn"
             app:useSimpleSummaryProvider="true" />
@@ -142,15 +137,10 @@
             app:title="@string/certificates"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
-            app:icon="@drawable/ic_notification_enhanced_encryption"
+            app:icon="@drawable/ic_baseline_security_24"
             app:key="allowInsecure"
             app:summary="@string/allow_insecure_sum"
             app:title="@string/allow_insecure" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        app:key="serverTlsCamouflageCategory"
-        app:title="@string/tls_camouflage_settings">
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue=""
             app:entries="@array/utls_fingerprint_entry"
@@ -160,7 +150,7 @@
             app:title="@string/utls_fingerprint"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_vpn_key_24"
+            app:icon="@drawable/ic_baseline_encrypted_24"
             app:key="realityPubKey"
             app:title="Reality Public Key"
             app:useSimpleSummaryProvider="true" />
@@ -172,10 +162,9 @@
     </PreferenceCategory>
 
     <PreferenceCategory
-        app:key="serverMuxCategory"
-        app:title="@string/mux_preference">
+        app:title="@string/advanced_options">
         <SwitchPreference
-            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:icon="@drawable/ic_baseline_swap_horiz_24"
             app:key="enableMux"
             app:summary="@string/mux_sum"
             app:title="@string/enable_mux" />
@@ -183,30 +172,27 @@
             app:defaultValue="0"
             app:entries="@array/mux_type"
             app:entryValues="@array/int_array_3"
+            app:icon="@drawable/ic_baseline_tune_24"
             app:key="muxType"
             app:title="@string/mux_type"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
             app:defaultValue="1"
-            app:icon="@drawable/ic_baseline_low_priority_24"
+            app:icon="@drawable/ic_baseline_bar_chart_24"
             app:key="muxConcurrency"
             app:title="@string/mux_concurrency"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
-            app:icon="@drawable/baseline_developer_board_24"
+            app:icon="@drawable/ic_baseline_blur_on_24"
             app:key="muxPadding"
             app:title="@string/padding" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
-        app:key="serverECHCategory"
-        app:title="ECH">
         <SwitchPreference
-            app:icon="@drawable/ic_baseline_security_24"
+            app:icon="@drawable/ic_action_lock"
             app:key="enableECH"
-            app:title="@string/enable" />
+            app:summary="@string/ech_sum"
+            app:title="@string/enable_ech" />
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_nfc_24"
+            app:icon="@drawable/ic_baseline_code_24"
             app:key="echConfig"
             app:title="@string/ech_config"
             app:useSimpleSummaryProvider="true" />

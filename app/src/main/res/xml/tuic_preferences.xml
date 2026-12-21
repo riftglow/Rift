@@ -1,20 +1,25 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="profileName"
-        app:title="@string/profile_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 节点编辑重构（2026-12-21）：圆角卡片分组，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。
+         配置名称单独一卡、无卡标题（nameCategory 标题行隐藏）。 -->
+    <PreferenceCategory app:key="nameCategory">
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="profileName"
+            app:title="@string/profile_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/proxy_cat">
-
+    <PreferenceCategory
+        app:title="@string/proxy_cat">
         <EditTextPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="serverAddress"
             app:title="@string/server_address"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:icon="@drawable/ic_maps_directions_boat"
+            app:icon="@drawable/ic_baseline_hash_24"
             app:key="serverPort"
             app:title="@string/server_port"
             app:useSimpleSummaryProvider="true" />
@@ -28,8 +33,12 @@
             app:icon="@drawable/ic_settings_password"
             app:key="serverPassword"
             app:title="@string/password" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/tls_security_camouflage">
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:icon="@drawable/ic_baseline_article_24"
             app:key="serverALPN"
             app:title="@string/alpn"
             app:useSimpleSummaryProvider="true" />
@@ -38,6 +47,23 @@
             app:key="serverCertificates"
             app:title="@string/certificates"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_block_24"
+            app:key="serverDisableSNI"
+            app:title="@string/tuic_disable_sni" />
+        <EditTextPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="serverSNI"
+            app:title="@string/sni"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverAllowInsecure"
+            app:title="@string/allow_insecure" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/advanced_options">
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="native"
             app:entries="@array/tuic_udp_relay_mode_value"
@@ -50,27 +76,14 @@
             app:defaultValue="cubic"
             app:entries="@array/tuic_congestion_controller_value"
             app:entryValues="@array/tuic_congestion_controller_value"
-            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:icon="@drawable/ic_baseline_speed_24"
             app:key="serverCongestionController"
             app:title="@string/tuic_congestion_controller"
-            app:useSimpleSummaryProvider="true" />
-        <SwitchPreference
-            app:icon="@drawable/ic_baseline_fingerprint_24"
-            app:key="serverDisableSNI"
-            app:title="@string/tuic_disable_sni" />
-        <EditTextPreference
-            app:icon="@drawable/ic_action_copyright"
-            app:key="serverSNI"
-            app:title="@string/sni"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:icon="@drawable/baseline_flight_takeoff_24"
             app:key="serverReduceRTT"
             app:title="@string/tuic_reduce_rtt" />
-        <SwitchPreference
-            app:icon="@drawable/ic_notification_enhanced_encryption"
-            app:key="serverAllowInsecure"
-            app:title="@string/allow_insecure" />
     </PreferenceCategory>
 
 </PreferenceScreen>

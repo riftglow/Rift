@@ -1,56 +1,43 @@
-<?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="name"
-        app:title="@string/profile_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 节点编辑重构（2026-12-21）：圆角卡片分组，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。
+         配置名称单独一卡、无卡标题（nameCategory 标题行隐藏）。 -->
+    <PreferenceCategory app:key="nameCategory">
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="name"
+            app:title="@string/profile_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/proxy_cat">
-
+    <PreferenceCategory
+        app:title="@string/proxy_cat">
         <EditTextPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="serverAddress"
             app:title="@string/server_address"
             app:useSimpleSummaryProvider="true" />
-
         <EditTextPreference
-            app:icon="@drawable/ic_maps_directions_boat"
+            app:icon="@drawable/ic_baseline_hash_24"
             app:key="serverPort"
             app:title="@string/server_port"
             app:useSimpleSummaryProvider="true" />
-
         <EditTextPreference
             app:icon="@drawable/ic_baseline_person_24"
             app:key="username"
             app:title="@string/username"
             app:useSimpleSummaryProvider="true" />
-
         <EditTextPreference
             app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_settings_password"
             app:key="password"
             app:title="@string/password" />
-
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_security_24"
-            app:key="serverName"
-            app:title="@string/sni"
-            app:useSimpleSummaryProvider="true" />
-
-        <SwitchPreference
-            app:defaultValue="false"
-            app:icon="@drawable/ic_baseline_security_24"
-            app:key="allowInsecure"
-            app:title="@string/allow_insecure" />
-
-        <EditTextPreference
-            app:icon="@drawable/ic_baseline_add_road_24"
+            app:icon="@drawable/ic_baseline_route_24"
             app:key="path"
             app:title="@string/masque_path"
             app:useSimpleSummaryProvider="true" />
-
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="3"
             app:entries="@array/masque_versions_entry"
@@ -59,7 +46,20 @@
             app:key="version"
             app:title="@string/masque_version"
             app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
+    <PreferenceCategory
+        app:title="@string/tls_security_camouflage">
+        <EditTextPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="serverName"
+            app:title="@string/sni"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="allowInsecure"
+            app:title="@string/allow_insecure" />
     </PreferenceCategory>
 
 </PreferenceScreen>

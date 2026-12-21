@@ -78,7 +78,7 @@
     <string name="alter_id">替代 ID</string>
     <string name="security">传输层加密</string>
     <string name="network">传输协议</string>
-    <string name="sni">服务器名称指示</string>
+    <string name="sni">SNI (服务器名称)</string>
     <string name="encryption">加密</string>
     <!-- feature category -->
     <string name="ipv6">IPv6 路由</string>
@@ -200,7 +200,7 @@
     <string name="glass_effect">玻璃效果</string>
     <string name="utls_fingerprint">uTLS 指纹</string>
     <string name="grpc_service_name">gRPC 服务名称</string>
-    <string name="alpn">应用层协议协商</string>
+    <string name="alpn">ALPN</string>
     <string name="group_duplicate">重复:
         \n%s</string>
     <string name="deduplication">去重</string>
@@ -211,7 +211,7 @@
     <string name="proxy_chain">链式代理</string>
     <string name="chain_settings">链设置</string>
     <string name="circular_reference">循环引用</string>
-    <string name="mux_sum">服务器不支持将无法上网；看视频/下载勿开</string>
+    <string name="mux_sum">服务端支持时开启 · 看视频/下载建议关闭</string>
     <string name="route_add">新建路由规则</string>
     <string name="route_add_direct_domain">添加直连域名</string>
     <string name="route_add_direct_domain_hint">域名，一行一个，如 example.com</string>
@@ -433,6 +433,12 @@
     <string name="group_outbound_switch">出站与切换</string>
     <string name="group_chain_proxy">链式代理</string>
     <string name="delete_this_group">删除该分组</string>
+    <string name="tls_security_camouflage">TLS 安全与伪装</string>
+    <string name="advanced_options">高级选项</string>
+    <string name="more_actions">更多操作</string>
+    <string name="delete_this_node">删除该节点</string>
+    <string name="enable_ech">启用 ECH</string>
+    <string name="ech_sum">加密客户端问候</string>
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>
     <string name="group_outbound_mode_failover">自动故障切换</string>

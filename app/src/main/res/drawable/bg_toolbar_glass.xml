@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主页顶栏右上角三图标微磨玻璃底（2026-12-21 设计图）：顶栏纯色底
+     做真模糊透不出东西，靠半透明暖白填充 + 半透明纯白高光描边出
+     玻璃感；夜间双份见 values-night 同名色。ripple 带 mask，波纹
+     不溢出圆角。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item android:id="@android:id/mask">
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="@color/color_rift_toolbar_glass_fill" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/color_rift_toolbar_glass_stroke" />
+        </shape>
+    </item>
+</ripple>

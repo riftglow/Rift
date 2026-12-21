@@ -1108,8 +1108,48 @@ class ConfigurationFragment @JvmOverloads constructor(
     // menu（refreshSelectionMenu 管的那套不变），点击把原 MenuItem 交回
     // onMenuItemClick。工具栏按钮 view 要等布局后才有，post 里挂；
     // 找不到就保持系统子菜单，不硬拦。
+    // 顶栏右上角三图标微磨玻璃底（2026-12-21 设计图）：半透明暖白 +
+    // 白高光描边（bg_toolbar_glass，含波纹），四周内收出方框间隙；
+    // 点击区域与功能不变。搜索展开时整条拉满，撤底恢复原样，收起
+    // 再套回。锚点底块（GlassMenu 打开时盖的焦糖块）关闭时还原为
+    // 打开前的 background，即这层玻璃底，不冲突。
+    private fun applyToolbarGlass(view: View?) {
+        view ?: return
+        view.setBackgroundResource(R.drawable.bg_toolbar_glass)
+        (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.marginStart = dp2px(3)
+            lp.marginEnd = dp2px(3)
+            lp.topMargin = dp2px(5)
+            lp.bottomMargin = dp2px(5)
+            view.layoutParams = lp
+        }
+    }
+
     private fun setupGlassMenus(root: View) {
         toolbar.post {
+            applyToolbarGlass(toolbar.menuItemView(R.id.action_add))
+            applyToolbarGlass(toolbar.menuItemView(R.id.action_misc))
+            toolbar.findViewById<SearchView>(R.id.action_search)?.let { searchView ->
+                // 搜索图标换 Tabler 细线，与添加/滑杆同套。
+                searchView.findViewById<android.widget.ImageView>(
+                    androidx.appcompat.R.id.search_button
+                )?.setImageResource(R.drawable.ic_baseline_search_24)
+                applyToolbarGlass(searchView)
+                searchView.setOnSearchClickListener {
+                    searchView.background = null
+                    (searchView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                        lp.marginStart = 0
+                        lp.marginEnd = 0
+                        lp.topMargin = 0
+                        lp.bottomMargin = 0
+                        searchView.layoutParams = lp
+                    }
+                }
+                searchView.setOnCloseListener {
+                    applyToolbarGlass(searchView)
+                    false
+                }
+            }
             toolbar.menuItemView(R.id.action_add)?.setOnClickListener { anchor ->
                 showGlassMenu(
                     anchor, addMenuSections(),
@@ -4430,7 +4470,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                             icons[it.itemId] ?: 0, enabled = it.isEnabled,
                         )
                     }
-                showGlassMenu(anchor, listOf(GlassMenuSection(null, items))) { id ->
+                showGlassMenu(
+                    anchor, listOf(GlassMenuSection(null, items)),
+                    fillAlphaWithBackdrop = 0xC7, // 78%，盖白卡片对齐右上角透感
+                ) { id ->
                     val item = popup.menu.findItem(id) ?: return@showGlassMenu
                     when (item.itemId) {
                         R.id.action_item_test -> (parentFragment as? ConfigurationFragment)
@@ -4612,7 +4655,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                             },
                         )
                     }
-                showGlassMenu(anchor, listOf(GlassMenuSection(null, items))) { id ->
+                showGlassMenu(
+                    anchor, listOf(GlassMenuSection(null, items)),
+                    fillAlphaWithBackdrop = 0xC7, // 78%，盖白卡片对齐右上角透感
+                ) { id ->
                     popup.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }
             }

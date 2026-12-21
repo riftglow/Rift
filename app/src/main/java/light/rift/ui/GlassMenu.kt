@@ -90,6 +90,10 @@ fun showGlassMenu(
     anchor: View,
     sections: List<GlassMenuSection>,
     onPopup: ((PopupWindow?) -> Unit)? = null,
+    // 有模糊垫底时的填充 alpha：默认 85%。节点 ⋮/分享菜单盖在白卡片
+    // 上同值显得偏实（2026-12-21 真机），调用方降一档到 78% 对齐
+    // 右上角菜单的透感；无模糊时仍 95% 不透字，不受此参数影响。
+    fillAlphaWithBackdrop: Int = 0xD9,
     onItem: (Int) -> Unit,
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
@@ -174,7 +178,10 @@ fun showGlassMenu(
                             // 过期子菜单把新菜单顶掉（全局单例）。
                             anchor.post {
                                 if (activeGlassPopup == null) {
-                                    showGlassMenu(anchor, sub(), onPopup, onItem)
+                                    showGlassMenu(
+                                        anchor, sub(), onPopup,
+                                        fillAlphaWithBackdrop, onItem,
+                                    )
                                 }
                             }
                         } else {
@@ -303,7 +310,7 @@ fun showGlassMenu(
     var backdropView: ImageView? = null
     val fillAlpha = when {
         !glass -> 0xFF
-        backdropBitmap != null -> 0xD9 // 85%，有模糊垫底不叠字（协议/抽屉无模糊留 92%）
+        backdropBitmap != null -> fillAlphaWithBackdrop // 默认 85%，有模糊垫底不叠字（协议/抽屉无模糊留 92%）
         else -> 0xF2 // 95%，无模糊时不透字
     }
     val fill = ColorUtils.setAlphaComponent(fillBase, fillAlpha)

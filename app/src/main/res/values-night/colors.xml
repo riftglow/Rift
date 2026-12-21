@@ -107,4 +107,6 @@
     <color name="widget_protocol_text">#D6CFC2</color>
     <color name="widget_mode_bg">#4A3418</color>
     <color name="widget_mode_text">#F5C97B</color>
+    <color name="color_rift_toolbar_glass_fill">#14FFFFFF</color>
+    <color name="color_rift_toolbar_glass_stroke">#33FFFFFF</color>
 </resources>

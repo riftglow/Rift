@@ -28,6 +28,7 @@ import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.utils.Util
 import light.rift.ui.AutoBackup
 import org.ini4j.Ini
+import org.ini4j.Profile
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -2213,14 +2214,16 @@ object RawUpdater : GroupUpdater() {
             load(StringReader(conf))
         }
         // 段名/键名大小写不敏感：[interface]/privatekey 这类
-        // 小写 conf 此前整段认不出或字段全空。
-        fun sections(name: String): List<Ini.Section> =
+        // 小写 conf 此前整段认不出或字段全空。Section 是
+        // Profile 的嵌套接口，Kotlin 里 Ini.Section 解析不到，
+        // 必须写 Profile.Section。
+        fun sections(name: String): List<Profile.Section> =
             ini.keys.filter { it.equals(name, ignoreCase = true) }
                 .flatMap { ini.getAll(it).orEmpty() }
-        fun values(section: Ini.Section, key: String): List<String> =
+        fun values(section: Profile.Section, key: String): List<String> =
             section.keys.filter { it.equals(key, ignoreCase = true) }
                 .flatMap { section.getAll(it).orEmpty() }
-        fun value(section: Ini.Section, key: String): String? =
+        fun value(section: Profile.Section, key: String): String? =
             values(section, key).firstOrNull()
         val iface = sections("Interface").firstOrNull()
             ?: error("Missing 'Interface' selection")

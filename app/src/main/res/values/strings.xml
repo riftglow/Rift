@@ -273,6 +273,51 @@
     <string name="action_tuic" translatable="false">TUIC</string>
     <string name="proxy_chain">Proxy Chain</string>
     <string name="custom_config">Custom Config</string>
+    <string name="custom_config_common">Common</string>
+    <string name="custom_config_source">Source JSON</string>
+    <string name="custom_config_group_dns">Domains &amp; DNS</string>
+    <string name="custom_config_group_tun">Routing &amp; TUN</string>
+    <string name="custom_config_group_cache">Cache &amp; Time</string>
+    <string name="custom_config_group_log">Log</string>
+    <string name="custom_config_hosts">Local domain mapping</string>
+    <string name="custom_config_hosts_summary">Domains resolve straight to an IP</string>
+    <string name="custom_config_hosts_count">Domains resolve straight to an IP · %d set</string>
+    <string name="custom_config_dns_cache">DNS cache</string>
+    <string name="custom_config_dns_cache_default">Default</string>
+    <string name="custom_config_dns_cache_off">Off</string>
+    <string name="custom_config_dns_cache_independent">Independent</string>
+    <string name="custom_config_dns_capacity">DNS cache capacity</string>
+    <string name="custom_config_dns_capacity_hint">Entries (at least 1024), empty = default</string>
+    <string name="custom_config_ecs">ECS client subnet</string>
+    <string name="custom_config_not_set">Not set</string>
+    <string name="custom_config_manage">Manage</string>
+    <string name="custom_config_fill">Set</string>
+    <string name="custom_config_tun_exclude">TUN excluded networks</string>
+    <string name="custom_config_tun_exclude_summary">These networks skip the tunnel</string>
+    <string name="custom_config_tun_exclude_count">These networks skip the tunnel · %d set</string>
+    <string name="custom_config_udp_timeout">UDP timeout</string>
+    <string name="custom_config_udp_timeout_hint">Seconds, empty = default</string>
+    <string name="custom_config_udp_timeout_value">%d s</string>
+    <string name="custom_config_strict_route">Strict route</string>
+    <string name="custom_config_strict_route_summary">Not implemented by the core on Android; written to config only</string>
+    <string name="custom_config_store_fakeip">Save FakeIP mapping</string>
+    <string name="custom_config_store_dns">Save DNS cache</string>
+    <string name="custom_config_ntp">NTP time sync</string>
+    <string name="custom_config_ntp_disabled">%s · off</string>
+    <string name="custom_config_log_timestamp">Log timestamp</string>
+    <string name="custom_config_customized">Customized in source</string>
+    <string name="custom_config_clear">Clear custom config</string>
+    <string name="custom_config_clear_confirm">Clear the whole custom config, including anything written in the source?</string>
+    <string name="custom_config_invalid_json">The custom config is not valid JSON. Fix it in Source JSON first.</string>
+    <string name="custom_config_core_rejected">The core rejected this config; not saved:\n%s</string>
+    <string name="custom_config_hosts_hint">One per line: domain IP (more IPs after spaces)</string>
+    <string name="custom_config_tun_exclude_hint">One CIDR per line, e.g. 192.168.0.0/16</string>
+    <string name="custom_config_ecs_hint">IP or CIDR, empty = off</string>
+    <string name="custom_config_ntp_server_hint">Server, empty = off</string>
+    <string name="custom_config_ntp_port_hint">Port, empty = 123</string>
+    <string name="custom_config_ntp_interval_hint">Interval minutes, empty = default</string>
+    <string name="custom_config_invalid_line">Invalid: %s</string>
+    <string name="custom_config_invalid_value">Invalid value</string>
     <string name="chain_settings">Chain Settings</string>
     <string name="chain_front_node">Front node (dials first)</string>
     <string name="chain_landing_node">Landing node (final exit)</string>

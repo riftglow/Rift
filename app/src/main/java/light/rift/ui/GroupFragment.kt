@@ -109,6 +109,10 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
     override fun onMenuItemClick(item: MenuItem): Boolean {
         when (item.itemId) {
+            // ⋮ 溢出换 GlassMenu 磨砂（2026-12-21 夜批②）。
+            R.id.action_glass_overflow -> toolbar.showGlassOverflowMenu(
+                listOf(R.id.action_clean_dead_subscriptions)
+            ) { onMenuItemClick(it) }
             R.id.action_new_group -> {
                 startActivity(Intent(context, GroupSettingsActivity::class.java))
             }

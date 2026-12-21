@@ -66,6 +66,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
 
     private lateinit var globalCustomConfig: EditConfigPreference
 
+    // 自定义配置页返回后判改动用（2026-12-21 夜批①）：那页是
+    // 独立 Activity 落盘，Preference 的 change listener 从不
+    // 触发，reloadListener 接了也白接——onResume 比对存值，
+    // 变了才提示重连。
+    private var lastSeenGlobalCustomConfig: String? = null
+
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -290,8 +296,9 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val mtu = findPreference<MTUPreference>(Key.MTU)
         findPreference<EditConfigPreference>(Key.GLOBAL_CUSTOM_CONFIG)?.let {
             globalCustomConfig = it
-            it.useConfigStore(Key.GLOBAL_CUSTOM_CONFIG)
+            it.useGlobalCustomConfig()
         }
+        lastSeenGlobalCustomConfig = DataStore.globalCustomConfig
 
         logLevel?.let {
             it.setOnPreferenceChangeListener { _, _ ->
@@ -659,6 +666,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
 
         if (::globalCustomConfig.isInitialized) {
             globalCustomConfig.notifyChanged()
+            val current = DataStore.globalCustomConfig
+            if (lastSeenGlobalCustomConfig != null &&
+                lastSeenGlobalCustomConfig != current
+            ) {
+                needReload()
+            }
+            lastSeenGlobalCustomConfig = current
         }
     }
 

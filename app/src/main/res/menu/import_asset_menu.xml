@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-
+<!-- 资源页顶栏（2026-12-21 夜批②）：⋮ 溢出换 GlassMenu 磨砂，
+     口径同 add_route_menu。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
@@ -10,10 +11,17 @@
     <item
         android:id="@+id/action_update_all_srs"
         android:title="@string/route_update_all"
+        android:visible="false"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_rule_auto_update"
         android:checkable="true"
         android:title="@string/action_rule_auto_update"
+        android:visible="false"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_glass_overflow"
+        android:icon="@drawable/ic_baseline_more_vert_24"
+        android:title="@string/more_options"
+        app:showAsAction="always" />
 </menu>

@@ -139,7 +139,13 @@ fun buildConfig(
     // 235：订阅更新后核心校验专用——forTest 本来只建选中节点一条
     // 链，组里非选中的坏节点检不出来；validateGroup 时整组成员
     // 都建成出站（仍无入站/cache/用户规则），一次 box.New 全检。
-    validateGroup: Boolean = false
+    validateGroup: Boolean = false,
+    // 自定义配置保存前核心校验专用（2026-12-21 夜批①）：用候选
+    // 文本代替已存的 globalCustomConfig 合并，且 forTest 也合并
+    // （平时 forTest 不带全局自定义，免得测速实例被它影响）。
+    // null = 照旧。校验构建无入站，TUN 补丁段会被合并层丢弃，
+    // TUN 三项只靠常用项页的格式校验，不在这里验。
+    globalCustomConfigOverride: String? = null
 ): ConfigBuildResult {
 
     if (proxy.type == TYPE_CONFIG) {
@@ -1763,7 +1769,8 @@ fun buildConfig(
             }
         }
 
-        if (!forTest) _hack_custom_config = DataStore.globalCustomConfig
+        _hack_custom_config = globalCustomConfigOverride
+            ?: if (!forTest) DataStore.globalCustomConfig else null
     }.let {
         val configMap = it.asMap().toMutableMap()
         Util.mergeJSON(configMap, proxy.requireBean().customConfigJson)

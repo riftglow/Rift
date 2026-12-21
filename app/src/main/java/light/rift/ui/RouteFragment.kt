@@ -145,6 +145,14 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
     override fun onMenuItemClick(item: MenuItem): Boolean {
         when (item.itemId) {
+            // ⋮ 溢出换 GlassMenu 磨砂（2026-12-21 夜批②）。
+            R.id.action_glass_overflow -> toolbar.showGlassOverflowMenu(
+                listOf(
+                    R.id.action_add_direct_domain,
+                    R.id.action_reset_route,
+                    R.id.action_manage_assets,
+                )
+            ) { onMenuItemClick(it) }
             R.id.action_new_route -> {
                 startActivity(Intent(context, RouteSettingsActivity::class.java))
             }

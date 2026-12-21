@@ -491,6 +491,16 @@ class AppManagerActivity : ThemedActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            // ⋮ 溢出换 GlassMenu 磨砂（2026-12-21 夜批②）。
+            R.id.action_glass_overflow -> {
+                binding.toolbar.showGlassOverflowMenu(
+                    listOf(
+                        R.id.action_invert_selections,
+                        R.id.action_clear_selections,
+                    )
+                ) { onOptionsItemSelected(it) }
+                return true
+            }
             R.id.action_invert_selections -> {
                 // 191：名单为空（加载未完/未授权占位页）时反选会把
                 // 空集写进 individual 并清托管，已存名单被静默清空。
@@ -793,9 +803,20 @@ class AppManagerActivity : ThemedActivity() {
     override fun supportNavigateUpTo(upIntent: Intent) =
         super.supportNavigateUpTo(upIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent?) = if (keyCode == KeyEvent.KEYCODE_MENU) {
-        if (binding.toolbar.isOverflowMenuShowing) binding.toolbar.hideOverflowMenu() else binding.toolbar.showOverflowMenu()
-    } else super.onKeyUp(keyCode, event)
+    // MENU 硬件键开关 ⋮ 磨砂菜单（2026-12-21 夜批②，原系统溢出
+    // 弹窗已换 GlassMenu，showOverflowMenu 不再有溢出项可弹）。
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_MENU) return super.onKeyUp(keyCode, event)
+        if (!dismissGlassMenu()) {
+            binding.toolbar.showGlassOverflowMenu(
+                listOf(
+                    R.id.action_invert_selections,
+                    R.id.action_clear_selections,
+                )
+            ) { onOptionsItemSelected(it) }
+        }
+        return true
+    }
 
     override fun onDestroy() {
         instance = null

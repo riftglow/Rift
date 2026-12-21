@@ -1,22 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 路由页顶栏（2026-12-21 夜批②）：⋮ 溢出换 GlassMenu 磨砂。
+     原 never 溢出项 visible=false 只作模型（标题/选中仍读这里），
+     常驻 action_glass_overflow ⋮ 按钮点开磨砂菜单，见
+     GlassMenu.showGlassOverflowMenu。常驻图标一律 always：
+     ifRoom 窄屏会掉进系统溢出、冒出第二个纯白 ⋮。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_new_route"
         android:icon="@drawable/ic_baseline_add_road_24"
         android:title="@string/route_add"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="always" />
     <item
         android:id="@+id/action_add_direct_domain"
         android:title="@string/route_add_direct_domain"
+        android:visible="false"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_reset_route"
         android:title="@string/route_reset"
+        android:visible="false"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_manage_assets"
         android:title="@string/route_manage_assets"
+        android:visible="false"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_glass_overflow"
+        android:icon="@drawable/ic_baseline_more_vert_24"
+        android:title="@string/more_options"
+        app:showAsAction="always" />
 
 </menu>

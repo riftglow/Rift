@@ -342,6 +342,10 @@ class WebviewFragment : ToolbarFragment(R.layout.layout_webview), Toolbar.OnMenu
     @SuppressLint("CheckResult")
     override fun onMenuItemClick(item: MenuItem): Boolean {
         when (item.itemId) {
+            // ⋮ 溢出换 GlassMenu 磨砂（2026-12-21 夜批②）。
+            R.id.action_glass_overflow -> toolbar.showGlassOverflowMenu(
+                listOf(R.id.action_set_url, R.id.close)
+            ) { onMenuItemClick(it) }
             R.id.action_set_url -> showSetUrlDialog()
             R.id.close -> destroyWebView()
         }

@@ -52,6 +52,17 @@ class EditConfigPreference : Preference {
         }
     }
 
+    /**
+     * 全局自定义配置行（2026-12-21 夜批①）：进双模式页
+     * （常用项 | 源码 JSON），不再直达纯 JSON 编辑器。
+     * 摘要仍按存量文本行数显示。
+     */
+    fun useGlobalCustomConfig() {
+        configKey = Key.GLOBAL_CUSTOM_CONFIG
+        useConfigStore = true
+        intent = Intent(context, light.rift.ui.CustomConfigActivity::class.java)
+    }
+
     override fun getSummary(): CharSequence {
         val config = readConfig()
         if (config.isBlank()) {

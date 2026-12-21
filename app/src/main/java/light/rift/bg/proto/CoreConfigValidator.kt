@@ -112,6 +112,59 @@ object CoreConfigValidator {
     }
 
     /**
+     * 自定义配置保存前校验（2026-12-21 夜批①）：把候选文本合并
+     * 进当前选中节点的 forTest 构建，交给核心 box.New 验，拒绝
+     * 原因原文返回、收下返回 null。没有选中节点、选中是整份
+     * 自定义配置节点（全局自定义根本不参与它的构建）时无从验，
+     * 返回 null 只靠 JSON 解析校验。候选被拒时再验一遍已存文本
+     * 作基线：基线同样被拒说明坏的是节点本身、不是这次编辑，
+     * 不拦保存（否则节点坏了连自定义配置都改不了）。
+     */
+    fun validateCustomConfig(candidate: String): String? {
+        val profile = try {
+            light.rift.database.RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
+        } catch (e: Exception) {
+            Logs.w("Custom config validation: no selected profile: ${e.readableMessage}")
+            null
+        } ?: return null
+        if (profile.type == light.rift.database.ProxyEntity.TYPE_CONFIG) return null
+        val rejection = validateCustomConfigOnce(profile, candidate) ?: return null
+        val baseline = validateCustomConfigOnce(profile, DataStore.globalCustomConfig)
+        if (baseline != null) {
+            Logs.w(
+                "Custom config validation: baseline also rejected, " +
+                    "not blocking save: $baseline"
+            )
+            return null
+        }
+        return rejection
+    }
+
+    private fun validateCustomConfigOnce(profile: ProxyEntity, candidate: String): String? {
+        val config = try {
+            buildConfig(
+                profile, forTest = true, globalCustomConfigOverride = candidate,
+            )
+        } catch (e: Exception) {
+            // 构建本身抛错（节点前置缺失等）不是核心对候选的回复，
+            // 不冒充拒绝、不拦保存，只记日志（与 validateOnce 同口径）。
+            Logs.w("Config build failed during custom config validation: ${e.readableMessage}")
+            return null
+        }
+        return try {
+            val box = Libcore.newTestSingBoxInstance(config.config, LocalResolverImpl)
+            try {
+                null
+            } finally {
+                runCatching { box.close() }
+            }
+        } catch (e: Exception) {
+            Logs.w("Core rejected custom config candidate: ${e.readableMessage}")
+            e.readableMessage
+        }
+    }
+
+    /**
      * 返回核心拒绝原因（原文），收下返回 null。
      * buildConfig 自身异常（前置缺失/DB 瞬时错误等）不是核心
      * 回复，不冒充、不停机，只记日志返回 null。

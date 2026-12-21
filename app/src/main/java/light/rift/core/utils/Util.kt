@@ -98,14 +98,12 @@ object Util {
             } else if (v is List<*>) {
                 if (k.startsWith("+")) {  // prepend
                     val dstKey = k.removePrefix("+")
-                    var currentList = (dst[dstKey] as? List<*>)?.toMutableList() ?: mutableListOf()
-                    currentList = (v + currentList).toMutableList()
-                    dst[dstKey] = currentList
+                    val currentList = (dst[dstKey] as? List<*>)?.toMutableList() ?: mutableListOf()
+                    dst[dstKey] = mergeTaggedList(dstKey, currentList, v, prepend = true)
                 } else if (k.endsWith("+")) {  // append
                     val dstKey = k.removeSuffix("+")
-                    var currentList = (dst[dstKey] as? List<*>)?.toMutableList() ?: mutableListOf()
-                    currentList = (currentList + v).toMutableList()
-                    dst[dstKey] = currentList
+                    val currentList = (dst[dstKey] as? List<*>)?.toMutableList() ?: mutableListOf()
+                    dst[dstKey] = mergeTaggedList(dstKey, currentList, v, prepend = false)
                 } else {
                     dst[k] = v
                 }
@@ -114,6 +112,46 @@ object Util {
             }
         }
         return dst
+    }
+
+    /**
+     * `+key`/`key+` 列表合并（2026-12-21 夜批①）：条目是带 tag
+     * 的对象、且目标列表里已有同 tag 条目时，把补丁深合并进
+     * 已有条目，不再前插出第二个同 tag 条目（核心按 tag 索引，
+     * 重复 tag 只会报错或丢一条）。自定义配置「常用项」的 TUN
+     * 三项靠这条：`+inbounds` 里一条只有 type/tag/三项的 tun
+     * 段并进生成的 tun-in，不顶掉 mixed 入站。无同 tag 的条目
+     * 照旧前插/追加；唯一例外是 tag=tun-in 的补丁在目标里没有
+     * tun-in 时（仅代理模式、测速临时实例）直接丢弃——它是给
+     * 生成 TUN 打的补丁，不是新入站，硬插进去会让仅代理模式
+     * 平白起一个 TUN。
+     */
+    private fun mergeTaggedList(
+        dstKey: String,
+        currentList: MutableList<Any?>,
+        patch: List<*>,
+        prepend: Boolean,
+    ): MutableList<Any?> {
+        val inserts = mutableListOf<Any?>()
+        for (entry in patch) {
+            val tag = (entry as? Map<*, *>)?.get("tag") as? String
+            val existingIndex = if (tag == null) -1 else currentList.indexOfFirst {
+                (it as? Map<*, *>)?.get("tag") == tag
+            }
+            when {
+                existingIndex >= 0 -> {
+                    val existing = currentList[existingIndex] as Map<*, *>
+                    currentList[existingIndex] = mergeMap(
+                        map2StringMap(existing.toMutableMap()),
+                        map2StringMap(entry as Map<*, *>),
+                    )
+                }
+                dstKey == "inbounds" && tag == "tun-in" -> Unit // 无 TUN 可补，丢弃补丁
+                else -> inserts.add(entry)
+            }
+        }
+        return if (prepend) (inserts + currentList).toMutableList()
+        else (currentList + inserts).toMutableList()
     }
 
     fun mergeJSON(dst: MutableMap<String, Any?>, j: String) {

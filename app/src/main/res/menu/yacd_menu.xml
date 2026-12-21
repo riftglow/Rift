@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<menu xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- 仪表盘顶栏（2026-12-21 夜批②）：⋮ 溢出换 GlassMenu 磨砂，
+     口径同 add_route_menu。 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_set_url"
-        android:title="@string/set_panel_url" />
+        android:title="@string/set_panel_url"
+        android:visible="false"
+        app:showAsAction="never" />
     <item
         android:id="@+id/close"
-        android:title="@string/mal_close" />
+        android:title="@string/mal_close"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_glass_overflow"
+        android:icon="@drawable/ic_baseline_more_vert_24"
+        android:title="@string/more_options"
+        app:showAsAction="always" />
 </menu>

@@ -1,0 +1,873 @@
+package light.rift.ui
+
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.MarginLayoutParams
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
+import androidx.core.widget.addTextChangedListener
+import com.blacksquircle.ui.editorkit.insert
+import com.blacksquircle.ui.language.json.JsonLanguage
+import light.rift.R
+import light.rift.bg.proto.CoreConfigValidator
+import light.rift.core.ui.ExtendedKeyboard
+import light.rift.database.DataStore
+import light.rift.databinding.LayoutCustomConfigBinding
+import light.rift.fmt.CustomConfigDocument
+import light.rift.fmt.CustomConfigItems
+import light.rift.ktx.RiftAlertDialogBuilder
+import light.rift.ktx.getColorAttr
+import light.rift.ktx.onMainDispatcher
+import light.rift.ktx.readableMessage
+import light.rift.ktx.runOnDefaultDispatcher
+import light.rift.ktx.toStringPretty
+import org.json.JSONObject
+
+/**
+ * 自定义配置页（2026-12-21 夜批①）：胶囊分段「常用项 | 源码
+ * JSON」，同一份 `DataStore.globalCustomConfig`。常用项只收
+ * 设置页没有的项（清单见 CustomConfigItems），每项读写 JSON
+ * 子树；源码页是原 JSON 编辑器。未知字段不动，怪形状行置灰
+ * 「已在源码中自定义」。保存先过 JSON 解析、再过核心校验
+ * （CoreConfigValidator.validateCustomConfig），不过不保存、
+ * 当场明示。清空砖红二次确认、确认即落盘。
+ */
+class CustomConfigActivity : ThemedActivity() {
+
+    private lateinit var binding: LayoutCustomConfigBinding
+
+    /** 进页时已存文本，判脏与清空后刷新基准。 */
+    private var originalText: String = ""
+
+    /** 常用项工作文档；存量 JSON 不合法时为 null（整页置灰）。 */
+    private var document: CustomConfigDocument? = null
+
+    /** 源码被手改过且尚未同步回文档。 */
+    private var sourceEdited = false
+
+    /** 程序同步编辑器文本时抑制 text watcher 误判手改。 */
+    private var syncingEditor = false
+
+    private var showingSource = false
+    private var saving = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = LayoutCustomConfigBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        setSupportActionBar(findViewById(R.id.toolbar))
+        supportActionBar?.apply {
+            setTitle(R.string.custom_config)
+            setDisplayHomeAsUpEnabled(true)
+            setHomeAsUpIndicator(R.drawable.ic_navigation_close)
+        }
+
+        // 旋转/进程重建恢复未保存编辑（270 审核）：不恢复的话
+        // 转个屏编辑静默全丢、也不提示。候选文本 + 基准 + 模式
+        // 一起存，文档由候选重新解析（不合法则整页置灰同首进）。
+        val restoredCandidate = savedInstanceState?.getString(KEY_CANDIDATE)
+        originalText = savedInstanceState?.getString(KEY_ORIGINAL)
+            ?: DataStore.globalCustomConfig
+        document = CustomConfigItems.parse(restoredCandidate ?: originalText)
+
+        setupSegment()
+        setupEditor()
+        binding.clearCard.setOnClickListener { confirmClear() }
+        if (restoredCandidate != null) {
+            syncEditor(restoredCandidate)
+            sourceEdited = savedInstanceState?.getBoolean(KEY_SOURCE_EDITED) ?: false
+        }
+        refreshCommonRows()
+        showMode(source = savedInstanceState?.getBoolean(KEY_SHOWING_SOURCE) ?: false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val candidate = candidateText()
+        // 超大配置不进 Bundle，防 TransactionTooLargeException
+        // 把旋转本身变成崩溃；常规量级都覆盖得到。
+        if (candidate.length <= 100_000 && originalText.length <= 100_000) {
+            outState.putString(KEY_CANDIDATE, candidate)
+            outState.putString(KEY_ORIGINAL, originalText)
+            outState.putBoolean(KEY_SOURCE_EDITED, sourceEdited)
+            outState.putBoolean(KEY_SHOWING_SOURCE, showingSource)
+        }
+    }
+
+    // ---- 分段与模式切换 ----
+
+    private fun setupSegment() {
+        binding.segmentCommon.setOnClickListener { showMode(source = false) }
+        binding.segmentSource.setOnClickListener { showMode(source = true) }
+    }
+
+    private fun showMode(source: Boolean) {
+        if (source && !showingSource) {
+            // 进源码：文档是准的就把编辑器刷成文档文本。
+            document?.let { syncEditor(it.toJsonText()) }
+        }
+        if (!source && showingSource && sourceEdited) {
+            // 回常用项：源码手改先解析回文档；不合法则文档置空、
+            // 整页置灰 + 横幅，源码文本保留待修/待保存校验拦截。
+            val parsed = CustomConfigItems.parse(binding.editor.text.toString())
+            document = parsed
+            if (parsed != null) {
+                sourceEdited = false
+                syncEditor(parsed.toJsonText())
+            }
+            refreshCommonRows()
+        }
+        showingSource = source
+        binding.commonScroll.visibility = if (source) View.GONE else View.VISIBLE
+        binding.sourceContainer.visibility = if (source) View.VISIBLE else View.GONE
+        styleSegment(binding.segmentCommon, selected = !source)
+        styleSegment(binding.segmentSource, selected = source)
+    }
+
+    private fun styleSegment(view: TextView, selected: Boolean) {
+        view.setBackgroundResource(
+            if (selected) R.drawable.bg_custom_config_segment_selected else 0
+        )
+        view.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (selected) R.color.color_rift_icon else R.color.color_rift_secondary_text,
+            )
+        )
+        view.typeface = if (selected) {
+            android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        } else {
+            android.graphics.Typeface.DEFAULT
+        }
+    }
+
+    // ---- 源码编辑器（与 ConfigEditActivity 同套） ----
+
+    private fun setupEditor() {
+        binding.editor.apply {
+            language = JsonLanguage()
+            setHorizontallyScrolling(true)
+            setTextContent(originalText)
+            addTextChangedListener {
+                if (!syncingEditor) sourceEdited = true
+            }
+        }
+        binding.actionTab.setOnClickListener {
+            runQuietly { binding.editor.insert(binding.editor.tab()) }
+        }
+        binding.actionUndo.setOnClickListener { runQuietly { binding.editor.undo() } }
+        binding.actionRedo.setOnClickListener { runQuietly { binding.editor.redo() } }
+        binding.actionFormat.setOnClickListener {
+            formatSourceText()?.let { syncEditor(it) }
+        }
+        val keyboard = findViewById<ExtendedKeyboard>(R.id.extended_keyboard)
+        keyboard.setKeyListener { char -> runQuietly { binding.editor.insert(char) } }
+        keyboard.setHasFixedSize(true)
+        keyboard.submitList("{},:_\"".map { it.toString() })
+        keyboard.setBackgroundColor(getColorAttr(R.attr.primaryOrTextPrimary))
+        // 键盘容器抬到 IME 上方（同 ConfigEditActivity）。
+        ViewCompat.setOnApplyWindowInsetsListener(binding.keyboardContainer) { v, insets ->
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            v.updateLayoutParams<MarginLayoutParams> {
+                bottomMargin = if (imeVisible) ime.bottom - bars.bottom else 0
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    private inline fun runQuietly(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncEditor(text: String) {
+        syncingEditor = true
+        try {
+            binding.editor.setTextContent(text)
+        } finally {
+            syncingEditor = false
+        }
+    }
+
+    /** 源码文本格式化；不合法弹窗明示并返回 null。 */
+    private fun formatSourceText(): String? {
+        val text = binding.editor.text.toString()
+        if (text.isBlank()) return ""
+        return try {
+            JSONObject(text).toStringPretty()
+        } catch (e: Exception) {
+            RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
+                .setMessage(e.readableMessage).show()
+            null
+        }
+    }
+
+    // ---- 常用项行生成 ----
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun refreshCommonRows() {
+        val doc = document
+        binding.invalidBanner.visibility = if (doc == null) View.VISIBLE else View.GONE
+        buildDnsCard(doc)
+        buildTunCard(doc)
+        buildCacheCard(doc)
+        buildLogCard(doc)
+    }
+
+    /** 常用项改动后：同步源码页文本 + 刷新行状态。 */
+    private fun onDocumentChanged() {
+        document?.let { syncEditor(it.toJsonText()) }
+        sourceEdited = false
+        refreshCommonRows()
+    }
+
+    private fun groupTitle(parent: LinearLayout, titleRes: Int) {
+        parent.addView(TextView(this).apply {
+            setText(titleRes)
+            textSize = 14f
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium", android.graphics.Typeface.NORMAL,
+            )
+            setTextColor(getColorAttr(android.R.attr.textColorSecondary))
+            setPadding(dp(16), dp(10), dp(16), dp(2))
+        })
+    }
+
+    private fun divider(parent: LinearLayout) {
+        parent.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1),
+            ).apply { marginStart = dp(16); marginEnd = dp(16) }
+            setBackgroundColor(ContextCompat.getColor(this@CustomConfigActivity, R.color.color_rift_card_stroke))
+        })
+    }
+
+    private fun rowTexts(title: String, summary: String?): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(this@CustomConfigActivity).apply {
+                text = title
+                textSize = 15f
+                setTextColor(getColorAttr(android.R.attr.textColorPrimary))
+            })
+            if (summary != null) {
+                addView(TextView(this@CustomConfigActivity).apply {
+                    text = summary
+                    textSize = 12f
+                    setTextColor(getColorAttr(android.R.attr.textColorSecondary))
+                })
+            }
+        }
+
+    private fun rowContainer(enabled: Boolean): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(52)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        if (!enabled) alpha = 0.45f
+    }
+
+    /** 值行：左标题/摘要，右值 + ›。customized 时置灰不可点。 */
+    private fun valueRow(
+        parent: LinearLayout,
+        titleRes: Int,
+        summary: String?,
+        valueText: String?,
+        customized: Boolean,
+        onClick: (View) -> Unit,
+    ) {
+        val row = rowContainer(enabled = !customized)
+        row.addView(
+            rowTexts(
+                getString(titleRes),
+                if (customized) getString(R.string.custom_config_customized) else summary,
+            )
+        )
+        if (!customized && valueText != null) {
+            row.addView(TextView(this).apply {
+                text = valueText
+                textSize = 14f
+                setTextColor(getColorAttr(android.R.attr.textColorSecondary))
+            })
+            row.addView(TextView(this).apply {
+                text = " ›"
+                textSize = 14f
+                setTextColor(getColorAttr(android.R.attr.textColorSecondary))
+            })
+        }
+        if (!customized) {
+            row.setBackgroundResource(getSelectableBackground())
+            row.setOnClickListener { onClick(row) }
+        }
+        parent.addView(row)
+    }
+
+    private fun switchRow(
+        parent: LinearLayout,
+        titleRes: Int,
+        summary: String?,
+        checked: Boolean,
+        customized: Boolean,
+        onChange: (Boolean) -> Unit,
+    ) {
+        val row = rowContainer(enabled = !customized)
+        row.addView(
+            rowTexts(
+                getString(titleRes),
+                if (customized) getString(R.string.custom_config_customized) else summary,
+            )
+        )
+        row.addView(SwitchCompat(this).apply {
+            isChecked = checked
+            isEnabled = !customized
+            setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
+        })
+        parent.addView(row)
+    }
+
+    private fun getSelectableBackground(): Int {
+        val attrs = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        val res = attrs.getResourceId(0, 0)
+        attrs.recycle()
+        return res
+    }
+
+    private fun buildDnsCard(doc: CustomConfigDocument?) {
+        val card = binding.cardDns
+        card.removeAllViews()
+        groupTitle(card, R.string.custom_config_group_dns)
+
+        val hosts = doc?.hosts()
+        val hostsEntries = (hosts as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_hosts,
+            summary = if (hostsEntries.isNullOrEmpty()) {
+                getString(R.string.custom_config_hosts_summary)
+            } else {
+                getString(R.string.custom_config_hosts_count, hostsEntries.size)
+            },
+            valueText = getString(R.string.custom_config_manage),
+            customized = hosts !is CustomConfigItems.ItemState.Value,
+        ) { editHosts(hostsEntries ?: emptyList()) }
+        divider(card)
+
+        val cacheMode = doc?.dnsCacheMode()
+        val mode = (cacheMode as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_dns_cache,
+            summary = null,
+            valueText = getString(
+                when (mode) {
+                    CustomConfigItems.DnsCacheMode.OFF -> R.string.custom_config_dns_cache_off
+                    CustomConfigItems.DnsCacheMode.INDEPENDENT ->
+                        R.string.custom_config_dns_cache_independent
+                    else -> R.string.custom_config_dns_cache_default
+                }
+            ),
+            customized = cacheMode !is CustomConfigItems.ItemState.Value,
+        ) { view -> editDnsCacheMode(view, mode) }
+        divider(card)
+
+        val capacity = doc?.dnsCacheCapacity()
+        val capacityValue = (capacity as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_dns_capacity,
+            summary = capacityValue?.toString() ?: getString(R.string.custom_config_not_set),
+            valueText = getString(R.string.custom_config_fill),
+            customized = capacity !is CustomConfigItems.ItemState.Value,
+        ) { editDnsCapacity(capacityValue) }
+        divider(card)
+
+        val ecs = doc?.dnsClientSubnet()
+        val ecsValue = (ecs as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_ecs,
+            summary = ecsValue ?: getString(R.string.custom_config_not_set),
+            valueText = getString(R.string.custom_config_fill),
+            customized = ecs !is CustomConfigItems.ItemState.Value,
+        ) { editEcs(ecsValue) }
+    }
+
+    private fun buildTunCard(doc: CustomConfigDocument?) {
+        val card = binding.cardTun
+        card.removeAllViews()
+        groupTitle(card, R.string.custom_config_group_tun)
+
+        val exclude = doc?.tunExcludeAddress()
+        val excludeList = (exclude as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_tun_exclude,
+            summary = if (excludeList.isNullOrEmpty()) {
+                getString(R.string.custom_config_tun_exclude_summary)
+            } else {
+                getString(R.string.custom_config_tun_exclude_count, excludeList.size)
+            },
+            valueText = getString(R.string.custom_config_manage),
+            customized = exclude !is CustomConfigItems.ItemState.Value,
+        ) { editTunExclude(excludeList ?: emptyList()) }
+        divider(card)
+
+        val udpTimeout = doc?.tunUdpTimeoutSeconds()
+        val udpValue = (udpTimeout as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_udp_timeout,
+            summary = null,
+            valueText = udpValue?.let { getString(R.string.custom_config_udp_timeout_value, it) }
+                ?: getString(R.string.custom_config_dns_cache_default),
+            customized = udpTimeout !is CustomConfigItems.ItemState.Value,
+        ) { editUdpTimeout(udpValue) }
+        divider(card)
+
+        val strict = doc?.tunStrictRoute()
+        switchRow(
+            card, R.string.custom_config_strict_route,
+            summary = getString(R.string.custom_config_strict_route_summary),
+            checked = (strict as? CustomConfigItems.ItemState.Value)?.value ?: false,
+            customized = strict !is CustomConfigItems.ItemState.Value,
+        ) { enabled ->
+            document?.setTunStrictRoute(enabled)
+            onDocumentChanged()
+        }
+    }
+
+    private fun buildCacheCard(doc: CustomConfigDocument?) {
+        val card = binding.cardCache
+        card.removeAllViews()
+        groupTitle(card, R.string.custom_config_group_cache)
+
+        val storeFakeIp = doc?.storeFakeIp()
+        switchRow(
+            card, R.string.custom_config_store_fakeip,
+            summary = null,
+            checked = (storeFakeIp as? CustomConfigItems.ItemState.Value)?.value ?: true,
+            customized = storeFakeIp !is CustomConfigItems.ItemState.Value,
+        ) { enabled ->
+            document?.setStoreFakeIp(enabled)
+            onDocumentChanged()
+        }
+        divider(card)
+
+        val storeDns = doc?.storeDns()
+        switchRow(
+            card, R.string.custom_config_store_dns,
+            summary = null,
+            checked = (storeDns as? CustomConfigItems.ItemState.Value)?.value ?: true,
+            customized = storeDns !is CustomConfigItems.ItemState.Value,
+        ) { enabled ->
+            document?.setStoreDns(enabled)
+            onDocumentChanged()
+        }
+        divider(card)
+
+        val ntp = doc?.ntp()
+        val ntpValue = (ntp as? CustomConfigItems.ItemState.Value)?.value
+        valueRow(
+            card, R.string.custom_config_ntp,
+            summary = when {
+                ntpValue == null -> getString(R.string.custom_config_not_set)
+                ntpValue.enabled -> ntpValue.server
+                else -> getString(R.string.custom_config_ntp_disabled, ntpValue.server)
+            },
+            valueText = getString(R.string.custom_config_fill),
+            customized = ntp !is CustomConfigItems.ItemState.Value,
+        ) { editNtp(ntpValue) }
+    }
+
+    private fun buildLogCard(doc: CustomConfigDocument?) {
+        val card = binding.cardLog
+        card.removeAllViews()
+        groupTitle(card, R.string.custom_config_group_log)
+
+        val timestamp = doc?.logTimestamp()
+        switchRow(
+            card, R.string.custom_config_log_timestamp,
+            summary = null,
+            checked = (timestamp as? CustomConfigItems.ItemState.Value)?.value ?: false,
+            customized = timestamp !is CustomConfigItems.ItemState.Value,
+        ) { enabled ->
+            document?.setLogTimestamp(enabled)
+            onDocumentChanged()
+        }
+    }
+
+    // ---- 填空弹窗 ----
+
+    /**
+     * 输入弹窗：字段列表 + 红字错误行；校验不过不关弹窗、
+     * 当场明示。onConfirm 返回错误文本，null 表示成功关闭。
+     */
+    private fun inputDialog(
+        titleRes: Int,
+        fields: List<View>,
+        onConfirm: () -> String?,
+    ) {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        fields.forEach { container.addView(it) }
+        val errorView = TextView(this).apply {
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(this@CustomConfigActivity, R.color.color_rift_danger))
+            visibility = View.GONE
+        }
+        container.addView(errorView)
+        val dialog = RiftAlertDialogBuilder(this)
+            .setTitle(titleRes)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener {
+                val error = onConfirm()
+                if (error == null) {
+                    dialog.dismiss()
+                } else {
+                    errorView.text = error
+                    errorView.visibility = View.VISIBLE
+                }
+            }
+    }
+
+    private fun inputField(
+        hintRes: Int,
+        initial: String,
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+        multiline: Boolean = false,
+    ): EditText = EditText(this).apply {
+        setHint(hintRes)
+        setText(initial)
+        this.inputType = inputType or
+            if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
+        if (multiline) {
+            minLines = 3
+            gravity = Gravity.TOP
+        }
+        setSelection(text.length)
+    }
+
+    private fun editHosts(current: List<CustomConfigItems.HostEntry>) {
+        val field = inputField(
+            R.string.custom_config_hosts_hint,
+            current.joinToString("\n") { "${it.domain} ${it.ips.joinToString(" ")}" },
+            multiline = true,
+        )
+        inputDialog(R.string.custom_config_hosts, listOf(field)) {
+            val merged = linkedMapOf<String, MutableList<String>>()
+            for (line in field.text.toString().lines()) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+                val parts = trimmed.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+                val domain = parts.firstOrNull()?.lowercase()
+                val ips = parts.drop(1)
+                if (domain == null || !CustomConfigItems.isValidDomain(domain) ||
+                    ips.isEmpty() || ips.any { !CustomConfigItems.isValidIp(it) }
+                ) {
+                    return@inputDialog getString(R.string.custom_config_invalid_line, trimmed)
+                }
+                merged.getOrPut(domain) { mutableListOf() }.addAll(ips)
+            }
+            document?.setHosts(
+                merged.map { (domain, ips) ->
+                    CustomConfigItems.HostEntry(domain, ips.distinct())
+                }
+            )
+            onDocumentChanged()
+            null
+        }
+    }
+
+    private fun editDnsCacheMode(anchor: View, current: CustomConfigItems.DnsCacheMode?) {
+        val modes = CustomConfigItems.DnsCacheMode.entries
+        val labels = listOf(
+            getString(R.string.custom_config_dns_cache_default),
+            getString(R.string.custom_config_dns_cache_off),
+            getString(R.string.custom_config_dns_cache_independent),
+        )
+        showGlassChoiceMenu(
+            anchor, labels, modes.indexOf(current ?: CustomConfigItems.DnsCacheMode.DEFAULT),
+            header = getString(R.string.custom_config_dns_cache),
+        ) { index ->
+            document?.setDnsCacheMode(modes[index])
+            onDocumentChanged()
+        }
+    }
+
+    private fun editDnsCapacity(current: Int?) {
+        val field = inputField(
+            R.string.custom_config_dns_capacity_hint,
+            current?.toString() ?: "",
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        inputDialog(R.string.custom_config_dns_capacity, listOf(field)) {
+            val text = field.text.toString().trim()
+            if (text.isEmpty()) {
+                document?.setDnsCacheCapacity(null)
+            } else {
+                // 核心 <1024 直接忽略，写进去等于假设置，当场拦。
+                val value = text.toIntOrNull()
+                if (value == null || value !in 1024..10_000_000) {
+                    return@inputDialog getString(R.string.custom_config_invalid_value)
+                }
+                document?.setDnsCacheCapacity(value)
+            }
+            onDocumentChanged()
+            null
+        }
+    }
+
+    private fun editEcs(current: String?) {
+        val field = inputField(R.string.custom_config_ecs_hint, current ?: "")
+        inputDialog(R.string.custom_config_ecs, listOf(field)) {
+            val text = field.text.toString().trim()
+            if (text.isNotEmpty() &&
+                !CustomConfigItems.isValidCidr(text, allowBareIp = true)
+            ) {
+                return@inputDialog getString(R.string.custom_config_invalid_line, text)
+            }
+            document?.setDnsClientSubnet(text.ifEmpty { null })
+            onDocumentChanged()
+            null
+        }
+    }
+
+    private fun editTunExclude(current: List<String>) {
+        val field = inputField(
+            R.string.custom_config_tun_exclude_hint,
+            current.joinToString("\n"),
+            multiline = true,
+        )
+        inputDialog(R.string.custom_config_tun_exclude, listOf(field)) {
+            val cidrs = mutableListOf<String>()
+            for (line in field.text.toString().lines()) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+                if (!CustomConfigItems.isValidCidr(trimmed)) {
+                    return@inputDialog getString(R.string.custom_config_invalid_line, trimmed)
+                }
+                cidrs.add(trimmed)
+            }
+            document?.setTunExcludeAddress(cidrs.distinct())
+            onDocumentChanged()
+            null
+        }
+    }
+
+    private fun editUdpTimeout(current: Int?) {
+        val field = inputField(
+            R.string.custom_config_udp_timeout_hint,
+            current?.toString() ?: "",
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        inputDialog(R.string.custom_config_udp_timeout, listOf(field)) {
+            val text = field.text.toString().trim()
+            if (text.isEmpty()) {
+                document?.setTunUdpTimeoutSeconds(null)
+            } else {
+                val value = text.toIntOrNull()
+                if (value == null || value !in 1..86400) {
+                    return@inputDialog getString(R.string.custom_config_invalid_value)
+                }
+                document?.setTunUdpTimeoutSeconds(value)
+            }
+            onDocumentChanged()
+            null
+        }
+    }
+
+    private fun editNtp(current: CustomConfigItems.NtpConfig?) {
+        val serverField = inputField(
+            R.string.custom_config_ntp_server_hint, current?.server ?: "",
+        )
+        val portField = inputField(
+            R.string.custom_config_ntp_port_hint,
+            current?.port?.toString() ?: "", InputType.TYPE_CLASS_NUMBER,
+        )
+        val intervalField = inputField(
+            R.string.custom_config_ntp_interval_hint,
+            current?.intervalMinutes?.toString() ?: "", InputType.TYPE_CLASS_NUMBER,
+        )
+        val enabledSwitch = SwitchCompat(this).apply {
+            setText(R.string.enable)
+            isChecked = current?.enabled ?: true
+        }
+        inputDialog(
+            R.string.custom_config_ntp,
+            listOf(serverField, portField, intervalField, enabledSwitch),
+        ) {
+            val server = serverField.text.toString().trim()
+            if (server.isEmpty()) {
+                document?.setNtp(null)
+                onDocumentChanged()
+                return@inputDialog null
+            }
+            if (!CustomConfigItems.isValidDomain(server) &&
+                !CustomConfigItems.isValidIp(server)
+            ) {
+                return@inputDialog getString(R.string.custom_config_invalid_line, server)
+            }
+            val portText = portField.text.toString().trim()
+            val port = if (portText.isEmpty()) null else portText.toIntOrNull()
+            if (portText.isNotEmpty() && (port == null || port !in 1..65535)) {
+                return@inputDialog getString(R.string.custom_config_invalid_value)
+            }
+            val intervalText = intervalField.text.toString().trim()
+            val interval = if (intervalText.isEmpty()) null else intervalText.toIntOrNull()
+            if (intervalText.isNotEmpty() && (interval == null || interval !in 1..10080)) {
+                return@inputDialog getString(R.string.custom_config_invalid_value)
+            }
+            document?.setNtp(
+                CustomConfigItems.NtpConfig(
+                    server, port, interval, enabledSwitch.isChecked,
+                )
+            )
+            onDocumentChanged()
+            null
+        }
+    }
+
+    // ---- 清空 / 保存 / 退出 ----
+
+    private fun confirmClear() {
+        val dialog = RiftAlertDialogBuilder(this)
+            .setTitle(R.string.custom_config_clear)
+            .setMessage(R.string.custom_config_clear_confirm)
+            .setPositiveButton(R.string.yes) { _, _ ->
+                // 清空确认即落盘（与编辑页删除同口径），不走 ✓。
+                DataStore.globalCustomConfig = ""
+                originalText = ""
+                document = CustomConfigItems.parse("")
+                sourceEdited = false
+                syncEditor("")
+                refreshCommonRows()
+            }
+            .setNegativeButton(R.string.no, null)
+            .show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            .setTextColor(ContextCompat.getColor(this, R.color.color_rift_danger))
+    }
+
+    /** 当前候选文本：源码手改以编辑器为准，否则文档文本。 */
+    private fun candidateText(): String =
+        if (sourceEdited) binding.editor.text.toString()
+        else document?.toJsonText() ?: binding.editor.text.toString()
+
+    private fun isDirty(): Boolean {
+        val candidate = candidateText().trim()
+        val original = originalText.trim()
+        if (candidate == original) return false
+        // 仅格式差异（缩进/键序）不算改动。
+        val candidateDoc = CustomConfigItems.parse(candidate)
+        val originalDoc = CustomConfigItems.parse(original)
+        if (candidateDoc != null && originalDoc != null) {
+            return candidateDoc.root.toString() != originalDoc.root.toString()
+        }
+        return true
+    }
+
+    private fun saveAndExit() {
+        if (saving) return
+        val candidate = candidateText()
+        val formatted = if (candidate.isBlank()) {
+            ""
+        } else {
+            try {
+                JSONObject(candidate).toStringPretty()
+            } catch (e: Exception) {
+                RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
+                    .setMessage(e.readableMessage).show()
+                return
+            }
+        }
+        if (formatted.isBlank()) {
+            DataStore.globalCustomConfig = ""
+            finish()
+            return
+        }
+        // 核心校验不过不保存：后台验，拒绝原文当场明示。
+        saving = true
+        runOnDefaultDispatcher {
+            val rejection = CoreConfigValidator.validateCustomConfig(formatted)
+            onMainDispatcher {
+                saving = false
+                if (isFinishing || isDestroyed) return@onMainDispatcher
+                // 校验期间又改了或清了（270 审核）：以新状态为准，
+                // 不拿旧候选覆盖清空/新编辑，也不误报旧拒绝原因。
+                if (candidateText() != candidate) return@onMainDispatcher
+                if (rejection != null) {
+                    RiftAlertDialogBuilder(this@CustomConfigActivity)
+                        .setTitle(R.string.error_title)
+                        .setMessage(
+                            getString(R.string.custom_config_core_rejected, rejection)
+                        )
+                        .show()
+                } else {
+                    DataStore.globalCustomConfig = formatted
+                    finish()
+                }
+            }
+        }
+    }
+
+    private fun confirmExit() {
+        if (!isDirty()) {
+            finish()
+            return
+        }
+        RiftAlertDialogBuilder(this)
+            .setTitle(R.string.unsaved_changes_prompt)
+            .setPositiveButton(R.string.yes) { _, _ -> saveAndExit() }
+            .setNegativeButton(R.string.no) { _, _ -> finish() }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        confirmExit()
+    }
+
+    override fun onSupportNavigateUp(): Boolean {
+        confirmExit()
+        return true
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.profile_apply_menu, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_apply) {
+            saveAndExit()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
+    private companion object {
+        const val KEY_CANDIDATE = "candidate"
+        const val KEY_ORIGINAL = "original"
+        const val KEY_SOURCE_EDITED = "sourceEdited"
+        const val KEY_SHOWING_SOURCE = "showingSource"
+    }
+}

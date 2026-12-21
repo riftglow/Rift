@@ -1,21 +1,30 @@
+<!-- 分应用代理顶栏（2026-12-21 夜批②）：⋮ 溢出换 GlassMenu
+     磨砂，口径同 add_route_menu。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_invert_selections"
         android:title="@string/invert_selections"
+        android:visible="false"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_clear_selections"
         android:title="@string/clear_selections"
+        android:visible="false"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_export_clipboard"
         android:icon="?attr/actionModeCopyDrawable"
         android:title="@string/action_export_clipboard"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="always" />
     <item
         android:id="@+id/action_import_clipboard"
         android:icon="?attr/actionModePasteDrawable"
         android:title="@string/action_import"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_glass_overflow"
+        android:icon="@drawable/ic_baseline_more_vert_24"
+        android:title="@string/more_options"
         app:showAsAction="always" />
 </menu>

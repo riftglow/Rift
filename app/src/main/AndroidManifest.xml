@@ -147,6 +147,9 @@
             android:name="light.rift.ui.profile.ConfigEditActivity"
             android:configChanges="uiMode" />
         <activity
+            android:name="light.rift.ui.CustomConfigActivity"
+            android:configChanges="uiMode" />
+        <activity
             android:name="light.rift.ui.profile.SocksSettingsActivity"
             android:configChanges="uiMode" />
         <activity

@@ -23,6 +23,7 @@ import androidx.appcompat.view.menu.ActionMenuItemView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import light.rift.R
 import light.rift.database.DataStore
 import light.rift.ktx.Logs
 
@@ -36,7 +37,8 @@ import light.rift.ktx.Logs
  * 右上角菜单 92%（同抽屉/协议弹窗），节点 ⋮/分享 90%；
  * 只菜单一块半透明，边上保持清楚
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
- * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
+ * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。右缘与卡片右缘
+ * 对齐、留 16dp 边距（2026-12-21 定，原贴屏边 8dp），
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
  * 宽度按最长一项收窄贴右上角，不留大片空白。行高正常字号定死
  * 36dp（2026-12-21 用户定紧凑档），大字号按 fontScale 等比放大
@@ -268,7 +270,8 @@ fun showGlassMenu(
     val windowH = rootView.height.takeIf { it > 0 }
         ?: context.resources.displayMetrics.heightPixels
     // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
-    val maxWidth = minOf(context.dp(320f), windowW - context.dp(16f))
+    // 两侧各留 16dp（右缘与卡片对齐，左缘同距不贴屏）。
+    val maxWidth = minOf(context.dp(320f), windowW - context.dp(32f))
         .coerceAtLeast(1)
     list.measure(
         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
@@ -291,8 +294,9 @@ fun showGlassMenu(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         )
     }
-    // 靠右对齐：菜单右缘贴窗口右留 8dp（RTL 贴左），锚点下方 6dp。
-    // PopupWindow 是父窗口的子窗口，x/y 按 window 坐标解释。
+    // 靠右对齐：菜单右缘与卡片右缘对齐、留 16dp（RTL 贴左同距），
+    // 锚点下方 6dp。PopupWindow 是父窗口的子窗口，x/y 按 window
+    // 坐标解释。
     val loc = IntArray(2)
     anchor.getLocationInWindow(loc)
     val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -306,8 +310,8 @@ fun showGlassMenu(
             context.dp(8f),
             (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
         )
-    } else if (rtl) context.dp(8f)
-    else (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
+    } else if (rtl) context.dp(16f)
+    else (windowW - width - context.dp(16f)).coerceAtLeast(context.dp(16f))
     var y = loc[1] + anchor.height + context.dp(6f)
 
     // 高度封顶：72% 窗口高与锚点下方剩余窗口高取小者，长菜单
@@ -471,4 +475,47 @@ fun showGlassChoiceMenu(
         ),
         alignToAnchorEnd = true,
     ) { index -> onSelect(index) }
+}
+
+/**
+ * 工具栏 ⋮ 溢出菜单换 GlassMenu（2026-12-21 夜批②：路由/资源页
+ * 右上角纯白系统菜单与整套暖白不像同一软件，全仓同类一起换）。
+ *
+ * 口径：菜单 XML 里原溢出项（showAsAction="never"）改
+ * visible="false" 只作模型——不再有可见溢出项，AppCompat 就不
+ * 生成系统 ⋮ 与纯白弹窗；另加常驻 action_glass_overflow ⋮
+ * 按钮（位置/图标同原溢出按钮）。点它走这里：按 [itemIds] 顺序
+ * 读 menu 现状（标题/可用/选中）组装磨砂菜单，点选把原
+ * MenuItem 交回原处理（onMenuItemClick/onOptionsItemSelected），
+ * 行为不变。不去拦截 AppCompat 内部溢出按钮的点击——那是内部
+ * view、菜单刷新会重绑，盲拦不可靠；显式按钮的点击是确定通路。
+ *
+ * [prepare] 组装前跑一遍状态刷新（原 onPrepareOptionsMenu 的
+ * 活，如资源页自动更新勾选），收到本工具栏的 menu。
+ */
+fun Toolbar.showGlassOverflowMenu(
+    itemIds: List<Int>,
+    prepare: ((Menu) -> Unit)? = null,
+    onItem: (MenuItem) -> Unit,
+) {
+    prepare?.invoke(menu)
+    val items = itemIds.mapNotNull { menu.findItem(it) }.map { item ->
+        GlassMenuItem(
+            item.itemId, item.title ?: "",
+            enabled = item.isEnabled, checked = item.isChecked,
+        )
+    }
+    if (items.isEmpty()) return
+    val anchor = menuItemView(R.id.action_glass_overflow) ?: this
+    showGlassMenu(anchor, listOf(GlassMenuSection(null, items))) { id ->
+        menu.findItem(id)?.let(onItem)
+    }
+}
+
+/** 关掉当前玻璃菜单（MENU 硬件键开关溢出菜单用）；关了返回 true。 */
+fun dismissGlassMenu(): Boolean {
+    val popup = activeGlassPopup ?: return false
+    if (!popup.isShowing) return false
+    popup.dismiss()
+    return true
 }

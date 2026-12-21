@@ -7,6 +7,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.widget.Toolbar
 import androidx.core.view.isInvisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -218,6 +219,18 @@ class AssetsActivity : ThemedActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            // ⋮ 溢出换 GlassMenu 磨砂（2026-12-21 夜批②）：勾选
+            // 状态组装前按 DataStore 刷新，同 onPrepareOptionsMenu。
+            R.id.action_glass_overflow -> {
+                findViewById<Toolbar>(R.id.toolbar).showGlassOverflowMenu(
+                    listOf(R.id.action_update_all_srs, R.id.action_rule_auto_update),
+                    prepare = { menu ->
+                        menu.findItem(R.id.action_rule_auto_update)?.isChecked =
+                            DataStore.ruleAutoUpdate
+                    },
+                ) { onOptionsItemSelected(it) }
+                return true
+            }
             R.id.action_import_file -> {
                 startFilesForResult(importFile, "*/*")
                 return true

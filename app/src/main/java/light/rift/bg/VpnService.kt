@@ -111,28 +111,56 @@ class VpnService : BaseVpnService(),
         builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
 
         // route
+        // TUN 排除网段（2026-12-21 夜批①）：自定义配置常用项写的
+        // route_exclude_address 核心只会透传给平台层，而这里路由
+        // 是自己 addRoute 的、不读 tun options——不落实就是假设
+        // 置。读同一份 globalCustomConfig 拿到排除清单，把基础
+        // 路由减掉排除段再逐条 addRoute（TunExcludeRoutes，相减
+        // 法全 API 版本同行为，excludeRoute 要 33+ 用不了）。
+        // 路由器/FakeIP 两条保底路由不参与相减：排除段盖住它们
+        // 时 DNS 与 FakeIP 仍进 TUN（更具体的路由优先），不因
+        // 一条排除把解析打挂。解析失败只记日志按无排除走——
+        // 坏配置核心那边会先拒，平台层不猜、不崩 VPN 启动。
+        val tunExcludes = try {
+            light.rift.fmt.CustomConfigItems.parse(DataStore.globalCustomConfig)
+                ?.effectiveTunExcludeAddress() ?: emptyList()
+        } catch (e: Exception) {
+            Logs.w("TUN exclude parse failed, ignoring: ${e.readableMessage}")
+            emptyList()
+        }
+        val baseRoutes = mutableListOf<String>()
         if (DataStore.bypassLan) {
-            resources.getStringArray(R.array.bypass_private_route).forEach {
-                val subnet = Subnet.fromString(it)!!
-                builder.addRoute(subnet.address.hostAddress!!, subnet.prefixSize)
-            }
-            builder.addRoute(PRIVATE_VLAN4_ROUTER, 32)
-            builder.addRoute(FAKEDNS_VLAN4_CLIENT, 15)
-            // https://issuetracker.google.com/issues/149636790
+            baseRoutes.addAll(resources.getStringArray(R.array.bypass_private_route))
             if (ipv6Mode != IPv6Mode.DISABLE) {
-                builder.addRoute("2000::", 3)
-                // 191 审计 C⑬：FakeIP v6 段 fc00::/18（ConfigBuilder
-                // dns-fake inet6_range）不在 2000::/3 内，不补这条
-                // AAAA 拿到的 Fake-IP 根本不进 TUN，与 v4 的
-                // FAKEDNS_VLAN4_CLIENT/15 对称。非 bypassLan 时
-                // ::/0 已覆盖，不重复加。
-                builder.addRoute("fc00::", 18)
+                // https://issuetracker.google.com/issues/149636790
+                baseRoutes.add("2000::/3")
             }
         } else {
-            builder.addRoute("0.0.0.0", 0)
+            baseRoutes.add("0.0.0.0/0")
             if (ipv6Mode != IPv6Mode.DISABLE) {
-                builder.addRoute("::", 0)
+                baseRoutes.add("::/0")
             }
+        }
+        light.rift.fmt.TunExcludeRoutes.subtract(baseRoutes, tunExcludes).forEach { cidr ->
+            val subnet = Subnet.fromString(cidr.toText())
+            if (subnet != null) {
+                builder.addRoute(subnet.address.hostAddress!!, subnet.prefixSize)
+            } else {
+                Logs.w("TUN route skipped, unparsable: ${cidr.toText()}")
+            }
+        }
+        // 保底路由无条件加（270 审核）：原只在 bypassLan 时加，
+        // 非 bypass 靠 /0 覆盖——但排除网段相减能把 /0 里的
+        // 路由器/FakeIP 段切掉，DNS 与 FakeIP 就不进 TUN 了。
+        // 更具体的路由优先于相减结果；无排除时与 /0 重叠也无害。
+        builder.addRoute(PRIVATE_VLAN4_ROUTER, 32)
+        builder.addRoute(FAKEDNS_VLAN4_CLIENT, 15)
+        if (ipv6Mode != IPv6Mode.DISABLE) {
+            // 191 审计 C⑬：FakeIP v6 段 fc00::/18（ConfigBuilder
+            // dns-fake inet6_range）不在 2000::/3 内，不补这条
+            // AAAA 拿到的 Fake-IP 根本不进 TUN，与 v4 的
+            // FAKEDNS_VLAN4_CLIENT/15 对称。
+            builder.addRoute("fc00::", 18)
         }
 
         updateUnderlyingNetwork(builder)

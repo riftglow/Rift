@@ -72,12 +72,13 @@ class SnellSettingsActivity : ProfileSettingsActivity<SnellBean>() {
 
         // obfs 未选时折叠 obfs 主机行（2026-12-21），存值保留；
         // v6 时两行都由版本逻辑隐藏，这里只管非 v6 的折叠。
-        fun updateObfsFold() {
-            val version = versionPref.value?.toIntOrNull() ?: 4
+        // 版本须传参：版本监听里 versionPref.value 还是旧值（监听返回
+        // true 后框架才写入），读它会让 v4↔v6 切换当下显隐反着来。
+        fun updateObfsFold(currentVersion: Int) {
             obfsHostPref.isVisible =
-                version != 6 && !obfsModePref.value.isNullOrBlank()
+                currentVersion != 6 && !obfsModePref.value.isNullOrBlank()
         }
-        updateObfsFold()
+        updateObfsFold(initialVersion)
         obfsModePref.setOnPreferenceChangeListener { _, newValue ->
             val version = versionPref.value?.toIntOrNull() ?: 4
             obfsHostPref.isVisible =
@@ -91,7 +92,7 @@ class SnellSettingsActivity : ProfileSettingsActivity<SnellBean>() {
             updateReuseEnabled(newVersion, reusePref)
             updateObfsModeOptions(newVersion, obfsModePref)
             updateVersionFields(newVersion, userKeyPref, obfsModePref, obfsHostPref, modePref)
-            updateObfsFold()
+            updateObfsFold(newVersion)
             true
         }
     }

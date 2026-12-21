@@ -158,6 +158,12 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
     private lateinit var securityCategory: PreferenceCategory
     private var usesTls = false
 
+    // 当前表单 fragment，createPreferences 每次重挂表单时更新。xmux 两行
+    // 不进 pbm 绑定，updateView 须从它现找行——不能用基类的 child
+    // （lazy 缓存首个 fragment）：粘贴套用换新 fragment 后，显隐会打在
+    // 旧 fragment 的行上，新表单的 xmux 行不随传输显隐。
+    private var currentFragment: PreferenceFragmentCompat? = null
+
     // port rows only accept numbers
     private fun PreferenceBinding.bindPortInput() {
         preference.apply {
@@ -171,6 +177,7 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         rootKey: String?,
     ) {
         addPreferencesFromResource(R.xml.standard_v2ray_preferences)
+        currentFragment = this
         pbm.setPreferenceFragment(this)
         securityCategory = findPreference(Key.SERVER_SECURITY_CATEGORY)!!
 
@@ -350,8 +357,8 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         earlyDataHeaderName.preference.isVisible = false
         xhttpMode.preference.isVisible = false
         xhttpExtra.preference.isVisible = false
-        child.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = false
-        child.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = false
+        currentFragment?.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = false
+        currentFragment?.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = false
 
         when (network) {
             "tcp" -> showHostAndPath(R.string.http_host, R.string.http_path, show = false)
@@ -375,8 +382,8 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                 showHostAndPath(R.string.xhttp_host, R.string.xhttp_path, show = true)
                 xhttpMode.preference.isVisible = true
                 xhttpExtra.preference.isVisible = true
-                child.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = true
-                child.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = true
+                currentFragment?.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = true
+                currentFragment?.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = true
             }
         }
     }

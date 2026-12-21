@@ -51,6 +51,21 @@ private val Context.isNight: Boolean
 /** 给已显示的弹窗上暖白圆角磨砂。任何弹窗都可安全调用。 */
 fun Dialog.applyRiftGlass() {
     val window = window ?: return
+    // AppCompat 弹窗的 parentPanel 自带不透明白底（主题
+    // windowBackground），只换窗口背景会被面板盖住、仍是纯白
+    // 直角框（263 真机 EditTextPreference 弹窗漏网）。清掉
+    // decor 与各面板背景，让窗口暖白圆角 drawable 露出来；
+    // Material 弹窗面板本就透明，清掉无副作用。
+    window.decorView.background = null
+    for (id in intArrayOf(
+        androidx.appcompat.R.id.parentPanel,
+        androidx.appcompat.R.id.topPanel,
+        androidx.appcompat.R.id.contentPanel,
+        androidx.appcompat.R.id.customPanel,
+        androidx.appcompat.R.id.buttonPanel,
+    )) {
+        window.decorView.findViewById<View>(id)?.background = null
+    }
     val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE)
         as? ActivityManager)?.isLowRamDevice == true
     val glass = DataStore.glassEffect && !lowRam
@@ -233,12 +248,51 @@ fun androidx.fragment.app.FragmentManager.applyGlassToPreferenceDialog() {
     try {
         executePendingTransactions()
     } catch (_: Exception) {
-        return
+        // 执行不了也不放弃：下方 post 到下一帧再找一次。
     }
-    val frag = findFragmentByTag(
-        "androidx.preference.PreferenceFragment.DIALOG"
-    ) as? androidx.fragment.app.DialogFragment ?: return
-    val dialog = frag.dialog ?: return
-    dialog.setOnShowListener { dialog.applyRiftGlass() }
-    dialog.applyRiftGlass()
+    val apply = {
+        val frag = findFragmentByTag(
+            "androidx.preference.PreferenceFragment.DIALOG"
+        ) as? androidx.fragment.app.DialogFragment
+        frag?.dialog?.let { dialog ->
+            dialog.setOnShowListener { dialog.applyRiftGlass() }
+            dialog.applyRiftGlass()
+            // 内容可能还没装进 decor（按钮/EditText 找不到），
+            // 下一帧再上一次兜底。
+            dialog.window?.decorView?.post { dialog.applyRiftGlass() }
+        }
+    }
+    apply()
+    // 263 真机漏网：show() 是异步 commit，此刻 dialog 可能还没
+    // 建好/没显示，旧代码 frag.dialog 为空直接 return，玻璃永远
+    // 没上。post 到下一帧重试，配合全局生命周期钩子双兜底。
+    android.os.Handler(android.os.Looper.getMainLooper()).post { apply() }
+}
+
+/**
+ * 全局弹窗玻璃钩子（2026-12-21，263 漏网修复）：注册在
+ * Activity 的 supportFragmentManager 上（recursive 覆盖所有子
+ * FragmentManager），任何 DialogFragment 一 started 就给它的
+ * Dialog 上玻璃——框架 Preference 弹窗、AlertDialogFragment、
+ * 二维码弹窗全覆盖，不再靠各页面 onDisplayPreferenceDialog
+ * 手动找 tag（时机太早 dialog 还没建好会静默漏掉）。
+ * 直接 show() 的 RiftAlertDialogBuilder 弹窗不走 Fragment，
+ * 由 builder 自己的 OnShowListener 覆盖。
+ */
+fun androidx.fragment.app.FragmentManager.registerRiftDialogGlass() {
+    registerFragmentLifecycleCallbacks(
+        object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentStarted(
+                fm: androidx.fragment.app.FragmentManager,
+                f: androidx.fragment.app.Fragment,
+            ) {
+                val dialog = (f as? androidx.fragment.app.DialogFragment)
+                    ?.dialog ?: return
+                dialog.setOnShowListener { dialog.applyRiftGlass() }
+                dialog.applyRiftGlass()
+                dialog.window?.decorView?.post { dialog.applyRiftGlass() }
+            }
+        },
+        true,
+    )
 }

@@ -13,6 +13,7 @@ import androidx.core.view.updatePadding
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.snackbar.Snackbar
 import light.rift.R
+import light.rift.ktx.registerRiftDialogGlass
 import light.rift.utils.Theme
 
 /**
@@ -43,6 +44,9 @@ abstract class ThemedActivity : AppCompatActivity {
         }
         Theme.applyNightTheme()
         super.onCreate(savedInstanceState)
+        // 全软件 DialogFragment 弹窗统一暖白圆角磨砂（框架
+        // Preference 编辑弹窗等），见 DialogGlass。
+        supportFragmentManager.registerRiftDialogGlass()
         uiMode = resources.configuration.uiMode
         if (Build.VERSION.SDK_INT >= 35) {
             installAppBarInsets()

@@ -296,6 +296,16 @@ class RouteSettingsActivity(
         const val EXTRA_PACKAGE_NAME = "pkg"
     }
 
+    // 异步加载守卫：实体 init 完成、表单 fragment 挂载前 loaded=false，
+    // ✓/✕/返回一律拦截明示稍候——此前 ✓ 转发 child 强转 null 崩溃，
+    // ✕/返回读到上一页残留 dirty 误弹未保存、点是还会把上一页缓存
+    // serialize 进当前规则（与 ChainSettingsActivity 守卫同法）。
+    private var loaded = false
+
+    private fun showNotLoadedToast() {
+        Toast.makeText(this, R.string.chain_loading_wait, Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setSupportActionBar(findViewById(R.id.toolbar))
@@ -305,7 +315,15 @@ class RouteSettingsActivity(
             setHomeAsUpIndicator(R.drawable.ic_navigation_close)
         }
 
-        if (savedInstanceState == null) {
+        // 加载途中旋转时系统无表单 fragment 可恢复，须重走 init，
+        // 否则 loaded=true 后点 ✓ 转发不存在的 child 崩溃。
+        if (savedInstanceState == null ||
+            supportFragmentManager.findFragmentById(R.id.settings) == null
+        ) {
+            // 先清上一页残留 dirty 并置未加载，异步 init 完成前
+            // ✓/✕/返回都拦下（见 loaded 注释）。
+            DataStore.dirty = false
+            loaded = false
             val editingId = intent.getLongExtra(EXTRA_ROUTE_ID, 0L)
             DataStore.editingId = editingId
             runOnDefaultDispatcher {
@@ -326,6 +344,11 @@ class RouteSettingsActivity(
                     supportFragmentManager.beginTransaction()
                         .replace(R.id.settings, MyPreferenceFragmentCompat())
                         .commit()
+                    // 同步执行挂载再置 loaded：commit 只是排队，loaded
+                    // 先置位的话事务执行前点 ✓ 仍会转发到不存在的
+                    // child 崩溃。
+                    supportFragmentManager.executePendingTransactions()
+                    loaded = true
 
                     DataStore.dirty = false
                     DataStore.profileCacheStore.registerChangeListener(this@RouteSettingsActivity)
@@ -338,12 +361,20 @@ class RouteSettingsActivity(
             // 加载回调里走，与 GroupSettingsActivity 同法），否则旋转后
             // 改任何设置都不置 dirty，保存直接退出/返回不弹未保存提示、
             // 改动静默丢失。dirty 本身不重置，保留旋转前状态。
+            // 表单 fragment 由系统恢复，视为已加载，不拦 ✓/✕/返回。
+            loaded = true
             DataStore.profileCacheStore.registerChangeListener(this)
         }
 
     }
 
     suspend fun saveAndExit() {
+
+        // 未加载完不保存：缓存里还是上一页的值，serialize 会写进当前规则。
+        if (!loaded) {
+            onMainDispatcher { showNotLoadedToast() }
+            return
+        }
 
         if (!needSave()) {
             onMainDispatcher {
@@ -383,17 +414,30 @@ class RouteSettingsActivity(
         return true
     }
 
-    override fun onOptionsItemSelected(item: MenuItem) = child.onOptionsItemSelected(item)
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        // ✓ 在表单挂载前也可见：未加载完先拦下明示，不走 child 转发
+        // （fragment 还不在时转发强转 null 崩溃）。
+        if (item.itemId == R.id.action_apply && !loaded) {
+            showNotLoadedToast()
+            return true
+        }
+        return child.onOptionsItemSelected(item)
+    }
 
     override fun onBackPressed() {
-        if (needSave()) {
+        if (!loaded) {
+            showNotLoadedToast()
+        } else if (needSave()) {
             UnsavedChangesDialogFragment().apply { key() }.show(supportFragmentManager, null)
         } else super.onBackPressed()
     }
 
     override fun onSupportNavigateUp(): Boolean {
-        // 顶栏 ✕ 与系统返回同口径：有未保存改动先弹提示，不静默丢弃。
-        if (needSave()) {
+        // 顶栏 ✕ 与系统返回同口径：未加载完先拦下明示稍候；
+        // 有未保存改动先弹提示，不静默丢弃。
+        if (!loaded) {
+            showNotLoadedToast()
+        } else if (needSave()) {
             UnsavedChangesDialogFragment().apply { key() }.show(supportFragmentManager, null)
         } else if (!super.onSupportNavigateUp()) finish()
         return true

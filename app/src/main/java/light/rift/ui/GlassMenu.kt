@@ -38,8 +38,9 @@ import light.rift.ktx.Logs
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
- * 宽度按最长一项收窄贴右上角，不留大片空白。行高定死 36dp
- * （2026-12-21 用户定紧凑档），图标 20dp、字 15sp 不变，
+ * 宽度按最长一项收窄贴右上角，不留大片空白。行高正常字号定死
+ * 36dp（2026-12-21 用户定紧凑档），大字号按 fontScale 等比放大
+ * 免裁字；图标 20dp、字 15sp 不变，
  * 分组标题行同步收紧。图标与文字
  * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加内收 4dp、
  * 圆角 9dp 暖琥珀 20% 底块标明归属。尾标 ✓/› 贴菜单右缘。
@@ -123,6 +124,13 @@ fun showGlassMenu(
     // 带尾标（✓/›）行的标题：定宽后再给权重把尾标推到右缘，
     // 测量阶段带权重会把菜单撑到最大宽。
     val trailingTitles = mutableListOf<TextView>()
+    // 全部菜单行：量完定宽后拉满菜单宽（见下方），测量阶段保持
+    // WRAP_CONTENT 免把菜单撑到最大宽。
+    val rows = mutableListOf<LinearLayout>()
+    // 行高：正常字号 36dp（用户定紧凑档，不许变高）；大字号按
+    // fontScale 等比放大免 15sp/18sp 字被裁，小字号不缩到 36dp 以下。
+    val fontScale = context.resources.configuration.fontScale
+    val rowHeight = maxOf(context.dp(36f), context.dp(36f * fontScale))
     sections.forEachIndexed { index, section ->
         // 分隔线先宽 0：MATCH_PARENT 会在 AT_MOST 测量时把菜单撑到
         // 最大宽，收窄失效；量完定宽后再拉满（见下方）。
@@ -155,15 +163,20 @@ fun showGlassMenu(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                // 行高定死 36dp（用户定紧凑档）：不用 minimumHeight，
-                // 免得字体内边距/字号缩放把行撑高、每台机行距不一。
-                // 宽保持 WRAP_CONTENT：MATCH_PARENT 会在 AT_MOST 测量时
-                // 把菜单撑到最大宽，收窄失效（同分割线先宽 0 的教训）。
+                // 行高 rowHeight（正常字号 36dp 紧凑档，大字号随
+                // fontScale 放大）：不用 minimumHeight，免得字体
+                // 内边距把行撑高、每台机行距不一。
+                // 宽先 WRAP_CONTENT：MATCH_PARENT 会在 AT_MOST 测量时
+                // 把菜单撑到最大宽，收窄失效（同分割线先宽 0 的教训）；
+                // 量完定宽后统一拉满菜单宽（见下方 rows 处理）。
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(36f)
+                    ViewGroup.LayoutParams.WRAP_CONTENT, rowHeight
                 )
                 setPadding(context.dp(16f), 0, context.dp(16f), 0)
                 isEnabled = item.enabled
+                // 置灰只靠行 alpha 一层，图标/文字用正常色：再叠
+                // headerColor 55% 会乘到约 22%，禁用项几乎看不见。
+                // 40% 看得见但明显弱于正常项，✓/› 相对层级不变。
                 alpha = if (item.enabled) 1f else 0.4f
                 if (item.enabled) {
                     val ripple = android.util.TypedValue()
@@ -199,9 +212,7 @@ fun showGlassMenu(
             if (item.iconRes != 0) {
                 row.addView(ImageView(context).apply {
                     setImageResource(item.iconRes)
-                    imageTintList = android.content.res.ColorStateList.valueOf(
-                        if (item.enabled) textColor else headerColor
-                    )
+                    imageTintList = android.content.res.ColorStateList.valueOf(textColor)
                     layoutParams = LinearLayout.LayoutParams(context.dp(20f), context.dp(20f))
                         .apply { marginEnd = context.dp(12f) }
                 })
@@ -212,7 +223,7 @@ fun showGlassMenu(
                 includeFontPadding = false
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(if (item.enabled) textColor else headerColor)
+                setTextColor(textColor)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -235,6 +246,7 @@ fun showGlassMenu(
                     setPadding(context.dp(12f), 0, 0, 0)
                 })
             }
+            rows += row
             list.addView(row)
         }
     }
@@ -259,7 +271,12 @@ fun showGlassMenu(
         val lp = it.layoutParams as LinearLayout.LayoutParams
         lp.width = (width - lp.marginStart - lp.marginEnd).coerceAtLeast(0)
     }
-    // 宽已定，标题权重撑满，✓/› 贴右缘（行尾 padding 16dp 内）。
+    // 宽已定，每行拉满菜单宽：短行右侧也可点、ripple 铺满整行，
+    // 不再只有文字那截能点。list 横向无 padding，行宽即菜单宽。
+    rows.forEach {
+        (it.layoutParams as LinearLayout.LayoutParams).width = width
+    }
+    // 行已拉满，标题权重撑满，✓/› 贴右缘（行尾 padding 16dp 内）。
     trailingTitles.forEach {
         it.layoutParams = LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f

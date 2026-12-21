@@ -373,7 +373,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 selectedName,
                 selected?.let { runCatching { ServiceNotification.genTitle(it) }.getOrNull() },
             )
-            // ping 与 status 同源取（分档要 status 区分超时/未测）：
+            // ping 与 status 同源取（分档要 status 区分失败/未测）：
             // 实际成员走 shown，选中节点走 selected，名字对不上
             // （selector 已切、selectedProxy 未跟）两者都不取。
             val pingEntity = when {
@@ -385,7 +385,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
             val pingStatus = pingEntity?.status ?: 0
             val pingText = WidgetState.pingText(state, ping, pingStatus)
                 ?: if (WidgetState.pingTimedOut(state, pingStatus)) {
-                    context.getString(R.string.connection_test_timeout)
+                    // status 2/3 含解析失败/拒绝连接，不全是超时，
+                    // 标签写「不可用」（同节点列表 status 3 的兜底文案）。
+                    context.getString(R.string.unavailable)
                 } else {
                     PING_PLACEHOLDER
                 }

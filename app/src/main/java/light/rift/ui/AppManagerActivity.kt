@@ -51,6 +51,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
+/**
+ * uid 归一化到 appId 口径（% PER_USER_RANGE）：行 uid、proxiedUids
+ * 键、回填/自动选择塞入值必须同一口径。Rift 装在分身时全量 uid
+ * 带 userId 段（userId*100000+appId），一处塞全量、一处按取模查，
+ * 勾选查不到、refresh 时被当未勾选洗掉存值。存值本身是包名、
+ * 不受影响；主用户 uid < 100000，归一化恒等，存量零变化。
+ */
+private fun normalizeUid(uid: Int): Int = uid % 100000
+
 class AppManagerActivity : ThemedActivity() {
     companion object {
         @SuppressLint("StaticFieldLeak")
@@ -76,7 +85,7 @@ class AppManagerActivity : ThemedActivity() {
     ) {
         val name: CharSequence = appInfo.loadLabel(pm)    // cached: sorting reads it often
         val icon: Drawable get() = appInfo.loadIcon(pm)
-        val uid get() = appInfo.uid % 100000
+        val uid get() = normalizeUid(appInfo.uid)
         val sys get() = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
     }
 
@@ -186,8 +195,11 @@ class AppManagerActivity : ThemedActivity() {
                     ) || it.uid.toString().contains(constraint)
                 }
                 if (!sysApps) filteredApps = filteredApps.filter { !it.sys }
+                // H1：clone-only 行开关禁用、恒未勾，不进「只看已选」
+                // ——它归一化 uid 可能与主用户同 uid 应用撞键，
+                // isProxiedApp 会误判它已选。
                 if (selectedOnly) filteredApps =
-                    filteredApps.filter { isProxiedApp(it) }
+                    filteredApps.filter { !it.cloneOnly && isProxiedApp(it) }
                 count = filteredApps.size
                 values = filteredApps
             }
@@ -236,8 +248,9 @@ class AppManagerActivity : ThemedActivity() {
 
     /**
      * Writes the current selection back to the stored package list.
-     * [clearRemembered]：自动选择全量重算时清卸载记忆（M4）——
-     * 套用预设是整表口径，旧记忆不该在重算后还留着。
+     * [clearRemembered]：仅绕过补集全量重算时清卸载记忆（M4）——
+     * 补集是整表口径，旧记忆不该在重算后还留着，清掉的个数由
+     * 调用方计数明示。代理模式只加不减，绝不清记忆。
      */
     private fun refreshIndividual(clearRemembered: Boolean = false) {
         // 186：用户手动改名单即接管，首启预设待补全作废，
@@ -261,14 +274,24 @@ class AppManagerActivity : ThemedActivity() {
         updateRememberedRow()
     }
 
-    /** 卸载记忆包名：存值里主用户未装的（clone-only 同名也算）。 */
+    /**
+     * 卸载记忆包名：存值里当前用户未装的（clone-only 同名也算，
+     * 它主用户没装）。判定用全量已装表 installedApps，不用列表
+     * 口径 apps——已装但不联网、无启动器入口的应用不在列表里，
+     * 按列表判会被误报「已卸载」，点按清除还会删掉它实际在装
+     * 的存值选择。
+     */
     private fun rememberedPackages(): List<String> {
         if (apps.isEmpty()) return emptyList()
-        val mainPackages = apps.filter { !it.cloneOnly }
-            .map { it.packageName }.toSet()
+        // 表未初始化（register 抛错）时宁可不出行、不给清除入口，
+        // 也不能把全部存值误判成记忆。
+        val installed = runCatching { PackageCache.installedApps.keys }.getOrElse {
+            Logs.e(it)
+            return emptyList()
+        }
         return DataStore.individual.lineSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it !in mainPackages }
+            .filter { it.isNotEmpty() && it !in installed }
             .distinct()
             .toList()
     }
@@ -309,7 +332,9 @@ class AppManagerActivity : ThemedActivity() {
             // H1：只装在分身的应用不回填勾选态——主用户 VPN 管
             // 不到分身 uid，勾上是假保证；存值按卸载记忆保留，
             // 装回主用户时再恢复。
-            val uid = installed[pkg]?.applicationInfo?.uid ?: continue
+            // 与行 uid 同一归一化口径（见 normalizeUid）：塞全量
+            // uid 时 Rift 在分身里行查不到勾选、存值被洗。
+            val uid = normalizeUid(installed[pkg]?.applicationInfo?.uid ?: continue)
             // 存量绕过名单里的系统包（uid 1000，188 按 uid 不只认 android）
             // 在保护开启时不回填勾选态；下一次 refreshIndividual 会把它从
             // 存值里清掉，建 VPN 时也有兜底剔除。
@@ -688,7 +713,7 @@ class AppManagerActivity : ThemedActivity() {
                 // 应用（Gemini 在名单）在此明确翻到代理侧。
                 if (!PackageCache.isNetworkApp(app.value)) {
                     if (app.key in needProxyAppsList) {
-                        val uid = app.value.applicationInfo?.uid ?: continue
+                        val uid = normalizeUid(app.value.applicationInfo?.uid ?: continue)
                         if (proxiedUids[uid]) {
                             proxiedUids.delete(uid)
                             changed++
@@ -696,7 +721,7 @@ class AppManagerActivity : ThemedActivity() {
                     }
                     continue
                 }
-                val uid = app.value.applicationInfo?.uid ?: continue
+                val uid = normalizeUid(app.value.applicationInfo?.uid ?: continue)
                 if (app.key in directPackages) {
                     if (!proxiedUids[uid]) {
                         proxiedUids[uid] = true
@@ -712,21 +737,52 @@ class AppManagerActivity : ThemedActivity() {
         } else {
             for (app in installed) {
                 if (!needProxyAppsList.contains(app.key)) continue
-                val uid = app.value.applicationInfo?.uid ?: continue
+                val uid = normalizeUid(app.value.applicationInfo?.uid ?: continue)
                 if (!proxiedUids[uid]) {
                     proxiedUids[uid] = true
                     changed++
                 }
             }
         }
-        // M4：自动选择全量重算清卸载记忆。
-        refreshIndividual(clearRemembered = true)
+        // M4：只有绕过补集是整表重算、清卸载记忆；代理模式只加
+        // 不减（-89），不清记忆——此前无条件清，代理模式点一次
+        // 预设就静默抹掉卸载记忆，还可能报「无需调整」。
+        // 补集清掉的记忆计数进 changed 并在提示里明示个数：按
+        // 存值前后差算，只数列表外被清的（列表内翻动已计入
+        // changed，不重复数；含 clone-only 同名与不在列表口径
+        // 的已装存值，它们确实被整表重算清掉）。
+        val storedBefore = if (bypass) {
+            DataStore.individual.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        } else {
+            emptyList()
+        }
+        refreshIndividual(clearRemembered = bypass)
+        var clearedRemembered = 0
+        if (bypass) {
+            val mainPackages = apps.filter { !it.cloneOnly }
+                .map { it.packageName }.toSet()
+            val storedAfter = DataStore.individual.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            clearedRemembered = storedBefore.count {
+                it !in mainPackages && it !in storedAfter
+            }
+            changed += clearedRemembered
+        }
         apps = sortApps(apps)
         applyFilter()
-        if (changed == 0) {
-            Toast.makeText(this, R.string.auto_select_no_change, Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(
+        when {
+            changed == 0 ->
+                Toast.makeText(this, R.string.auto_select_no_change, Toast.LENGTH_SHORT).show()
+            clearedRemembered > 0 -> Toast.makeText(
+                this,
+                getString(
+                    R.string.auto_select_adjusted_cleared_remembered,
+                    changed, clearedRemembered,
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+            else -> Toast.makeText(
                 this,
                 getString(R.string.auto_select_adjusted, changed),
                 Toast.LENGTH_SHORT

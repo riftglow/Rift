@@ -432,7 +432,24 @@
         <item>1.3</item>
     </string-array>
 
+    <!-- 空选项标「无」：entries 首项显 @string/front_proxy_none，
+         entryValues 首项仍为空串，存值不变；summary 经
+         useSimpleSummaryProvider 跟随 entries，选中空值显「无」。 -->
     <string-array name="utls_fingerprint_entry">
+        <item>@string/front_proxy_none</item>
+        <item>chrome</item>
+        <item>firefox</item>
+        <item>edge</item>
+        <item>safari</item>
+        <item>360</item>
+        <item>qq</item>
+        <item>ios</item>
+        <item>android</item>
+        <item>random</item>
+        <item>randomized</item>
+    </string-array>
+
+    <string-array name="utls_fingerprint_value" translatable="false">
         <item></item>
         <item>chrome</item>
         <item>firefox</item>
@@ -524,12 +541,24 @@
         <item>unsafe-raw</item>
     </string-array>
 
+    <!-- 同 utls：entries 首项标「无」，entryValues 首项仍为空串。 -->
+    <string-array name="xtls_flow_entry">
+        <item>@string/front_proxy_none</item>
+        <item>xtls-rprx-vision</item>
+    </string-array>
+
     <string-array name="xtls_flow_value" translatable="false">
         <item></item>
         <item>xtls-rprx-vision</item>
     </string-array>
 
-    <string-array name="box_shadowsocks_plugins" translatable="false">
+    <string-array name="box_shadowsocks_plugins_entry">
+        <item>@string/front_proxy_none</item>
+        <item>obfs-local</item>
+        <item>v2ray-plugin</item>
+    </string-array>
+
+    <string-array name="box_shadowsocks_plugins_value" translatable="false">
         <item></item>
         <item>obfs-local</item>
         <item>v2ray-plugin</item>

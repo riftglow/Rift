@@ -176,12 +176,14 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         }
 
         // 删除底部砖红卡：新建链隐藏，点击走原二次确认（含规则转移）；
-        // 数据未加载完不给删，明示稍候（防加载途中误删/状态不一致）。
+        // 只在加载中（未加载完且未失败）挡下明示稍候，防加载途中误删/
+        // 状态不一致；加载失败后放行走原二次确认——此前失败也挡，
+        // 重试一直失败就永远删不掉这条链。
         findViewById<View>(R.id.chain_delete_card).apply {
             isVisible = DataStore.editingId != 0L
             setOnClickListener {
                 if (DataStore.editingId == 0L) return@setOnClickListener
-                if (!dataLoaded) {
+                if (!dataLoaded && !loadFailed) {
                     showNotLoadedToast()
                     return@setOnClickListener
                 }

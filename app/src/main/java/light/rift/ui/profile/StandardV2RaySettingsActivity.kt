@@ -210,7 +210,9 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
             if (isVless) {
                 title = resources.getString(R.string.xtls_flow)
                 setIcon(R.drawable.ic_baseline_stream_24)
-                setEntries(R.array.xtls_flow_value)
+                // entries 首项标「无」，entryValues 首项仍为空串，
+                // 存值不变，summary 选中空值显「无」。
+                setEntries(R.array.xtls_flow_entry)
                 setEntryValues(R.array.xtls_flow_value)
             } else {
                 setEntries(R.array.vmess_encryption_value)

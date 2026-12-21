@@ -27,6 +27,7 @@
     <string name="group_update">更新</string>
     <string name="subscription_provider_web">官网</string>
     <string name="subscription_provider_support">客服</string>
+    <string name="subscription_provider_open_failed">无法打开链接</string>
     <string name="group_subscription_link">订阅链接</string>
     <string name="group_create">创建分组</string>
     <string name="group_status_empty">空</string>
@@ -341,6 +342,7 @@
     <string name="download_test_total_cap_reached">已达整轮流量上限 %1$d MB，已测 %2$d/%3$d 个节点</string>
     <string name="download_test_no_data">无下载数据</string>
     <string name="retest_failed_none">没有失败节点，无需重测</string>
+    <string name="connection_test_no_nodes">没有可测的节点</string>
     <string name="connection_test_running">测速进行中，稍后再试</string>
     <string name="download_test_seconds_10">10 秒</string>
     <string name="download_test_seconds_30">30 秒</string>
@@ -879,6 +881,7 @@
     <string name="first_launch_preset_failed_message">预设应用失败，未做任何更改。</string>
     <string name="first_launch_preset_retry">重试</string>
     <string name="auto_select_adjusted">已调整 %1$d 个应用</string>
+    <string name="auto_select_adjusted_cleared_remembered">已调整 %1$d 个应用（含清除 %2$d 个已卸载记忆）</string>
     <string name="auto_select_no_change">无需调整</string>
     <string name="ech_config">ECH 配置</string>
     <string name="http_upgrade_host">HTTPUpgrade 主机</string>

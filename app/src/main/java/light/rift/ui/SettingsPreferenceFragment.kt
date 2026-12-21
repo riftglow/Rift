@@ -162,11 +162,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val blockDot = findPreference<SwitchPreference>(Key.BLOCK_DOT)
         // 2026-12-21 设置整理：DoT/DoQ 强制代理与拦截互斥联动（开 A 关 B、
         // 开 B 关 A、可全关），替掉 182 的置灰。旧存值两者同开时核心本就以
-        // 拦截为准（ConfigBuilder 先判 blockDot），进页把强制代理落回关，
-        // 存值与实际生效一致。程序化 isChecked 只落盘、不触发 change 监听，
+        // 拦截为准（ConfigBuilder 先判 blockDot、强制代理是 else 分支），
+        // 进页归一只改强制代理的 UI 显示、不落盘——存值保留，用户关掉
+        // 拦截后强制代理按存值自动恢复（见 blockDot 的 onSafe），不静默
+        // 改掉他没动过的设置。程序化 isChecked 不触发 change 监听，
         // 不会递归；reload 提示由拨动那侧的监听统一发。
         if (forceDotProxy?.isChecked == true && blockDot?.isChecked == true) {
-            forceDotProxy.isChecked = false
+            setCheckedDisplayOnly(forceDotProxy, false)
         }
         // 186 危险选项警告：拨向危险值时先拦截（返回 false 不落盘、
         // 开关自动保持原位），确认后才落值+重载提示；取消无事发生。
@@ -440,9 +442,20 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             false, R.string.danger_force_dot_proxy_off,
             onSafe = { if (blockDot?.isChecked == true) blockDot.isChecked = false },
         )
-        blockDot.confirmDangerous(true, R.string.danger_block_dot_on) {
-            if (forceDotProxy?.isChecked == true) forceDotProxy.isChecked = false
-        }
+        blockDot.confirmDangerous(
+            true, R.string.danger_block_dot_on,
+            onSafe = {
+                // 关拦截：强制代理显示按存值恢复——进页/sync 归一没落盘，
+                // 存值还在，关拦截即自动恢复生效；联动拨动关掉的那种
+                // 存值已是关，恢复即保持关，不替用户改主意。
+                if (forceDotProxy != null) {
+                    setCheckedDisplayOnly(forceDotProxy, DataStore.forceDotProxy)
+                }
+            },
+            onConfirmed = {
+                if (forceDotProxy?.isChecked == true) forceDotProxy.isChecked = false
+            },
+        )
         allowAccess?.onPreferenceChangeListener =
             Preference.OnPreferenceChangeListener { _, _ ->
                 needReload()
@@ -463,7 +476,10 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 显示本机 Wi-Fi 地址:代理端口，点击复制。只认 Wi-Fi 网络的私网
     // IPv4——蜂窝网络的地址是运营商内网 IP，展示出来既连不上又误导，
     // 未连 Wi-Fi 明示。VPN 开着时 activeNetwork 是 VPN，须遍历
-    // allNetworks 找 Wi-Fi 那条。
+    // allNetworks 找 Wi-Fi 那条；且须排除 TRANSPORT_VPN——TUN 网络
+    // 的 caps 也带底层 Wi-Fi transport，只判 WiFi 会把 TUN 地址
+    // （172.19.0.1 之类私网段）当局域网地址显示，与 LeakChecks /
+    // UdpProbe 遍历 allNetworks 的既有口径一致。
     private fun refreshLanAddress() {
         val pref = findPreference<Preference>("lanAddress") ?: return
         // 与核心 lanListenEnabled 同口径：认证关时入站只绑 127.0.0.1，
@@ -475,7 +491,9 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         val cm = RiftApp.connectivity
         val wifiIp = cm.allNetworks.firstNotNullOfOrNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            ) {
                 return@firstNotNullOfOrNull null
             }
             cm.getLinkProperties(network)?.linkAddresses
@@ -542,6 +560,21 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     private var syncingRouteSwitches = false
     private var dangerDialogShowing = false
 
+    // 只改开关 UI 显示、不落盘：临时关 persistent 再 setChecked，
+    // persistBoolean 因 shouldPersist()=false 直接返回，notifyChanged
+    // 照常发、界面照常刷新。用于 DoT/DoQ 归一这类显示与存值有意
+    // 不一致的场合——存值留给核心口径（拦截为准）与关拦截后恢复。
+    private fun setCheckedDisplayOnly(pref: SwitchPreference, checked: Boolean) {
+        if (pref.isChecked == checked) return
+        val wasPersistent = pref.isPersistent
+        pref.isPersistent = false
+        try {
+            pref.isChecked = checked
+        } finally {
+            pref.isPersistent = wasPersistent
+        }
+    }
+
     private fun syncRouteSwitches() {
         if (syncingRouteSwitches || preferenceScreen == null) return
         syncingRouteSwitches = true
@@ -558,15 +591,17 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             sync(Key.BYPASS_LAN, false)
             sync(Key.BYPASS_LAN_IN_CORE, false)
             sync(Key.BLOCK_STUN, false)
-            sync(Key.FORCE_DOT_PROXY, true)
             sync(Key.BLOCK_DOT, false)
             sync(Key.DNS_SELF_CHECK, true)
-            // 外部写入（预设/恢复）把两者写成同开时同样归一：拦截为准，
-            // 与核心实际生效一致。syncingRouteSwitches 守卫防递归。
-            val force = findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)
-            val block = findPreference<SwitchPreference>(Key.BLOCK_DOT)
-            if (force?.isChecked == true && block?.isChecked == true) {
-                force.isChecked = false
+            // 强制代理显示 = 存值 && !拦截：外部写入（预设/恢复）把两者
+            // 写成同开时只归一显示、不落盘（核心本就以拦截为准），存值
+            // 保留、关拦截自动恢复；外部把拦截写关时这里也把显示恢复
+            // 回存值。全程 display-only，sync 不替用户改存值。
+            // syncingRouteSwitches 守卫防递归。
+            findPreference<SwitchPreference>(Key.FORCE_DOT_PROXY)?.let { force ->
+                val stored = store.getBoolean(Key.FORCE_DOT_PROXY) ?: true
+                val block = findPreference<SwitchPreference>(Key.BLOCK_DOT)
+                setCheckedDisplayOnly(force, stored && block?.isChecked != true)
             }
         } finally {
             syncingRouteSwitches = false
@@ -578,10 +613,42 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         view?.post { if (isAdded) syncRouteSwitches() }
     }
 
+    // 折叠显隐按当前存值重算（认证密码/乐观 DNS 缓存期/自动测速
+    // 子项）：onCreatePreferences 与拨动监听只覆盖进页与手动拨动，
+    // 页面在后台时外部写入（备份恢复等）改了存值，回来显隐与父
+    // 开关显示都会是旧的。父开关 display-only 同步到存值（不落盘、
+    // 不触发 change 监听的副作用），子项显隐随存值走。
+    private fun syncFoldVisibility() {
+        findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)?.let { auth ->
+            val value = DataStore.localProxyAuthEnabled
+            setCheckedDisplayOnly(auth, value)
+            findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)?.isVisible = value
+        }
+        findPreference<SwitchPreference>(Key.DNS_OPTIMISTIC_ENABLED)?.let { enabled ->
+            val value = DataStore.dnsOptimisticEnabled
+            setCheckedDisplayOnly(enabled, value)
+            findPreference<SimpleMenuPreference>(Key.DNS_OPTIMISTIC_TIMEOUT)?.isVisible =
+                value
+        }
+        findPreference<SwitchPreference>(Key.AUTO_SPEED_TEST_ENABLED)?.let { enabled ->
+            val value = DataStore.autoSpeedTestEnabled
+            setCheckedDisplayOnly(enabled, value)
+            listOf(
+                Key.AUTO_SPEED_TEST_INTERVAL,
+                Key.AUTO_SPEED_TEST_WIFI_ONLY,
+                Key.AUTO_SPEED_TEST_MODE,
+                Key.AUTO_SPEED_TEST_LAST_TIME,
+            ).forEach { key ->
+                findPreference<Preference>(key)?.isVisible = value
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         DataStore.configurationStore.registerChangeListener(this)
         syncRouteSwitches()
+        syncFoldVisibility()
         refreshLanAddress()
 
         if (::globalCustomConfig.isInitialized) {

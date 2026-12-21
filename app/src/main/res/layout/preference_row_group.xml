@@ -69,11 +69,15 @@
          background 必须 @null：默认下拉背景的三角箭头按固有尺寸
          画出 1dp 边界、alpha=0 也压不住（2026-12-21 真机双箭头，
          开关行三角被开关压住），去掉背景只留锚点，行右侧只剩
-         chevron 一个箭头；弹窗仍锚在此 view 上。 -->
+         chevron 一个箭头；弹窗仍锚在此 view 上。
+         focusable/无障碍关掉：看不见的锚点不该被键盘焦点或
+         TalkBack 落上（下拉由行点击程序化触发，不受影响）。 -->
     <Spinner
         android:id="@+id/spinner"
         android:layout_width="1dp"
         android:layout_height="1dp"
         android:alpha="0"
-        android:background="@null" />
+        android:background="@null"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
 </LinearLayout>

@@ -102,8 +102,10 @@ object UdpProbe {
         /** 丢包子探测错误，同上。 */
         val lossError: String? = null,
         /**
-         * QUIC 发了几包才收到应答（无应答=总发数，0=没测成）。
-         * 结论分档计成功率用（M21）：1 包就通与第 6 包才通不是一回事。
+         * 应答目标自身发了几包才收到应答（1–3；无应答=总发数，
+         * 0=没测成）。结论分档计成功率用（M21）：按应答目标自身
+         * 发数计，不按两目标总发数——前一目标静默、后一目标首发
+         * 即通是后者 1 包就通，不该被前者的 3 发拖进降档。
          */
         val quicAttempts: Int = 0,
         /** 非 null = 整卡未测（见 [SkipReason]），状态恒 UNKNOWN。 */
@@ -256,10 +258,11 @@ object UdpProbe {
 
     /**
      * 直连结论：只看当前网络那条，经核心路由那条不参与 Hy2/TUIC
-     * 能否用的判断。分档计 QUIC 成功率（M21）：第 1–2 发就应答
-     * 不降档，第 3–4 发才应答（成功率约 1/3 以下）至少 LOSSY，
-     * 第 5–6 发才应答至少 UNSTABLE——443 本身就时通时不通，
-     * 不能只看 NTP 丢包低就报「放心用」。
+     * 能否用的判断。分档计 QUIC 成功率（M21）：按应答目标自身
+     * 发数计（见 [PathResult.quicAttempts]），第 1–2 发就应答
+     * 不降档，第 3 发才应答（该目标成功率约 1/3）至少 LOSSY
+     * ——443 本身就时通时不通，不能只看 NTP 丢包低就报「放心用」。
+     * ≥5 档为防御保留（单目标发数上限调高时仍成立）。
      */
     fun summarize(direct: PathResult): Summary = when (direct.quicState) {
         State.OPEN -> {
@@ -282,6 +285,16 @@ object UdpProbe {
             else Summary.UDP_BLOCKED
         State.UNKNOWN -> Summary.UNKNOWN
     }
+
+    /**
+     * QUIC 子探测 error 带出口径：两目标都出错才带出（判 UNKNOWN，
+     * 没测成）；单个目标出错（如 ICMP 不可达抛错）、另一目标干净
+     * 无应答时不带——无应答本身就是证据，应走 judgeQuic 按其它
+     * 流量判 BLOCKED/UNKNOWN，不能被单目标错误毒化成没测成。
+     * [errors] 每目标一项，null = 该目标测完无错。
+     */
+    fun reportedQuicError(errors: List<String?>): String? =
+        if (errors.isNotEmpty() && errors.all { it != null }) errors.first() else null
 
     // ---- 探测 ----
 
@@ -592,11 +605,14 @@ object UdpProbe {
         val dcid: ByteArray,
         val scid: ByteArray,
         var lastSentAt: Long = 0,
+        /** 本目标已发数：应答分档按它计，不按两目标总发数。 */
+        var sends: Int = 0,
     )
 
     private fun probeQuic(channel: UdpChannel, job: Job?): QuicOutcome {
         var totalSends = 0
-        var firstError: String? = null
+        // 每目标一项错误（null=测完无错），带出口径见 reportedQuicError。
+        val targetErrors = mutableListOf<String?>()
         val sentTargets = mutableListOf<SentQuicTarget>()
         for (target in QUIC_TARGETS) {
             // 同目标同 CID 重发、PN 递增（M18）：此前每发换 CID，
@@ -607,6 +623,7 @@ object UdpProbe {
                 ByteArray(8).also { random.nextBytes(it) },
             )
             sentTargets.add(sent)
+            var targetError: String? = null
             try {
                 for (attempt in 0 until QUIC_ATTEMPTS_PER_TARGET) {
                     checkCancelled(job)
@@ -617,6 +634,7 @@ object UdpProbe {
                     )
                     sent.lastSentAt = SystemClock.elapsedRealtime()
                     totalSends++
+                    sent.sends++
                     channel.send(target.ip, 443, packet)
                     // 末发尾随等待更久（M18），给慢应答留窗口。
                     val waitMs = if (attempt == QUIC_ATTEMPTS_PER_TARGET - 1) {
@@ -643,7 +661,9 @@ object UdpProbe {
                                     candidate.target.ip,
                                     SystemClock.elapsedRealtime() - candidate.lastSentAt,
                                     null,
-                                    totalSends,
+                                    // 分档按应答目标自身发数计（迟到应答
+                                    // 归属前一目标时同理），不按总发数。
+                                    candidate.sends,
                                 )
                             }
                         }
@@ -655,13 +675,15 @@ object UdpProbe {
             } catch (e: Exception) {
                 checkCancelled(job)
                 // 按目标隔离（M20）：一目标发送出错（如 ICMP 不可达
-                // 抛错）不抹另一目标，继续测下一个；两目标都无应答
-                // 且有过错才把 error 带出去判 UNKNOWN。
+                // 抛错）不抹另一目标，继续测下一个；error 只在两
+                // 目标都出错时带出（reportedQuicError），单目标出错
+                // 不毒化另一目标干净无应答的判定。
                 Logs.w(e)
-                if (firstError == null) firstError = e.readableMessage
+                targetError = e.readableMessage
             }
+            targetErrors.add(targetError)
         }
-        return QuicOutcome(null, null, firstError, totalSends)
+        return QuicOutcome(null, null, reportedQuicError(targetErrors), totalSends)
     }
 
     private fun probeNtpLoss(channel: UdpChannel, job: Job?): NtpOutcome {

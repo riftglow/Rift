@@ -111,6 +111,7 @@ import light.rift.ui.profile.TuicSettingsActivity
 import light.rift.ui.profile.VMessSettingsActivity
 import light.rift.widget.PowerButton
 import light.rift.widget.QRCodeDialog
+import light.rift.widget.RiftWidgetProvider
 import light.rift.widget.SparklineView
 import light.rift.widget.UndoSnackbarManager
 import kotlin.math.abs
@@ -187,6 +188,14 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 不留悬空窗口（子菜单换层时 GlassMenu 经 onPopup 回传最新弹窗）。
     private var glassPopup: PopupWindow? = null
     private var protocolDialog: BottomSheetDialog? = null
+
+    // 节点 ⋮/分享菜单在 GroupFragment（静态嵌套类，拿不到
+    // 外层字段）里弹出，经这里登记到 glassPopup，旋转/切页
+    // 销毁视图时 onDestroyView 一并 dismiss，不留悬空窗口、
+    // 锚点底块能还原（子菜单换层经 onPopup 回传最新一层）。
+    internal fun registerGlassPopup(popup: PopupWindow?) {
+        glassPopup = popup
+    }
 
     // 列表顶状态卡（201 第6批首页改版）：左圆形电源开关，右已连接 +
     // 节点名 + 出口 IP（国家/城市）+ 延时徽章，下排速度/波形/已用流量。
@@ -1135,6 +1144,21 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    // 搜索展开布局：撤玻璃底、整条拉满（撤掉收起态的 45dp
+    // 定宽高）。点开搜索与旋转恢复展开态共用同一套。
+    private fun expandSearchLayout(searchView: SearchView) {
+        searchView.background = null
+        (searchView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.marginStart = 0
+            lp.marginEnd = 0
+            lp.topMargin = 0
+            lp.bottomMargin = 0
+            searchView.layoutParams = lp
+        }
+    }
+
     private fun setupGlassMenus(root: View) {
         toolbar.post {
             applyToolbarGlass(toolbar.menuItemView(R.id.action_add))
@@ -1144,19 +1168,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                 searchView.findViewById<android.widget.ImageView>(
                     androidx.appcompat.R.id.search_button
                 )?.setImageResource(R.drawable.ic_search_20)
-                applyToolbarGlass(searchView)
+                // 旋转恢复展开态时 isIconified=false：无条件套
+                // 45dp 玻璃方框会把输入框压扁，展开态走展开布局。
+                if (searchView.isIconified) {
+                    applyToolbarGlass(searchView)
+                } else {
+                    expandSearchLayout(searchView)
+                }
                 searchView.setOnSearchClickListener {
-                    searchView.background = null
-                    (searchView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                        // 展开整条拉满：撤掉收起态的 45dp 定宽高。
-                        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                        lp.height = ViewGroup.LayoutParams.MATCH_PARENT
-                        lp.marginStart = 0
-                        lp.marginEnd = 0
-                        lp.topMargin = 0
-                        lp.bottomMargin = 0
-                        searchView.layoutParams = lp
-                    }
+                    expandSearchLayout(searchView)
                 }
                 searchView.setOnCloseListener {
                     applyToolbarGlass(searchView)
@@ -2183,6 +2203,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     Logs.w(e)
                 }
             }
+            // 批量测速/重测落盘后补一次小部件刷新：延迟胶囊读
+            // 库里 ping，不刷会一直显示旧延迟（没小部件时
+            // requestRefresh 查完 ids 直接返回）。放组行现读
+            // 之前，组被删提前 return 也不漏。
+            RiftWidgetProvider.requestRefresh(app)
             // 2. 改被测组排序为按延迟（落盘 + 发通知）。组行现读，
             // 不拿测速开始时的旧实体整行覆盖期间的改名/订阅更新。
             val group = RiftDatabase.groupDao.getById(testedGroup.id) ?: return@runOnDefaultDispatcher
@@ -2387,6 +2412,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // join() 等的就是这个；提前放锁会让下一轮并发开跑。
                 mainJob.join()
                 releaseTestMutex(tokenRef)
+                // 中途取消已落盘的部分结果也要让小部件延迟
+                // 胶囊跟上；正常完成时与 autoSort 的刷新先后
+                // 两次重画无害（provider 侧有去抖）。
+                RiftWidgetProvider.requestRefresh(app)
             }
         }
         test.minimize = {
@@ -2587,7 +2616,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                             if (onlyFailed) {
                                 R.string.retest_failed_none
                             } else {
-                                R.string.download_test_no_available
+                                // 空组是没节点可测，不是下载测速
+                                // 的「先做延迟测速」，文案分开。
+                                R.string.connection_test_no_nodes
                             },
                             Toast.LENGTH_LONG
                         ).show()
@@ -2647,6 +2678,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // H2 同类：等真正停下才放锁（见 pingTest）。
                 mainJob.join()
                 releaseTestMutex(tokenRef)
+                // 中途取消已落盘的部分结果也要让小部件延迟
+                // 胶囊跟上；正常完成时与 autoSort 的刷新先后
+                // 两次重画无害（provider 侧有去抖）。
+                RiftWidgetProvider.requestRefresh(app)
             }
         }
         test.minimize = {
@@ -2717,11 +2752,23 @@ class ConfigurationFragment @JvmOverloads constructor(
                     ).show()
                     return@runOnMainDispatcher
                 }
-                val caps = RiftApp.connectivity.activeNetwork
-                    ?.let { RiftApp.connectivity.getNetworkCapabilities(it) }
-                val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                val isNotMetered =
-                    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+                // VPN 开着时 activeNetwork 是 VPN 网络，caps 不带
+                // WiFi 传输，免确认恒失效（每次都弹）。改遍历物理
+                // 网络：排除 VPN，取已验证（VALIDATED）的 WiFi 判
+                // 传输与计量——待命蜂窝无 VALIDATED 不抢判；WiFi
+                // 未验证（门户/无网、实际走蜂窝）不免确认，走
+                // 确认的保守侧。
+                val wifiCaps = RiftApp.connectivity.allNetworks
+                    .mapNotNull { RiftApp.connectivity.getNetworkCapabilities(it) }
+                    .firstOrNull {
+                        !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                            it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    }
+                val isWifi = wifiCaps != null
+                val isNotMetered = wifiCaps?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                ) == true
                 if (!ThroughputBudget.needsConfirmation(isWifi, isNotMetered)) {
                     downloadConfirmShowing.set(false)
                     startDownloadTest(groupId, selectedIds, perNodeMB, maxSeconds, link)
@@ -2814,6 +2861,10 @@ class ConfigurationFragment @JvmOverloads constructor(
         val tokenRef = AtomicReference("manual:$testStartMs")
         val group = RiftDatabase.groupDao.getById(groupId)
         if (group == null) {
+            // 确认弹窗开着时组被删：明示，不静默吞掉点击。
+            context?.let {
+                Toast.makeText(it, R.string.route_group_deleted, Toast.LENGTH_LONG).show()
+            }
             releaseTestMutex(tokenRef)
             return
         }
@@ -4486,6 +4537,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 showGlassMenu(
                     anchor, listOf(GlassMenuSection(null, items)),
                     fillAlpha = 0xE6, // 90% 真半透明，盖白卡片透感稍强于右上角 92%
+                    onPopup = {
+                        (parentFragment as? ConfigurationFragment)
+                            ?.registerGlassPopup(it)
+                    },
                 ) { id ->
                     val item = popup.menu.findItem(id) ?: return@showGlassMenu
                     when (item.itemId) {
@@ -4671,6 +4726,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 showGlassMenu(
                     anchor, listOf(GlassMenuSection(null, items)),
                     fillAlpha = 0xE6, // 90% 真半透明，盖白卡片透感稍强于右上角 92%
+                    onPopup = {
+                        (parentFragment as? ConfigurationFragment)
+                            ?.registerGlassPopup(it)
+                    },
                 ) { id ->
                     popup.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
                 }

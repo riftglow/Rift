@@ -12,8 +12,8 @@ package light.rift.widget
  * - 延时数值只在已连接且测过（status=1、ping > 0）时显示；
  *   未连接时旧 ping 不冒充当前延时，胶囊落中性无数据档。
  * - 延时分档（2026-12-21 用户定，异于状态卡的 200/400）：
- *   <250 流畅、250–500 一般、>500 或测速超时（status 2/3）
- *   高延迟、未测/断开无数据。
+ *   <250 流畅、250–500 一般、>500 或测速失败（status 2/3，
+ *   含解析失败/拒绝连接，不全是超时）高延迟、未测/断开无数据。
  */
 enum class WidgetConnState {
     CONNECTED, CONNECTING, STOPPING, DISCONNECTED, UNKNOWN,
@@ -95,9 +95,11 @@ object WidgetState {
 
     /**
      * 延时文案：只在已连接且最近测速可用（status=1、ping > 0）
-     * 时给数值；超时/未测/断开返回 null，provider 分别显
-     * 「超时」与中性「— ms」，旧 ping 不冒充当前延时。
-     * status 口径同节点列表：0 未测、1 可用、2/3 失败。
+     * 时给数值；失败/未测/断开返回 null，provider 分别显
+     * 「不可用」与中性「— ms」，旧 ping 不冒充当前延时。
+     * status 口径同节点列表：0 未测、1 可用、2/3 失败（2 是
+     * 测速错误、3 是友好化后的失败，含解析失败/拒绝，不全是
+     * 超时，故标签用「不可用」不写「超时」）。
      */
     fun pingText(state: WidgetConnState, ping: Int, status: Int): String? =
         if (state == WidgetConnState.CONNECTED && status == 1 && ping > 0) {
@@ -106,7 +108,11 @@ object WidgetState {
             null
         }
 
-    /** 已连接且最近测速失败/超时：胶囊显「超时」走高延迟档。 */
+    /**
+     * 已连接且最近测速失败（status 2/3）：胶囊显「不可用」走
+     * 高延迟档。函数名沿用旧称（单测在引用），语义是测速失败、
+     * 不只是超时。
+     */
     fun pingTimedOut(state: WidgetConnState, status: Int): Boolean =
         state == WidgetConnState.CONNECTED && (status == 2 || status == 3)
 

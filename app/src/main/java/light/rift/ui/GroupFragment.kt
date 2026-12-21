@@ -8,6 +8,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
@@ -397,12 +398,24 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         private fun openProviderUrl(url: String) {
             // 解析层已校验 http/https；这里再挡一层 scheme，
             // 防旁路被旧备份塞进异 scheme 后借点击注入。
+            // 失败明示 Toast，不只记日志——点了没反应用户无从判断
+            // 是链接坏了还是没点中。
             val uri = Uri.parse(url)
-            if (uri.scheme != "http" && uri.scheme != "https") return
+            if (uri.scheme != "http" && uri.scheme != "https") {
+                Toast.makeText(
+                    activity, R.string.subscription_provider_open_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return
+            }
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
             } catch (e: Exception) {
                 Logs.w(e)
+                Toast.makeText(
+                    activity, R.string.subscription_provider_open_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
 

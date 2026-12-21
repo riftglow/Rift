@@ -33,6 +33,7 @@
     <string name="group_update">Update</string>
     <string name="subscription_provider_web">Website</string>
     <string name="subscription_provider_support">Support</string>
+    <string name="subscription_provider_open_failed">Couldn\'t open the link</string>
     <string name="group_subscription_link">Subscription Link</string>
     <string name="group_create">Create group</string>
     <string name="update_all_subscription">Update all subscriptions</string>
@@ -387,6 +388,7 @@
     <string name="download_test_total_cap_reached">Round data cap of %1$d MB reached, tested %2$d of %3$d nodes</string>
     <string name="download_test_no_data">No download data</string>
     <string name="retest_failed_none">No failed nodes to retest</string>
+    <string name="connection_test_no_nodes">No nodes to test</string>
     <string name="connection_test_running">A speed test is already running, try again later</string>
     <string name="download_test_seconds_10">10 s</string>
     <string name="download_test_seconds_30">30 s</string>
@@ -923,6 +925,7 @@
     <string name="first_launch_preset_failed_message">Failed to apply the preset. Nothing was changed.</string>
     <string name="first_launch_preset_retry">Retry</string>
     <string name="auto_select_adjusted">Adjusted %1$d apps</string>
+    <string name="auto_select_adjusted_cleared_remembered">Adjusted %1$d apps (incl. clearing %2$d remembered uninstalled)</string>
     <string name="auto_select_no_change">Nothing to adjust</string>
     <string name="ech_config">ECH Config</string>
     <string name="http_upgrade_host">HTTPUpgrade Host</string>

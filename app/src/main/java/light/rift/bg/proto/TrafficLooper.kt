@@ -53,6 +53,17 @@ class TrafficLooper
     private val txRateWindow = ArrayDeque<Long>(3)
     private val rxRateWindow = ArrayDeque<Long>(3)
 
+    // 小部件 failover 成员刷新（2026-12-21）：每轮比对
+    // activeOutboundTag，变了才叫小部件重画（节点名/延迟
+    // 胶囊跟上实际成员），不变不刷。首帧只记基线（连接时
+    // changeState 全量 render 已画过）；两次刷新至少隔
+    // 5 秒，防成员来回跳时每秒刷——间隔内的变化不更新
+    // 基线，下一轮再比、不会丢。只在 looper 协程里读写，
+    // stop 里 join 后重置。
+    private var widgetTagBaselineSet = false
+    private var lastWidgetOutboundTag: String? = null
+    private var lastWidgetTagRefreshAt = 0L
+
     suspend fun stop() {
         // 小部件速度去重缓存清掉：重连首帧必发，不被上一会话
         // 的相同文案挡住（全量 render 已摆占位）。
@@ -60,6 +71,11 @@ class TrafficLooper
         // 先 join 循环协程再做收尾：idMap / pendingTx / sparklineHistory
         // 都不是线程安全的，cancel 不 join 会与 updateAll() 抢同一批状态。
         job?.cancelAndJoin()
+        // failover 成员比对基线清掉：重连首帧重新记基线，
+        // 不拿上一会话的成员 tag 跟新会话比。
+        widgetTagBaselineSet = false
+        lastWidgetOutboundTag = null
+        lastWidgetTagRefreshAt = 0L
         // 0.2.21 -3：刚清过就先回落内存状态——待刷量丢掉，各节点累计清零，
         // 后面的回写就写 0，不把旧数写回库。
         onClearObserved()
@@ -400,6 +416,20 @@ class TrafficLooper
                 RiftWidgetProvider.updateSpeed(
                     app, speed.txRateProxy, speed.rxRateProxy
                 )
+                // failover 自动切成员不响 changeState，小部件
+                // 节点名会一直停在旧成员：tag 变了补一次全量
+                // 刷新（去抖口径见字段注释）。
+                val activeTag = speed.activeOutboundTag
+                if (!widgetTagBaselineSet) {
+                    widgetTagBaselineSet = true
+                    lastWidgetOutboundTag = activeTag
+                } else if (activeTag != lastWidgetOutboundTag &&
+                    nowMs - lastWidgetTagRefreshAt >= 5_000L
+                ) {
+                    lastWidgetOutboundTag = activeTag
+                    lastWidgetTagRefreshAt = nowMs
+                    RiftWidgetProvider.requestRefresh(app)
+                }
             }
 
             delay(delayMs)

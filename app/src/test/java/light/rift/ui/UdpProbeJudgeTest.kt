@@ -123,9 +123,26 @@ class UdpProbeJudgeTest {
     }
 
     @Test
+    fun quicErrorOnlyWhenBothTargetsFail() {
+        // 单目标出错、另一目标干净无应答：不带 error，无应答走
+        // judgeQuic 判 BLOCKED/UNKNOWN，不被毒化成没测成。
+        assertNull(UdpProbe.reportedQuicError(listOf("icmp unreachable", null)))
+        assertNull(UdpProbe.reportedQuicError(listOf(null, "icmp unreachable")))
+        assertNull(UdpProbe.reportedQuicError(listOf(null, null)))
+        // 两目标都出错：带出判 UNKNOWN（没测成）。
+        assertEquals(
+            "bind failed",
+            UdpProbe.reportedQuicError(listOf("bind failed", "icmp unreachable")),
+        )
+        assertNull(UdpProbe.reportedQuicError(emptyList()))
+    }
+
+    @Test
     fun summaryCountsQuicSuccessRate() {
-        // M21：第 2 发就通不降档；第 3–4 发才通至少 LOSSY，
-        // 第 5–6 发才通至少 UNSTABLE，哪怕 NTP 丢包为 0。
+        // M21：quicAttempts 是应答目标自身发数（前一目标静默、
+        // 后一目标首发即通记 1，不记总发数 4）。自身第 2 发就通
+        // 不降档；第 3 发才通至少 LOSSY，哪怕 NTP 丢包为 0。
+        // 4/6 为防御档（单目标上限调高时仍成立）。
         assertEquals(
             UdpProbe.Summary.GOOD,
             UdpProbe.summarize(direct(UdpProbe.State.OPEN, 0, 10, quicAttempts = 2)),

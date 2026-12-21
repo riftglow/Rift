@@ -12,10 +12,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <ScrollView
+    <!-- 必须 NestedScrollView 且不 fillViewport：普通 ScrollView 会把
+         wrap_content 的两个 RecyclerView 按视口高裁掉，展开组只剩首行。 -->
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:layout_height="match_parent">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -282,5 +283,5 @@
                     android:textSize="15sp" />
             </LinearLayout>
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

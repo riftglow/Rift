@@ -221,7 +221,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     }
 
     override fun PreferenceFragmentCompat.viewCreated(view: View, savedInstanceState: Bundle?) {
-        // 名称卡 Preference 列表在 ScrollView 里按内容高度展开。
+        // 名称卡 Preference 列表在 NestedScrollView 里按内容高度展开。
         view.rootView.findViewById<RecyclerView>(R.id.recycler_view)?.apply {
             (layoutParams ?: LinearLayout.LayoutParams(-1, -2)).apply {
                 height = -2

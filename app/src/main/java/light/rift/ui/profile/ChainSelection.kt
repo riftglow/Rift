@@ -24,6 +24,15 @@ object ChainSelection {
         CIRCULAR,
     }
 
+    /** 选中态的即时问题（加载旧链/转两段时明示，不等保存才拦）。 */
+    enum class SelectionIssue {
+        FRONT_DELETED,
+        LANDING_DELETED,
+        SAME_NODE,
+        FRONT_CIRCULAR,
+        LANDING_CIRCULAR,
+    }
+
     /** 2 跳映射两段；1 跳前置预填、落地待选；空两段待选；>2 跳只读。 */
     fun fromProxies(proxies: List<Long>): Mode = when {
         proxies.size > 2 -> Mode.MultiHop(proxies.toList())
@@ -35,6 +44,55 @@ object ChainSelection {
     /** 多跳转两段：取首跳作前置、末跳作落地，中间跳丢弃（调用方先明示确认）。 */
     fun convertMultiHop(memberIds: List<Long>): Mode.TwoSegment =
         Mode.TwoSegment(memberIds.firstOrNull(), memberIds.lastOrNull())
+
+    /**
+     * 点选一段：点另一区已选节点自动交换两段（A 前置 B 落地时点
+     * 前置区 B，变 B 前置 A 落地；另一段为空时交换即把该节点挪到
+     * 本区、另一区变未选）。同区重复点已选返回 null（无变化，
+     * 调用方不置 dirty）。其余正常选中本区。
+     */
+    fun select(two: Mode.TwoSegment, front: Boolean, id: Long): Mode.TwoSegment? {
+        val ownId = if (front) two.frontId else two.landingId
+        if (id == ownId) return null
+        val otherId = if (front) two.landingId else two.frontId
+        return when {
+            id == otherId -> Mode.TwoSegment(two.landingId, two.frontId)
+            front -> two.copy(frontId = id)
+            else -> two.copy(landingId = id)
+        }
+    }
+
+    /**
+     * 选中态即时问题清单：成员已删、首=末、含环。[exists] 判断
+     * 节点是否还在，[isCircular] 判断候选是否成环。未选（null）
+     * 本身不是问题（1 跳旧链落地待选、空链待选都合法呈现）。
+     */
+    fun selectionIssues(
+        frontId: Long?,
+        landingId: Long?,
+        exists: (Long) -> Boolean,
+        isCircular: (Long) -> Boolean,
+    ): List<SelectionIssue> = buildList {
+        if (frontId != null && !exists(frontId)) add(SelectionIssue.FRONT_DELETED)
+        if (landingId != null && !exists(landingId)) add(SelectionIssue.LANDING_DELETED)
+        if (frontId != null && frontId == landingId && exists(frontId)) {
+            add(SelectionIssue.SAME_NODE)
+        }
+        if (frontId != null && exists(frontId) && isCircular(frontId)) {
+            add(SelectionIssue.FRONT_CIRCULAR)
+        }
+        if (landingId != null && exists(landingId) && isCircular(landingId)) {
+            add(SelectionIssue.LANDING_CIRCULAR)
+        }
+    }
+
+    /** 转两段后的即时问题：按首跳=前置、末跳=落地判定。 */
+    fun convertIssues(
+        memberIds: List<Long>,
+        exists: (Long) -> Boolean,
+        isCircular: (Long) -> Boolean,
+    ): List<SelectionIssue> =
+        selectionIssues(memberIds.firstOrNull(), memberIds.lastOrNull(), exists, isCircular)
 
     /**
      * 保存校验。[isCircular] 判断候选节点是否成环（候选是链且包含
@@ -51,6 +109,24 @@ object ChainSelection {
         frontId == landingId -> Validation.SAME_NODE
         isCircular(frontId) || isCircular(landingId) -> Validation.CIRCULAR
         else -> Validation.OK
+    }
+
+    /**
+     * 保存校验（带旧链只改名放行）：已有链的选中态与原链成员完全
+     * 一致（没改成员）时允许保存——旧 1 跳/空链只改名不强制补落地，
+     * 旧非法态（首=末/含环）只改名也不拦（加载时已明示）。改了
+     * 成员、或新建链，一律按两段校验。
+     */
+    fun validateForSave(
+        two: Mode.TwoSegment,
+        initialProxies: List<Long>,
+        isExisting: Boolean,
+        isCircular: (Long) -> Boolean,
+    ): Validation {
+        if (isExisting && serializeProxies(two) == initialProxies) {
+            return Validation.OK
+        }
+        return validate(two.frontId, two.landingId, isCircular)
     }
 
     /** 落盘列表：多跳原样返回；两段按 [前置, 落地]（校验通过后调用）。 */

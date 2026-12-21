@@ -287,6 +287,15 @@
     <string name="chain_convert_two_segment">Convert to two-segment chain</string>
     <string name="chain_convert_confirm_message">Only the first hop (front) and the last hop (landing) will be kept; the %1$d middle hop(s) will be discarded. Continue?</string>
     <string name="chain_default_name">Chain · %1$s</string>
+    <string name="chain_loading">Loading nodes…</string>
+    <string name="chain_loading_wait">Nodes are still loading, please wait</string>
+    <string name="chain_load_failed">Failed to load nodes. Tap to retry.</string>
+    <string name="chain_swapped">Front and landing swapped</string>
+    <string name="chain_check_members">Please check the chain members</string>
+    <string name="chain_front_deleted">The original front node was deleted. Please select a new front node.</string>
+    <string name="chain_landing_deleted">The original landing node was deleted. Please select a new landing node.</string>
+    <string name="chain_front_circular">The front node is a chain that contains this chain. Pick another front node.</string>
+    <string name="chain_landing_circular">The landing node is a chain that contains this chain. Pick another landing node.</string>
     <string name="chain_hop_direction">No. 1 is the first hop; higher numbers are closer to the exit</string>
     <string name="config_settings">Config Settings</string>
     <string name="circular_reference">Circular reference</string>

@@ -120,10 +120,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。自定义配置已套模板。
     open val useCardTemplate: Boolean = true
 
-    // 链设置图形化（2026-12-21）：套卡片模板的顶栏与名称卡样式，
-    // 但「更多操作」与删除卡不追加进 Preference 区——链页下方是
-    // 自定义单选卡，删除按钮在页面最底部，由链页自己放。
+    // 链设置图形化（2026-12-21）：「更多操作」卡与节点编辑页同口径
+    // 追加进 Preference 区（链页在名称卡下方）；删除卡链页不在
+    // Preference 区追加——删除按钮在链页自定义区最底部，由链页自己放。
     open val appendTemplateActions: Boolean = true
+    open val appendTemplateDelete: Boolean = true
 
     val proxyEntity by lazy { RiftDatabase.proxyDao.getById(DataStore.editingId) }
     protected var isSubscription by Delegates.notNull<Boolean>()
@@ -389,7 +390,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
                     createPreferences(savedInstanceState, rootKey)
                     if (useCardTemplate) {
-                        if (appendTemplateActions) appendActionsAndDelete()
+                        if (appendTemplateActions) appendMoreActions()
+                        if (appendTemplateDelete) appendDeleteCard()
                         applyCardStyling()
                     }
                 }
@@ -418,7 +420,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
             activity?.apply {
                 viewCreated(view, savedInstanceState)
-                DataStore.dirty = false
+                // 只在首次挂载清 dirty：旋转重建（savedInstanceState 非空）
+                // 不能清，否则未保存改动旋转后返回不弹提示、静默丢弃。
+                if (savedInstanceState == null) DataStore.dirty = false
                 DataStore.profileCacheStore.registerChangeListener(this)
             }
         }
@@ -495,8 +499,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // 「更多操作」卡收粘贴套用/移动分组/前置代理/创建快捷方式/自定义
         // JSON，显隐条件与原菜单一致（自定义 JSON 原菜单新建时也显示但
         // 点了无实体可写、是死项，这里新建时隐藏）；删除独立一卡在最底，
-        // 新建节点隐藏，点击走原二次确认（含规则转移）。
-        private fun appendActionsAndDelete() {
+        // 新建节点隐藏，点击走原二次确认（含规则转移）。链页复用更多
+        // 操作卡、删除卡自放页面底部（appendTemplateDelete=false）。
+        private fun appendMoreActions() {
             val screen = preferenceScreen ?: return
             val existing = DataStore.editingId != 0L
             val actions = PreferenceCategory(requireContext()).apply {
@@ -551,8 +556,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 R.drawable.ic_baseline_code_24, existing,
             ) { editCustomJson(outbound = false) }
             if (actions.preferenceCount > 0) screen.addPreference(actions)
+        }
 
-            if (existing) {
+        private fun appendDeleteCard() {
+            val screen = preferenceScreen ?: return
+            if (DataStore.editingId != 0L) {
                 val deleteCategory = PreferenceCategory(requireContext()).apply {
                     key = "deleteCategory"
                 }

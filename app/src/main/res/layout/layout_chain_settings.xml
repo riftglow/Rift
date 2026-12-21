@@ -28,13 +28,32 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
 
+            <!-- 加载行：数据回来前只显它（两区/多跳卡默认 gone，
+                 多跳链不闪现两段 UI）；加载失败变失败文案、点它重试。 -->
+            <TextView
+                android:id="@+id/chain_loading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="@drawable/bg_chain_card"
+                android:gravity="center"
+                android:minHeight="56dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="@string/chain_loading"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="14sp" />
+
             <!-- 搜索框：输入时前置/落地两区同时过滤、命中组自动展开。 -->
             <LinearLayout
                 android:id="@+id/chain_search_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
+                android:layout_marginTop="12dp"
                 android:layout_marginEnd="16dp"
+                android:visibility="gone"
                 android:background="@drawable/bg_log_search"
                 android:gravity="center_vertical"
                 android:minHeight="48dp"
@@ -76,7 +95,8 @@
                 android:background="@drawable/bg_chain_card"
                 android:orientation="vertical"
                 android:paddingTop="6dp"
-                android:paddingBottom="6dp">
+                android:paddingBottom="6dp"
+                android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -128,7 +148,8 @@
                 android:background="@drawable/bg_chain_card"
                 android:orientation="vertical"
                 android:paddingTop="6dp"
-                android:paddingBottom="6dp">
+                android:paddingBottom="6dp"
+                android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="match_parent"

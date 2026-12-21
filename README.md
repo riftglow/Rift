@@ -93,7 +93,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 ## 💬 反馈问题
 
-Rift 还在打磨中，用的人越多、问题暴露得越全。遇到 bug、连不上、界面别扭，或者有想要的功能，欢迎到 [GitHub Issues](https://github.com/riftglow/Rift/issues) 提一提——说清现象和复现步骤就行，导出的日志已自动隐藏敏感信息，可以放心附上。每一条反馈都会看。
+Rift 还在打磨中，遇到 bug、连不上、界面别扭，或者有想要的功能，欢迎到 [GitHub Issues](https://github.com/riftglow/Rift/issues) 提一提——说清现象和复现步骤就行，导出的日志已自动隐藏敏感信息，可以放心附上。每一条反馈都会看。
 
 ---
 

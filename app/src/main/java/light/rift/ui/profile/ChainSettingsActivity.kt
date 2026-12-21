@@ -41,6 +41,12 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     // 删除按钮在本页底部自定义区。
     override val appendTemplateDelete: Boolean = false
 
+    // 更多操作死项隐藏：剪贴板解析无 ChainBean 分支（粘贴套用
+    // 永远类型不符），链不生成出站（自定义出站 JSON 永不生效）；
+    // 自定义配置 JSON 保留。节点编辑页不受影响。
+    override val showPasteAction: Boolean = false
+    override val showCustomOutboundAction: Boolean = false
+
     override fun createEntity() = ChainBean()
 
     private var initialProxies: List<Long> = emptyList()
@@ -52,6 +58,12 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
 
     private var entitiesById: Map<Long, ProxyEntity> = emptyMap()
     private var chainMembers: Map<Long, List<Long>> = emptyMap()
+
+    // 移动分组/前置代理选完直接 finish：数据未加载完不给选，
+    // 明示稍候（与删除/保存同口径）；dirty 守卫在基类统一弹
+    // 未保存提示。
+    override fun finishActionsReady(): Boolean = dataLoaded
+    override fun onFinishActionsNotReady() = showNotLoadedToast()
 
     private var userEditedName = false
     private var lastAutoName: String? = null
@@ -68,9 +80,13 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         initialProxies = proxies?.toList() ?: emptyList()
         // 粘贴套用后 init 在已加载的页面上重跑：选中态按粘贴的链
         // 重置并重新加载，否则保存写的还是粘贴前的两段。首次加载
-        // dataLoaded 为 false，不动（loadData 完成时按 initialProxies
-        // 映射；粘贴发生在加载途中同理，initialProxies 已更新）。
-        if (dataLoaded) {
+        // dataLoaded/modeRestored 皆 false，不动（loadData 完成时按
+        // initialProxies 映射；粘贴发生在加载途中同理，
+        // initialProxies 已更新）。旋转恢复后重载途中粘贴
+        // modeRestored 为 true，也须重置，否则完成块按恢复态跳过
+        // 映射、粘贴选中被旧选中盖掉。（链页粘贴入口已隐藏，此为
+        // 防御性一致。）
+        if (dataLoaded || modeRestored) {
             mode = ChainSelection.fromProxies(initialProxies)
             modeRestored = false
             dataLoaded = false
@@ -95,23 +111,30 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         super.onCreate(savedInstanceState)
         supportActionBar?.setTitle(R.string.chain_settings)
 
-        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_MODE)) {
-            modeRestored = true
-            mode = if (savedInstanceState.getBoolean(STATE_MULTI)) {
-                ChainSelection.Mode.MultiHop(
-                    savedInstanceState.getLongArray(STATE_MEMBERS)?.toList() ?: emptyList()
-                )
-            } else {
-                ChainSelection.Mode.TwoSegment(
-                    savedInstanceState.getLong(STATE_FRONT).takeIf { it != 0L },
-                    savedInstanceState.getLong(STATE_LANDING).takeIf { it != 0L },
-                )
+        if (savedInstanceState != null) {
+            // 原链成员与改名状态无条件恢复：旋转后 init 不重跑，
+            // 只改名放行靠 initialProxies 比对；加载完成前旋转时
+            // mode 不保存（见 onSaveInstanceState），重建后 loadData
+            // 按 initialProxies 映射选中，两段/多跳都不丢。
+            if (savedInstanceState.containsKey(STATE_INITIAL)) {
+                initialProxies =
+                    savedInstanceState.getLongArray(STATE_INITIAL)?.toList() ?: emptyList()
             }
-            // 原链成员也要恢复：旋转后 init 不重跑，只改名放行靠它比对。
-            initialProxies =
-                savedInstanceState.getLongArray(STATE_INITIAL)?.toList() ?: emptyList()
             userEditedName = savedInstanceState.getBoolean(STATE_USER_EDITED_NAME)
             lastAutoName = savedInstanceState.getString(STATE_LAST_AUTO_NAME)
+            if (savedInstanceState.containsKey(STATE_MODE)) {
+                modeRestored = true
+                mode = if (savedInstanceState.getBoolean(STATE_MULTI)) {
+                    ChainSelection.Mode.MultiHop(
+                        savedInstanceState.getLongArray(STATE_MEMBERS)?.toList() ?: emptyList()
+                    )
+                } else {
+                    ChainSelection.Mode.TwoSegment(
+                        savedInstanceState.getLong(STATE_FRONT).takeIf { it != 0L },
+                        savedInstanceState.getLong(STATE_LANDING).takeIf { it != 0L },
+                    )
+                }
+            }
         }
 
         frontSelectedText = findViewById(R.id.chain_front_selected)
@@ -172,16 +195,22 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_MODE, true)
-        when (val current = mode) {
-            is ChainSelection.Mode.MultiHop -> {
-                outState.putBoolean(STATE_MULTI, true)
-                outState.putLongArray(STATE_MEMBERS, current.memberIds.toLongArray())
-            }
-            is ChainSelection.Mode.TwoSegment -> {
-                outState.putBoolean(STATE_MULTI, false)
-                outState.putLong(STATE_FRONT, current.frontId ?: 0L)
-                outState.putLong(STATE_LANDING, current.landingId ?: 0L)
+        // 加载完成前 mode 还是默认空两段，不保存 mode/STATE_MODE：
+        // 存了重建后会误判已恢复、选中变空。此时只存
+        // initialProxies，重建后 loadData 按它映射。已恢复的 mode
+        // （重载途中再旋转）是可信选中态，照存。
+        if (ChainSelection.shouldPersistMode(dataLoaded, modeRestored)) {
+            outState.putBoolean(STATE_MODE, true)
+            when (val current = mode) {
+                is ChainSelection.Mode.MultiHop -> {
+                    outState.putBoolean(STATE_MULTI, true)
+                    outState.putLongArray(STATE_MEMBERS, current.memberIds.toLongArray())
+                }
+                is ChainSelection.Mode.TwoSegment -> {
+                    outState.putBoolean(STATE_MULTI, false)
+                    outState.putLong(STATE_FRONT, current.frontId ?: 0L)
+                    outState.putLong(STATE_LANDING, current.landingId ?: 0L)
+                }
             }
         }
         outState.putLongArray(STATE_INITIAL, initialProxies.toLongArray())
@@ -205,7 +234,9 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         if (dataLoaded || loading) return
         loading = true
         loadFailed = false
-        refreshModeUi()
+        runCatching { refreshModeUi() }.onFailure {
+            Logs.e("ChainSettings refreshModeUi failed", it)
+        }
         runOnDefaultDispatcher {
             try {
                 val groups = RiftDatabase.groupDao.allGroups()
@@ -241,7 +272,6 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                 }
 
                 onMainDispatcher {
-                    loading = false
                     entitiesById = byId
                     chainMembers = members
                     if (!modeRestored) {
@@ -271,29 +301,51 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                             two.landingId?.takeIf { it in byId },
                         )
                     }
-                    dataLoaded = true
+                    // dataLoaded 在 UI 完成（列表提交+界面刷新）之后
+                    // 才置位：完成块任一步异常都落到 catch，状态回
+                    // 未加载+加载失败、重试行可见，不出现「已加载却
+                    // 报失败、无重试入口」的误报。loading 同步到
+                    // 完成才清，防完成途中重复触发加载。
                     frontAdapter.submit(sections, frontId())
                     landingAdapter.submit(sections, landingId())
-                    refreshModeUi()
+                    refreshModeUi(loaded = true)
+                    dataLoaded = true
+                    loadFailed = false
+                    loading = false
                     if (issues.isNotEmpty() && !isFinishing && !isDestroyed) {
-                        showIssuesDialog(issues)
+                        // 提示弹窗失败不回滚已完成的加载，只记日志。
+                        runCatching { showIssuesDialog(issues) }
+                            .onFailure { Logs.e("ChainSettings issues dialog failed", it) }
                     }
                 }
             } catch (e: Exception) {
                 Logs.e("ChainSettings loadData failed", e)
                 onMainDispatcher {
-                    loading = false
-                    loadFailed = true
-                    refreshModeUi()
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(
-                            this@ChainSettingsActivity,
-                            R.string.chain_load_failed, Toast.LENGTH_LONG
-                        ).show()
+                    try {
+                        // 已置位 dataLoaded 的异常不误报加载失败
+                        // （完成块置位后只剩已单独兜底的弹窗）。
+                        if (!dataLoaded) {
+                            loadFailed = true
+                            // 重试入口必须留住：刷新失败也手动把
+                            // 加载行显出来（点它重试）。
+                            runCatching { refreshModeUi() }.onFailure {
+                                Logs.e("ChainSettings refreshModeUi failed", it)
+                                runCatching {
+                                    loadingText.isVisible = true
+                                    loadingText.setText(R.string.chain_load_failed)
+                                }
+                            }
+                            if (!isFinishing && !isDestroyed) {
+                                Toast.makeText(
+                                    this@ChainSettingsActivity,
+                                    R.string.chain_load_failed, Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    } finally {
+                        loading = false
                     }
                 }
-            } finally {
-                loading = false
             }
         }
     }
@@ -391,8 +443,10 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         return runCatching { entity.displayName() }.getOrDefault("#$id")
     }
 
-    private fun refreshModeUi() {
-        if (!dataLoaded) {
+    // loaded=true 供 loadData 完成块在 dataLoaded 置位前先按已
+    // 加载呈现（UI 成功后才置位，见 loadData）。
+    private fun refreshModeUi(loaded: Boolean = dataLoaded) {
+        if (!loaded) {
             // 加载前/加载失败：两区与多跳卡都不露，只显加载行
             // （多跳链加载前不闪现两段 UI；失败行可点重试）。
             findViewById<View>(R.id.chain_search_bar).isVisible = false

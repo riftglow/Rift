@@ -50,6 +50,22 @@ import light.rift.widget.ListListener
 import kotlinx.parcelize.Parcelize
 import kotlin.properties.Delegates
 
+/**
+ * 「更多操作」里选完直接 finish 的两项（移动分组/前置代理）点击
+ * 守卫纯逻辑：页面数据未就绪先明示稍候（链页加载中），有未保存
+ * 改动先弹未保存提示（保存退出/放弃退出/取消留页，与顶栏 ✕
+ * 同口径），都不静默丢编辑；两者皆无才打开选择弹窗。
+ */
+internal object MoreActionGate {
+    enum class Decision { NOT_READY, UNSAVED, PROCEED }
+
+    fun decide(ready: Boolean, dirty: Boolean): Decision = when {
+        !ready -> Decision.NOT_READY
+        dirty -> Decision.UNSAVED
+        else -> Decision.PROCEED
+    }
+}
+
 @Suppress("UNCHECKED_CAST")
 abstract class ProfileSettingsActivity<T : AbstractBean>(
     @LayoutRes resId: Int = R.layout.layout_config_settings,
@@ -125,6 +141,18 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     // Preference 区追加——删除按钮在链页自定义区最底部，由链页自己放。
     open val appendTemplateActions: Boolean = true
     open val appendTemplateDelete: Boolean = true
+
+    // 「更多操作」死项显隐（2026-12-21 复核）：链页剪贴板解析无
+    // ChainBean 分支、链不生成出站，粘贴套用与自定义出站 JSON 在
+    // 链页永不生效，隐藏；自定义配置 JSON 保留。节点页默认全显。
+    open val showPasteAction: Boolean = true
+    open val showCustomOutboundAction: Boolean = true
+
+    // 移动分组/前置代理选完直接 finish 的就绪守卫：节点页无异步
+    // 加载阶段（更多操作卡在 init 后才挂载），默认就绪；链页数据
+    // 未加载完返回 false 并明示稍候，不让选择绕过加载状态。
+    open fun finishActionsReady(): Boolean = true
+    open fun onFinishActionsNotReady() = Unit
 
     val proxyEntity by lazy { RiftDatabase.proxyDao.getById(DataStore.editingId) }
     protected var isSubscription by Delegates.notNull<Boolean>()
@@ -261,11 +289,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // shortcut: Android 8+ only, and only for an existing profile
         menu.findItem(R.id.action_create_shortcut)?.isVisible =
             Build.VERSION.SDK_INT >= 26 && DataStore.editingId != 0L
-        // shared menu items
-        menu.findItem(R.id.action_custom_outbound_json)?.isVisible = true
+        // shared menu items（死项显隐与更多操作卡同口径，链页隐藏两项）
+        menu.findItem(R.id.action_custom_outbound_json)?.isVisible = showCustomOutboundAction
         menu.findItem(R.id.action_custom_config_json)?.isVisible = true
         // 粘贴套用只对已有节点：新建节点页没有可套用的实体，新建走列表页剪贴板导入。
-        menu.findItem(R.id.action_paste_link)?.isVisible = DataStore.editingId != 0L
+        menu.findItem(R.id.action_paste_link)?.isVisible =
+            DataStore.editingId != 0L && showPasteAction
         // 前置代理只对已有节点：新建节点页没有可设前置的实体。
         menu.findItem(R.id.action_front_proxy)?.isVisible = DataStore.editingId != 0L
         return true
@@ -504,6 +533,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         private fun appendMoreActions() {
             val screen = preferenceScreen ?: return
             val existing = DataStore.editingId != 0L
+            // 本 fragment 的 activity 字段在 apply 块返回后才赋值，
+            // 显隐判定直接取宿主 Activity，不读 activity 字段。
+            val host = requireActivity() as ProfileSettingsActivity<*>
             val actions = PreferenceCategory(requireContext()).apply {
                 key = "moreActionsCategory"
                 title = getString(R.string.more_actions)
@@ -528,7 +560,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
             actionRow(
                 "actionPasteLink", R.string.paste_from_clipboard,
-                R.drawable.ic_baseline_content_paste_24, existing,
+                R.drawable.ic_baseline_content_paste_24,
+                existing && host.showPasteAction,
             ) { activity?.pasteLinkToCurrent() }
             actionRow(
                 "actionMove", R.string.move,
@@ -549,7 +582,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             ) { createShortcut() }
             actionRow(
                 "actionCustomOutboundJson", R.string.custom_outbound_json,
-                R.drawable.ic_baseline_swap_horiz_24, existing,
+                R.drawable.ic_baseline_swap_horiz_24,
+                existing && host.showCustomOutboundAction,
             ) { editCustomJson(outbound = true) }
             actionRow(
                 "actionCustomConfigJson", R.string.custom_config_json,
@@ -663,8 +697,25 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
         }
 
+        // 移动分组/前置代理选完直接 finish：点击先过守卫——数据未
+        // 就绪明示稍候（链页加载中），有未保存改动先弹未保存提示
+        // （保存退出/放弃退出/取消留页，与顶栏 ✕ 同口径，弹窗不
+        // 打开），不静默丢编辑。节点页与链页同走此守卫。
+        private fun guardFinishAction(action: () -> Unit) {
+            val host = requireActivity() as ProfileSettingsActivity<*>
+            when (MoreActionGate.decide(host.finishActionsReady(), DataStore.dirty)) {
+                MoreActionGate.Decision.NOT_READY -> host.onFinishActionsNotReady()
+                MoreActionGate.Decision.UNSAVED ->
+                    UnsavedChangesDialogFragment().apply { key() }
+                        .show(parentFragmentManager, null)
+                MoreActionGate.Decision.PROCEED -> action()
+            }
+        }
+
         // lists the other basic groups and moves this profile into the tapped one
-        private fun showMoveDialog() {
+        private fun showMoveDialog() = guardFinishAction { showMoveDialogInner() }
+
+        private fun showMoveDialogInner() {
             val activity = requireActivity() as ProfileSettingsActivity<*>
             val entity = activity.proxyEntity!!
             val list = LinearLayout(context).apply {
@@ -706,7 +757,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // “节点已删除”，点它可清除悬空指针。改完直接写库（与移动分组
         // 同路子，不走 serialize/保存断言——frontProxyId 不是 bean 字段），
         // 下次连接生效。
-        private fun showFrontProxyDialog() {
+        private fun showFrontProxyDialog() = guardFinishAction { showFrontProxyDialogInner() }
+
+        private fun showFrontProxyDialogInner() {
             val activity = requireActivity() as ProfileSettingsActivity<*>
             val entity = activity.proxyEntity!!
             val currentFront = RiftDatabase.proxyDao.getById(entity.frontProxyId)

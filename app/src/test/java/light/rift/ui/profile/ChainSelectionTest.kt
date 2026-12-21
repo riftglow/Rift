@@ -260,6 +260,26 @@ class ChainSelectionTest {
     }
 
     @Test
+    fun shouldPersistMode_notBeforeFirstLoadCompletes() {
+        // 加载完成前旋转：mode 还是默认空两段，不保存，重建后按
+        // initialProxies 映射，两段/多跳选中不丢。
+        assertFalse(
+            ChainSelection.shouldPersistMode(dataLoaded = false, modeRestored = false)
+        )
+        // 加载完成后照存（含用户改动）。
+        assertTrue(
+            ChainSelection.shouldPersistMode(dataLoaded = true, modeRestored = false)
+        )
+        // 旋转恢复后重载途中再旋转：恢复态可信，照存不回退原链。
+        assertTrue(
+            ChainSelection.shouldPersistMode(dataLoaded = false, modeRestored = true)
+        )
+        assertTrue(
+            ChainSelection.shouldPersistMode(dataLoaded = true, modeRestored = true)
+        )
+    }
+
+    @Test
     fun selectionIssues_legacyTwoSegmentDeletedAndCircular() {
         val exists = { id: Long -> id in setOf(1L, 2L) }
         // 前置已删 + 落地含环，两段问题一次列全。

@@ -129,6 +129,16 @@ object ChainSelection {
         return validate(two.frontId, two.landingId, isCircular)
     }
 
+    /**
+     * 旋转保存选中态的时机：数据加载完成前 mode 还是默认空两段
+     * （尚未按 initialProxies 映射），存了会让重建后误以为已恢复、
+     * 选中变空——此时不存，重建后 loadData 按 initialProxies 映射。
+     * 已从保存状态恢复的 mode（旋转后重载途中再旋转）是可信选中
+     * 态（含用户改动），照存不丢。
+     */
+    fun shouldPersistMode(dataLoaded: Boolean, modeRestored: Boolean): Boolean =
+        dataLoaded || modeRestored
+
     /** 落盘列表：多跳原样返回；两段按 [前置, 落地]（校验通过后调用）。 */
     fun serializeProxies(mode: Mode): List<Long> = when (mode) {
         is Mode.MultiHop -> mode.memberIds.toList()

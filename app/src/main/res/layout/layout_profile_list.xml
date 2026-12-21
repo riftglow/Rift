@@ -73,11 +73,14 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 250：状态筛选 chips（全部/可用/超时/未测），与文本搜索叠加。 -->
+    <!-- 250：状态筛选 chips（全部/可用/超时/未测），与文本搜索叠加。
+         251：测速后才出现，平时 gone 不占一行。 -->
     <HorizontalScrollView
+        android:id="@+id/node_filter_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:scrollbars="none">
+        android:scrollbars="none"
+        android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/node_filter_chips"

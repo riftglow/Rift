@@ -133,6 +133,9 @@
                         <item
                             android:id="@+id/action_order_by_delay"
                             android:title="@string/group_order_by_delay" />
+                        <item
+                            android:id="@+id/action_order_by_speed"
+                            android:title="@string/group_order_by_speed" />
                     </group>
                 </menu>
             </item>

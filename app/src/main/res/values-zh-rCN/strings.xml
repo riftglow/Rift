@@ -305,6 +305,7 @@
     <string name="download_test_max_seconds">单节点限时</string>
     <string name="download_test_max_mb">单节点限量</string>
     <string name="download_test_mobile_data">当前是移动数据，下载测速每节点约消耗 %1$d MB 流量，继续吗？</string>
+    <string name="download_test_no_available">没有可用节点，先做延迟测速再测下载速度</string>
     <string name="download_test_seconds_10">10 秒</string>
     <string name="download_test_seconds_30">30 秒</string>
     <string name="download_test_seconds_60">60 秒</string>
@@ -414,6 +415,7 @@
     <string name="group_order_origin">原始</string>
     <string name="group_order_by_name">以名称</string>
     <string name="group_order_by_delay">以延时</string>
+    <string name="group_order_by_speed">以速度</string>
     <string name="group_outbound_mode">分组出站模式</string>
     <string name="group_outbound_mode_summary">主分组与路由规则引用时均生效；连接中修改会自动重载生效</string>
     <string name="group_outbound_mode_manual">手动选择</string>

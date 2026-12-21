@@ -277,6 +277,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val canTest = !adapter.selectionMode || adapter.selectedIds.isNotEmpty()
         toolbar.menu.findItem(R.id.action_connection_tcp_ping)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_url_test)?.isEnabled = canTest
+        toolbar.menu.findItem(R.id.action_connection_retest_failed)?.isEnabled = canTest
         toolbar.menu.findItem(R.id.action_connection_download_test)?.isEnabled = canTest
     }
 
@@ -1416,6 +1417,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 R.string.glass_menu_speed, listOf(
                     glassItem(R.id.action_connection_tcp_ping, R.drawable.ic_baseline_bolt_24),
                     glassItem(R.id.action_connection_url_test, R.drawable.ic_baseline_speed_24),
+                    // 251：250 漏了这一项——菜单 XML 与处理逻辑都在，
+                    // 玻璃菜单清单没列，真机菜单里看不见。
+                    glassItem(
+                        R.id.action_connection_retest_failed,
+                        R.drawable.ic_baseline_refresh_24
+                    ),
                     glassItem(R.id.action_connection_download_test, R.drawable.ic_baseline_download_24),
                 )
             ),
@@ -1641,6 +1648,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     if (toClear.isNotEmpty()) {
                         ProfileManager.updateProfile(toClear)
                     }
+                    // 251：清理后重置筛选为全部、筛选行收起。
+                    onMainDispatcher {
+                        getCurrentGroupFragment()?.resetStatusFilter()
+                    }
                 }
             }
 
@@ -1750,6 +1761,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.id.action_order_by_name -> applyGroupOrder(item, GroupOrder.BY_NAME)
 
             R.id.action_order_by_delay -> applyGroupOrder(item, GroupOrder.BY_DELAY)
+
+            R.id.action_order_by_speed -> applyGroupOrder(item, GroupOrder.BY_SPEED)
 
             R.id.action_cancel_selection -> {
                 getCurrentGroupFragment()?.adapter?.exitSelectionMode()
@@ -2517,9 +2530,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         val test = TestDialog()
         // 下载测速行状态：速度代替延时（一位小数 Mbps）。
         test.statusTextOverride = { profile ->
-            if (profile.status == 1 && profile.downloadSpeed > 0) {
-                "%.1f Mbps".format(profile.downloadSpeed * 8.0 / 1_000_000.0)
-            } else null
+            when {
+                profile.downloadSpeed > 0 ->
+                    "%.1f Mbps".format(profile.downloadSpeed * 8.0 / 1_000_000.0)
+                // 251：吞吐失败明示原因，不假报速度、也不冒充延迟可用。
+                profile.error != null -> profile.error
+                else -> null
+            }
         }
         val dialog = test.builder.show()
         val testJobs = mutableListOf<Job>()
@@ -2529,27 +2546,50 @@ class ConfigurationFragment @JvmOverloads constructor(
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
             // Multi-select (step ②): batch-test only the checked rows.
             val adapter = getCurrentGroupFragment()?.adapter
-            val profilesList =
+            val selectedList =
                 if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
                     allProfiles.filter { it.id in adapter.selectedIds }
                 } else allProfiles
+            // 251 吞吐测速：只测延迟可用节点（先延迟、后吞吐），
+            // 未测/超时节点不浪费流量；一个可用都没有时明示。
+            val profilesList =
+                selectedList.filter { SpeedSort.isThroughputCandidate(it.status) }
+            if (profilesList.isEmpty()) {
+                runOnMainDispatcher {
+                    dialog.dismiss()
+                    context?.let {
+                        Toast.makeText(
+                            it, R.string.download_test_no_available, Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+                val curMutex =
+                    DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
+                if (curMutex.startsWith("manual:")) {
+                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
+                }
+                DataStore.runningTest = false
+                return@runOnDefaultDispatcher
+            }
             test.proxyN = profilesList.size
             val profiles = ConcurrentLinkedQueue(profilesList)
-            // 下载测速并发 2：带宽争抢会互相压低数值，不与 URL 测速共用 5 并发。
-            repeat(2) {
+            // 251：逐个测（并发 1）。并行抢带宽互相压低数值，
+            // 还容易触发机场限流；单节点封顶走设置（默认 5MB/30s，
+            // Go 侧到限即停并返回已测部分）。
+            repeat(1) {
                 testJobs.add(launch(Dispatchers.IO) {
                     val downloadTest = DownloadTest()
                     while (isActive) {
                         val profile = profiles.poll() ?: break
-                        profile.status = 0
-
+                        // 251：不把 status 清零/改失败——吞吐失败不
+                        // 写坏延迟结果，ping 与可用状态原样保留，
+                        // 只清速度、记错误，弹窗行明示原因。
                         try {
                             val result = downloadTest.doTest(profile)
-                            profile.status = 1
                             profile.downloadSpeed = result.bytesPerSecond
                             profile.error = null
                         } catch (e: Exception) {
-                            profile.status = 3
+                            profile.downloadSpeed = 0
                             profile.error = e.readableMessage
                         }
 
@@ -2569,6 +2609,22 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             testJobs.joinAll()
+
+            // 251：测完按速度排（只排展示，不自动切换节点）。
+            // 有任一测出速度才切排序，全失败保持原排序不误导。
+            if (test.results.any { it.downloadSpeed > 0 }) {
+                if (group.order != GroupOrder.BY_SPEED) {
+                    group.order = GroupOrder.BY_SPEED
+                    GroupManager.updateGroup(group)
+                }
+                runOnMainDispatcher {
+                    getCurrentGroupFragment()?.let {
+                        it.proxyGroup.order = GroupOrder.BY_SPEED
+                        it.adapter?.reloadProfiles()
+                    }
+                    toolbar.menu.findItem(R.id.action_order_by_speed)?.isChecked = true
+                }
+            }
 
             runOnMainDispatcher {
                 test.cancel()
@@ -2864,6 +2920,28 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var subscriptionLine2: TextView
         private lateinit var subscriptionUpdate: View
 
+        // 251：筛选行测速后出现。syncFilterChipsVisibility 是唯一
+        // 显隐口径，reload / 测速结果到达 / 清理结果三处都走它。
+        private var filterChipsScroll: View? = null
+        private var refreshFilterChips: (() -> Unit)? = null
+
+        fun syncFilterChipsVisibility() {
+            val scroll = filterChipsScroll ?: return
+            val adapter = adapter ?: return
+            val show = NodeStatusFilter.shouldShowChips(
+                adapter.configurationList.values.map { it.status },
+                adapter.statusFilter
+            )
+            scroll.isVisible = show
+            if (show) refreshFilterChips?.invoke()
+        }
+
+        /** 清理测试结果：重置筛选为全部，行随之收起（251）。 */
+        fun resetStatusFilter() {
+            adapter?.applyStatusFilter(NodeStatusFilter.ALL)
+            syncFilterChipsVisibility()
+        }
+
         // SimpleDateFormat 非线程安全，照 Util.kt 用 ThreadLocal，每线程一份。
         private val sdfShortLocal = ThreadLocal.withInitial {
             @SuppressLint("SimpleDateFormat")
@@ -2914,6 +2992,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             val origin = menu.findItem(R.id.action_order_origin)
             val byName = menu.findItem(R.id.action_order_by_name)
             val byDelay = menu.findItem(R.id.action_order_by_delay)
+            val bySpeed = menu.findItem(R.id.action_order_by_speed)
             when (proxyGroup.order) {
                 GroupOrder.ORIGIN -> {
                     origin.isChecked = true
@@ -2925,6 +3004,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                 GroupOrder.BY_DELAY -> {
                     byDelay.isChecked = true
+                }
+
+                GroupOrder.BY_SPEED -> {
+                    bySpeed?.isChecked = true
                 }
             }
 
@@ -2951,6 +3034,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                 updateTo(GroupOrder.BY_DELAY)
                 true
             }
+            bySpeed?.setOnMenuItemClickListener {
+                it.isChecked = true
+                updateTo(GroupOrder.BY_SPEED)
+                true
+            }
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -2967,6 +3055,8 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             // 250：状态筛选 chips。选中态琥珀描边、未选中灰药丸，
             // 复用 -97 的 chip drawable；点选即叠加筛选。
+            // 251：整行测速后才出现（syncFilterChipsVisibility）。
+            filterChipsScroll = view.findViewById(R.id.node_filter_scroll)
             val chipsRow = view.findViewById<LinearLayout>(R.id.node_filter_chips)
             if (chipsRow != null && chipsRow.childCount == 0) {
                 val chipDefs = listOf(
@@ -3008,8 +3098,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     chipViews.add(filter to chip)
                     chipsRow.addView(chip)
                 }
+                refreshFilterChips = { refreshChips() }
                 refreshChips()
             }
+            syncFilterChipsVisibility()
 
             // -136：订阅卡两行版。-137：更新按钮以琥珀色文字放回卡片
             // 右侧（横向布局 center_vertical，按钮居中），点一下走
@@ -3480,6 +3572,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             configurationList[profile.id] = profile
                             applyFilter()
                         }
+                        syncFilterChipsVisibility()
                         return@post
                     }
                     if (::undoManager.isInitialized) {
@@ -3500,9 +3593,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                             profile.tx = oldProfile.tx
                         }
                         applyFilter()
+                        syncFilterChipsVisibility()
                         return@post
                     }
                     notifyItemChanged(index)
+                    // 251：首个测速结果到达，筛选行出现。
+                    syncFilterChipsVisibility()
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {
                             onUpdated(
@@ -3584,6 +3680,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                         newProfiles =
                             newProfiles.sortedBy { if (it.status == 1) it.ping else 114514 }
                     }
+
+                    GroupOrder.BY_SPEED -> {
+                        newProfiles = SpeedSort.sorted(newProfiles) { it.downloadSpeed }
+                    }
                 }
 
                 configurationList.clear()
@@ -3602,6 +3702,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     configurationIdList.addAll(newProfileIds)
                     // 查询状态不随重载丢：重载先铺全量，再按现有查询重算一遍。
                     if (isFiltering()) applyFilter() else notifyDataSetChanged()
+                    // 251：切组/重载后按本组结果决定筛选行显隐。
+                    syncFilterChipsVisibility()
 
                     if (selectedProfileIndex != -1) {
                         configurationListView.scrollTo(selectedProfileIndex, true)

@@ -356,6 +356,9 @@ object GroupOrder {
     const val ORIGIN = 0
     const val BY_NAME = 1
     const val BY_DELAY = 2
+
+    /** 251：按下载测速速度降序，未测速度的沉底。 */
+    const val BY_SPEED = 3
 }
 
 object Action {

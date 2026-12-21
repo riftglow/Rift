@@ -894,8 +894,8 @@
     <string name="global_allow_insecure">Always allow insecure</string>
     <string name="mux_preference">Multiplex</string>
     <string name="padding">Padding</string>
-    <string name="network_change_reset_connections">Reset outbound connections when network changes</string>
-    <string name="wake_reset_connections">Reset outbound connections when device wake from sleep</string>
+    <string name="network_change_reset_connections">Reset connections on network switch</string>
+    <string name="wake_reset_connections">Reset connections on wake from sleep</string>
     <string name="preview_version_hint">This application is a preview version and may contain many problems. If you do not want to test it, please go to GitHub to download the Release version!</string>
     <string name="check_update_preview">Check for preview version updates</string>
     <string name="check_update_release">Check for release version updates</string>
@@ -1038,9 +1038,9 @@
     <string name="dns_cache_cleared">DNS cache cleared</string>
     <string name="dns_cache_clear_failed">Failed to clear DNS cache</string>
     <string name="dns_cache_clear_clash_api_off">Connected with Clash API off; disconnect first, then clear</string>
-    <string name="settings_group_connection_api">Connection Test &amp; API</string>
+    <string name="settings_group_connection_api">Connection Test</string>
     <string name="settings_group_reconnect">Reconnect</string>
-    <string name="settings_group_security_display">Security &amp; Display</string>
+    <string name="settings_group_security_display">Security</string>
 
     <!-- -116 A7: network quality diagnosis. -->
     <string name="network_quality_test">Network quality test</string>

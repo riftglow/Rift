@@ -5,7 +5,7 @@
     <PreferenceCategory app:title="@string/settings_group_connection_api">
         <light.rift.core.ui.UrlTestPreference
             app:defaultValue="http://cp.cloudflare.com/"
-            app:icon="@drawable/ic_baseline_cast_connected_24"
+            app:icon="@drawable/ic_baseline_link_24"
             app:key="connectionTestURL"
             app:title="@string/connection_test_url"
             app:useSimpleSummaryProvider="true" />
@@ -19,7 +19,7 @@
             app:defaultValue="30"
             app:entries="@array/download_test_seconds_entries"
             app:entryValues="@array/download_test_seconds_values"
-            app:icon="@drawable/ic_baseline_schedule_24"
+            app:icon="@drawable/ic_baseline_timer_24"
             app:key="downloadTestMaxSeconds"
             app:title="@string/download_test_max_seconds"
             app:useSimpleSummaryProvider="true" />
@@ -40,7 +40,7 @@
             app:defaultValue="60"
             app:entries="@array/auto_speed_test_interval_entries"
             app:entryValues="@array/auto_speed_test_interval_values"
-            app:icon="@drawable/ic_baseline_update_24"
+            app:icon="@drawable/ic_baseline_schedule_24"
             app:key="autoSpeedTestInterval"
             app:title="@string/auto_speed_test_interval"
             app:useSimpleSummaryProvider="true" />

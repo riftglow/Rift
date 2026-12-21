@@ -850,8 +850,8 @@
     <string name="global_allow_insecure">总是跳过 TLS 证书验证</string>
     <string name="mux_preference">多路复用</string>
     <string name="padding">填充</string>
-    <string name="network_change_reset_connections">当网络发生变化时重置出站连接</string>
-    <string name="wake_reset_connections">当设备从睡眠状态唤醒时重置出站连接</string>
+    <string name="network_change_reset_connections">网络切换时重置连接</string>
+    <string name="wake_reset_connections">休眠唤醒时重置连接</string>
     <string name="preview_version_hint">本应用为预览版，可能存在诸多问题。若您不愿参与测试，请前往GitHub下载正式发布版本！</string>
     <string name="check_update_preview">检查预览版更新</string>
     <string name="check_update_release">检查正式版更新</string>
@@ -1004,9 +1004,9 @@
     <string name="dns_cache_cleared">DNS 缓存已清空</string>
     <string name="dns_cache_clear_failed">清空 DNS 缓存失败</string>
     <string name="dns_cache_clear_clash_api_off">连接中且 Clash API 未开启，无法清空；断开连接后可清空</string>
-    <string name="settings_group_connection_api">连接测试与接口</string>
+    <string name="settings_group_connection_api">连接测试</string>
     <string name="settings_group_reconnect">断线重连</string>
-    <string name="settings_group_security_display">安全与界面</string>
+    <string name="settings_group_security_display">安全</string>
 
     <!-- -116 A7：网络质量诊断。 -->
     <string name="network_quality_test">网络质量诊断</string>

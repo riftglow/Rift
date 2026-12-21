@@ -355,8 +355,23 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             runOnDefaultDispatcher { AutoSpeedTest.reconfigure() }
             true
         }
-        findPreference<SwitchPreference>(Key.AUTO_SPEED_TEST_ENABLED)?.onPreferenceChangeListener =
-            autoSpeedTestListener
+        // 2026-12-21 设置整理：自动测速关时折叠隐藏间隔/仅 WiFi/线路/
+        // 上次测速四项，存值保留。
+        val autoSpeedTestChildren = listOfNotNull(
+            findPreference<Preference>(Key.AUTO_SPEED_TEST_INTERVAL),
+            findPreference<Preference>(Key.AUTO_SPEED_TEST_WIFI_ONLY),
+            findPreference<Preference>(Key.AUTO_SPEED_TEST_MODE),
+            findPreference<Preference>(Key.AUTO_SPEED_TEST_LAST_TIME),
+        )
+        findPreference<SwitchPreference>(Key.AUTO_SPEED_TEST_ENABLED)?.let { enabled ->
+            autoSpeedTestChildren.forEach { it.isVisible = enabled.isChecked }
+            enabled.onPreferenceChangeListener =
+                Preference.OnPreferenceChangeListener { _, newValue ->
+                    autoSpeedTestChildren.forEach { it.isVisible = newValue as Boolean }
+                    runOnDefaultDispatcher { AutoSpeedTest.reconfigure() }
+                    true
+                }
+        }
         findPreference<SimpleMenuPreference>(Key.AUTO_SPEED_TEST_INTERVAL)?.onPreferenceChangeListener =
             autoSpeedTestListener
         // "Last auto test" is display-only: show the last run time, or "never".

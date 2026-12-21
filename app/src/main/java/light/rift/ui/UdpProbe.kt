@@ -73,10 +73,10 @@ object UdpProbe {
         /** 443 通但丢包测不出/很高：连得上，稳定性无法保证。 */
         UNSTABLE,
 
-        /** UDP 通但 443 不通：换非 443 端口可用。 */
+        /** UDP 通但 443 被封：443 端口的 Hy2/TUIC 节点用不了，非 443 端口节点不受影响。 */
         QUIC443_BLOCKED_UDP_OK,
 
-        /** UDP 整体不通（TCP 对照通）：Hy2/TUIC 在此网络连不上。 */
+        /** UDP 整体不通（TCP 对照通）：Hy2/TUIC 用不了，换 TCP 协议节点。 */
         UDP_BLOCKED,
 
         /** 判不了（网络本身不通/探测出错）。 */

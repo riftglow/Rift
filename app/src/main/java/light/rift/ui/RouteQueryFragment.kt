@@ -295,7 +295,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
 
 
     // 端口胶囊：等宽一排。250 设计图选中态淡橙底+橙描边+深橙字
-    // （bg_node_filter_selected_pill），未选中灰底；与端口框双向
+    // （bg_selected_pill），未选中灰底；与端口框双向
     // 同步——点 chip 填端口，手改端口匹配对应 chip 或取消选中。
     // 默认 443（布局预填），初始选中 443 chip。
     private fun buildPortChips(binding: LayoutRouteQueryBinding) {
@@ -307,7 +307,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             for ((port, chip) in chips) {
                 val selected = port == current
                 chip.setBackgroundResource(
-                    if (selected) R.drawable.bg_node_filter_selected_pill
+                    if (selected) R.drawable.bg_selected_pill
                     else R.drawable.bg_grey_pill
                 )
                 chip.setTextColor(

@@ -553,11 +553,11 @@
     <string name="udp_probe_loss_unmeasurable">丢包探针无应答，测不出</string>
     <string name="udp_probe_no_network_detail">网络本身不通</string>
     <string name="udp_probe_not_connected">未连接，未测</string>
-    <string name="udp_probe_summary_good">UDP 443 通、丢包低，Hy2/TUIC 可放心用</string>
-    <string name="udp_probe_summary_lossy">UDP 443 通但丢包偏高，能用、稳定性打折</string>
-    <string name="udp_probe_summary_unstable">UDP 443 通，稳定性无法保证</string>
-    <string name="udp_probe_summary_443_blocked">UDP 通但 443 不通，Hy2/TUIC 换非 443 端口</string>
-    <string name="udp_probe_summary_udp_blocked">当前网络封 UDP，Hy2/TUIC 连不上</string>
+    <string name="udp_probe_summary_good">UDP 通畅，Hy2/TUIC 可放心用</string>
+    <string name="udp_probe_summary_lossy">UDP 通但丢包偏高，Hy2/TUIC 节点能用、稳定性打折</string>
+    <string name="udp_probe_summary_unstable">UDP 通，稳定性无法保证，Hy2/TUIC 节点可能不稳</string>
+    <string name="udp_probe_summary_443_blocked">UDP 通，443 被封。443 端口的 Hy2/TUIC 节点在此网络用不了，非 443 端口节点不受影响</string>
+    <string name="udp_probe_summary_udp_blocked">UDP 被封，Hy2/TUIC 用不了，换 TCP 协议节点</string>
     <string name="udp_probe_summary_unknown">无法判断，检查网络后重测</string>
     <string name="usage_this_connection">后台运行</string>
     <string name="connections_clash_off_short">Clash API 未开启</string>
@@ -942,12 +942,8 @@
     <string name="usage_session_today">本次 %1$s↑ %2$s↓ · 今日 %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
     <string name="home_empty_add">添加节点</string>
-    <!-- 节点筛选（同行批第 1 项第一批） -->
-    <string name="node_filter_count">找到 %1$d 个</string>
-    <string name="node_filter_all">全部</string>
-    <string name="node_filter_available">可用</string>
-    <string name="node_filter_failed">超时</string>
-    <string name="node_filter_untested">未测</string>
+    <!-- 节点搜索空状态 -->
+    <string name="node_search_count">找到 %1$d 个</string>
     <string name="connection_test_retest_failed">只重测失败</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 设置</string>

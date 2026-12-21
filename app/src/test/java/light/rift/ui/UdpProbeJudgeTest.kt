@@ -107,7 +107,7 @@ class UdpProbeJudgeTest {
             UdpProbe.Summary.UNSTABLE,
             UdpProbe.summarize(direct(UdpProbe.State.OPEN, null, 0)),
         )
-        // UDP 通、443 不通：换端口可用，不说 Hy2 连不上。
+        // UDP 通、443 被封：非 443 端口节点不受影响，不说 Hy2 整体连不上。
         assertEquals(
             UdpProbe.Summary.QUIC443_BLOCKED_UDP_OK,
             UdpProbe.summarize(direct(UdpProbe.State.BLOCKED, 0, 10)),

@@ -597,11 +597,11 @@
     <string name="udp_probe_loss_unmeasurable">Loss probe got no reply, cannot measure</string>
     <string name="udp_probe_no_network_detail">Network itself unreachable</string>
     <string name="udp_probe_not_connected">Not connected, not tested</string>
-    <string name="udp_probe_summary_good">UDP 443 open, loss low — Hysteria2/TUIC fine here</string>
-    <string name="udp_probe_summary_lossy">UDP 443 open but loss is high — usable, less stable</string>
-    <string name="udp_probe_summary_unstable">UDP 443 open, stability not assured</string>
-    <string name="udp_probe_summary_443_blocked">UDP works but 443 is blocked — use a non-443 port</string>
-    <string name="udp_probe_summary_udp_blocked">UDP blocked on this network — Hysteria2/TUIC will not connect</string>
+    <string name="udp_probe_summary_good">UDP open — Hysteria2/TUIC fine to use here</string>
+    <string name="udp_probe_summary_lossy">UDP open but packet loss is high — Hysteria2/TUIC nodes work, with reduced stability</string>
+    <string name="udp_probe_summary_unstable">UDP open, stability not assured — Hysteria2/TUIC nodes may be unstable</string>
+    <string name="udp_probe_summary_443_blocked">UDP works but 443 is blocked. Hysteria2/TUIC nodes on port 443 will not work on this network; nodes on other ports are unaffected</string>
+    <string name="udp_probe_summary_udp_blocked">UDP is blocked — Hysteria2/TUIC will not work; use a TCP-based node instead</string>
     <string name="udp_probe_summary_unknown">Cannot tell — check the network and retest</string>
     <string name="usage_this_connection">Backend running</string>
     <string name="connections_clash_off_short">Clash API off</string>
@@ -987,12 +987,8 @@
     <string name="usage_session_today">Session %1$s↑ %2$s↓ · Today %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>
     <string name="home_empty_add">Add node</string>
-    <!-- 节点筛选（同行批第 1 项第一批） -->
-    <string name="node_filter_count">Found %1$d</string>
-    <string name="node_filter_all">All</string>
-    <string name="node_filter_available">Available</string>
-    <string name="node_filter_failed">Timeout</string>
-    <string name="node_filter_untested">Untested</string>
+    <!-- 节点搜索空状态 -->
+    <string name="node_search_count">Found %1$d</string>
     <string name="connection_test_retest_failed">Retest failed only</string>
     <!-- 核心选项（2026-11-10，批四第 13、14 项） -->
     <string name="cag_hysteria2">Hysteria2 Settings</string>

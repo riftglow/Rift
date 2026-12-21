@@ -229,8 +229,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         getGroupFragment(DataStore.selectedGroup)
 
     /**
-     * 按组 id 取 GroupFragment（251 审核 M2）：测速/清理完成时用户
-     * 可能已切组，排序与筛选重置只能动被测/被清的那一组，不能拿
+     * 按组 id 取 GroupFragment（251 审核 M2）：测速完成时用户
+     * 可能已切组，排序只能动被测的那一组，不能拿
      * 当前可见组顶替。组页未创建（ViewPager 还没滑到）时返回 null，
      * 落盘的排序/结果在进组重载时自然生效。
      */
@@ -347,7 +347,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     }
 
     override fun onQueryTextChange(query: String): Boolean {
-        getCurrentGroupFragment()?.adapter?.filter(query)
+        getCurrentGroupFragment()?.adapter?.search(query)
         return false
     }
 
@@ -1684,11 +1684,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                         // noTraffic：行刷新不盖列表里更新的流量值。
                         ProfileManager.postUpdate(profile, noTraffic = true)
                     }
-                    // 251：清理后重置被清组的筛选为全部、筛选行收起；
-                    // 用户已切走时不动当前组的筛选（M2）。
-                    onMainDispatcher {
-                        getGroupFragment(clearGroupId)?.resetStatusFilter()
-                    }
                 }
             }
 
@@ -1924,9 +1919,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         profiles: List<ProxyEntity>,
         transfers: Map<Long, Long>,
     ) {
-        // 审核 #18：configurationList 无条件移除——筛选中被删节点不在
+        // 审核 #18：configurationList 无条件移除——搜索过滤中被删节点不在
         // 可视 id 表里，只在 index>=0 时移除会残留，改查询词可「复活」
-        // 并被选中。被筛掉的没有 notifyItemRemoved，订阅卡计数靠
+        // 并被选中。被过滤掉的没有 notifyItemRemoved，订阅卡计数靠
         // 末尾一次 notifyDataSetChanged 刷新。
         var needRefresh = false
         for (profile in profiles) {
@@ -2525,9 +2520,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                     allProfiles.filter { it.id in selectedIds }
                 } else allProfiles
             // 250：只重测失败——在多选/全量基础上再筛 status 失败，
-            // 与节点筛选 FAILED 同一口径。
+            // 口径见 NodeFilter.isFailed。
             val profilesList = if (onlyFailed) {
-                selectedList.filter { NodeStatusFilter.isFailed(it.status) }
+                selectedList.filter { NodeFilter.isFailed(it.status) }
             } else selectedList
             if (profilesList.isEmpty()) {
                 // M5：空重测只 Toast 明示，不动排序、不误测可用
@@ -3193,31 +3188,17 @@ class ConfigurationFragment @JvmOverloads constructor(
         // In-memory only, never written to DB; cleared when the round ends.
         val testStates = ConcurrentHashMap<Long, Int>()
 
-        // M9：状态筛选存 Fragment 字段 + savedInstanceState 双份——
-        // 旋转重建时 adapter 是新建的，只存 adapter 里会丢筛选；
-        // 字段管同实例重建 view，Bundle 管进程/配置重建。
-        private var savedStatusFilter = NodeStatusFilter.ALL
-        private var savedFilterGroupId = 0L
-
         override fun onSaveInstanceState(outState: Bundle) {
             super.onSaveInstanceState(outState)
 
             if (::proxyGroup.isInitialized) {
                 outState.putParcelable("proxyGroup", proxyGroup)
-                outState.putLong("statusFilterGroupId", proxyGroup.id)
             }
-            outState.putString(
-                "statusFilter",
-                (adapter?.statusFilter ?: savedStatusFilter).name
-            )
         }
 
         override fun onViewStateRestored(savedInstanceState: Bundle?) {
             super.onViewStateRestored(savedInstanceState)
 
-            savedStatusFilter = NodeStatusFilter.fromSavedName(
-                savedInstanceState?.getString("statusFilter")
-            )
             savedInstanceState?.getParcelable<ProxyGroup>("proxyGroup")?.also {
                 proxyGroup = it
                 onViewCreated(requireView(), savedInstanceState)
@@ -3290,30 +3271,6 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var subscriptionLine2: TextView
         private lateinit var subscriptionUpdate: View
 
-        // 251：筛选行测速后出现。syncFilterChipsVisibility 是唯一
-        // 显隐口径；M8 起由 AdapterDataObserver 统一触发（数据
-        // 变化即同步），不在各回调里散落调用，免得漏路径。
-        private var filterChipsScroll: View? = null
-        private var refreshFilterChips: (() -> Unit)? = null
-
-        fun syncFilterChipsVisibility() {
-            val scroll = filterChipsScroll ?: return
-            val adapter = adapter ?: return
-            val show = NodeStatusFilter.shouldShowChips(
-                adapter.configurationList.values.map { it.status },
-                adapter.statusFilter
-            )
-            scroll.isVisible = show
-            if (show) refreshFilterChips?.invoke()
-        }
-
-        /** 清理测试结果：重置筛选为全部，行随之收起（251）。 */
-        fun resetStatusFilter() {
-            savedStatusFilter = NodeStatusFilter.ALL
-            adapter?.applyStatusFilter(NodeStatusFilter.ALL)
-            syncFilterChipsVisibility()
-        }
-
         // SimpleDateFormat 非线程安全，照 Util.kt 用 ThreadLocal，每线程一份。
         private val sdfShortLocal = ThreadLocal.withInitial {
             @SuppressLint("SimpleDateFormat")
@@ -3353,9 +3310,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                 onViewCreated(requireView(), null)
             }
             checkOrderMenu()
-            // M9：回前台对一次筛选行——后台测速/清理改了结果而
-            // 本页没收到通知时，显隐与选中态在这里跟上。
-            syncFilterChipsVisibility()
             configurationListView.requestFocus()
         }
 
@@ -3423,82 +3377,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             layoutManager = FixedLinearLayoutManager(configurationListView)
             configurationListView.layoutManager = layoutManager
             adapter = ConfigurationAdapter()
-            // M9：恢复旋转前筛选（Bundle 优先，字段兜底同实例
-            // 重建）；带组 id 校验，Fragment 被复用到别的组时
-            // 不把上一组的筛选带过去。
-            val bundleFilter = savedInstanceState
-                ?.takeIf { it.containsKey("statusFilter") }
-                ?.takeIf {
-                    val gid = it.getLong("statusFilterGroupId", 0L)
-                    gid == 0L || gid == proxyGroup.id
-                }
-            if (bundleFilter != null) {
-                savedStatusFilter = NodeStatusFilter.fromSavedName(
-                    bundleFilter.getString("statusFilter")
-                )
-            } else if (savedFilterGroupId != proxyGroup.id) {
-                savedStatusFilter = NodeStatusFilter.ALL
-            }
-            savedFilterGroupId = proxyGroup.id
-            adapter?.statusFilter = savedStatusFilter
             ProfileManager.addListener(adapter!!)
             GroupManager.addListener(adapter!!)
             configurationListView.adapter = adapter
             configurationListView.setItemViewCacheSize(20)
-
-            // 250：状态筛选 chips。选中态琥珀描边、未选中灰药丸，
-            // 复用 -97 的 chip drawable；点选即叠加筛选。
-            // 251：整行测速后才出现（syncFilterChipsVisibility）。
-            filterChipsScroll = view.findViewById(R.id.node_filter_scroll)
-            val chipsRow = view.findViewById<LinearLayout>(R.id.node_filter_chips)
-            if (chipsRow != null) {
-                // 每次重建都重搭 chips：旧闭包攥着旧 view 的 chip
-                // 与旧 adapter，旋转后选中态刷不到新行上（M9）。
-                chipsRow.removeAllViews()
-                val chipDefs = listOf(
-                    NodeStatusFilter.ALL to R.string.node_filter_all,
-                    NodeStatusFilter.AVAILABLE to R.string.node_filter_available,
-                    NodeStatusFilter.FAILED to R.string.node_filter_failed,
-                    NodeStatusFilter.UNTESTED to R.string.node_filter_untested,
-                )
-                val chipViews = mutableListOf<Pair<NodeStatusFilter, TextView>>()
-                fun refreshChips() {
-                    val current = adapter?.statusFilter ?: NodeStatusFilter.ALL
-                    for ((filter, chip) in chipViews) {
-                        chip.setBackgroundResource(
-                            if (filter == current) {
-                                R.drawable.bg_node_filter_selected_pill
-                            } else {
-                                R.drawable.bg_grey_pill
-                            }
-                        )
-                    }
-                }
-                for ((filter, labelRes) in chipDefs) {
-                    val chip = TextView(requireContext()).apply {
-                        setText(labelRes)
-                        textSize = 13f
-                        isClickable = true
-                        isFocusable = true
-                        setPadding(dp2px(14), dp2px(6), dp2px(14), dp2px(6))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp2px(8) }
-                        setOnClickListener {
-                            savedStatusFilter = filter
-                            adapter?.applyStatusFilter(filter)
-                            refreshChips()
-                            syncEmptyState()
-                        }
-                    }
-                    chipViews.add(filter to chip)
-                    chipsRow.addView(chip)
-                }
-                refreshFilterChips = { refreshChips() }
-                refreshChips()
-            }
-            syncFilterChipsVisibility()
 
             // -136：订阅卡两行版。-137：更新按钮以琥珀色文字放回卡片
             // 右侧（横向布局 center_vertical，按钮居中），点一下走
@@ -3530,15 +3412,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                 popup.show()
             }
 
-            // M8：筛选行显隐由 AdapterDataObserver 统一同步——
-            // reload/筛选/测速结果/清理/增删/撤销最终都落到
+            // M8：订阅卡与空状态由 AdapterDataObserver 统一同步——
+            // reload/搜索/测速结果/清理/增删/撤销最终都落到
             // notify*，一条路径全覆盖，不再在各回调里散落调用
             // （散落时漏了 onAdd/onRemoved/undo 等路径）。
             adapter?.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                 private fun syncAll() {
                     syncSubscriptionCard()
                     syncEmptyState()
-                    syncFilterChipsVisibility()
                 }
 
                 override fun onChanged() = syncAll()
@@ -3579,12 +3460,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                     override fun getDragDirs(
                         recyclerView: RecyclerView,
                         viewHolder: RecyclerView.ViewHolder,
-                    ) = if (isEnabled && adapter?.isFiltering() != true) super.getDragDirs(
+                    ) = if (isEnabled && adapter?.isSearching() != true) super.getDragDirs(
                         recyclerView, viewHolder
                     ) else 0
-                    // 筛选中禁拖拽（同行批第 1 项）：move() 按可视位置改 userOrder，
-                    // 筛过的列表拖动会写乱顺序。getDragDirs 每次触摸都重算，
-                    // 筛选清空后拖拽自动恢复，不用另行通知。
+                    // 搜索中禁拖拽：move() 按可视位置改 userOrder，
+                    // 过滤后的列表拖动会写乱顺序。getDragDirs 每次触摸都重算，
+                    // 搜索清空后拖拽自动恢复，不用另行通知。
 
                     override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
                     }
@@ -3618,7 +3499,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         // 批三第 17 项：空状态。只由 adapter 回调驱动，不在加载前预判。
-        // 筛选结果为 0 时不说“还没有节点”：只报找到 0 个，不给添加按钮。
+        // 搜索结果为 0 时不说“还没有节点”：只报找到 0 个，不给添加按钮。
         private fun syncEmptyState() {
             if (!::emptyState.isInitialized || !::emptyStateText.isInitialized ||
                 !::emptyStateAdd.isInitialized
@@ -3626,9 +3507,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             val adapter = adapter
             val empty = (adapter?.itemCount ?: 0) == 0
             emptyState.isVisible = empty
-            if (empty && adapter?.isFiltering() == true) {
+            if (empty && adapter?.isSearching() == true) {
                 emptyStateText.isVisible = true
-                emptyStateText.text = getString(R.string.node_filter_count, 0)
+                emptyStateText.text = getString(R.string.node_search_count, 0)
                 emptyStateAdd.isGone = true
             } else {
                 // 空状态只留添加按钮，不再配一句说明（234 文案清理）。
@@ -3760,22 +3641,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 时记，commit() 里随删节点一起改规则，undo() 时丢掉。
             val pendingRuleTransfers = HashMap<Long, Long>()
 
-            // 文本查询（工具栏搜索）：queryText 非空即筛选，只走 applyFilter()。
+            // 文本查询（工具栏搜索）：queryText 非空即搜索中，只走
+            // applySearchFilter()；搜索中禁拖拽（见 getDragDirs）。
             var queryText = ""
 
-            // 250：状态筛选 chips，与文本查询叠加；切组各自独立
-            // （每组一个 GroupFragment/adapter），重载不丢（reloadProfiles
-            // 后按 isFiltering 重算）。筛选中禁拖拽与文本筛选同规矩。
-            var statusFilter = NodeStatusFilter.ALL
-
-            fun isFiltering(): Boolean =
-                queryText.isNotEmpty() || statusFilter != NodeStatusFilter.ALL
-
-            fun applyStatusFilter(filter: NodeStatusFilter) {
-                if (statusFilter == filter) return
-                statusFilter = filter
-                applyFilter()
-            }
+            fun isSearching(): Boolean = queryText.isNotEmpty()
 
             fun exitSelectionMode() {
                 if (!selectionMode && selectedIds.isEmpty()) return
@@ -3825,19 +3695,19 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             private val updated = HashSet<ProxyEntity>()
 
-            fun filter(name: String) {
+            fun search(name: String) {
                 queryText = name
-                if (name.isEmpty() && statusFilter == NodeStatusFilter.ALL) {
+                if (name.isEmpty()) {
                     reloadProfiles()
                     return
                 }
-                applyFilter()
+                applySearchFilter()
             }
 
             // 文本查询。只在主线程调：改 configurationIdList +
             // notifyDataSetChanged。configurationList 始终是全量分组，
-            // 过滤只动可视 id 表（与旧 filter() 同理）。
-            fun applyFilter() {
+            // 过滤只动可视 id 表。
+            fun applySearchFilter() {
                 val lower = queryText.lowercase()
                 // 过滤前先记下当前可视顺序，过滤结果按它排——configurationList 是
                 // HashMap，直接取 keys 是迭代序、不是 userOrder。快照为空
@@ -3847,11 +3717,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     .associate { it.value to it.index }
                 configurationIdList.clear()
                 configurationIdList.addAll(configurationList.filter { (_, profile) ->
-                    statusFilter.matches(profile.status) &&
-                        (lower.isEmpty() ||
-                            profile.displayName().lowercase().contains(lower) ||
-                            profile.displayType().lowercase().contains(lower) ||
-                            profile.displayAddress().lowercase().contains(lower))
+                    lower.isEmpty() ||
+                        profile.displayName().lowercase().contains(lower) ||
+                        profile.displayType().lowercase().contains(lower) ||
+                        profile.displayAddress().lowercase().contains(lower)
                 }.keys.sortedWith(
                     compareBy(
                         { orderIndex[it] ?: Int.MAX_VALUE },
@@ -3862,9 +3731,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             fun move(from: Int, to: Int) {
-                // 筛选中禁拖拽：getDragDirs 已拦住手势，这里再守一道——筛过
+                // 搜索中禁拖拽：getDragDirs 已拦住手势，这里再守一道——过滤后
                 // 的可视位置不是真实顺序，写 userOrder 会写乱。
-                if (isFiltering()) return
+                if (isSearching()) return
                 val first = getItemAt(from)
                 var previousOrder = first.userOrder
                 val (step, range) = if (from < to) Pair(1, from until to) else Pair(
@@ -3960,9 +3829,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         undoManager.flush()
                     }
                     configurationList[profile.id] = profile
-                    if (isFiltering()) {
-                        // 筛选中新节点不一定在筛选范围内，重算一遍，不直插。
-                        applyFilter()
+                    if (isSearching()) {
+                        // 搜索中新节点不一定匹配查询词，重算一遍，不直插。
+                        applySearchFilter()
                     } else {
                         val pos = itemCount
                         configurationIdList.add(profile.id)
@@ -3978,14 +3847,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 期间的增删不让 notifyItemChanged 打错行。
                     val index = configurationIdList.indexOf(profile.id)
                     if (index < 0) {
-                        // 筛选中：刚测完的节点可能新落进筛选范围（或掉出去），重算一遍。
-                        // applyFilter 的 notify 会经 Observer 同步筛选行；
-                        // 非筛选中无 notify，这条无通知路径单独同步一次。
-                        if (isFiltering()) {
+                        // 搜索中：不在可视表里的节点更新后可能新匹配
+                        // 查询词，重算一遍；非搜索中不在表里即已被
+                        // 删/移走，无事可做。
+                        if (isSearching()) {
                             configurationList[profile.id] = profile
-                            applyFilter()
-                        } else {
-                            syncFilterChipsVisibility()
+                            applySearchFilter()
                         }
                         return@post
                     }
@@ -3996,21 +3863,6 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 读到的就是新实体本身，noTraffic 回填等于没填。
                     val oldProfile = configurationList[profile.id]
                     configurationList[profile.id] = profile
-                    // M3：状态筛选激活时，节点状态变化后可能不再
-                    // 匹配筛选（如只看失败时重测变可用），重算筛选
-                    // 让它掉出列表，而不是留在原地显示新状态。
-                    if (statusFilter != NodeStatusFilter.ALL &&
-                        !statusFilter.matches(profile.status)
-                    ) {
-                        if (noTraffic && oldProfile != null) {
-                            profile.rx = oldProfile.rx
-                            profile.tx = oldProfile.tx
-                        }
-                        applyFilter()
-                        return@post
-                    }
-                    // notify 经 Observer 同步筛选行（M8）：首个
-                    // 测速结果到达时筛选行随之出现。
                     notifyItemChanged(index)
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {
@@ -4117,8 +3969,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     configurationIdList.clear()
                     configurationIdList.addAll(newProfileIds)
                     // 查询状态不随重载丢：重载先铺全量，再按现有查询重算一遍。
-                    // notify 经 Observer 同步筛选行显隐（M8）。
-                    if (isFiltering()) applyFilter() else notifyDataSetChanged()
+                    if (isSearching()) applySearchFilter() else notifyDataSetChanged()
 
                     if (selectedProfileIndex != -1) {
                         configurationListView.scrollTo(selectedProfileIndex, true)

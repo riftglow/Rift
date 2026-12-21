@@ -24,13 +24,48 @@ object TunExcludeRoutes {
 
         /** 渲染回 "地址/前缀" 文本（addRoute 用）。 */
         fun toText(): String {
-            val bytes = ByteArray(bits / 8)
-            var rest = network
-            for (i in bytes.indices.reversed()) {
-                bytes[i] = rest.and(BigInteger.valueOf(0xFF)).toByte()
-                rest = rest.shiftRight(8)
+            if (!isV6) {
+                val bytes = ByteArray(4)
+                var rest = network
+                for (i in bytes.indices.reversed()) {
+                    bytes[i] = rest.and(BigInteger.valueOf(0xFF)).toByte()
+                    rest = rest.shiftRight(8)
+                }
+                val address = bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
+                return "$address/$prefix"
             }
-            val address = java.net.InetAddress.getByAddress(bytes).hostAddress
+            // IPv6 手工压缩渲染：InetAddress.hostAddress 在 JVM
+            // 上不压缩零段（"0:0:...:0"），与 Android 表现不一，
+            // 单测与落盘文本都以这里的规范形为准。
+            val groups = IntArray(8) { i ->
+                network.shiftRight((7 - i) * 16)
+                    .and(BigInteger.valueOf(0xFFFF)).toInt()
+            }
+            var bestStart = -1
+            var bestLen = 0
+            var i = 0
+            while (i < 8) {
+                if (groups[i] == 0) {
+                    var j = i
+                    while (j < 8 && groups[j] == 0) j++
+                    if (j - i > bestLen) {
+                        bestStart = i
+                        bestLen = j - i
+                    }
+                    i = j
+                } else {
+                    i++
+                }
+            }
+            val address = if (bestLen < 2) {
+                groups.joinToString(":") { it.toString(16) }
+            } else {
+                val head = groups.slice(0 until bestStart)
+                    .joinToString(":") { it.toString(16) }
+                val tail = groups.slice(bestStart + bestLen until 8)
+                    .joinToString(":") { it.toString(16) }
+                "$head::$tail"
+            }
             return "$address/$prefix"
         }
     }

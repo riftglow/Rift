@@ -1,6 +1,7 @@
 package light.rift.core.utils
 
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import light.rift.database.DataStore
 import java.io.ByteArrayOutputStream
@@ -59,8 +60,25 @@ object Socks5Tunnel {
     }
 
     fun closeActiveSockets() {
+        // 272 真机闪退：诊断页 onDestroy 在主线程调这里，SSLSocket
+        // close 会 drain 待发队列（发 close_notify），主线程网络
+        // 操作被 StrictMode 抛 NetworkOnMainThreadException——它
+        // 不是 IOException，旧 catch 兜不住，整个进程崩。主线程
+        // 调用时转后台线程关（仍是立即关，阻塞 read 随即抛错）；
+        // catch 放宽到 Exception，关 socket 失败绝不带崩调用方。
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Thread({ closeActiveSocketsNow() }, "socks5-close").apply {
+                isDaemon = true
+                start()
+            }
+        } else {
+            closeActiveSocketsNow()
+        }
+    }
+
+    private fun closeActiveSocketsNow() {
         for (socket in activeSockets) {
-            try { socket.close() } catch (_: IOException) { }
+            try { socket.close() } catch (_: Exception) { }
         }
         activeSockets.removeAll { it.isClosed }
     }

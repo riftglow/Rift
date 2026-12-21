@@ -38,8 +38,8 @@ import light.rift.ktx.Logs
  * ——不做整屏模糊（2026-12-18 用户定）。圆角 18dp，1dp 描边
  * （暖灰 45% / 夜间白 18%），暖深灰柔和阴影。靠右贴屏边，
  * 项间内缩分割线，与协议弹窗同一套暖白语言。
- * 宽度按最长一项收窄贴右上角，不留大片空白。行高定死 42dp
- * （2026-12-21 用户定，避 44），图标 20dp、字 15sp 不变，
+ * 宽度按最长一项收窄贴右上角，不留大片空白。行高定死 36dp
+ * （2026-12-21 用户定紧凑档），图标 20dp、字 15sp 不变，
  * 分组标题行同步收紧。图标与文字
  * 统一近黑（清理类也黑，2026-12-18 用户定），不用彩色。触发按钮展开时加内收 4dp、
  * 圆角 9dp 暖琥珀 20% 底块标明归属。尾标 ✓/› 贴菜单右缘。
@@ -155,12 +155,12 @@ fun showGlassMenu(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                // 行高定死 42dp（用户定，避 44）：不用 minimumHeight，
+                // 行高定死 36dp（用户定紧凑档）：不用 minimumHeight，
                 // 免得字体内边距/字号缩放把行撑高、每台机行距不一。
                 // 宽保持 WRAP_CONTENT：MATCH_PARENT 会在 AT_MOST 测量时
                 // 把菜单撑到最大宽，收窄失效（同分割线先宽 0 的教训）。
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(42f)
+                    ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(36f)
                 )
                 setPadding(context.dp(16f), 0, context.dp(16f), 0)
                 isEnabled = item.enabled

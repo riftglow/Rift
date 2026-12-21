@@ -29,6 +29,9 @@ import light.rift.ui.ProfileSelectActivity
 
 class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout_chain_settings) {
 
+    // 链设置另有改版安排（2026-12-21），暂不套节点编辑卡片模板。
+    override val useCardTemplate: Boolean = false
+
     override fun createEntity() = ChainBean()
 
     val proxyList = ArrayList<ProxyEntity>()

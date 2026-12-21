@@ -70,12 +70,28 @@ class SnellSettingsActivity : ProfileSettingsActivity<SnellBean>() {
         updateObfsModeOptions(initialVersion, obfsModePref)
         updateVersionFields(initialVersion, userKeyPref, obfsModePref, obfsHostPref, modePref)
 
+        // obfs 未选时折叠 obfs 主机行（2026-12-21），存值保留；
+        // v6 时两行都由版本逻辑隐藏，这里只管非 v6 的折叠。
+        fun updateObfsFold() {
+            val version = versionPref.value?.toIntOrNull() ?: 4
+            obfsHostPref.isVisible =
+                version != 6 && !obfsModePref.value.isNullOrBlank()
+        }
+        updateObfsFold()
+        obfsModePref.setOnPreferenceChangeListener { _, newValue ->
+            val version = versionPref.value?.toIntOrNull() ?: 4
+            obfsHostPref.isVisible =
+                version != 6 && !(newValue as String).isBlank()
+            true
+        }
+
         versionPref.setOnPreferenceChangeListener { _, newValue ->
             val newVersion = (newValue as? String)?.toIntOrNull() ?: 4
             updateNetworkOptions(newVersion, networkPref)
             updateReuseEnabled(newVersion, reusePref)
             updateObfsModeOptions(newVersion, obfsModePref)
             updateVersionFields(newVersion, userKeyPref, obfsModePref, obfsHostPref, modePref)
+            updateObfsFold()
             true
         }
     }

@@ -153,11 +153,10 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         super.saveAndExit()
     }
 
+    // TLS 安全与伪装合并一卡（2026-12-21）；WS/XHTTP 子项并入服务器卡，
+    // 按传输协议逐行显隐，不再有独立分类。
     private lateinit var securityCategory: PreferenceCategory
-    private lateinit var tlsCamouflageCategory: PreferenceCategory
-    private lateinit var wsCategory: PreferenceCategory
-    private lateinit var xhttpCategory: PreferenceCategory
-    private lateinit var echCategory: PreferenceCategory
+    private var usesTls = false
 
     // port rows only accept numbers
     private fun PreferenceBinding.bindPortInput() {
@@ -174,10 +173,6 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         addPreferencesFromResource(R.xml.standard_v2ray_preferences)
         pbm.setPreferenceFragment(this)
         securityCategory = findPreference(Key.SERVER_SECURITY_CATEGORY)!!
-        tlsCamouflageCategory = findPreference(Key.SERVER_TLS_CAMOUFLAGE_CATEGORY)!!
-        echCategory = findPreference(Key.SERVER_ECH_CATEORY)!!
-        wsCategory = findPreference(Key.SERVER_WS_CATEGORY)!!
-        xhttpCategory = findPreference("serverXhttpCategory")!!
 
 
         // vmess/vless/http/trojan
@@ -229,11 +224,36 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
 
         security.preference.apply {
             updateTls(security.readStringFromCache())
-            this as SimpleMenuPreference
-            setOnPreferenceChangeListener { _, newValue ->
-                updateTls(newValue as String)
-                true
-            }
+        }
+
+        // 多路复用 / ECH 折叠（2026-12-21）：关时子项隐藏、开时展开，
+        // 存值保留。ECH 还受 TLS 总开关管（见 updateTls）。
+        fun updateMuxFold(enabled: Boolean) {
+            muxType.preference.isVisible = enabled
+            muxConcurrency.preference.isVisible = enabled
+            muxPadding.preference.isVisible = enabled
+        }
+        updateMuxFold((enableMux.preference as androidx.preference.SwitchPreference).isChecked)
+        enableMux.preference.setOnPreferenceChangeListener { _, newValue ->
+            updateMuxFold(newValue as Boolean)
+            true
+        }
+        fun updateEchFold() {
+            val enabled =
+                (enableECH.preference as androidx.preference.SwitchPreference).isChecked
+            enableECH.preference.isVisible = usesTls
+            echConfig.preference.isVisible = usesTls && enabled
+        }
+        updateEchFold()
+        enableECH.preference.setOnPreferenceChangeListener { _, newValue ->
+            echConfig.preference.isVisible = usesTls && (newValue as Boolean)
+            true
+        }
+        // updateTls 需要刷新 ECH 折叠，挂到 security 监听链上重算一次。
+        security.preference.setOnPreferenceChangeListener { _, newValue ->
+            updateTls(newValue as String)
+            updateEchFold()
+            true
         }
 
         // xmux 填空：输入形态、填错当场拦、互斥提示、与附加数据互相同步。
@@ -326,15 +346,20 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
     private fun updateView(network: String) {
         host.preference.isVisible = false
         path.preference.isVisible = false
-        wsCategory.isVisible = false
-        xhttpCategory.isVisible = false
+        wsMaxEarlyData.preference.isVisible = false
+        earlyDataHeaderName.preference.isVisible = false
+        xhttpMode.preference.isVisible = false
+        xhttpExtra.preference.isVisible = false
+        child.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = false
+        child.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = false
 
         when (network) {
             "tcp" -> showHostAndPath(R.string.http_host, R.string.http_path, show = false)
             "http" -> showHostAndPath(R.string.http_host, R.string.http_path, show = true)
             "ws" -> {
                 showHostAndPath(R.string.ws_host, R.string.ws_path, show = true)
-                wsCategory.isVisible = true
+                wsMaxEarlyData.preference.isVisible = true
+                earlyDataHeaderName.preference.isVisible = true
             }
 
             "grpc" -> {
@@ -348,16 +373,17 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
 
             "xhttp" -> {
                 showHostAndPath(R.string.xhttp_host, R.string.xhttp_path, show = true)
-                xhttpCategory.isVisible = true
+                xhttpMode.preference.isVisible = true
+                xhttpExtra.preference.isVisible = true
+                child.findPreference<Preference>(KEY_XMUX_MAX_CONCURRENCY)?.isVisible = true
+                child.findPreference<Preference>(KEY_XMUX_KEEP_ALIVE_PERIOD)?.isVisible = true
             }
         }
     }
 
     private fun updateTls(tls: String) {
-        val usesTls = "tls" in tls
+        usesTls = "tls" in tls
         securityCategory.isVisible = usesTls
-        tlsCamouflageCategory.isVisible = usesTls
-        echCategory.isVisible = usesTls
     }
 
     companion object {

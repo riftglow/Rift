@@ -24,8 +24,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
+import androidx.preference.SwitchPreference
 import com.github.shadowsocks.plugin.Empty
 import com.github.shadowsocks.plugin.fragment.AlertDialogFragment
 import light.rift.*
@@ -41,6 +44,7 @@ import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.ktx.*
 import light.rift.ui.RuleTransferDialog
+import light.rift.ui.SettingsCardItemDecoration
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
 import kotlinx.parcelize.Parcelize
@@ -111,6 +115,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     abstract fun createEntity(): T
     abstract fun T.init()
     abstract fun T.serialize()
+
+    // 节点编辑卡片模板（2026-12-21）：圆角卡片分组、顶栏只留 ✕+✓、
+    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。链设置与自定义配置
+    // 另有改版安排，暂不套模板、保持原菜单。
+    open val useCardTemplate: Boolean = true
 
     val proxyEntity by lazy { RiftDatabase.proxyDao.getById(DataStore.editingId) }
     protected var isSubscription by Delegates.notNull<Boolean>()
@@ -232,6 +241,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     val child by lazy { supportFragmentManager.findFragmentById(R.id.settings) as MyPreferenceFragmentCompat }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        if (useCardTemplate) {
+            // 顶栏只留保存 ✓；删除在页面底部，⋮ 功能在「更多操作」卡。
+            menuInflater.inflate(R.menu.node_config_menu, menu)
+            return true
+        }
         menuInflater.inflate(R.menu.profile_config_menu, menu)
         // move: only an existing profile, in a basic group, when another basic group exists
         // (the menu items start hidden, so assigning the condition directly is enough)
@@ -263,7 +277,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     // 编辑页粘贴（2026-12-02）：读剪贴板解析出节点，类型与当前页一致时
     // 套用到当前节点。只改内存 bean + DataStore 键，重新挂载表单刷新显示；
     // 未绑定字段按保存逻辑保留，不随粘贴丢。保存前快照断言照常守 serialize()。
-    private fun pasteLinkToCurrent() {
+    internal fun pasteLinkToCurrent() {
         val text = RiftApp.getClipboardText()
         if (text.isBlank()) {
             Toast.makeText(this, R.string.clipboard_empty, Toast.LENGTH_SHORT).show()
@@ -366,6 +380,10 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             try {
                 activity = (requireActivity() as ProfileSettingsActivity<*>).apply {
                     createPreferences(savedInstanceState, rootKey)
+                    if (useCardTemplate) {
+                        appendActionsAndDelete()
+                        applyCardStyling()
+                    }
                 }
             } catch (e: Exception) {
                 Toast.makeText(
@@ -379,6 +397,14 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
+
+            if (activity?.useCardTemplate == true) {
+                // 卡片分组装饰（标题入卡）+ 关框架分隔线，与分组设置同法。
+                listView.addItemDecoration(
+                    SettingsCardItemDecoration(requireContext(), headerInsideCard = true)
+                )
+                setDivider(null)
+            }
 
             ViewCompat.setOnApplyWindowInsetsListener(listView, ListListener)
 
@@ -430,54 +456,18 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
 
             R.id.action_custom_outbound_json -> {
-                activity?.proxyEntity?.apply {
-                    val bean = requireBean()
-                    DataStore.serverCustomOutbound = bean.customOutboundJson
-                    callbackCustomOutbound = { bean.customOutboundJson = it }
-                    resultCallbackCustomOutbound.launch(
-                        Intent(
-                            requireContext(),
-                            ConfigEditActivity::class.java
-                        ).apply {
-                            putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
-                        })
-                }
+                editCustomJson(outbound = true)
                 true
             }
 
             R.id.action_custom_config_json -> {
-                activity?.proxyEntity?.apply {
-                    val bean = requireBean()
-                    DataStore.serverCustom = bean.customConfigJson
-                    callbackCustom = { bean.customConfigJson = it }
-                    resultCallbackCustom.launch(
-                        Intent(
-                            requireContext(),
-                            ConfigEditActivity::class.java
-                        ).apply {
-                            putExtra("key", Key.SERVER_CUSTOM)
-                        })
-                }
+                editCustomJson(outbound = false)
                 true
             }
 
             R.id.action_create_shortcut -> {
-                val activity = requireActivity() as ProfileSettingsActivity<*>
-                val entity = activity.proxyEntity!!
-                val shortcut = ShortcutInfoCompat.Builder(activity, "shortcut-profile-${entity.id}")
-                    .setShortLabel(entity.displayName())
-                    .setLongLabel(entity.displayName())
-                    .setIcon(
-                        IconCompat.createWithResource(
-                            activity, R.drawable.ic_qu_shadowsocks_launcher
-                        )
-                    ).setIntent(Intent(
-                        context, QuickToggleShortcut::class.java
-                    ).apply {
-                        action = Intent.ACTION_MAIN
-                        putExtra("profile", entity.id)
-                    }).build()
-                ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
+                createShortcut()
+                true
             }
 
             R.id.action_move -> {
@@ -491,6 +481,170 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
 
             else -> false
+        }
+
+        // 节点编辑卡片模板（2026-12-21）：原顶栏垃圾桶与 ⋮ 功能迁入页面。
+        // 「更多操作」卡收粘贴套用/移动分组/前置代理/创建快捷方式/自定义
+        // JSON，显隐条件与原菜单一致（自定义 JSON 原菜单新建时也显示但
+        // 点了无实体可写、是死项，这里新建时隐藏）；删除独立一卡在最底，
+        // 新建节点隐藏，点击走原二次确认（含规则转移）。
+        private fun appendActionsAndDelete() {
+            val screen = preferenceScreen ?: return
+            val existing = DataStore.editingId != 0L
+            val actions = PreferenceCategory(requireContext()).apply {
+                key = "moreActionsCategory"
+                title = getString(R.string.more_actions)
+            }
+            fun actionRow(
+                key: String,
+                titleRes: Int,
+                iconRes: Int,
+                visible: Boolean,
+                onClick: () -> Unit,
+            ) {
+                if (!visible) return
+                actions.addPreference(Preference(requireContext()).apply {
+                    this.key = key
+                    title = getString(titleRes)
+                    setIcon(iconRes)
+                    setOnPreferenceClickListener {
+                        onClick()
+                        true
+                    }
+                })
+            }
+            actionRow(
+                "actionPasteLink", R.string.paste_from_clipboard,
+                R.drawable.ic_baseline_content_paste_24, existing,
+            ) { activity?.pasteLinkToCurrent() }
+            actionRow(
+                "actionMove", R.string.move,
+                R.drawable.ic_baseline_rule_folder_24,
+                existing &&
+                    RiftDatabase.groupDao.getById(DataStore.editingGroup)?.type == GroupType.BASIC &&
+                    RiftDatabase.groupDao.allGroups()
+                        .filter { it.type == GroupType.BASIC }.size > 1,
+            ) { showMoveDialog() }
+            actionRow(
+                "actionFrontProxy", R.string.front_proxy,
+                R.drawable.ic_baseline_link_24, existing,
+            ) { showFrontProxyDialog() }
+            actionRow(
+                "actionCreateShortcut", R.string.create_shortcut,
+                R.drawable.ic_baseline_bolt_24,
+                Build.VERSION.SDK_INT >= 26 && existing,
+            ) { createShortcut() }
+            actionRow(
+                "actionCustomOutboundJson", R.string.custom_outbound_json,
+                R.drawable.ic_baseline_swap_horiz_24, existing,
+            ) { editCustomJson(outbound = true) }
+            actionRow(
+                "actionCustomConfigJson", R.string.custom_config_json,
+                R.drawable.ic_baseline_code_24, existing,
+            ) { editCustomJson(outbound = false) }
+            if (actions.preferenceCount > 0) screen.addPreference(actions)
+
+            if (existing) {
+                val deleteCategory = PreferenceCategory(requireContext()).apply {
+                    key = "deleteCategory"
+                }
+                deleteCategory.addPreference(Preference(requireContext()).apply {
+                    key = "deleteNode"
+                    title = getString(R.string.delete_this_node)
+                    setOnPreferenceClickListener {
+                        DeleteConfirmationDialogFragment().apply {
+                            arg(
+                                ProfileIdArg(
+                                    DataStore.editingId, DataStore.editingGroup
+                                )
+                            )
+                            key()
+                        }.show(parentFragmentManager, null)
+                        true
+                    }
+                })
+                screen.addPreference(deleteCategory)
+            }
+        }
+
+        // 卡片化样式（与分组设置同法）：分组标题进卡内、行套图标块布局、
+        // 可跳转项右侧箭头；配置名称卡与删除卡无卡标题，标题行隐藏；
+        // 删除行套砖红居中布局。卡片背景由 SettingsCardItemDecoration 画。
+        private fun applyCardStyling() {
+            fun walk(group: PreferenceGroup) {
+                for (i in 0 until group.preferenceCount) {
+                    val pref = group.getPreference(i)
+                    when {
+                        pref is PreferenceCategory -> {
+                            pref.layoutResource =
+                                if (pref.key == "nameCategory" ||
+                                    pref.key == "deleteCategory"
+                                ) {
+                                    R.layout.preference_category_header_hidden
+                                } else {
+                                    R.layout.preference_category_header_inside
+                                }
+                            walk(pref)
+                        }
+                        pref is PreferenceGroup -> walk(pref)
+                        pref.key == "deleteNode" ->
+                            pref.layoutResource = R.layout.preference_delete_group
+                        else -> {
+                            pref.layoutResource = R.layout.preference_row_group
+                            if (pref.isSelectable && pref !is SwitchPreference) {
+                                pref.widgetLayoutResource = R.layout.preference_chevron
+                            }
+                        }
+                    }
+                }
+            }
+            preferenceScreen?.let { walk(it) }
+        }
+
+        private fun createShortcut() {
+            val activity = requireActivity() as ProfileSettingsActivity<*>
+            val entity = activity.proxyEntity ?: return
+            val shortcut = ShortcutInfoCompat.Builder(activity, "shortcut-profile-${entity.id}")
+                .setShortLabel(entity.displayName())
+                .setLongLabel(entity.displayName())
+                .setIcon(
+                    IconCompat.createWithResource(
+                        activity, R.drawable.ic_qu_shadowsocks_launcher
+                    )
+                ).setIntent(Intent(
+                    context, QuickToggleShortcut::class.java
+                ).apply {
+                    action = Intent.ACTION_MAIN
+                    putExtra("profile", entity.id)
+                }).build()
+            ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
+        }
+
+        private fun editCustomJson(outbound: Boolean) {
+            activity?.proxyEntity?.apply {
+                val bean = requireBean()
+                if (outbound) {
+                    DataStore.serverCustomOutbound = bean.customOutboundJson
+                    callbackCustomOutbound = { bean.customOutboundJson = it }
+                    resultCallbackCustomOutbound.launch(
+                        Intent(
+                            requireContext(),
+                            ConfigEditActivity::class.java
+                        ).apply {
+                            putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
+                        })
+                } else {
+                    DataStore.serverCustom = bean.customConfigJson
+                    callbackCustom = { bean.customConfigJson = it }
+                    resultCallbackCustom.launch(
+                        Intent(
+                            requireContext(),
+                            ConfigEditActivity::class.java
+                        ).apply {
+                            putExtra("key", Key.SERVER_CUSTOM)
+                        })
+                }
+            }
         }
 
         // lists the other basic groups and moves this profile into the tapped one

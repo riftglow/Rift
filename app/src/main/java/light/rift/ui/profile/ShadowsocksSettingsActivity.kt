@@ -58,6 +58,16 @@ class ShadowsocksSettingsActivity : ProfileSettingsActivity<ShadowsocksBean>() {
         (serverPort.preference as EditTextPreference)
             .setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
         (password.preference as EditTextPreference).summaryProvider = PasswordSummaryProvider
+
+        // 插件未选时折叠插件配置行（2026-12-21），存值保留。
+        fun updatePluginFold(plugin: String) {
+            pluginConfig.preference.isVisible = plugin.isNotBlank()
+        }
+        updatePluginFold(pluginName.readStringFromCache())
+        pluginName.preference.setOnPreferenceChangeListener { _, newValue ->
+            updatePluginFold(newValue as String)
+            true
+        }
     }
 
 }

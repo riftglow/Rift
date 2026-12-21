@@ -58,9 +58,10 @@ class TuicSettingsActivity : ProfileSettingsActivity<TuicBean>() {
 
         val disableSNI = pref<SwitchPreference>(Key.SERVER_DISABLE_SNI)
         val sni = pref<EditTextPreference>(Key.SERVER_SNI)
-        sni.isEnabled = !disableSNI.isChecked
+        // 禁用 SNI 时折叠 SNI 行（2026-12-21，原置灰占位），存值保留。
+        sni.isVisible = !disableSNI.isChecked
         disableSNI.setOnPreferenceChangeListener { _, newValue ->
-            sni.isEnabled = !(newValue as Boolean)
+            sni.isVisible = !(newValue as Boolean)
             true
         }
 

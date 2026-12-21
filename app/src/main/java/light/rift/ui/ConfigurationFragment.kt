@@ -225,27 +225,48 @@ class ConfigurationFragment @JvmOverloads constructor(
     private lateinit var statusUsed: TextView
     private lateinit var powerButton: PowerButton
     private lateinit var sparkline: SparklineView
-    private var lastTxRate = 0L
-    private var lastRxRate = 0L
-    // 本次连接累计流量（SpeedDisplayData txTotal/rxTotal，与通知栏同源）。
-    private var lastTxTotal = 0L
-    private var lastRxTotal = 0L
     // 波形图（2026-11-12，0.2.21 -5）：service 记的历史只在进首页时
     // 读一次当初始样本，之后 live 样本接着往后加；清过流量后重置。
     private var sparklineSeeded = false
-    private var lastNodeId = -1L
-    private var cachedExitIp: String? = null
-    private var cachedExitCountry: String? = null
-    private var cachedExitCity: String? = null
-    private var fetchingExitIp = false
-    private var lastExitIpAttemptAt = 0L
+
+    // 状态卡数据缓存放 companion（268）：切页是 replace 新建
+    // ConfigurationFragment，实例字段每次回首页全清零——出口行先
+    // 消失、等重查几秒才回来，网速/已用流量归零重跳，看着像掉线。
+    // 缓存跨实例保留，新值到前先显示旧值；出口缓存带节点标识
+    //（cachedExitNodeId = 查询时实际出口节点 displayId），节点在
+    // 别页换了回首页标识对不上就清掉重查，旧 IP 不冒充新节点。
+    companion object {
+        private var lastTxRate = 0L
+        private var lastRxRate = 0L
+        // 本次连接累计流量（SpeedDisplayData txTotal/rxTotal，与通知栏同源）。
+        private var lastTxTotal = 0L
+        private var lastRxTotal = 0L
+        private var lastNodeId = -1L
+        private var cachedExitIp: String? = null
+        private var cachedExitCountry: String? = null
+        private var cachedExitCity: String? = null
+        private var cachedExitNodeId = -1L
+        // 出口缓存最近一次查到/复核的时间（elapsedRealtime）：
+        // 超过 5 分钟后台复核一次，复核期间旧值照常显示。
+        private var cachedExitCheckedAt = 0L
+        private var fetchingExitIp = false
+        private var lastExitIpAttemptAt = 0L
+    }
 
     // 列表旗（2026-11-17，PRE -23；-25 改用 selectedProxy）：当前连接节点的
     // 出口国家；连着时列表优先用出口画旗，断开或不是当前节点时返回 null，走
     // 名字/入口那套。不能用 lastNodeId——它只在列表里点节点时才设，电源开关/
     // 通知栏切换/重启后已连着的连接都不会设它，永远是 -1。
     internal fun exitCountryForCurrentNode(nodeId: Long): String? =
-        if (nodeId == DataStore.selectedProxy) cachedExitCountry else null
+        // 268：缓存跨实例保留后要认节点标识，别页换了节点时旧
+        // 国家不能画到新节点行上（状态卡刷新也会清，这里先挡住）。
+        if (nodeId == DataStore.selectedProxy &&
+            cachedExitNodeId == failoverDisplayNodeId(activity)
+        ) {
+            cachedExitCountry
+        } else {
+            null
+        }
 
     fun getCurrentGroupFragment(): GroupFragment? =
         getGroupFragment(DataStore.selectedGroup)
@@ -670,6 +691,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             cachedExitIp = null
             cachedExitCountry = null
             cachedExitCity = null
+            cachedExitNodeId = -1L
             // 2026-11-22 -58: 节点换了就必须立刻重查出口，不能等 30 秒节流——
             // 旧 IP 对新节点一定是错的；节流只防重复刷新，不防换节点。
             lastExitIpAttemptAt = 0L
@@ -681,6 +703,10 @@ class ConfigurationFragment @JvmOverloads constructor(
         cachedExitIp = ip
         cachedExitCountry = countryCode
         cachedExitCity = city
+        // 268：记下这份出口属于哪个实际出口节点；断开清掉时标识
+        // 一并清，回首页不会把上一连接的出口顶出来。
+        cachedExitNodeId = if (ip.isNullOrBlank()) -1L else failoverDisplayNodeId(activity)
+        cachedExitCheckedAt = SystemClock.elapsedRealtime()
         // 记住出口（PRE -24；-25 改用 selectedProxy）：出口到货时按当前节点记下，
         // 重连/切节点时刷新；断开时 countryCode 为 null，不记。selectedProxy
         // 是持久化的当前节点 id，电源开关/通知栏切换/重启后已连着都对得上；
@@ -742,6 +768,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         // -145：failover 分组时显示实际在跑的成员，不是选中的节点。
         // 节点名现查：改名后不用等回调也能跟上。
         val displayId = failoverDisplayNodeId(activity)
+        // 268：lastNodeId 跟实际显示节点走，别页换过节点回来也对得上，
+        // 下次 onNodeChanged 的同 id 判断不误判。
+        lastNodeId = displayId
+        val connected = DataStore.serviceState.connected
+        if (!connected) {
+            // 268：速度/累计缓存跨实例保留后，在别页断开时转发
+            // 收不到，这里按连接状态兜底清掉，不留上一连接的
+            // 数字冒充当前（与 onServiceStateChanged 同口径）。
+            lastTxRate = 0L
+            lastRxRate = 0L
+            lastTxTotal = 0L
+            lastRxTotal = 0L
+        }
         val name = ProfileManager.getProfile(displayId)?.displayName()
         val nodeText = name ?: getString(R.string.home_status_node_none)
         if (statusNode.text.toString() != nodeText) statusNode.text = nodeText
@@ -760,16 +799,35 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (lastTxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
         )
         if (statusTx.currentTextColor != txColor) statusTx.setTextColor(txColor)
-        val connected = DataStore.serviceState.connected
         // 出口 IP 行（201 第6批）：国旗 + IP + 国家 + 城市。数据走现有
         // 出口自检通路（EgressIp 经 mixed 入站查，App 自身流量不进
         // TUN、绝不直连查），缓存同时供节点列表画旗
         //（exitCountryForCurrentNode）。MainActivity 转发丢了（连接时
         // 人不在主页）就地补查一次；未连/未查到隐藏，不顶旧 IP。
+        // 268：缓存跨实例保留，切页回来先显示旧出口、新值到了再换；
+        // 但节点标识对不上（别页换了节点/failover 成员变了）就是
+        // 旧节点的出口，清掉并绕过节流立刻重查，不冒充。
+        if (connected && !cachedExitIp.isNullOrBlank() && cachedExitNodeId != displayId) {
+            cachedExitIp = null
+            cachedExitCountry = null
+            cachedExitCity = null
+            cachedExitNodeId = -1L
+            lastExitIpAttemptAt = 0L
+        }
         if (connected && cachedExitIp.isNullOrBlank()) {
             fetchExitIpIfNeeded()
+        } else if (connected &&
+            SystemClock.elapsedRealtime() - cachedExitCheckedAt > 5 * 60_000L
+        ) {
+            // 缓存超过 5 分钟后台复核一次（别页断开重连同节点时
+            // 出口可能已变）；复核期间旧值照常显示，查到新值再换。
+            // 先记复核时间，查失败也等下一个 5 分钟，不每 30 秒重试。
+            cachedExitCheckedAt = SystemClock.elapsedRealtime()
+            fetchExitIpIfNeeded()
         }
-        val exitText = if (connected && !cachedExitIp.isNullOrBlank()) {
+        val exitText = if (connected && !cachedExitIp.isNullOrBlank() &&
+            cachedExitNodeId == displayId
+        ) {
             val flag = EgressIp.flagEmoji(cachedExitCountry.orEmpty())
             val country = cachedExitCountry?.takeIf { it.length == 2 }?.let {
                 try {
@@ -894,6 +952,10 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (now - lastExitIpAttemptAt < 30_000) return
         lastExitIpAttemptAt = now
         fetchingExitIp = true
+        // 268：记下发起查询时的实际出口节点，落缓存时带上标识；
+        // 查询期间切页（fragment 已销毁）结果照常进 companion
+        // 缓存，回首页直接显示，不再重查一遍。
+        val displayIdAtStart = failoverDisplayNodeId(activity)
         runOnDefaultDispatcher {
             val nodeIdAtStart = DataStore.selectedProxy
             val info = EgressIp.fetch()
@@ -901,23 +963,33 @@ class ConfigurationFragment @JvmOverloads constructor(
                 fetchingExitIp = false
                 // 2026-11-22 -57: 节点已换就丢掉这次结果，不写缓存；
                 // 快速连点时旧查询会比新查询晚到，没有这道关就一直顶旧 IP。
+                // 268：查询期间断开也丢掉，缓存跨实例保留后不能把
+                // 断开瞬间的直连 IP 存下来下次顶出口。
                 if (DataStore.selectedProxy != nodeIdAtStart) return@onMainDispatcher
+                if (!DataStore.serviceState.connected) return@onMainDispatcher
                 if (info != null) {
                     cachedExitIp = info.ip
                     cachedExitCountry = info.countryCode
                     cachedExitCity = info.city
+                    cachedExitNodeId = displayIdAtStart
+                    cachedExitCheckedAt = SystemClock.elapsedRealtime()
                     val currentId = DataStore.selectedProxy
                     if (info.countryCode.isNotBlank() && currentId > 0) {
                         DataStore.setNodeEgressCountry(currentId, info.countryCode)
                     }
                     onExitCacheChanged()
-                } else {
+                } else if (cachedExitIp.isNullOrBlank()) {
                     // 2026-11-22 -56: 查不到就清掉缓存，不留旧 IP 冒充当前出口——
                     // 旧 IP 顶着不走就是“切节点没反应”的错觉来源。
-                    if (cachedExitIp != null || cachedExitCountry != null || cachedExitCity != null) {
-                        cachedExitIp = null
+                    // 268：缓存里已有同节点出口时这是后台复核失败，
+                    // 旧值保留显示（标识对不上时 refresh 已先清掉，
+                    // 走不到这里冒充），不因一次查询失败闪空。
+                    if (cachedExitCountry != null || cachedExitCity != null ||
+                        cachedExitNodeId != -1L
+                    ) {
                         cachedExitCountry = null
                         cachedExitCity = null
+                        cachedExitNodeId = -1L
                         onExitCacheChanged()
                     }
                 }

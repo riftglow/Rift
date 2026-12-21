@@ -121,7 +121,8 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
             }
             val name = TextView(this).apply {
                 text = service.name
-                textSize = 14f
+                textSize = 15f
+                setTextColor(ContextCompat.getColor(this@ServiceDiagnosticsActivity, R.color.color_rift_icon))
                 maxLines = 1
             }
             val sub = TextView(this).apply {

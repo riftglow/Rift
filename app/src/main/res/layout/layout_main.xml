@@ -127,7 +127,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_configuration"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -161,7 +161,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_group"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -195,7 +195,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_route"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -252,7 +252,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_log"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -286,7 +286,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_dashboard"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -320,7 +320,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_connections"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -354,7 +354,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_usage"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -388,7 +388,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_tools"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -422,7 +422,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/menu_about"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>
@@ -470,7 +470,7 @@
                             android:fontFamily="sans-serif-medium"
                             android:maxLines="1"
                             android:text="@string/settings"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="@color/color_rift_icon"
                             android:textSize="16sp" />
 
                     </LinearLayout>

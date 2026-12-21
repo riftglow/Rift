@@ -121,6 +121,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/dns_leak_test"
+                    android:textColor="@color/color_rift_icon"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -197,6 +198,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/webrtc_leak_test"
+                    android:textColor="@color/color_rift_icon"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -273,6 +275,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/leak_ipv6_test"
+                    android:textColor="@color/color_rift_icon"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -350,6 +353,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/leak_egress_test"
+                    android:textColor="@color/color_rift_icon"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 

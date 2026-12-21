@@ -32,7 +32,8 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:paddingEnd="28dp"
-                android:textSize="14sp" />
+                android:textColor="@color/color_rift_icon"
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"

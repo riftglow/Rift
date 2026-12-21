@@ -42,7 +42,9 @@
                     android:id="@+id/subscription_line1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceSubtitle1" />
+                    android:textColor="@color/color_rift_icon"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/subscription_line2"

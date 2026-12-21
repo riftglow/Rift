@@ -117,8 +117,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     abstract fun T.serialize()
 
     // 节点编辑卡片模板（2026-12-21）：圆角卡片分组、顶栏只留 ✕+✓、
-    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。链设置与自定义配置
-    // 另有改版安排，暂不套模板、保持原菜单。
+    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。链设置另有改版
+    // 安排，暂不套模板、保持原菜单；自定义配置已套模板。
     open val useCardTemplate: Boolean = true
 
     val proxyEntity by lazy { RiftDatabase.proxyDao.getById(DataStore.editingId) }

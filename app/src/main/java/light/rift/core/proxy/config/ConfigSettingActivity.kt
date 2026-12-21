@@ -20,8 +20,7 @@ class ConfigSettingActivity :
     ProfileSettingsActivity<ConfigBean>(),
     OnPreferenceDataStoreChangeListener {
 
-    // 自定义配置另有改版安排（2026-12-21），暂不套节点编辑卡片模板。
-    override val useCardTemplate: Boolean = false
+    // 自定义配置已套节点编辑卡片模板（2026-12-21），useCardTemplate 默认 true。
 
     /** Cache-store flag: true when this profile is outbound-only. */
     private val isOutboundOnlyKey = "isOutboundOnly"

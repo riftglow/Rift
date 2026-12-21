@@ -476,6 +476,9 @@
     <string name="advanced_options">Advanced</string>
     <string name="more_actions">More actions</string>
     <string name="delete_this_node">Delete this node</string>
+    <string name="route_match_conditions">Match conditions</string>
+    <string name="delete_this_route">Delete this rule</string>
+    <string name="json_settings">JSON settings</string>
     <string name="enable_ech">Enable ECH</string>
     <string name="ech_sum">Encrypts the ClientHello</string>
     <string name="group_outbound_mode_manual">Manual selection</string>

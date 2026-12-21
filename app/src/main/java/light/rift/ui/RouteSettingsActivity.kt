@@ -17,8 +17,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.preference.EditTextPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
+import androidx.preference.SwitchPreference
 import com.github.shadowsocks.plugin.Empty
 import com.github.shadowsocks.plugin.fragment.AlertDialogFragment
 import light.rift.ktx.RiftAlertDialogBuilder
@@ -114,8 +117,57 @@ class RouteSettingsActivity(
         rootKey: String?,
     ) {
         addPreferencesFromResource(R.xml.route_preferences)
+        applyCardStyling()
+
+        // 删除规则底部按钮：二次确认弹窗（原顶栏垃圾桶同流程）；
+        // 新建规则（id=0）隐藏，见 refreshDeleteVisibility。
+        findPreference<Preference>("deleteRoute")?.setOnPreferenceClickListener {
+            if (DataStore.editingId != 0L) {
+                DeleteConfirmationDialogFragment().apply {
+                    arg(ProfileIdArg(DataStore.editingId))
+                    key()
+                }.show(childFragmentManager, null)
+            }
+            true
+        }
+        refreshDeleteVisibility()
 
         editConfigPreference = findPreference(Key.SERVER_CONFIG)!!
+    }
+
+    // 路由规则编辑卡片化（2026-12-21，与分组设置同法）：分组标题进
+    // 卡内、行套图标块布局、可跳转项右侧箭头；删除按钮套砖红居中
+    // 布局。卡片背景由 SettingsCardItemDecoration 画。
+    private fun PreferenceFragmentCompat.applyCardStyling() {
+        fun walk(group: PreferenceGroup) {
+            for (i in 0 until group.preferenceCount) {
+                val pref = group.getPreference(i)
+                when {
+                    pref is PreferenceCategory -> {
+                        pref.layoutResource = R.layout.preference_category_header_inside
+                        walk(pref)
+                    }
+                    pref is PreferenceGroup -> walk(pref)
+                    pref.key == "deleteRoute" ->
+                        pref.layoutResource = R.layout.preference_delete_group
+                    else -> {
+                        pref.layoutResource = R.layout.preference_row_group
+                        if (pref.isSelectable && pref !is SwitchPreference) {
+                            pref.widgetLayoutResource = R.layout.preference_chevron
+                        }
+                    }
+                }
+            }
+        }
+        preferenceScreen?.let { walk(it) }
+    }
+
+    // 删除按钮显隐：新建规则无可删，其余显示。旋转重建时
+    // createPreferences 可能先于 editingId 恢复，fragment onResume
+    // 再刷一次兜底。
+    fun PreferenceFragmentCompat.refreshDeleteVisibility() {
+        findPreference<Preference>("deleteRoute")?.isVisible =
+            DataStore.editingId != 0L
     }
 
     override fun onResume() {
@@ -319,7 +371,9 @@ class RouteSettingsActivity(
     val child by lazy { supportFragmentManager.findFragmentById(R.id.settings) as MyPreferenceFragmentCompat }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.profile_config_menu, menu)
+        // 2026-12-21 重构：顶栏只留保存 ✓。删除挪页面底部按钮；
+        // 原 ⋮ 里唯一的「从剪贴板粘贴」在本页无处理函数，是死项，去掉。
+        menuInflater.inflate(R.menu.route_config_menu, menu)
         return true
     }
 
@@ -370,6 +424,12 @@ class RouteSettingsActivity(
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
 
+            // 卡片分组装饰（标题入卡）+ 关框架分隔线，与分组设置同法。
+            listView.addItemDecoration(
+                SettingsCardItemDecoration(requireContext(), headerInsideCard = true)
+            )
+            setDivider(null)
+
             ViewCompat.setOnApplyWindowInsetsListener(listView, ListListener)
 
             activity?.apply {
@@ -377,19 +437,12 @@ class RouteSettingsActivity(
             }
         }
 
-        override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
-            R.id.action_delete -> {
-                if (DataStore.editingId == 0L) {
-                    requireActivity().finish()
-                } else {
-                    DeleteConfirmationDialogFragment().apply {
-                        arg(ProfileIdArg(DataStore.editingId))
-                        key()
-                    }.show(parentFragmentManager, null)
-                }
-                true
-            }
+        override fun onResume() {
+            super.onResume()
+            activity?.apply { refreshDeleteVisibility() }
+        }
 
+        override fun onOptionsItemSelected(item: MenuItem) = when (item.itemId) {
             R.id.action_apply -> {
                 runOnDefaultDispatcher {
                     activity?.saveAndExit()

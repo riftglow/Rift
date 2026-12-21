@@ -1,64 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="routeName"
-        app:title="@string/route_name"
-        app:useSimpleSummaryProvider="true" />
-    <light.rift.core.ui.EditConfigPreference
-        app:icon="@drawable/ic_baseline_layers_24"
-        app:key="serverConfig"
-        app:title="@string/custom_config"
-        app:useSimpleSummaryProvider="true" />
-    <PreferenceCategory app:title="@string/cag_route">
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <!-- 路由规则编辑重构（2026-12-21）：圆角卡片分组，标题在卡内；
+         卡片背景由 SettingsCardItemDecoration（headerInsideCard）画。
+         英文字段名与 sing-box 字段对应，保留不译。 -->
+    <PreferenceCategory app:title="@string/group_basic_config">
+
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="routeName"
+            app:title="@string/route_name"
+            app:useSimpleSummaryProvider="true" />
+
+        <light.rift.core.ui.EditConfigPreference
+            app:icon="@drawable/ic_baseline_code_24"
+            app:key="serverConfig"
+            app:title="@string/custom_config"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/route_match_conditions">
+
         <light.rift.widget.AppListPreference
-            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:icon="@drawable/ic_navigation_apps"
             app:key="routePackages"
             app:title="@string/apps" />
+
         <EditTextPreference
             app:icon="@drawable/ic_baseline_domain_24"
             app:key="routeDomain"
             app:title="domain"
             app:useSimpleSummaryProvider="true" />
+
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_add_road_24"
+            app:icon="@drawable/baseline_public_24"
             app:key="routeIP"
             app:title="dst ip"
             app:useSimpleSummaryProvider="true" />
+
         <EditTextPreference
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:icon="@drawable/ic_maps_directions_boat"
+            app:icon="@drawable/ic_baseline_hash_24"
             app:key="routePort"
             app:title="dst port"
             app:useSimpleSummaryProvider="true" />
+
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_local_bar_24"
+            app:icon="@drawable/ic_baseline_lan_24"
             app:key="routeSource"
             app:title="src ip"
             app:useSimpleSummaryProvider="true" />
+
         <EditTextPreference
-            app:icon="@drawable/ic_baseline_home_24"
+            app:icon="@drawable/ic_baseline_settings_ethernet_24"
             app:key="routeSourcePort"
             app:title="src port"
             app:useSimpleSummaryProvider="true" />
+
         <light.rift.core.ui.SimpleMenuPreference
             app:entries="@array/route_protocol_entry"
             app:entryValues="@array/route_protocol_value"
-            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:icon="@drawable/ic_baseline_swap_horiz_24"
             app:key="routeNetwork"
             app:title="network"
             app:useSimpleSummaryProvider="true" />
+
         <EditTextPreference
             app:icon="@drawable/ic_baseline_layers_24"
             app:key="routeProtocol"
             app:title="protocol"
             app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/log_filter_outbound">
+
         <light.rift.widget.OutboundPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="routeOutbound"
             app:title="outbound"
             app:useSimpleSummaryProvider="true" />
+
     </PreferenceCategory>
+
+    <!-- 删除规则：底部独立卡片砖红按钮，点击二次确认；
+         新建规则由代码隐藏。 -->
+    <Preference
+        app:key="deleteRoute"
+        app:title="@string/delete_this_route" />
+
 </PreferenceScreen>

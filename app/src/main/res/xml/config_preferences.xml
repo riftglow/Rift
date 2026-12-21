@@ -1,20 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <EditTextPreference
-        app:icon="@drawable/ic_social_emoji_symbols"
-        app:key="profileName"
-        app:title="@string/profile_name"
-        app:useSimpleSummaryProvider="true" />
+    <!-- 自定义配置重构（2026-12-21）：套节点编辑卡片模板。
+         配置名称单独一卡、无卡标题（nameCategory 标题行隐藏）；
+         「更多操作」与底部删除由 ProfileSettingsActivity 追加。 -->
+    <PreferenceCategory app:key="nameCategory">
 
-    <SwitchPreference
-        app:icon="@drawable/ic_baseline_import_contacts_24"
-        app:key="isOutboundOnly"
-        app:title="@string/is_outbound_only" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_label_24"
+            app:key="profileName"
+            app:title="@string/profile_name"
+            app:useSimpleSummaryProvider="true" />
 
-    <light.rift.core.ui.EditConfigPreference
-        app:icon="@drawable/ic_baseline_layers_24"
-        app:key="serverConfig"
-        app:title="@string/custom_config"
-        app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/json_settings">
+
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_swap_horiz_24"
+            app:key="isOutboundOnly"
+            app:title="@string/is_outbound_only" />
+
+        <light.rift.core.ui.EditConfigPreference
+            app:icon="@drawable/ic_baseline_code_24"
+            app:key="serverConfig"
+            app:title="@string/custom_config"
+            app:useSimpleSummaryProvider="true" />
+
+    </PreferenceCategory>
 
 </PreferenceScreen>

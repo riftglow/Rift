@@ -350,8 +350,12 @@
     <string name="download_test_url">Download test URL</string>
     <string name="download_test_max_seconds">Per-node time limit</string>
     <string name="download_test_max_mb">Per-node size limit</string>
-    <string name="download_test_mobile_data">You are on mobile data. Download test uses about %1$d MB per node. Continue?</string>
+    <string name="download_test_confirm">Test %1$d nodes, up to about %2$d MB each, about %3$d MB in total (round cap %4$d MB, stops when reached). Continue?</string>
     <string name="download_test_no_available">No available nodes. Run a latency test first, then test download speed</string>
+    <string name="download_test_total_cap_reached">Round data cap of %1$d MB reached, tested %2$d of %3$d nodes</string>
+    <string name="download_test_no_data">No download data</string>
+    <string name="retest_failed_none">No failed nodes to retest</string>
+    <string name="connection_test_running">A speed test is already running, try again later</string>
     <string name="download_test_seconds_10">10 s</string>
     <string name="download_test_seconds_30">30 s</string>
     <string name="download_test_seconds_60">60 s</string>
@@ -578,7 +582,9 @@
     <string name="udp_probe_title">UDP / QUIC probe</string>
     <string name="udp_probe_summary_title">Hysteria2 / TUIC on this network</string>
     <string name="udp_probe_direct_title">Current network · direct</string>
-    <string name="udp_probe_node_title">Node egress · via node</string>
+    <string name="udp_probe_node_title">Core routing · via core routing</string>
+    <string name="udp_probe_node_routing_note">Routing rules may redirect this probe; it may not exit via the current node</string>
+    <string name="udp_probe_direct_mode_not_tested">Direct routing mode — not tested (core routing bypasses the node)</string>
     <string name="udp_probe_quic_row">UDP 443 (QUIC)</string>
     <string name="udp_probe_loss_row">UDP packet loss</string>
     <string name="udp_probe_open">Open</string>
@@ -959,6 +965,8 @@
     <string name="widget_action_connect">Connect</string>
     <string name="widget_action_disconnect">Disconnect</string>
     <string name="widget_toggle_failed">Could not reach the service, opening Rift</string>
+    <string name="widget_toggle_in_progress">Working on it…</string>
+    <string name="widget_start_failed">Could not start the connection, opening Rift</string>
     <string name="home_status_used_traffic">▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">Usage</string>

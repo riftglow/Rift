@@ -304,8 +304,12 @@
     <string name="download_test_url">下载测速地址</string>
     <string name="download_test_max_seconds">单节点限时</string>
     <string name="download_test_max_mb">单节点限量</string>
-    <string name="download_test_mobile_data">当前是移动数据，下载测速每节点约消耗 %1$d MB 流量，继续吗？</string>
+    <string name="download_test_confirm">将测 %1$d 个节点，每节点最多约 %2$d MB，合计最多约 %3$d MB（整轮上限 %4$d MB，到限即停）。继续吗？</string>
     <string name="download_test_no_available">没有可用节点，先做延迟测速再测下载速度</string>
+    <string name="download_test_total_cap_reached">已达整轮流量上限 %1$d MB，已测 %2$d/%3$d 个节点</string>
+    <string name="download_test_no_data">无下载数据</string>
+    <string name="retest_failed_none">没有失败节点，无需重测</string>
+    <string name="connection_test_running">测速进行中，稍后再试</string>
     <string name="download_test_seconds_10">10 秒</string>
     <string name="download_test_seconds_30">30 秒</string>
     <string name="download_test_seconds_60">60 秒</string>
@@ -534,7 +538,9 @@
     <string name="udp_probe_title">UDP / QUIC 探测</string>
     <string name="udp_probe_summary_title">当前网络用 Hysteria2 / TUIC</string>
     <string name="udp_probe_direct_title">当前网络 · 直连</string>
-    <string name="udp_probe_node_title">节点出口 · 经节点</string>
+    <string name="udp_probe_node_title">核心路由 · 经核心路由</string>
+    <string name="udp_probe_node_routing_note">分流规则可能改道，不一定经当前节点出口</string>
+    <string name="udp_probe_direct_mode_not_tested">直连模式，未测（核心路由不经节点）</string>
     <string name="udp_probe_quic_row">UDP 443（QUIC）</string>
     <string name="udp_probe_loss_row">UDP 丢包</string>
     <string name="udp_probe_open">通</string>
@@ -914,6 +920,8 @@
     <string name="widget_action_connect">连接</string>
     <string name="widget_action_disconnect">断开</string>
     <string name="widget_toggle_failed">联系不上服务，正在打开 Rift</string>
+    <string name="widget_toggle_in_progress">正在处理…</string>
+    <string name="widget_start_failed">启动连接失败，正在打开 Rift</string>
     <string name="home_status_used_traffic">▼ %1$s · ▲ %2$s</string>
     <!-- 用量统计页 + 通知栏分流切换（2026-11-12，0.2.21） -->
     <string name="menu_usage">用量统计</string>

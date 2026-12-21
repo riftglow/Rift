@@ -59,6 +59,7 @@ import light.rift.aidl.TrafficData
 import light.rift.bg.AutoSpeedTest
 import light.rift.bg.BaseService
 import light.rift.bg.proto.DownloadTest
+import light.rift.bg.proto.TestInstance
 import light.rift.bg.proto.UrlTest
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
@@ -113,14 +114,19 @@ import light.rift.widget.QRCodeDialog
 import light.rift.widget.SparklineView
 import light.rift.widget.UndoSnackbarManager
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import light.rift.core.Protocols
 import light.rift.core.Protocols.getProtocolColor
 import light.rift.core.proxy.anytls.AnyTLSSettingsActivity
@@ -129,6 +135,7 @@ import light.rift.core.proxy.shadowtls.ShadowTLSSettingsActivity
 import light.rift.core.ui.ConnectionTestNotification
 import light.rift.core.utils.toBytesString
 import okhttp3.internal.closeQuietly
+import org.json.JSONObject
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -136,7 +143,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 
 // -145：状态卡 / 列表高亮要显示的节点 id。failover 分组且 MainActivity 已算出
@@ -215,12 +225,21 @@ class ConfigurationFragment @JvmOverloads constructor(
     internal fun exitCountryForCurrentNode(nodeId: Long): String? =
         if (nodeId == DataStore.selectedProxy) cachedExitCountry else null
 
-    fun getCurrentGroupFragment(): GroupFragment? {
+    fun getCurrentGroupFragment(): GroupFragment? =
+        getGroupFragment(DataStore.selectedGroup)
+
+    /**
+     * 按组 id 取 GroupFragment（251 审核 M2）：测速/清理完成时用户
+     * 可能已切组，排序与筛选重置只能动被测/被清的那一组，不能拿
+     * 当前可见组顶替。组页未创建（ViewPager 还没滑到）时返回 null，
+     * 落盘的排序/结果在进组重载时自然生效。
+     */
+    fun getGroupFragment(groupId: Long): GroupFragment? {
         // -94: exit-IP fetch can finish before this fragment is attached;
         // getChildFragmentManager() then throws (caught, but logs an error).
         if (!isAdded) return null
         return try {
-            childFragmentManager.findFragmentByTag("f" + DataStore.selectedGroup) as GroupFragment?
+            childFragmentManager.findFragmentByTag("f" + groupId) as GroupFragment?
         } catch (e: Exception) {
             Logs.e(e)
             null
@@ -1634,23 +1653,41 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             R.id.action_connection_test_clear_results -> {
+                // 251 审核 M2：组 id 在点击时同步定死，后台执行前
+                // 用户切组也不能清到别的组头上。
+                val clearGroupId = DataStore.currentGroupId()
                 runOnDefaultDispatcher {
-                    val profiles = RiftDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
-                    val toClear = mutableListOf<ProxyEntity>()
-                    if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.status != 0) {
-                            profile.status = 0
-                            profile.ping = 0
-                            profile.error = null
-                            toClear.add(profile)
+                    val profiles = RiftDatabase.proxyDao.getByGroup(clearGroupId)
+                    for (profile in profiles) {
+                        // M3：downloadSpeed 一并清——只清 status/ping
+                        // 时旧速度残留，BY_SPEED 排序与速度行还会
+                        // 拿旧值排/显。error 非空（吞吐失败）也清。
+                        if (profile.status == 0 && profile.downloadSpeed == 0L &&
+                            profile.error == null
+                        ) continue
+                        profile.status = 0
+                        profile.ping = 0
+                        profile.downloadSpeed = 0
+                        profile.error = null
+                        // M1：列级写回，不整行覆盖——清理与流量回写/
+                        // 订阅更新并发时，整实体写回会把新值盖回旧值。
+                        try {
+                            RiftDatabase.proxyDao.updateTestResult(
+                                profile.id, 0, 0, null
+                            )
+                            RiftDatabase.proxyDao.updateDownloadResult(
+                                profile.id, 0, 0, null
+                            )
+                        } catch (e: Exception) {
+                            Logs.w(e)
                         }
+                        // noTraffic：行刷新不盖列表里更新的流量值。
+                        ProfileManager.postUpdate(profile, noTraffic = true)
                     }
-                    if (toClear.isNotEmpty()) {
-                        ProfileManager.updateProfile(toClear)
-                    }
-                    // 251：清理后重置筛选为全部、筛选行收起。
+                    // 251：清理后重置被清组的筛选为全部、筛选行收起；
+                    // 用户已切走时不动当前组的筛选（M2）。
                     onMainDispatcher {
-                        getCurrentGroupFragment()?.resetStatusFilter()
+                        getGroupFragment(clearGroupId)?.resetStatusFilter()
                     }
                 }
             }
@@ -1948,8 +1985,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         val dialogStatus = AtomicInteger(0) // 1: hidden 2: cancelled
         var notification: ConnectionTestNotification? = null
 
-        /** 下载测速覆盖行状态文案：成功时显示速度而不是延时；返回 null 沿用原有分支。 */
-        var statusTextOverride: ((ProxyEntity) -> String?)? = null
+        /**
+         * 下载测速覆盖行状态文案：成功显示速度、失败显示原因；
+         * 第二项为是否错误（251 审核 M7：错误红字，不与成功同色）。
+         * 返回 null 沿用原有分支。
+         */
+        var statusTextOverride: ((ProxyEntity) -> Pair<String, Boolean>?)? = null
 
         val results: MutableSet<ProxyEntity> = ConcurrentHashMap.newKeySet()
         var proxyN = 0
@@ -1976,11 +2017,18 @@ class ConfigurationFragment @JvmOverloads constructor(
                 var profileStatusText: String? = null
                 var profileStatusColor = 0
 
-                // 下载测速：成功行显示速度而不是延时；失败沿用原有分支。
-                val overrideText = statusTextOverride?.invoke(profile)
-                if (overrideText != null) {
-                    profileStatusText = overrideText
-                    profileStatusColor = context.getColour(R.color.material_green_500)
+                // 下载测速：成功行显示速度（绿），失败行显示原因
+                // （红，M7）；无覆盖时沿用原有分支。
+                val override = statusTextOverride?.invoke(profile)
+                if (override != null) {
+                    profileStatusText = override.first
+                    profileStatusColor = context.getColour(
+                        if (override.second) {
+                            R.color.material_red_500
+                        } else {
+                            R.color.material_green_500
+                        }
+                    )
                 } else when (profile.status) {
                     -1 -> {
                         profileStatusText = profile.error
@@ -2037,11 +2085,46 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 批量测速补齐（0.2.29 -13）：测完自动按延迟排；清理慢节点只删测过（status 1）且延迟超阈值的。
     private val slowPingThresholdMs = 1000
 
+    /**
+     * 测速互斥锁心跳（251 审核 M1）：锁 TTL 10 分钟，吞吐逐个测
+     * 一轮很容易超过（60 节点 × 30s 上限）。不续期的话锁过期后
+     * 自动轮次/订阅流水线会以为没人测、并发开跑互相盖结果。
+     * 每分钟把 manual:<ts> 刷新一次；tokenRef 始终持有最新令牌，
+     * 释放时按令牌精确比对，只清自己的锁。调用方在轮次结束时
+     * cancel 返回的 Job。只在锁仍是自己持有时才续，不抢别人的。
+     */
+    private fun startTestMutexHeartbeat(
+        scope: CoroutineScope,
+        tokenRef: AtomicReference<String>,
+    ): Job = scope.launch(Dispatchers.IO) {
+        while (isActive) {
+            delay(60_000L)
+            val mine = tokenRef.get()
+            val cur = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
+            if (cur != mine) break
+            val renewed = "manual:${System.currentTimeMillis()}"
+            DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, renewed)
+            tokenRef.set(renewed)
+        }
+    }
+
+    /** 释放测速互斥锁：只清自己令牌的那把，不误清后来一轮的锁。 */
+    private fun releaseTestMutex(tokenRef: AtomicReference<String>) {
+        val cur = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
+        if (cur == tokenRef.get()) {
+            DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
+        }
+        DataStore.runningTest = false
+    }
+
     // 测完自动按延迟排（0.2.29 -14 修 -13 的竞态）：
     // -13 是 fire-and-forget：排序和存结果各跑各的，reloadProfiles 读库时
     // 还是旧延迟，通知也可能先于落盘到，排序就丢了。
-    // -14 按顺序来：先落盘结果，再改排序，最后直接刷新当前列表，不靠通知时序。
-    private fun autoSortByDelayAfterTest(results: Collection<ProxyEntity>) {
+    // -14 按顺序来：先落盘结果，再改排序，最后直接刷新列表，不靠通知时序。
+    // 251 审核 M2/M5：只排被测组（group 在测速开始时定死，测速期间
+    // 切组不误伤当前组）；空结果（空重测）不动排序。
+    private fun autoSortByDelayAfterTest(results: Collection<ProxyEntity>, testedGroup: ProxyGroup) {
+        if (results.isEmpty()) return
         runOnDefaultDispatcher {
             // 1. 先把测速结果落盘，reloadProfiles 读库才能看到新延迟
             // 列级写回（I17）：整实体写回会盖掉并发的流量回写。
@@ -2052,19 +2135,23 @@ class ConfigurationFragment @JvmOverloads constructor(
                     Logs.w(e)
                 }
             }
-            // 2. 改当前组排序为按延迟（落盘 + 发通知）
-            val group = DataStore.currentGroup()
+            // 2. 改被测组排序为按延迟（落盘 + 发通知）。组行现读，
+            // 不拿测速开始时的旧实体整行覆盖期间的改名/订阅更新。
+            val group = RiftDatabase.groupDao.getById(testedGroup.id) ?: return@runOnDefaultDispatcher
             if (group.order != GroupOrder.BY_DELAY) {
                 group.order = GroupOrder.BY_DELAY
                 GroupManager.updateGroup(group)
             }
-            // 3. 直接刷新当前分组的列表，不等 GroupManager 通知
+            // 3. 直接刷新被测组的列表，不等 GroupManager 通知；
+            // 工具栏勾选只在用户还停留在被测组时才动。
             runOnMainDispatcher {
-                getCurrentGroupFragment()?.let {
-                    it.proxyGroup.order = GroupOrder.BY_DELAY
+                getGroupFragment(testedGroup.id)?.let {
+                    it.proxyGroupOrNull()?.order = GroupOrder.BY_DELAY
                     it.adapter?.reloadProfiles()
                 }
-                toolbar.menu.findItem(R.id.action_order_by_delay)?.isChecked = true
+                if (DataStore.selectedGroup == testedGroup.id) {
+                    toolbar.menu.findItem(R.id.action_order_by_delay)?.isChecked = true
+                }
             }
         }
     }
@@ -2105,12 +2192,20 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             return
         }
+        val tokenRef = AtomicReference("manual:$testStartMs")
         val test = TestDialog()
         val dialog = test.builder.show()
         val testJobs = mutableListOf<Job>()
         val group = DataStore.currentGroup()
+        // 选中集在入口同步快照：后台读库前用户切组/改选，
+        // 不能把别组的选中 id 套到被测组上（M2 同类）。
+        val selectedIds = getCurrentGroupFragment()?.adapter
+            ?.takeIf { it.selectionMode && it.selectedIds.isNotEmpty() }
+            ?.selectedIds?.toSet()
 
         val mainJob = runOnDefaultDispatcher {
+            val heartbeat = startTestMutexHeartbeat(this, tokenRef)
+            try {
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id).filter {
                 if (icmpPing) {
                     if (it.requireBean().canICMPing()) {
@@ -2124,10 +2219,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                 return@filter false
             }
             // Multi-select (step ②): batch-test only the checked rows.
-            val adapter = getCurrentGroupFragment()?.adapter
             val profilesList =
-                if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
-                    allProfiles.filter { it.id in adapter.selectedIds }
+                if (selectedIds != null) {
+                    allProfiles.filter { it.id in selectedIds }
                 } else allProfiles
             test.proxyN = profilesList.size
             val profiles = ConcurrentLinkedQueue(profilesList)
@@ -2176,6 +2270,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     if (!isActive) break
                                     profile.status = 1
                                     profile.ping = (SystemClock.elapsedRealtime() - start).toInt()
+                                    // M7：成功清旧 error，不留残留原因。
+                                    profile.error = null
                                     writeTestResult(profile)
                                     test.update(profile)
                                 } finally {
@@ -2223,24 +2319,26 @@ class ConfigurationFragment @JvmOverloads constructor(
             testJobs.joinAll()
 
             runOnMainDispatcher {
-                autoSortByDelayAfterTest(test.results)
+                autoSortByDelayAfterTest(test.results, group)
                 test.cancel()
+            }
+            } finally {
+                heartbeat.cancel()
             }
         }
         test.cancel = {
             test.dialogStatus.set(2)
+            // 最小化后取消：在飞节点不会再有 update，通知在这里撤。
+            test.notification?.updateNotification(0, 0, true)
             dialog.dismiss()
             runOnDefaultDispatcher {
                 mainJob.cancel()
                 testJobs.forEach { it.cancel() }
-                // 结果已逐条落盘（列级写回），取消时不再整实体写回；
-                // 行刷新在测速过程中已由 postUpdate 逐条触发，不用全量刷新。
-                // Cross-process mutex (step ②): release our manual-test lock.
-                val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
-                if (curMutex.startsWith("manual:")) {
-                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
-                }
-                DataStore.runningTest = false
+                // H2 同类：等子任务真正停下才放锁。joinAll 被取消
+                // 时立即抛，但父 Job 要等子任务实际结束才完成，
+                // join() 等的就是这个；提前放锁会让下一轮并发开跑。
+                mainJob.join()
+                releaseTestMutex(tokenRef)
             }
         }
         test.minimize = {
@@ -2275,7 +2373,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         val elapsed = mainActivity.urlTest()
                         profile.status = 1
                         profile.ping = elapsed
-                        profile.error = ""
+                        profile.error = null
                         writeTestResult(profile)
                     } catch (e: Exception) {
                         // 切换节点时核心关闭会被掐断，不是节点不通，不写失败。
@@ -2349,6 +2447,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     )
                     profile.status = 1
                     profile.ping = (SystemClock.elapsedRealtime() - start).toInt()
+                    profile.error = null
                 } finally {
                     socket.closeQuietly()
                 }
@@ -2406,25 +2505,49 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             return
         }
+        val tokenRef = AtomicReference("manual:$testStartMs")
         val test = TestDialog()
         val dialog = test.builder.show()
         val testJobs = mutableListOf<Job>()
         val group = DataStore.currentGroup()
+        // 选中集入口同步快照（M2 同类，见 pingTest）。
+        val selectedIds = getCurrentGroupFragment()?.adapter
+            ?.takeIf { it.selectionMode && it.selectedIds.isNotEmpty() }
+            ?.selectedIds?.toSet()
 
         val mainJob = runOnDefaultDispatcher {
+            val heartbeat = startTestMutexHeartbeat(this, tokenRef)
+            try {
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
             // Multi-select (step ②): batch-test only the checked rows.
-            val adapter = getCurrentGroupFragment()?.adapter
             val selectedList =
-                if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
-                    allProfiles.filter { it.id in adapter.selectedIds }
+                if (selectedIds != null) {
+                    allProfiles.filter { it.id in selectedIds }
                 } else allProfiles
             // 250：只重测失败——在多选/全量基础上再筛 status 失败，
-            // 与节点筛选 FAILED 同一口径；没有失败节点时弹窗计数 0
-            // 直接结束，不误测可用节点。
+            // 与节点筛选 FAILED 同一口径。
             val profilesList = if (onlyFailed) {
                 selectedList.filter { NodeStatusFilter.isFailed(it.status) }
             } else selectedList
+            if (profilesList.isEmpty()) {
+                // M5：空重测只 Toast 明示，不动排序、不误测可用
+                // 节点；锁由 test.cancel 的等停释放统一收尾。
+                runOnMainDispatcher {
+                    context?.let {
+                        Toast.makeText(
+                            it,
+                            if (onlyFailed) {
+                                R.string.retest_failed_none
+                            } else {
+                                R.string.download_test_no_available
+                            },
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    test.cancel()
+                }
+                return@runOnDefaultDispatcher
+            }
             test.proxyN = profilesList.size
             val profiles = ConcurrentLinkedQueue(profilesList)
             repeat(DataStore.connectionTestConcurrent) {
@@ -2436,9 +2559,15 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                         try {
                             val result = urlTest.doTest(profile)
+                            if (!isActive) break
                             profile.status = 1
                             profile.ping = result
+                            // M7：成功清旧 error。
+                            profile.error = null
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
+                            if (!isActive) break
                             profile.status = 3
                             profile.error = e.readableMessage
                         }
@@ -2452,24 +2581,24 @@ class ConfigurationFragment @JvmOverloads constructor(
             testJobs.joinAll()
 
             runOnMainDispatcher {
-                autoSortByDelayAfterTest(test.results)
+                autoSortByDelayAfterTest(test.results, group)
                 test.cancel()
+            }
+            } finally {
+                heartbeat.cancel()
             }
         }
         test.cancel = {
             test.dialogStatus.set(2)
+            // 最小化后取消：在飞节点不会再有 update，通知在这里撤。
+            test.notification?.updateNotification(0, 0, true)
             dialog.dismiss()
             runOnDefaultDispatcher {
                 mainJob.cancel()
                 testJobs.forEach { it.cancel() }
-                // 结果已逐条落盘（列级写回），取消时不再整实体写回；
-                // 行刷新在测速过程中已由 postUpdate 逐条触发，不用全量刷新。
-                // Cross-process mutex (step ②): release our manual-test lock.
-                val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
-                if (curMutex.startsWith("manual:")) {
-                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
-                }
-                DataStore.runningTest = false
+                // H2 同类：等真正停下才放锁（见 pingTest）。
+                mainJob.join()
+                releaseTestMutex(tokenRef)
             }
         }
         test.minimize = {
@@ -2484,35 +2613,142 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     /**
      * 按节点下载测速（同行批第 4 项）：⋮ 菜单入口，与 TCP ping / URL test
-     * 并列，复用多选批量（只测选中 / 全部）。移动数据下先弹一次确认
-     * （每节点约消耗设置里的 MB 数）；WiFi 下直接跑。自动测速不跑下载。
+     * 并列，复用多选批量（只测选中 / 全部）。只测延迟可用节点。
+     *
+     * 251 审核 H1：入口先数清要测几个节点。免确认只限 WiFi 且系统
+     * 标记非计量（NOT_METERED）；计量 WiFi/移动数据先弹确认，报
+     * 「N 个节点、每节点最多约 X MB、合计最多约 N×X MB（整轮上限
+     * 封顶）」。整轮总量上限在 startDownloadTest 里逐个预留执行。
+     * 组与选中集在入口同步快照，确认弹窗开着时切组/改选不影响
+     * 这一轮（M2）。自动测速不跑下载。
      */
+    // 确认弹窗/数节点期间防连点：第二次点击直接忽略，不叠弹窗。
+    private val downloadConfirmShowing = AtomicBoolean(false)
+
     fun downloadTest() {
-        if (DataStore.runningTest) return
-        if (!isWifiConnected()) {
-            RiftAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
-                .setMessage(
-                    getString(R.string.download_test_mobile_data, DataStore.downloadTestMaxMB)
-                )
-                .setPositiveButton(R.string.yes) { _, _ -> startDownloadTest() }
-                .setNegativeButton(R.string.no, null)
-                .show()
+        if (DataStore.runningTest) {
+            context?.let {
+                Toast.makeText(it, R.string.connection_test_running, Toast.LENGTH_SHORT).show()
+            }
             return
         }
-        startDownloadTest()
+        if (!downloadConfirmShowing.compareAndSet(false, true)) return
+        val groupId = getCurrentGroupFragment()?.proxyGroupOrNull()?.id
+            ?: DataStore.currentGroupId()
+        val selectedIds = getCurrentGroupFragment()?.adapter
+            ?.takeIf { it.selectionMode && it.selectedIds.isNotEmpty() }
+            ?.selectedIds?.toSet()
+        // 设置在入口快照：确认文案的 X 与实际执行的单节点封顶一致，
+        // 弹窗开着时改设置不让估算与执行对不上。
+        val perNodeMB = DataStore.downloadTestMaxMB
+        val maxSeconds = DataStore.downloadTestMaxSeconds
+        val link = DataStore.downloadTestURL
+        runOnDefaultDispatcher {
+            val nodeCount = RiftDatabase.proxyDao.getByGroup(groupId).count {
+                (selectedIds == null || it.id in selectedIds) &&
+                    SpeedSort.isThroughputCandidate(it.status)
+            }
+            runOnMainDispatcher {
+                if (!isAdded || context == null) {
+                    downloadConfirmShowing.set(false)
+                    return@runOnMainDispatcher
+                }
+                if (DataStore.runningTest) {
+                    downloadConfirmShowing.set(false)
+                    Toast.makeText(
+                        requireContext(), R.string.connection_test_running, Toast.LENGTH_SHORT
+                    ).show()
+                    return@runOnMainDispatcher
+                }
+                if (nodeCount == 0) {
+                    // M5：一个可用节点都没有，只 Toast，不开测速框、
+                    // 不动排序。
+                    downloadConfirmShowing.set(false)
+                    Toast.makeText(
+                        requireContext(), R.string.download_test_no_available, Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnMainDispatcher
+                }
+                val caps = RiftApp.connectivity.activeNetwork
+                    ?.let { RiftApp.connectivity.getNetworkCapabilities(it) }
+                val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                val isNotMetered =
+                    caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+                if (!ThroughputBudget.needsConfirmation(isWifi, isNotMetered)) {
+                    downloadConfirmShowing.set(false)
+                    startDownloadTest(groupId, selectedIds, perNodeMB, maxSeconds, link)
+                    return@runOnMainDispatcher
+                }
+                val dialog = RiftAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.confirm)
+                    .setMessage(
+                        getString(
+                            R.string.download_test_confirm,
+                            nodeCount,
+                            perNodeMB,
+                            ThroughputBudget.effectiveTotalMB(nodeCount, perNodeMB),
+                            ThroughputBudget.TOTAL_CAP_MB
+                        )
+                    )
+                    .setPositiveButton(R.string.yes) { _, _ ->
+                        startDownloadTest(groupId, selectedIds, perNodeMB, maxSeconds, link)
+                    }
+                    .setNegativeButton(R.string.no, null)
+                    .show()
+                dialog.setOnDismissListener { downloadConfirmShowing.set(false) }
+            }
+        }
     }
 
-    /** WiFi 判断复用自动测速的写法（AutoSpeedTest.networkOk）。 */
-    private fun isWifiConnected(): Boolean {
-        val cm = RiftApp.connectivity
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    /**
+     * 单节点吞吐探针。DownloadTest.doTest 不暴露临时核心句柄，
+     * 取消时关不掉在飞下载（H2）；这里照它的口径（同样的
+     * link/封顶/JSON 解析，设置由入口快照传入）直接持
+     * TestInstance，取消时关 box 掐断下载。Go 侧 box.Close
+     * 幂等，runProbe 的 use{} 随后二次 close 无害。
+     */
+    private suspend fun doThroughputProbe(
+        profile: ProxyEntity,
+        link: String,
+        perNodeCapBytes: Long,
+        maxSeconds: Int,
+        currentInstance: AtomicReference<TestInstance?>,
+        cancelRequested: AtomicBoolean,
+    ): DownloadTest.Result {
+        val instance = TestInstance(profile, link, maxSeconds * 1000)
+        currentInstance.set(instance)
+        try {
+            if (cancelRequested.get()) throw CancellationException()
+            val json = instance.doDownloadTest(link, perNodeCapBytes, maxSeconds)
+            val obj = JSONObject(json)
+            return DownloadTest.Result(
+                bytes = obj.optLong("bytes"),
+                ms = obj.optLong("ms"),
+                mbps = obj.optDouble("mbps"),
+                timeout = obj.optBoolean("timeout"),
+            )
+        } finally {
+            currentInstance.compareAndSet(instance, null)
+        }
     }
 
     @OptIn(DelicateCoroutinesApi::class)
-    private fun startDownloadTest() {
-        if (DataStore.runningTest) return else DataStore.runningTest = true
+    private fun startDownloadTest(
+        groupId: Long,
+        selectedIds: Set<Long>?,
+        perNodeMB: Int,
+        maxSeconds: Int,
+        link: String,
+    ) {
+        // H2 入口守卫：上一轮没真正停下（runningTest 未放）时
+        // 不许并发开第二轮，明示而不是静默吞掉点击。
+        if (DataStore.runningTest) {
+            context?.let {
+                Toast.makeText(it, R.string.connection_test_running, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        DataStore.runningTest = true
         // Cross-process mutex (step ②)：与 urlTest / pingTest 同一把锁，
         // 自动轮次跑着时不抢跑。
         val testStartMs = System.currentTimeMillis()
@@ -2527,122 +2763,242 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             return
         }
+        val tokenRef = AtomicReference("manual:$testStartMs")
+        val group = RiftDatabase.groupDao.getById(groupId)
+        if (group == null) {
+            releaseTestMutex(tokenRef)
+            return
+        }
         val test = TestDialog()
-        // 下载测速行状态：速度代替延时（一位小数 Mbps）。
+        // 下载测速行状态：成功显速度（绿），失败显原因（红，M7）；
+        // 速度只认延迟可用节点（M4），残留旧速度不冒充本轮结果。
         test.statusTextOverride = { profile ->
             when {
-                profile.downloadSpeed > 0 ->
-                    "%.1f Mbps".format(profile.downloadSpeed * 8.0 / 1_000_000.0)
-                // 251：吞吐失败明示原因，不假报速度、也不冒充延迟可用。
-                profile.error != null -> profile.error
+                SpeedSort.isRanked(profile.status, profile.downloadSpeed) ->
+                    "%.1f Mbps".format(
+                        profile.downloadSpeed * 8.0 / 1_000_000.0
+                    ) to false
+                profile.error != null -> profile.error!! to true
                 else -> null
             }
         }
         val dialog = test.builder.show()
-        val testJobs = mutableListOf<Job>()
-        val group = DataStore.currentGroup()
+        // H2 状态：当前临时核心（取消时关它）、取消标记、子任务与
+        // 心跳句柄（finally 里等它们真正结束才放锁）。
+        val currentInstance = AtomicReference<TestInstance?>(null)
+        val cancelRequested = AtomicBoolean(false)
+        val testJobRef = AtomicReference<Job?>(null)
+        val heartbeatRef = AtomicReference<Job?>(null)
+        val completedNormally = AtomicBoolean(false)
+        val bodyStarted = AtomicBoolean(false)
 
         val mainJob = runOnDefaultDispatcher {
-            val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
-            // Multi-select (step ②): batch-test only the checked rows.
-            val adapter = getCurrentGroupFragment()?.adapter
-            val selectedList =
-                if (adapter?.selectionMode == true && adapter.selectedIds.isNotEmpty()) {
-                    allProfiles.filter { it.id in adapter.selectedIds }
-                } else allProfiles
-            // 251 吞吐测速：只测延迟可用节点（先延迟、后吞吐），
-            // 未测/超时节点不浪费流量；一个可用都没有时明示。
-            val profilesList =
-                selectedList.filter { SpeedSort.isThroughputCandidate(it.status) }
-            if (profilesList.isEmpty()) {
-                runOnMainDispatcher {
-                    dialog.dismiss()
-                    context?.let {
-                        Toast.makeText(
-                            it, R.string.download_test_no_available, Toast.LENGTH_LONG
-                        ).show()
+            try {
+                bodyStarted.set(true)
+                heartbeatRef.set(startTestMutexHeartbeat(this, tokenRef))
+                val profilesList = RiftDatabase.proxyDao.getByGroup(groupId)
+                    .filter { selectedIds == null || it.id in selectedIds }
+                    // 251：只测延迟可用节点（先延迟、后吞吐），
+                    // 未测/超时节点不浪费流量。
+                    .filter { SpeedSort.isThroughputCandidate(it.status) }
+                if (profilesList.isEmpty()) {
+                    // 入口数过节点、执行前被清/删光的竞态：只
+                    // Toast，不动排序（M5），收尾走 finally。
+                    runOnMainDispatcher {
+                        context?.let {
+                            Toast.makeText(
+                                it, R.string.download_test_no_available, Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
+                    return@runOnDefaultDispatcher
                 }
-                val curMutex =
-                    DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
-                if (curMutex.startsWith("manual:")) {
-                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
-                }
-                DataStore.runningTest = false
-                return@runOnDefaultDispatcher
-            }
-            test.proxyN = profilesList.size
-            val profiles = ConcurrentLinkedQueue(profilesList)
-            // 251：逐个测（并发 1）。并行抢带宽互相压低数值，
-            // 还容易触发机场限流；单节点封顶走设置（默认 5MB/30s，
-            // Go 侧到限即停并返回已测部分）。
-            repeat(1) {
-                testJobs.add(launch(Dispatchers.IO) {
-                    val downloadTest = DownloadTest()
+                test.proxyN = profilesList.size
+                val profiles = ConcurrentLinkedQueue(profilesList)
+                val perNodeCapBytes = perNodeMB * 1024L * 1024L
+                val totalCapBytes = ThroughputBudget.TOTAL_CAP_MB * 1024L * 1024L
+                val consumedBytes = AtomicLong(0)
+                val testedCount = AtomicInteger(0)
+                val capReached = AtomicBoolean(false)
+                // 251：逐个测（并发 1）。并行抢带宽互相压低数值，
+                // 还容易触发机场限流；单节点封顶走设置快照
+                // （默认 5MB/30s，Go 侧到限即停并返回已测部分）。
+                val testJob = launch(Dispatchers.IO) {
                     while (isActive) {
                         val profile = profiles.poll() ?: break
+                        // H1 整轮上限：开测前按单节点封顶预留，
+                        // 预留不下就停，不超支。
+                        if (!ThroughputBudget.canStartNext(
+                                consumedBytes.get(), perNodeCapBytes, totalCapBytes
+                            )
+                        ) {
+                            capReached.set(true)
+                            break
+                        }
+                        // 测速期间节点被删/清理结果/订阅更新换掉：
+                        // 现行状态已不是可用就跳过，不浪费流量，
+                        // 也不把结果写回已清掉的行。
+                        val before = RiftDatabase.proxyDao.getById(profile.id)
+                        if (before == null || before.status != 1) continue
+                        // 失败拿不到实际字节数，按封顶全额计入
+                        // 消耗（宁可早停）；成功按实际字节计。
+                        var consumedThis = perNodeCapBytes
                         // 251：不把 status 清零/改失败——吞吐失败不
                         // 写坏延迟结果，ping 与可用状态原样保留，
                         // 只清速度、记错误，弹窗行明示原因。
                         try {
-                            val result = downloadTest.doTest(profile)
-                            profile.downloadSpeed = result.bytesPerSecond
-                            profile.error = null
+                            val result = doThroughputProbe(
+                                profile, link, perNodeCapBytes, maxSeconds,
+                                currentInstance, cancelRequested
+                            )
+                            // H2：取消后返回的结果不落盘。
+                            if (!isActive || cancelRequested.get()) {
+                                throw CancellationException()
+                            }
+                            consumedThis = result.bytes.coerceAtLeast(0)
+                            if (ThroughputBudget.isSuccess(
+                                    result.bytes, result.bytesPerSecond
+                                )
+                            ) {
+                                profile.downloadSpeed = result.bytesPerSecond
+                                // M7：成功清旧 error。
+                                profile.error = null
+                            } else {
+                                // M6：零字节/零速度判失败。
+                                profile.downloadSpeed = 0
+                                profile.error = getString(R.string.download_test_no_data)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
+                            // 关核心掐断的失败在取消语境下不记 error。
+                            if (!isActive || cancelRequested.get()) {
+                                throw CancellationException()
+                            }
                             profile.downloadSpeed = 0
                             profile.error = e.readableMessage
                         }
+                        consumedBytes.addAndGet(consumedThis)
+                        testedCount.incrementAndGet()
 
-                        // 只写下载结果列（-79 B-I5 的教训）：整实体写回会盖掉并发的
-                        // 流量回写与自动轮次的延迟；行刷新走 postUpdate，不动库。
+                        // M1：只写速度/error 两列的实际效果——DAO
+                        // 的 updateDownloadResult 带 status 参数，
+                        // 这里先现读当前行、把现行 status 原样传回，
+                        // 不整行覆盖、不复活测速期间被清/改的状态；
+                        // 节点已被删或状态已不是可用时不落盘。
                         try {
-                            RiftDatabase.proxyDao.updateDownloadResult(
-                                profile.id, profile.status, profile.downloadSpeed, profile.error
-                            )
+                            val current = RiftDatabase.proxyDao.getById(profile.id)
+                            if (current != null && current.status == 1) {
+                                RiftDatabase.proxyDao.updateDownloadResult(
+                                    profile.id, current.status,
+                                    profile.downloadSpeed, profile.error
+                                )
+                                // noTraffic：行刷新不盖更新的流量值。
+                                ProfileManager.postUpdate(profile, noTraffic = true)
+                            }
                         } catch (e: Exception) {
                             Logs.w(e)
                         }
                         test.update(profile)
-                        ProfileManager.postUpdate(profile)
                     }
-                })
-            }
-
-            testJobs.joinAll()
-
-            // 251：测完按速度排（只排展示，不自动切换节点）。
-            // 有任一测出速度才切排序，全失败保持原排序不误导。
-            if (test.results.any { it.downloadSpeed > 0 }) {
-                if (group.order != GroupOrder.BY_SPEED) {
-                    group.order = GroupOrder.BY_SPEED
-                    GroupManager.updateGroup(group)
                 }
+                testJobRef.set(testJob)
+                testJob.join()
+
+                if (capReached.get()) {
+                    // H1：到限明示已达总量上限与已测进度。
+                    runOnMainDispatcher {
+                        context?.let {
+                            Toast.makeText(
+                                it,
+                                getString(
+                                    R.string.download_test_total_cap_reached,
+                                    ThroughputBudget.TOTAL_CAP_MB,
+                                    testedCount.get(),
+                                    profilesList.size
+                                ),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+
+                // 251：测完按速度排（只排展示，不自动切换节点）。
+                // 有任一可用节点测出速度才切排序（M4），全失败
+                // 保持原排序不误导。M2：只排被测组，组行现读不
+                // 整行覆盖，界面刷新只动被测组页。
+                if (test.results.any {
+                        SpeedSort.isRanked(it.status, it.downloadSpeed)
+                    }
+                ) {
+                    val freshGroup = RiftDatabase.groupDao.getById(groupId)
+                    if (freshGroup != null && freshGroup.order != GroupOrder.BY_SPEED) {
+                        freshGroup.order = GroupOrder.BY_SPEED
+                        GroupManager.updateGroup(freshGroup)
+                    }
+                    runOnMainDispatcher {
+                        getGroupFragment(groupId)?.let {
+                            it.proxyGroupOrNull()?.order = GroupOrder.BY_SPEED
+                            it.adapter?.reloadProfiles()
+                        }
+                        if (DataStore.selectedGroup == groupId) {
+                            toolbar.menu.findItem(R.id.action_order_by_speed)
+                                ?.isChecked = true
+                        }
+                    }
+                }
+                completedNormally.set(true)
+            } catch (e: CancellationException) {
+                // H2：取消原样上抛，不吞、不落盘在飞节点。
+                throw e
+            } finally {
+                // H2：锁等真正停止后才放。joinAll 在取消时立即
+                // 抛、并不等子任务，这里 NonCancellable 等测速
+                // 子任务与心跳实际结束（在飞下载已被取消路径关
+                // 核心掐断），再按令牌精确释放。
+                heartbeatRef.get()?.cancel()
+                withContext(NonCancellable) {
+                    testJobRef.get()?.join()
+                    heartbeatRef.get()?.join()
+                }
+                releaseTestMutex(tokenRef)
                 runOnMainDispatcher {
-                    getCurrentGroupFragment()?.let {
-                        it.proxyGroup.order = GroupOrder.BY_SPEED
-                        it.adapter?.reloadProfiles()
+                    if (completedNormally.get()) {
+                        test.notification?.updateNotification(
+                            test.finishedN.get(), test.proxyN, true
+                        )
                     }
-                    toolbar.menu.findItem(R.id.action_order_by_speed)?.isChecked = true
+                    dialog.dismiss()
                 }
-            }
-
-            runOnMainDispatcher {
-                test.cancel()
             }
         }
+        // 主任务还没被调度就被取消时 try/finally 不执行，锁会
+        // 永久占住；完成回调只在 body 没跑过时补放（跑过则
+        // finally 已放，不重复动 runningTest 误伤下一轮）。
+        mainJob.invokeOnCompletion {
+            if (!bodyStarted.get()) releaseTestMutex(tokenRef)
+        }
         test.cancel = {
-            test.dialogStatus.set(2)
-            dialog.dismiss()
-            runOnDefaultDispatcher {
-                mainJob.cancel()
-                testJobs.forEach { it.cancel() }
-                // 结果已逐条落盘（列级写回），取消时不再整实体写回。
-                // Cross-process mutex (step ②): release our manual-test lock.
-                val curMutex = DataStore.configurationStore.getString(AutoSpeedTest.MUTEX_KEY, "") ?: ""
-                if (curMutex.startsWith("manual:")) {
-                    DataStore.configurationStore.putString(AutoSpeedTest.MUTEX_KEY, "")
+            // H2 取消真停：标记取消、取消协程，并持续关当前临时
+            // 核心直到主任务真正完成——核心还在 init 时 box 尚
+            // 未就绪，单次 close 会扑空，轮询补关（Go 侧 Close
+            // 幂等）。放锁在 mainJob 的 finally 里等停后统一做，
+            // 这里不提前放，下一轮开不起来。
+            if (cancelRequested.compareAndSet(false, true)) {
+                test.dialogStatus.set(2)
+                test.notification?.updateNotification(0, 0, true)
+                dialog.dismiss()
+                runOnDefaultDispatcher {
+                    mainJob.cancel()
+                    while (!mainJob.isCompleted) {
+                        currentInstance.get()
+                            ?.takeIf { it.isInitialized() }
+                            ?.let { runCatching { it.box.close() } }
+                        delay(200L)
+                    }
                 }
-                DataStore.runningTest = false
+            } else {
+                dialog.dismiss()
             }
         }
         test.minimize = {
@@ -2837,20 +3193,34 @@ class ConfigurationFragment @JvmOverloads constructor(
         // In-memory only, never written to DB; cleared when the round ends.
         val testStates = ConcurrentHashMap<Long, Int>()
 
+        // M9：状态筛选存 Fragment 字段 + savedInstanceState 双份——
+        // 旋转重建时 adapter 是新建的，只存 adapter 里会丢筛选；
+        // 字段管同实例重建 view，Bundle 管进程/配置重建。
+        private var savedStatusFilter = NodeStatusFilter.ALL
+        private var savedFilterGroupId = 0L
+
         override fun onSaveInstanceState(outState: Bundle) {
             super.onSaveInstanceState(outState)
 
             if (::proxyGroup.isInitialized) {
                 outState.putParcelable("proxyGroup", proxyGroup)
+                outState.putLong("statusFilterGroupId", proxyGroup.id)
             }
+            outState.putString(
+                "statusFilter",
+                (adapter?.statusFilter ?: savedStatusFilter).name
+            )
         }
 
         override fun onViewStateRestored(savedInstanceState: Bundle?) {
             super.onViewStateRestored(savedInstanceState)
 
+            savedStatusFilter = NodeStatusFilter.fromSavedName(
+                savedInstanceState?.getString("statusFilter")
+            )
             savedInstanceState?.getParcelable<ProxyGroup>("proxyGroup")?.also {
                 proxyGroup = it
-                onViewCreated(requireView(), null)
+                onViewCreated(requireView(), savedInstanceState)
             }
         }
 
@@ -2921,7 +3291,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         private lateinit var subscriptionUpdate: View
 
         // 251：筛选行测速后出现。syncFilterChipsVisibility 是唯一
-        // 显隐口径，reload / 测速结果到达 / 清理结果三处都走它。
+        // 显隐口径；M8 起由 AdapterDataObserver 统一触发（数据
+        // 变化即同步），不在各回调里散落调用，免得漏路径。
         private var filterChipsScroll: View? = null
         private var refreshFilterChips: (() -> Unit)? = null
 
@@ -2938,6 +3309,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         /** 清理测试结果：重置筛选为全部，行随之收起（251）。 */
         fun resetStatusFilter() {
+            savedStatusFilter = NodeStatusFilter.ALL
             adapter?.applyStatusFilter(NodeStatusFilter.ALL)
             syncFilterChipsVisibility()
         }
@@ -2981,6 +3353,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                 onViewCreated(requireView(), null)
             }
             checkOrderMenu()
+            // M9：回前台对一次筛选行——后台测速/清理改了结果而
+            // 本页没收到通知时，显隐与选中态在这里跟上。
+            syncFilterChipsVisibility()
             configurationListView.requestFocus()
         }
 
@@ -3048,6 +3423,24 @@ class ConfigurationFragment @JvmOverloads constructor(
             layoutManager = FixedLinearLayoutManager(configurationListView)
             configurationListView.layoutManager = layoutManager
             adapter = ConfigurationAdapter()
+            // M9：恢复旋转前筛选（Bundle 优先，字段兜底同实例
+            // 重建）；带组 id 校验，Fragment 被复用到别的组时
+            // 不把上一组的筛选带过去。
+            val bundleFilter = savedInstanceState
+                ?.takeIf { it.containsKey("statusFilter") }
+                ?.takeIf {
+                    val gid = it.getLong("statusFilterGroupId", 0L)
+                    gid == 0L || gid == proxyGroup.id
+                }
+            if (bundleFilter != null) {
+                savedStatusFilter = NodeStatusFilter.fromSavedName(
+                    bundleFilter.getString("statusFilter")
+                )
+            } else if (savedFilterGroupId != proxyGroup.id) {
+                savedStatusFilter = NodeStatusFilter.ALL
+            }
+            savedFilterGroupId = proxyGroup.id
+            adapter?.statusFilter = savedStatusFilter
             ProfileManager.addListener(adapter!!)
             GroupManager.addListener(adapter!!)
             configurationListView.adapter = adapter
@@ -3058,7 +3451,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 251：整行测速后才出现（syncFilterChipsVisibility）。
             filterChipsScroll = view.findViewById(R.id.node_filter_scroll)
             val chipsRow = view.findViewById<LinearLayout>(R.id.node_filter_chips)
-            if (chipsRow != null && chipsRow.childCount == 0) {
+            if (chipsRow != null) {
+                // 每次重建都重搭 chips：旧闭包攥着旧 view 的 chip
+                // 与旧 adapter，旋转后选中态刷不到新行上（M9）。
+                chipsRow.removeAllViews()
                 val chipDefs = listOf(
                     NodeStatusFilter.ALL to R.string.node_filter_all,
                     NodeStatusFilter.AVAILABLE to R.string.node_filter_available,
@@ -3090,6 +3486,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { marginEnd = dp2px(8) }
                         setOnClickListener {
+                            savedStatusFilter = filter
                             adapter?.applyStatusFilter(filter)
                             refreshChips()
                             syncEmptyState()
@@ -3133,22 +3530,36 @@ class ConfigurationFragment @JvmOverloads constructor(
                 popup.show()
             }
 
+            // M8：筛选行显隐由 AdapterDataObserver 统一同步——
+            // reload/筛选/测速结果/清理/增删/撤销最终都落到
+            // notify*，一条路径全覆盖，不再在各回调里散落调用
+            // （散落时漏了 onAdd/onRemoved/undo 等路径）。
             adapter?.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-                override fun onChanged() {
+                private fun syncAll() {
                     syncSubscriptionCard()
                     syncEmptyState()
+                    syncFilterChipsVisibility()
                 }
 
-                override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
-                    syncSubscriptionCard()
-                    syncEmptyState()
-                }
+                override fun onChanged() = syncAll()
 
-                override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) {
-                    // 订阅卡节点数实时跟随增删（2026-12-13 用户录屏指出）。
-                    syncSubscriptionCard()
-                    syncEmptyState()
-                }
+                override fun onItemRangeInserted(positionStart: Int, itemCount: Int) =
+                    syncAll()
+
+                override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) =
+                    syncAll()
+
+                override fun onItemRangeChanged(
+                    positionStart: Int,
+                    itemCount: Int,
+                    payload: Any?,
+                ) = syncAll()
+
+                override fun onItemRangeMoved(
+                    fromPosition: Int,
+                    toPosition: Int,
+                    itemCount: Int,
+                ) = syncAll()
             })
 
             if (!select) {
@@ -3568,11 +3979,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val index = configurationIdList.indexOf(profile.id)
                     if (index < 0) {
                         // 筛选中：刚测完的节点可能新落进筛选范围（或掉出去），重算一遍。
+                        // applyFilter 的 notify 会经 Observer 同步筛选行；
+                        // 非筛选中无 notify，这条无通知路径单独同步一次。
                         if (isFiltering()) {
                             configurationList[profile.id] = profile
                             applyFilter()
+                        } else {
+                            syncFilterChipsVisibility()
                         }
-                        syncFilterChipsVisibility()
                         return@post
                     }
                     if (::undoManager.isInitialized) {
@@ -3593,12 +4007,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                             profile.tx = oldProfile.tx
                         }
                         applyFilter()
-                        syncFilterChipsVisibility()
                         return@post
                     }
+                    // notify 经 Observer 同步筛选行（M8）：首个
+                    // 测速结果到达时筛选行随之出现。
                     notifyItemChanged(index)
-                    // 251：首个测速结果到达，筛选行出现。
-                    syncFilterChipsVisibility()
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {
                             onUpdated(
@@ -3682,7 +4095,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
 
                     GroupOrder.BY_SPEED -> {
-                        newProfiles = SpeedSort.sorted(newProfiles) { it.downloadSpeed }
+                        // M4：只认 status==1 的速度参与排名。
+                        newProfiles = SpeedSort.sorted(
+                            newProfiles, { it.status }, { it.downloadSpeed }
+                        )
                     }
                 }
 
@@ -3701,9 +4117,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     configurationIdList.clear()
                     configurationIdList.addAll(newProfileIds)
                     // 查询状态不随重载丢：重载先铺全量，再按现有查询重算一遍。
+                    // notify 经 Observer 同步筛选行显隐（M8）。
                     if (isFiltering()) applyFilter() else notifyDataSetChanged()
-                    // 251：切组/重载后按本组结果决定筛选行显隐。
-                    syncFilterChipsVisibility()
 
                     if (selectedProfileIndex != -1) {
                         configurationListView.scrollTo(selectedProfileIndex, true)

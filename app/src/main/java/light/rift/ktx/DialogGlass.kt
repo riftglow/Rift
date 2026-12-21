@@ -3,70 +3,167 @@ package light.rift.ktx
 import android.app.ActivityManager
 import android.app.Dialog
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import light.rift.database.DataStore
 import java.util.function.Consumer
 
 /**
- * Dialog glass (毛玻璃弹窗), -35.
+ * 弹窗暖白圆角磨砂（2026-12-21 统一）：与玻璃菜单/抽屉/协议
+ * 弹窗同一套语言——暖白 #F7F3EC（夜间深暖 #171410）真半透明
+ * 92%、圆角 18dp、1dp 暖灰描边；标题/正文近黑暖棕（夜间
+ * 暖白）、确定按钮焦糖色、取消/中性按钮次要色、输入框暖白
+ * 圆角底。玻璃关或低内存机改实色，形状/配色不变。
  *
- * Applies Android 12+ cross-window background blur to a dialog, but only
- * when every gate passes: SDK >= 31, the in-app glass switch is on, the
- * device is not low-RAM, and the system currently allows cross-window
- * blur. Any gate failing leaves the dialog exactly as the system drew it
- * (opaque card), so a failed gate can never produce a see-through dialog.
- *
- * The blur region and its rounded corners follow the dialog's own window
- * background drawable (the system mimics it), so the card is made
- * translucent by lowering that drawable's alpha instead of swapping in
- * a hand-made shape: the corners always match, day and night.
- *
- * 2026-12-02 真机结论：小米 15 上 blur 标志为开但实际不模糊，alpha
- * 192 只剩半透明、文字重叠看不清；弹窗背景改回不透明，玻璃只留
- * 其他界面（首页毛玻璃栏等不受影响）。
+ * 此前（-35 起）只做 cross-window blur + 背景 alpha，2026-12-02
+ * 真机结论小米 blur 不生效后 alpha 回 255，弹窗实际是系统纯白
+ * 直角框，与现设计不一致；本次改为直接换窗口背景 drawable
+ * 真半透明（同 GlassMenu 口径，不依赖系统 blur），blur 可用
+ * 时叠加半径。功能与按钮逻辑不变，只动外观。
  */
 private const val DIALOG_GLASS_BLUR_RADIUS = 60
-// 2026-12-02 真机结论（小米 15）：cross-window blur 的系统标志为开，
-// 但实际看不到模糊，只有 alpha 192 的半透明——背后内容透出来、文字
-// 重叠看不清（服务地图“选择一个节点”弹窗）。弹窗改回不透明。
-private const val DIALOG_GLASS_BACKGROUND_ALPHA = 255 // opaque
+private const val DIALOG_FILL_ALPHA = 0xEB // 92%，同玻璃菜单
 
-/** Applies the glass effect to an already-shown dialog. Safe to call on any dialog. */
+private fun Context.dp(v: Float): Int =
+    (v * resources.displayMetrics.density).toInt()
+
+private val Context.isNight: Boolean
+    get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES
+
+/** 给已显示的弹窗上暖白圆角磨砂。任何弹窗都可安全调用。 */
 fun Dialog.applyRiftGlass() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    if (!DataStore.glassEffect) return
-    val windowManager = context.getSystemService(WindowManager::class.java) ?: return
-    val activityManager = context.getSystemService(ActivityManager::class.java) ?: return
-    if (activityManager.isLowRamDevice) return
-    if (!windowManager.isCrossWindowBlurEnabled) return
     val window = window ?: return
-    // The decor view detaches when the dialog is dismissed: unregister
-    // the listener there, so no dismiss-listener chaining is needed.
-    val listener = Consumer<Boolean> { enabled -> applyDialogGlassBackground(window, enabled) }
+    val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE)
+        as? ActivityManager)?.isLowRamDevice == true
+    val glass = DataStore.glassEffect && !lowRam
+    styleDialogWindow(window, glass)
+    styleDialogContent(window.decorView)
+    if (this is AlertDialog) styleDialogButtons(this)
+    if (!glass || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val windowManager = context.getSystemService(WindowManager::class.java)
+        ?: return
+    if (!windowManager.isCrossWindowBlurEnabled) return
+    // blur 开关变化时同步半径；decor detach 时注销。
+    val listener = Consumer<Boolean> { enabled ->
+        window.setBackgroundBlurRadius(
+            if (enabled) DIALOG_GLASS_BLUR_RADIUS else 0
+        )
+    }
     windowManager.addCrossWindowBlurEnabledListener(listener)
-    window.decorView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) = Unit
-        override fun onViewDetachedFromWindow(v: View) {
-            windowManager.removeCrossWindowBlurEnabledListener(listener)
-            v.removeOnAttachStateChangeListener(this)
+    window.decorView.addOnAttachStateChangeListener(
+        object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                windowManager.removeCrossWindowBlurEnabledListener(listener)
+                v.removeOnAttachStateChangeListener(this)
+            }
         }
-    })
-    applyDialogGlassBackground(window, true)
+    )
+    window.setBackgroundBlurRadius(DIALOG_GLASS_BLUR_RADIUS)
 }
 
-private fun applyDialogGlassBackground(window: Window, enabled: Boolean) {
-    val background = window.decorView.background ?: return
-    background.mutate().alpha = if (enabled) DIALOG_GLASS_BACKGROUND_ALPHA else 255
-    // alpha 已是 255（不透明）：背景模糊完全不可见，radius 传 0 免得
-    // 每帧白算一次 60 半径的背景模糊。
-    window.setBackgroundBlurRadius(
-        if (enabled && DIALOG_GLASS_BACKGROUND_ALPHA < 255) DIALOG_GLASS_BLUR_RADIUS else 0
+private fun styleDialogWindow(window: Window, glass: Boolean) {
+    val context = window.context
+    val night = context.isNight
+    val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+    val fill = ColorUtils.setAlphaComponent(
+        fillBase, if (glass) DIALOG_FILL_ALPHA else 0xFF
     )
+    val stroke = if (night) {
+        ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+    } else {
+        ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+    }
+    window.setBackgroundDrawable(GradientDrawable().apply {
+        cornerRadius = context.dp(18f).toFloat()
+        setColor(fill)
+        setStroke(context.dp(1f), stroke)
+    })
+}
+
+private fun styleDialogContent(root: View) {
+    val context = root.context
+    val night = context.isNight
+    val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
+    val secondaryColor = ColorUtils.setAlphaComponent(textColor, 0xB3)
+    fun walk(view: View) {
+        when (view) {
+            is EditText -> styleDialogEditText(view, night, textColor)
+            is Button -> Unit // 按钮在 styleDialogButtons 按角色配色
+            is ListView -> view.divider = ColorDrawable(
+                if (night) 0x24FFFFFF else 0x1A2C2218
+            ).apply { view.dividerHeight = context.dp(0.75f) }
+            is TextView -> {
+                // 标题近黑、正文次要色；列表项等普通文本同正文色，
+                // 不再留系统纯黑/纯白与暖白底打架。
+                val isTitle = view.id ==
+                    androidx.appcompat.R.id.alertTitle
+                view.setTextColor(if (isTitle) textColor else secondaryColor)
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+    }
+    walk(root)
+}
+
+private fun styleDialogEditText(field: EditText, night: Boolean, textColor: Int) {
+    val context = field.context
+    // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
+    // 默认下划线样式的换暖白圆角底。判据：背景为空或为系统
+    // edit_text drawable 时才换。
+    val bgName = field.background?.javaClass?.simpleName
+    if (field.background == null || bgName == "InsetDrawable" ||
+        bgName == "StateListDrawable"
+    ) {
+        field.background = GradientDrawable().apply {
+            cornerRadius = context.dp(12f).toFloat()
+            setColor(
+                if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x14)
+                else ColorUtils.setAlphaComponent(Color.WHITE, 0x8C)
+            )
+            setStroke(
+                context.dp(1f),
+                if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+                else ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+            )
+        }
+        field.setPadding(
+            context.dp(16f), context.dp(12f),
+            context.dp(16f), context.dp(12f),
+        )
+    }
+    field.setTextColor(textColor)
+    field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
+}
+
+private fun styleDialogButtons(dialog: AlertDialog) {
+    val night = dialog.context.isNight
+    val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
+    // 确定焦糖色（同玻璃菜单锚点琥珀语言、压暗保对比），
+    // 取消/中性次要色；按钮逻辑与文案不变。
+    val accent = if (night) 0xFFE8B36A.toInt() else 0xFFA66A1F.toInt()
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+        ?.setTextColor(ColorUtils.setAlphaComponent(textColor, 0xB3))
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        ?.setTextColor(ColorUtils.setAlphaComponent(textColor, 0xB3))
 }
 
 /**

@@ -445,7 +445,7 @@ class NetworkQualityActivity : ThemedActivity(), RiftConnection.Callback {
         } else {
             raw
         }
-        AlertDialog.Builder(this@NetworkQualityActivity)
+        RiftAlertDialogBuilder(this@NetworkQualityActivity)
             .setTitle(R.string.error_title)
             .setMessage(message)
             .setPositiveButton(android.R.string.ok, null)

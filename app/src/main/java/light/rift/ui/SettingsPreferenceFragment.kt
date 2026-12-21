@@ -105,6 +105,12 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         preferenceScreen?.let { walk(it) }
     }
 
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        super.onDisplayPreferenceDialog(preference)
+        // 框架弹窗（EditTextPreference 等）统一暖白圆角磨砂。
+        childFragmentManager.applyGlassToPreferenceDialog()
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.preferenceDataStore = DataStore.configurationStore
         DataStore.initGlobal()

@@ -297,9 +297,11 @@ fun showGlassMenu(
     anchor.getLocationInWindow(loc)
     val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
     val x = if (alignToAnchorEnd) {
-        // 下拉对齐锚点行右缘（RTL 左缘），夹在窗口留白内。
+        // 下拉对齐锚点行右缘但内收 8dp（同玻璃菜单贴边口径，
+        // 2026-12-21：不贴屏幕右缘、不超出卡片），再夹窗口内。
         val anchorEnd = if (rtl) loc[0] else loc[0] + anchor.width
-        val raw = if (rtl) anchorEnd else anchorEnd - width
+        val raw = if (rtl) anchorEnd + context.dp(8f)
+        else anchorEnd - context.dp(8f) - width
         raw.coerceIn(
             context.dp(8f),
             (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))

@@ -2117,7 +2117,13 @@ object RawUpdater : GroupUpdater() {
         conf: String,
         skipped: MutableList<String> = mutableListOf(),
     ): List<WireGuardBean> {
-        val ini = Ini(StringReader(conf))
+        // ini4j 默认多段关闭：多个 [Peer] 会合并成一段互相覆盖
+        // （后段 Endpoint 盖前段、PublicKey 串段），必须开
+        // multiSection 再 load，getAll("Peer") 才逐段返回。
+        val ini = Ini().apply {
+            config.isMultiSection = true
+            load(StringReader(conf))
+        }
         val iface = ini["Interface"] ?: error("Missing 'Interface' selection")
         val bean = WireGuardBean().applyDefaultValues()
         val localAddresses = iface.getAll("Address")

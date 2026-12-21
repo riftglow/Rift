@@ -26,6 +26,7 @@ import light.rift.database.*
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.ktx.Logs
+import light.rift.ktx.applyGlassToPreferenceDialog
 import light.rift.ktx.applyDefaultValues
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
@@ -615,6 +616,12 @@ class GroupSettingsActivity(
                 ).show()
                 Logs.e(e)
             }
+        }
+
+        override fun onDisplayPreferenceDialog(preference: Preference) {
+            super.onDisplayPreferenceDialog(preference)
+            // 框架弹窗（EditTextPreference 等）统一暖白圆角磨砂。
+            childFragmentManager.applyGlassToPreferenceDialog()
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

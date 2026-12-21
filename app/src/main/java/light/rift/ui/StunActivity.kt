@@ -6,6 +6,7 @@ import androidx.core.view.isVisible
 import light.rift.R
 import light.rift.databinding.LayoutStunBinding
 import light.rift.ktx.applyRiftGlass
+import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
@@ -65,7 +66,7 @@ class StunActivity : ThemedActivity() {
 
     private suspend fun showProbeError(error: Throwable) {
         onMainDispatcher {
-            AlertDialog.Builder(this@StunActivity)
+            RiftAlertDialogBuilder(this@StunActivity)
                 .setTitle(R.string.error_title)
                 .setMessage(error.readableMessage)
                 .setPositiveButton(android.R.string.ok) { _, _ -> finish() }

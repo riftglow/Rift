@@ -108,18 +108,23 @@
 
                 <LinearLayout
                     android:id="@+id/group_provider"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:visibility="gone">
 
+                    <!-- M5：套餐名长时单行省略，weight 让它先让位，
+                         官网/客服胶囊不被挤出卡片。 -->
                     <TextView
                         android:id="@+id/group_plan_name"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:textAppearance="?android:attr/textAppearanceSmall"
                         android:textColor="?attr/accentOrTextSecondary"
                         android:visibility="gone" />

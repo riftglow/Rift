@@ -40,8 +40,6 @@ object StreamingUnlock {
         val kind: Kind,
         val url: String,
         val fallbackUrl: String? = null,
-        /** 行首细线图标的单字/符号（黑白语言，不用品牌原图标）。 */
-        val glyph: String = "·",
     )
 
     data class Result(
@@ -57,36 +55,36 @@ object StreamingUnlock {
     val SERVICES = listOf(
         // AI
         Service("ChatGPT", Category.AI, Kind.TRACE,
-            "https://chat.openai.com/cdn-cgi/trace", glyph = "✦"),
+            "https://chat.openai.com/cdn-cgi/trace"),
         Service("Claude", Category.AI, Kind.TRACE,
-            "https://claude.ai/cdn-cgi/trace", glyph = "✳"),
+            "https://claude.ai/cdn-cgi/trace"),
         Service("Gemini", Category.AI, Kind.GEMINI,
-            "https://gemini.google.com/", glyph = "◆"),
+            "https://gemini.google.com/"),
         // 流媒体
         Service("YouTube", Category.STREAMING, Kind.YOUTUBE,
-            "https://www.youtube.com/premium?hl=en", glyph = "▸"),
+            "https://www.youtube.com/premium?hl=en"),
         // Netflix 探针片（FlClash/OwnBox 同款经典片，不易下架）：
         // 主探 81280792，404/403 时用 70143836 复核，地区取
         // 80018499 的重定向后缀。见 probeNetflix。
         Service("Netflix", Category.STREAMING, Kind.NETFLIX,
-            "https://www.netflix.com/title/81280792", glyph = "N"),
+            "https://www.netflix.com/title/81280792"),
         Service("Disney+", Category.STREAMING, Kind.DISNEY,
-            "https://www.disneyplus.com/", glyph = "D"),
+            "https://www.disneyplus.com/"),
         Service("Spotify", Category.STREAMING, Kind.SPOTIFY,
-            "https://open.spotify.com/", glyph = "♪"),
+            "https://open.spotify.com/"),
         // 常用
         Service("Google", Category.COMMON, Kind.GENERIC,
-            "https://www.google.com/generate_204", glyph = "G"),
+            "https://www.google.com/generate_204"),
         Service("GitHub", Category.COMMON, Kind.GENERIC,
-            "https://github.com/", "https://api.github.com/", glyph = "⌥"),
+            "https://github.com/", "https://api.github.com/"),
         Service("Telegram", Category.COMMON, Kind.GENERIC,
-            "https://telegram.org/", "https://web.telegram.org/", glyph = "T"),
+            "https://telegram.org/", "https://web.telegram.org/"),
         Service("X", Category.COMMON, Kind.GENERIC,
-            "https://x.com/", "https://twitter.com/", glyph = "X"),
+            "https://x.com/", "https://twitter.com/"),
         Service("Reddit", Category.COMMON, Kind.GENERIC,
-            "https://www.reddit.com/", "https://sh.reddit.com/", glyph = "R"),
+            "https://www.reddit.com/", "https://sh.reddit.com/"),
         Service("Wikipedia", Category.COMMON, Kind.GENERIC,
-            "https://www.wikipedia.org/", "https://en.wikipedia.org/", glyph = "W"),
+            "https://www.wikipedia.org/", "https://en.wikipedia.org/"),
     )
 
     // ChatGPT / Claude 不开放地区（trace loc 命中即受限）。

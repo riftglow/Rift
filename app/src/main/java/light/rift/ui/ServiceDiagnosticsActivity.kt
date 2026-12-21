@@ -75,7 +75,8 @@ class ServiceDiagnosticsActivity : ThemedActivity() {
         "X" -> R.drawable.ic_brand_x
         "Reddit" -> R.drawable.ic_brand_reddit
         "Wikipedia" -> R.drawable.ic_brand_wikipedia
-        else -> R.drawable.ic_brand_google
+        // L4：未知服务用中性地球图标，不借 Google 品牌块冒充。
+        else -> R.drawable.ic_brand_unknown
     }
 
     private fun containerOf(category: StreamingUnlock.Category): LinearLayout = when (category) {

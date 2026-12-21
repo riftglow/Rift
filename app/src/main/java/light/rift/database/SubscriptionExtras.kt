@@ -144,6 +144,45 @@ object SubscriptionExtras {
         planName = sanitizePlanName(planName),
     )
 
+    /**
+     * M2：一次响应带来的服务商头更新，按字段分别判断 present。
+     * 字段为 null = 本次响应没带这个头（缺失/空白），保留旧值；
+     * 非 null = 带了，sanitize 后合法则更新、不合法则删该字段
+     * （给了坏值不留旧的冒充）。此前三头任一 present 就整表
+     * 覆盖，部分缺失会把已有入口洗掉。
+     */
+    data class ProviderHeaderUpdate(
+        val webPageUrl: String? = null,
+        val supportUrl: String? = null,
+        val planName: String? = null,
+    ) {
+        val isEmpty: Boolean
+            get() = webPageUrl == null && supportUrl == null && planName == null
+    }
+
+    /** 原始响应头 → 更新（空白按缺失处理，纯解析可单测）。 */
+    fun providerUpdateFromHeaders(
+        webPageUrl: String?,
+        supportUrl: String?,
+        planName: String?,
+    ): ProviderHeaderUpdate = ProviderHeaderUpdate(
+        webPageUrl = webPageUrl?.takeIf { it.isNotBlank() },
+        supportUrl = supportUrl?.takeIf { it.isNotBlank() },
+        planName = planName?.takeIf { it.isNotBlank() },
+    )
+
+    /** 把更新合并进旁路对象（纯逻辑可单测，不碰 DataStore）。 */
+    fun applyProviderUpdate(extras: JSONObject, update: ProviderHeaderUpdate) {
+        fun applyField(key: String, raw: String?, sanitize: (String?) -> String?) {
+            if (raw == null) return // 缺失：保留旧值
+            val value = sanitize(raw)
+            if (value == null) extras.remove(key) else extras.put(key, value)
+        }
+        applyField(KEY_PROFILE_WEB_PAGE_URL, update.webPageUrl, ::sanitizeProviderUrl)
+        applyField(KEY_SUPPORT_URL, update.supportUrl, ::sanitizeProviderUrl)
+        applyField(KEY_PLAN_NAME, update.planName, ::sanitizePlanName)
+    }
+
     fun providerInfoFrom(extras: JSONObject?): ProviderInfo {
         if (extras == null) return ProviderInfo()
         return ProviderInfo(
@@ -164,19 +203,14 @@ object SubscriptionExtras {
         else providerInfoFrom(DataStore.subscriptionExtras(groupId))
 
     /**
-     * 更新成功后落盘服务商入口：本次响应头给了什么就更新什么；
-     * 三个头全缺失时保留旧值（镜像/304 可能不带头，不清掉
-     * 已有入口）；给了但不合法的链接删键，不留旧的冒充。
+     * 更新成功后落盘服务商入口：按字段合并（M2），缺失字段
+     * 保留旧值（镜像/304 可能只带部分头），给了但不合法的
+     * 字段删键。三头全缺失时不动旁路。
      */
-    fun recordProviderInfo(groupId: Long, info: ProviderInfo, headersPresent: Boolean) {
-        if (groupId == 0L || !headersPresent) return
+    fun recordProviderInfo(groupId: Long, update: ProviderHeaderUpdate) {
+        if (groupId == 0L || update.isEmpty) return
         DataStore.updateSubscriptionExtras(groupId) { extras ->
-            fun putOrRemove(key: String, value: String?) {
-                if (value == null) extras.remove(key) else extras.put(key, value)
-            }
-            putOrRemove(KEY_PROFILE_WEB_PAGE_URL, info.webPageUrl)
-            putOrRemove(KEY_SUPPORT_URL, info.supportUrl)
-            putOrRemove(KEY_PLAN_NAME, info.planName)
+            applyProviderUpdate(extras, update)
         }
     }
 

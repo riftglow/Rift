@@ -183,6 +183,52 @@ class SubscriptionExtrasTest {
         )
     }
 
+    // M2：服务商头部分缺失时按字段合并，缺失保留旧值
+    @Test
+    fun providerUpdate_partialHeadersKeepOldValues() {
+        val extras = JSONObject()
+            .put(SubscriptionExtras.KEY_PROFILE_WEB_PAGE_URL, "https://old.example.com")
+            .put(SubscriptionExtras.KEY_SUPPORT_URL, "https://t.me/old_support")
+            .put(SubscriptionExtras.KEY_PLAN_NAME, "旧套餐")
+        // 本次只带官网头：客服与套餐名保留
+        SubscriptionExtras.applyProviderUpdate(
+            extras,
+            SubscriptionExtras.providerUpdateFromHeaders(
+                "https://new.example.com", "", null
+            )
+        )
+        val info = SubscriptionExtras.providerInfoFrom(extras)
+        assertEquals("https://new.example.com", info.webPageUrl)
+        assertEquals("https://t.me/old_support", info.supportUrl)
+        assertEquals("旧套餐", info.planName)
+    }
+
+    @Test
+    fun providerUpdate_invalidFieldRemovedOthersKept() {
+        val extras = JSONObject()
+            .put(SubscriptionExtras.KEY_PROFILE_WEB_PAGE_URL, "https://old.example.com")
+            .put(SubscriptionExtras.KEY_SUPPORT_URL, "https://t.me/old_support")
+            .put(SubscriptionExtras.KEY_PLAN_NAME, "旧套餐")
+        // 客服头给了但不合法：只删客服，官网/套餐保留
+        SubscriptionExtras.applyProviderUpdate(
+            extras,
+            SubscriptionExtras.providerUpdateFromHeaders(
+                null, "intent://evil", "  "
+            )
+        )
+        val info = SubscriptionExtras.providerInfoFrom(extras)
+        assertEquals("https://old.example.com", info.webPageUrl)
+        assertNull(info.supportUrl)
+        assertEquals("旧套餐", info.planName)
+    }
+
+    @Test
+    fun providerUpdate_allAbsentIsEmpty() {
+        assertTrue(
+            SubscriptionExtras.providerUpdateFromHeaders("", null, "  ").isEmpty
+        )
+    }
+
     @Test
     fun providerInfoFrom_toleratesBadExtras() {
         assertTrue(SubscriptionExtras.providerInfoFrom(null).isEmpty)

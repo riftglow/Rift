@@ -3489,6 +3489,19 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 读到的就是新实体本身，noTraffic 回填等于没填。
                     val oldProfile = configurationList[profile.id]
                     configurationList[profile.id] = profile
+                    // M3：状态筛选激活时，节点状态变化后可能不再
+                    // 匹配筛选（如只看失败时重测变可用），重算筛选
+                    // 让它掉出列表，而不是留在原地显示新状态。
+                    if (statusFilter != NodeStatusFilter.ALL &&
+                        !statusFilter.matches(profile.status)
+                    ) {
+                        if (noTraffic && oldProfile != null) {
+                            profile.rx = oldProfile.rx
+                            profile.tx = oldProfile.tx
+                        }
+                        applyFilter()
+                        return@post
+                    }
                     notifyItemChanged(index)
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {

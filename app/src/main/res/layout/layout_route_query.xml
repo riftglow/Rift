@@ -53,13 +53,48 @@
                     android:text="@string/route_query_target"
                     android:textAppearance="?attr/textAppearanceSubtitle2" />
 
-                <EditText
-                    android:id="@+id/route_query_target"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ems="10"
-                    android:hint="example.com"
-                    android:inputType="textUri" />
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_route_input"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="4dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_baseline_world_24"
+                        android:tint="@color/color_rift_icon" />
+
+                    <EditText
+                        android:id="@+id/route_query_target"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@null"
+                        android:hint="example.com"
+                        android:inputType="textUri"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp" />
+
+                    <ImageView
+                        android:id="@+id/route_query_target_clear"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
+                        android:contentDescription="@string/route_query_clear"
+                        android:focusable="true"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_navigation_close"
+                        android:tint="@color/color_rift_icon"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -68,13 +103,36 @@
                     android:text="@string/route_query_port"
                     android:textAppearance="?attr/textAppearanceSubtitle2" />
 
-                <EditText
-                    android:id="@+id/route_query_port"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ems="10"
-                    android:hint="443"
-                    android:inputType="number" />
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_route_input"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_baseline_link_24"
+                        android:tint="@color/color_rift_icon" />
+
+                    <EditText
+                        android:id="@+id/route_query_port"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@null"
+                        android:hint="443"
+                        android:inputType="number"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
+                        android:text="443" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/route_query_port_chips"
@@ -83,23 +141,37 @@
                     android:layout_marginTop="12dp"
                     android:orientation="horizontal" />
 
-                <TextView
+                <LinearLayout
                     android:id="@+id/route_query_button"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="16dp"
                     android:background="@drawable/bg_caramel_light_pill"
                     android:clickable="true"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:paddingStart="64dp"
-                    android:paddingEnd="64dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="28dp"
+                    android:paddingEnd="28dp"
                     android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
-                    android:text="@string/route_query_start"
-                    android:textColor="@color/color_rift_button_light_text"
-                    android:textSize="14sp" />
+                    android:paddingBottom="10dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_baseline_search_24"
+                        android:tint="@color/color_rift_button_light_text" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/route_query_start"
+                        android:textColor="@color/color_rift_button_light_text"
+                        android:textSize="14sp" />
+                </LinearLayout>
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -226,15 +298,40 @@
         </com.google.android.material.card.MaterialCardView>
 
 
-        <TextView
-            android:id="@+id/route_query_recent_title"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/route_query_recent_header"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:layout_marginTop="16dp"
-            android:text="@string/route_query_recent"
-            android:textAppearance="?attr/textAppearanceSubtitle2"
-            android:visibility="gone" />
+            android:layout_marginEnd="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/route_query_recent_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/route_query_recent"
+                android:textAppearance="?attr/textAppearanceSubtitle2" />
+
+            <TextView
+                android:id="@+id/route_query_recent_clear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/route_query_clear"
+                android:textColor="@color/color_rift_accent_dark"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/route_query_recent_card"

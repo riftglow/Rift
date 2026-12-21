@@ -653,6 +653,7 @@
     <string name="protocol_desc_generic">Manual setup</string>
     <string name="route_query_start">Start query</string>
     <string name="route_query_recent">Recent queries</string>
+    <string name="route_query_clear">Clear</string>
     <string name="route_query_utilities">Utilities</string>
     <string name="ping_test">Ping</string>
     <string name="traceroute_test">Traceroute</string>

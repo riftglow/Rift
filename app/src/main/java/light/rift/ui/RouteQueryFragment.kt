@@ -104,6 +104,26 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         val binding = LayoutRouteQueryBinding.bind(view)
         currentBinding = binding
         binding.routeQueryButton.setOnClickListener { doQuery(binding) }
+        // 250：域名框清除 ×，有字才显示。
+        binding.routeQueryTargetClear.setOnClickListener {
+            binding.routeQueryTarget.text?.clear()
+        }
+        binding.routeQueryTarget.addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    binding.routeQueryTargetClear.isVisible = !s.isNullOrEmpty()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            }
+        )
+        binding.routeQueryTargetClear.isVisible =
+            !binding.routeQueryTarget.text.isNullOrEmpty()
+        // 250：最近查询清除。
+        binding.routeQueryRecentClear.setOnClickListener {
+            DataStore.routeQueryHistoryJson = ""
+            renderHistory(binding)
+        }
         buildPortChips(binding)
         buildUtilities(binding)
         renderHistory(binding)
@@ -274,25 +294,57 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
 
-    // 端口胶囊：等宽一排、灰底（次操作），与下方淡焦糖开始按钮区分
-    // 主次（2026-12-18 真机：同色分不清、宽度不齐）。点选填入端口框。
+    // 端口胶囊：等宽一排。250 设计图选中态淡橙底+橙描边+深橙字
+    // （bg_node_filter_selected_pill），未选中灰底；与端口框双向
+    // 同步——点 chip 填端口，手改端口匹配对应 chip 或取消选中。
+    // 默认 443（布局预填），初始选中 443 chip。
     private fun buildPortChips(binding: LayoutRouteQueryBinding) {
         val ctx = requireContext()
         val ports = listOf(80, 443, 8080, 22, 1080)
+        val chips = mutableListOf<Pair<Int, TextView>>()
+        fun refresh() {
+            val current = binding.routeQueryPort.text.toString().trim().toIntOrNull()
+            for ((port, chip) in chips) {
+                val selected = port == current
+                chip.setBackgroundResource(
+                    if (selected) R.drawable.bg_node_filter_selected_pill
+                    else R.drawable.bg_grey_pill
+                )
+                chip.setTextColor(
+                    ContextCompat.getColor(
+                        ctx,
+                        if (selected) R.color.color_rift_accent_dark
+                        else R.color.color_rift_icon
+                    )
+                )
+            }
+        }
         for ((index, port) in ports.withIndex()) {
             val chip = TextView(ctx).apply {
                 text = port.toString()
                 gravity = Gravity.CENTER
                 setPadding(dp(4), dp(8), dp(4), dp(8))
-                setBackgroundResource(R.drawable.bg_grey_pill)
-                setTextColor(ContextCompat.getColor(ctx, R.color.color_rift_icon))
                 isClickable = true; isFocusable = true
-                setOnClickListener { binding.routeQueryPort.setText(port.toString()) }
+                setOnClickListener {
+                    binding.routeQueryPort.setText(port.toString())
+                    refresh()
+                }
             }
+            chips.add(port to chip)
             binding.routeQueryPortChips.addView(chip, LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             ).apply { if (index < ports.lastIndex) marginEnd = dp(8) })
         }
+        binding.routeQueryPort.addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    refresh()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            }
+        )
+        refresh()
     }
 
     // 常用工具：四项都是真实功能（目标取上方输入框，空则 example.com）。
@@ -935,7 +987,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         if (cleaned != stored && !(stored.isBlank() && entries.isEmpty())) {
             DataStore.routeQueryHistoryJson = cleaned
         }
-        binding.routeQueryRecentTitle.isVisible = entries.isNotEmpty()
+        binding.routeQueryRecentHeader.isVisible = entries.isNotEmpty()
         binding.routeQueryRecentCard.isVisible = entries.isNotEmpty()
         binding.routeQueryRecentList.removeAllViews()
         val ctx = requireContext()

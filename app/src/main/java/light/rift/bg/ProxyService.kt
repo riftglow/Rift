@@ -24,4 +24,13 @@ class ProxyService : Service(), BaseService.Interface {
     override fun onBind(intent: Intent) = super.onBind(intent)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
         super<BaseService.Interface>.onStartCommand(intent, flags, startId)
+
+    // M15：与 VpnService.onDestroy 对齐。旧版 ProxyService 没有
+    // onDestroy，binder 不 close：currentBinder 残留指向已拆
+    // 服务、小部件也不刷新，停在销毁前的状态。Binder.close()
+    // 内部清 currentBinder/callbacks 并请求小部件重画。
+    override fun onDestroy() {
+        super.onDestroy()
+        data.binder.close()
+    }
 }

@@ -107,4 +107,54 @@ object WidgetState {
         } else {
             null
         }
+
+    /**
+     * H5：小部件该按哪个节点 id 取名/延时。已连接/连接中以 binder
+     * getProfileId() 报的实际成员为准（failover/balancer/urltest
+     * 核心自动切成员时 selectedProxy 不动，只看选中节点会显示错
+     * 节点）；binder 没给 id（0，旧 :bg 无此方法/核心未起）回落
+     * 选中节点。未连接显示选中节点（点开关将连的那个）。
+     */
+    fun shownProfileId(
+        state: WidgetConnState,
+        binderProfileId: Long,
+        selectedId: Long,
+    ): Long = when (state) {
+        WidgetConnState.CONNECTED, WidgetConnState.CONNECTING ->
+            if (binderProfileId > 0L) binderProfileId else selectedId
+        else -> selectedId
+    }
+
+    /**
+     * M10 去抖判定：距上次广播已满窗口才立刻发，否则等窗口尾
+     * 补发一次（provider 负责排 trailing）。now/last 用单调时钟。
+     */
+    fun refreshDue(lastBroadcastAt: Long, now: Long, windowMs: Long): Boolean =
+        lastBroadcastAt <= 0L || now - lastBroadcastAt >= windowMs
+}
+
+/**
+ * M12 刷新代次：每个 widget id 一条代次，旧刷新（bind 慢、DB 慢）
+ * 落地时若已有更新的刷新启动，旧结果丢弃、不覆盖新画面。按 id
+ * 分开记：单 id 改尺寸刷新不能把全量刷新对其它 id 的结果作废。
+ * 线程安全（广播主线程发号、Default 线程验号）。
+ */
+class WidgetRefreshGate {
+    private val generations = HashMap<Int, Long>()
+
+    @Synchronized
+    fun next(widgetId: Int): Long {
+        val gen = (generations[widgetId] ?: 0L) + 1L
+        generations[widgetId] = gen
+        return gen
+    }
+
+    @Synchronized
+    fun isCurrent(widgetId: Int, generation: Long): Boolean =
+        generations[widgetId] == generation
+
+    @Synchronized
+    fun forget(widgetIds: IntArray) {
+        for (id in widgetIds) generations.remove(id)
+    }
 }

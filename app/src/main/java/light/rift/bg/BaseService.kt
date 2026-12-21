@@ -141,9 +141,14 @@ class BaseService {
             }
             binder.stateChanged(s, msg)
             // 桌面小部件（2026-12-21）：状态变化事件驱动重画，
-            // 不轮询。没放小部件时 requestRefresh 查完 ids 直接
-            // 返回，不唤醒主进程；广播里不塞状态，provider 自己
-            // bind 问 binder 真实状态。
+            // 30 分钟周期只作 :bg 被杀兜底（H4）。没放小部件时
+            // requestRefresh 查完 ids 直接返回，不唤醒主进程；
+            // 广播里不塞状态，provider 自己 bind 问 binder 真实状态。
+            requestWidgetRefresh()
+        }
+
+        /** 小部件重画请求（changeState / Binder.close 共用）。 */
+        fun requestWidgetRefresh() {
             (service as? Context)?.let { RiftWidgetProvider.requestRefresh(it) }
         }
     }
@@ -166,6 +171,34 @@ class BaseService {
 
         override fun getState(): Int = (data?.state ?: State.Idle).ordinal
         override fun getProfileName(): String = data?.proxy?.displayProfileName ?: "Idle"
+
+        // 251 小部件 H5：实际成员 id。核心 active outbound tag
+        // （TrafficLooper 每秒同源）反查 profileTagMap；链式 tag
+        // 形如 "g-<头id>-<成员id>" 取最后一段（同 MainActivity
+        // failover 口径），单节点 tag "proxy" 靠 profileTagMap
+        // 反查。查不到/核心未起（box lateinit 未初始化）回 0，
+        // 调用方回落选中节点。顺带把 displayProfileName 跟到
+        // 实际成员，getProfileName 的其它消费者也不再拿旧名。
+        override fun getProfileId(): Long {
+            val proxy = data?.proxy ?: return 0L
+            val tag = runCatching { proxy.box.getActiveOutboundTag("") }
+                .getOrNull()?.takeIf { it.isNotEmpty() } ?: return 0L
+            val tagMap = runCatching { proxy.config.profileTagMap }.getOrNull()
+                ?: return 0L
+            val id = tagMap.entries.firstOrNull { it.value == tag }?.key
+                ?: tag.substringAfterLast('-').toLongOrNull()
+                    ?.takeIf { it > 0L }
+                ?: return 0L
+            runCatching {
+                RiftDatabase.proxyDao.getById(id)?.let { ent ->
+                    val title = ServiceNotification.genTitle(ent)
+                    if (proxy.displayProfileName != title) {
+                        proxy.displayProfileName = title
+                    }
+                }
+            }
+            return id
+        }
 
         // -145：failover 成员变了，UI 进程推新的通知栏标题过来（锁屏/通知栏
         // 也显示实际在跑的成员）。Binder 是 CoroutineScope，postNotificationTitle
@@ -358,7 +391,14 @@ class BaseService {
             if (currentBinder == this) currentBinder = null
             callbacks.kill()
             cancel()
+            // M15：服务销毁（VpnService/ProxyService onDestroy 都
+            // 走这里）后小部件不能停在旧状态。先清 data 再请求
+            // 刷新：provider bind 时要么连上新实例（Stopped）、
+            // 要么报 UNKNOWN，不会读到已拆 binder 的旧状态；
+            // requestRefresh 的去抖尾发也给销毁留了落定时间。
+            val closingData = data
             data = null
+            closingData?.requestWidgetRefresh()
         }
     }
 

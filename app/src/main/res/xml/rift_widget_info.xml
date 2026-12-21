@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 桌面小部件（2026-12-21）：默认 4x2，可缩到 2x2、可横竖拉伸。
      尺寸公式 minWidth=70*格-30：2 格=110dp、4 格=250dp。
-     updatePeriodMillis=0 不轮询，刷新全靠事件（状态钩子/
-     系统 onUpdate/改尺寸），见 RiftWidgetProvider。
+     M13：minResizeHeight=110dp 与 2 行高对齐——紧凑布局内容
+     已压到 110dp 内（电源键 44 + 状态/节点/延时三行），再矮
+     会裁字，所以不开放 1 行高；默认 targetCell 4x2 与宽布局
+     内容高（约 90dp）匹配，不留大片空白也不裁。
+     H4：updatePeriodMillis=1800000（30 分钟）只作兜底——
+     :bg 被系统杀掉时没有任何事件钩子能响，桌面会假报已连接，
+     周期 onUpdate bind 问真实状态纠正。日常刷新仍全靠事件
+     （状态钩子/selector/binder 死亡/改尺寸/点开关），
+     见 RiftWidgetProvider。30 分钟是系统实际下限量级，
+     写更小也会被系统钳到 30 分钟。
+     initialLayout/previewLayout 用宽布局，与默认 4x2 一致；
+     用户缩到 2x2 后 onAppWidgetOptionsChanged 换紧凑布局。
      targetCell*/previewLayout/description 是 API 31+ 属性，
      旧系统忽略未知属性、走 minWidth/minHeight + previewImage。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
@@ -17,5 +27,5 @@
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
-    android:updatePeriodMillis="0"
+    android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

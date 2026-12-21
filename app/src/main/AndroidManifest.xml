@@ -344,11 +344,15 @@
             android:authorities="${applicationId}.androidx-startup"
             tools:node="remove" />
 
-        <!-- 桌面小部件（2026-12-21）：provider 与开关接收器都
-             exported=false——系统 APPWIDGET_UPDATE 由系统进程
+        <!-- 桌面小部件（2026-12-21）：provider 与开关 trampoline
+             都 exported=false——系统 APPWIDGET_UPDATE 由系统进程
              发送不受限制，开关只认本应用 PendingIntent，
-             别的应用不能借广播开关 VPN。主进程运行，bind 问
-             :bg binder 真实状态，见 RiftWidgetProvider。 -->
+             别的应用不能借它开关 VPN。主进程运行，bind 问
+             :bg binder 真实状态，见 RiftWidgetProvider。
+             H3：电源键走透明 Activity 而非广播接收器，前台身份
+             才能正规走 VPN 授权/通知权限，后台启动会被系统
+             静默吞掉。singleTop 防连点叠实例，configChanges
+             防旋转重建把 toggle 跑两遍。 -->
         <receiver
             android:name="light.rift.widget.RiftWidgetProvider"
             android:exported="false"
@@ -361,9 +365,14 @@
                 android:resource="@xml/rift_widget_info" />
         </receiver>
 
-        <receiver
-            android:name="light.rift.widget.RiftWidgetToggleReceiver"
-            android:exported="false" />
+        <activity
+            android:name="light.rift.widget.RiftWidgetToggleActivity"
+            android:configChanges="orientation|screenSize|uiMode|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
             android:name="light.rift.BootReceiver"

@@ -119,4 +119,59 @@ class WidgetStateTest {
         assertNull(WidgetState.errorLine(WidgetConnState.DISCONNECTED, ""))
         assertNull(WidgetState.errorLine(WidgetConnState.DISCONNECTED, null))
     }
+
+    @Test
+    fun `shown profile id follows actual member while connected`() {
+        // H5：failover/balancer 自动切成员时 selectedProxy 不动，
+        // 已连接/连接中必须按 binder 实际成员 id 显示。
+        assertEquals(
+            42L,
+            WidgetState.shownProfileId(WidgetConnState.CONNECTED, 42L, 7L),
+        )
+        assertEquals(
+            42L,
+            WidgetState.shownProfileId(WidgetConnState.CONNECTING, 42L, 7L),
+        )
+        // binder 没给 id（旧 :bg/核心未起）回落选中节点。
+        assertEquals(
+            7L,
+            WidgetState.shownProfileId(WidgetConnState.CONNECTED, 0L, 7L),
+        )
+        // 未连接显示选中节点（点开关将连的那个），不看旧成员。
+        assertEquals(
+            7L,
+            WidgetState.shownProfileId(WidgetConnState.DISCONNECTED, 42L, 7L),
+        )
+        assertEquals(
+            7L,
+            WidgetState.shownProfileId(WidgetConnState.UNKNOWN, 42L, 7L),
+        )
+    }
+
+    @Test
+    fun `refresh debounce window`() {
+        // M10：窗口内不立刻广播（尾补发），满窗口立刻发。
+        assertTrue(WidgetState.refreshDue(0L, 1_000L, 350L))
+        assertFalse(WidgetState.refreshDue(1_000L, 1_100L, 350L))
+        assertFalse(WidgetState.refreshDue(1_000L, 1_349L, 350L))
+        assertTrue(WidgetState.refreshDue(1_000L, 1_350L, 350L))
+        assertTrue(WidgetState.refreshDue(1_000L, 5_000L, 350L))
+    }
+
+    @Test
+    fun `refresh gate drops stale generation per widget`() {
+        // M12：旧刷新落地时号已过期就丢弃；按 id 独立，
+        // 单 id 刷新不作废其它 id 的在途刷新。
+        val gate = WidgetRefreshGate()
+        val first = gate.next(1)
+        val other = gate.next(2)
+        assertTrue(gate.isCurrent(1, first))
+        val second = gate.next(1)
+        assertFalse(gate.isCurrent(1, first))
+        assertTrue(gate.isCurrent(1, second))
+        assertTrue(gate.isCurrent(2, other))
+        gate.forget(intArrayOf(1))
+        assertFalse(gate.isCurrent(1, second))
+        assertTrue(gate.isCurrent(2, other))
+    }
 }

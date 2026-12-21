@@ -14,6 +14,7 @@ import light.rift.aidl.SpeedDisplayData
 import light.rift.aidl.TrafficData
 import light.rift.database.DataStore
 import light.rift.ktx.runOnMainDispatcher
+import light.rift.widget.RiftWidgetProvider
 
 class RiftConnection(
     private var connectionId: Int,
@@ -81,7 +82,9 @@ class RiftConnection(
 
         override fun stateChanged(state: Int, profileName: String?, msg: String?) {
             if (state < 0) return // skip private
-            val s = BaseService.State.values()[state]
+            // ordinal 越界（:bg 是更新的版本、State 多了值）丢弃
+            // 这帧，不让 values()[state] 在 binder 线程抛错。
+            val s = BaseService.State.values().getOrNull(state) ?: return
             DataStore.serviceState = s
             postCallback { stateChanged(s, profileName, msg) }
         }
@@ -157,6 +160,12 @@ class RiftConnection(
         if (!restartingApp) {
             postCallback { onBinderDied() }
         }
+        // H4：:bg 被杀没有任何 changeState 钩子能响，桌面小部件
+        // 会停在“已连接”假报。死亡一到就请求重画，provider
+        // bind 问真实状态（新实例 Stopped 或 UNKNOWN）。重启
+        // 模式切换时也刷：新服务起来后 changeState 会再跟一帧。
+        // 没放小部件时 requestRefresh 查完 ids 直接返回。
+        appContext?.let { RiftWidgetProvider.requestRefresh(it) }
     }
 
     private fun unregisterCallback() {
@@ -168,13 +177,27 @@ class RiftConnection(
         callbackRegistered = false
     }
 
-    fun connect(context: Context, callback: Callback?) {
-        if (connectionActive) return
+    // binderDied 时没有 Context 参数，connect 时留一份
+    // applicationContext（进程级单例，不泄漏 Activity）。
+    // disconnect 不清：死亡回调可能赶在 disconnect 之后到，
+    // 小部件刷新仍要用。
+    @Volatile
+    private var appContext: Context? = null
+
+    /**
+     * @return bindService 的结果。false 表示系统没接受绑定
+     * （服务类被禁用等），不会再有 onServiceConnected——
+     * 小部件据此立即报 UNKNOWN（M16），其余调用方忽略返回值
+     * 行为不变。已连接状态下重复 connect 返回 true（无事发生）。
+     */
+    fun connect(context: Context, callback: Callback?): Boolean {
+        if (connectionActive) return true
         connectionActive = true
         check(this.callback == null)
         this.callback = callback
+        appContext = context.applicationContext
         val intent = Intent(context, serviceClass).setAction(Action.SERVICE)
-        context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+        return context.bindService(intent, this, Context.BIND_AUTO_CREATE)
     }
 
     fun disconnect(context: Context) {

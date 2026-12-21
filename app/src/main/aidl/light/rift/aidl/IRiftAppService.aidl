@@ -35,4 +35,14 @@ interface IRiftAppService {
   // 243：主动停测速（UI 退出/超时）。新方法加在接口末尾，避免
   // 移位已有方法事务码（旧 :bg 残留混搭时不打错方法）。
   oneway void cancelNetworkQualityTest(int requestId);
+
+  // 251 小部件 H5：当前实际在跑的成员节点 id。failover/balancer/
+  // urltest 组核心自动切成员时 selectedProxy 不动、getProfileName
+  // 的 displayProfileName 也只在 selector 切换时更新，小部件按
+  // 名字对账会显示错节点；改由 :bg 按核心 active outbound tag
+  // 反查 id，UI 按 id 取名/延时。取不到（未连/核心未起）为 0。
+  // 同样只加在末尾；旧 :bg 无此事务码，调用方 catch 后回落 0。
+  // 本接口只有 Kotlin 侧 BaseService.Binder 一个实现，libcore/Go
+  // 侧无对应实现需同步（已核查）。
+  long getProfileId();
 }

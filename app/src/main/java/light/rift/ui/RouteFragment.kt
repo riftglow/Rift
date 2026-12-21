@@ -3,10 +3,12 @@ package light.rift.ui
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -636,15 +638,42 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             private fun setupSpinner(cat: ServiceMap.Category, spinner: Spinner) {
                 // 下拉改玻璃菜单（2026-12-21，同 SimpleMenuPreference）：
                 // 拦截触摸不弹 Spinner 系统白框，选中走同一套
-                // applyTarget/pick 逻辑，存值与档位不变。无障碍
-                // performClick 同样拦截。
+                // applyTarget/pick 逻辑，存值与档位不变。
+                // 注意：Spinner 是 AdapterView，setOnClickListener
+                // 直接抛 RuntimeException（265 点路由页崩溃）——
+                // 无障碍点击走 AccessibilityDelegate 拦截 ACTION_CLICK，
+                // 键盘确认键走 OnKeyListener，都不挂 click listener。
                 spinner.setOnTouchListener { view, event ->
                     if (event.action == MotionEvent.ACTION_UP) {
                         showTargetMenu(cat, spinner)
                     }
                     true
                 }
-                spinner.setOnClickListener { showTargetMenu(cat, spinner) }
+                spinner.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun performAccessibilityAction(
+                        host: View, action: Int, args: Bundle?
+                    ): Boolean {
+                        if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+                            showTargetMenu(cat, spinner)
+                            return true
+                        }
+                        return super.performAccessibilityAction(host, action, args)
+                    }
+                }
+                spinner.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_UP && keyCode in intArrayOf(
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER,
+                            KeyEvent.KEYCODE_NUMPAD_ENTER,
+                            KeyEvent.KEYCODE_SPACE,
+                        )
+                    ) {
+                        showTargetMenu(cat, spinner)
+                        true
+                    } else {
+                        false
+                    }
+                }
                 spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(
                         parent: AdapterView<*>?, view: View?, position: Int, id: Long

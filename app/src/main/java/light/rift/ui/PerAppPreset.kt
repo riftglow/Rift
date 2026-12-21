@@ -50,6 +50,12 @@ object PerAppPreset {
      * 系统流量保护开启时 android 的 uid 也并入代理侧，android 永不进
      * 直连名单（180）。[installed] 应已剔除 Rift 自身包名，与手动
      * 套用的 installedAppMap 一致。
+     *
+     * M1 口径拆分：补集只认旧口径（INTERNET 权限 + android 特判，
+     * PackageCache.isNetworkApp）。250 扩围的启动器应用只为分应用
+     * 列表可见可选（如 Gemini，不声明 INTERNET、流量走 GMS），
+     * 不进补集——既不被划直连，也不靠补集决定去留；Gemini 在
+     * 预设名单里，手动套用时按预设走代理侧（GMS 同 uid 兜底）。
      */
     fun bypassDirectPackages(
         installed: Map<String, PackageInfo>,
@@ -57,14 +63,15 @@ object PerAppPreset {
         systemTrafficProtection: Boolean = DataStore.systemTrafficProtection,
     ): Set<String> {
         val preset = presetPackages.toSet()
-        val proxyUids = installed.values
+        val network = installed.values.filter { PackageCache.isNetworkApp(it) }
+        val proxyUids = network
             .filter { it.packageName in preset }
             .mapNotNull { it.applicationInfo?.uid }
             .toMutableSet()
         if (systemTrafficProtection) {
             installed["android"]?.applicationInfo?.uid?.let { proxyUids.add(it) }
         }
-        return installed.values
+        return network
             .filter { info ->
                 val uid = info.applicationInfo?.uid ?: return@filter false
                 uid !in proxyUids
@@ -138,7 +145,11 @@ object FirstLaunchPreset {
      * [installed] 应已剔除 Rift 自身包名。
      */
     private fun isInstalledComplete(installed: Map<String, PackageInfo>): Boolean =
-        "android" in installed && installed.size >= MIN_INSTALLED_FOR_COMPLETE
+        // M1：完整性按旧口径数可联网应用，250 扩围的启动器应用
+        // 不充数，否则未授权时少量启动器应用也能凑过下限。
+        "android" in installed &&
+            installed.values.count { PackageCache.isNetworkApp(it) } >=
+            MIN_INSTALLED_FOR_COMPLETE
 
     fun shouldShow(): Boolean {
         if (DataStore.firstLaunchPresetHandled) return false

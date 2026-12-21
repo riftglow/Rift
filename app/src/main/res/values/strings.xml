@@ -211,6 +211,10 @@
     <string name="bypass_apps">Bypass</string>
     <string name="show_system_apps">Show system apps</string>
     <string name="show_selected_only">Selected only</string>
+    <string name="clone_app_label">Clone</string>
+    <string name="clone_app_label_id">Clone %1$s</string>
+    <string name="clone_not_covered_by_vpn">Clone not covered by the main-user VPN</string>
+    <string name="remembered_uninstalled_apps">Remembered %1$d uninstalled apps · tap to clear</string>
     <string name="auto_connect">Auto Connect</string>
     <!-- notification category -->
     <string name="service_vpn">VPN Service</string>

@@ -21,6 +21,7 @@ import androidx.annotation.UiThread
 import androidx.core.util.contains
 import androidx.core.util.set
 import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DefaultItemAnimator
@@ -66,10 +67,12 @@ class AppManagerActivity : ThemedActivity() {
     private class ProxiedApp(
         private val pm: PackageManager, private val appInfo: ApplicationInfo,
         val packageName: String,
-        // 250：分身/私密空间标签（空 = 只有主用户）；开关按包名
-        // 存、分身与主应用共用一个开关，uid 取主用户口径
-        // （appId 部分），避免分身 uid 与存值对不上。
+        // 250：分身/私密空间标签（空 = 只有主用户）。
         val cloneLabels: List<String> = emptyList(),
+        // H1：只装在分身/私密空间、主用户没有。主用户 VPN 的
+        // addAllowed/DisallowedApplication 管不到分身 uid，开关
+        // 勾了也不覆盖分身流量——行置灰明示，不给假保证。
+        val cloneOnly: Boolean = false,
     ) {
         val name: CharSequence = appInfo.loadLabel(pm)    // cached: sorting reads it often
         val icon: Drawable get() = appInfo.loadIcon(pm)
@@ -94,16 +97,20 @@ class AppManagerActivity : ThemedActivity() {
             // 180：绕过模式 + 系统流量保护开启时，android 行明确标受保护、
             // 开关置灰且恒未勾——它不会进直连名单，勾了不生效不如直接锁住。
             val protected = isSystemTrafficProtected(app)
+            // H1 话说实：主+分身同包，开关只管主用户那份，分身
+            // 不覆盖要明示；clone-only 整行置灰、开关禁用。
             val cloneSuffix = if (app.cloneLabels.isEmpty()) "" else
-                " · ${app.cloneLabels.joinToString("/")}"
+                " · ${app.cloneLabels.joinToString("/")}" +
+                    " · ${getString(R.string.clone_not_covered_by_vpn)}"
             binding.desc.text = if (protected) {
                 "${app.packageName} (${app.uid}) · ${getString(R.string.system_traffic_protection)}$cloneSuffix"
             } else {
                 "${app.packageName} (${app.uid})$cloneSuffix"
             }
-            binding.itemcheck.isEnabled = !protected
-            binding.itemcheck.isChecked = !protected && isProxiedApp(app)
-            binding.root.alpha = if (protected) 0.72f else 1f
+            binding.itemcheck.isEnabled = !protected && !app.cloneOnly
+            binding.itemcheck.isChecked =
+                !protected && !app.cloneOnly && isProxiedApp(app)
+            binding.root.alpha = if (protected || app.cloneOnly) 0.72f else 1f
         }
 
         fun handlePayload(payloads: List<String>) {
@@ -111,7 +118,7 @@ class AppManagerActivity : ThemedActivity() {
         }
 
         override fun onClick(v: View?) {
-            if (isSystemTrafficProtected(item)) return
+            if (isSystemTrafficProtected(item) || item.cloneOnly) return
             toggleProxied(item)
             refreshIndividual()
             appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
@@ -139,15 +146,16 @@ class AppManagerActivity : ThemedActivity() {
                     )
                 }
             }
-            // 250：只装在分身/私密空间的应用也出行（开关按包名存，
-            // 与主应用共用；主用户没装时建 VPN 可能报包不存在，
-            // 日志明示，不假装已覆盖分身流量）。
+            // 250/H1：只装在分身/私密空间的应用也出行，但主用户
+            // VPN 管不到分身 uid，行置灰明示不受管辖，开关禁用，
+            // 不给「勾了就覆盖分身」的假保证。
             val cloneOnly = PackageCache.cloneOnlyApps
                 .filterKeys { it != BuildConfig.APPLICATION_ID }
                 .map { (packageName, appInfo) ->
                     ProxiedApp(
                         packageManager, appInfo, packageName,
-                        PackageCache.cloneProfiles[packageName].orEmpty()
+                        PackageCache.cloneProfiles[packageName].orEmpty(),
+                        cloneOnly = true,
                     )
                 }
             apps = sortApps(mainApps + cloneOnly)
@@ -226,22 +234,57 @@ class AppManagerActivity : ThemedActivity() {
     private fun isSystemTrafficProtected(app: ProxiedApp): Boolean =
         app.uid == Process.SYSTEM_UID && DataStore.bypass && DataStore.systemTrafficProtection
 
-    /** Writes the current selection back to the stored package list. */
-    private fun refreshIndividual() {
+    /**
+     * Writes the current selection back to the stored package list.
+     * [clearRemembered]：自动选择全量重算时清卸载记忆（M4）——
+     * 套用预设是整表口径，旧记忆不该在重算后还留着。
+     */
+    private fun refreshIndividual(clearRemembered: Boolean = false) {
         // 186：用户手动改名单即接管，首启预设待补全作废，
         // 之后补全流程绝不覆盖手动选择。
         FirstLaunchPreset.onManualTakeover()
         // 250 卸载记忆：存值里已卸载的包名保留，重装自动恢复；
         // 显式清空走菜单 clear（直接写空），不受记忆影响。
-        val installedSelected = apps
+        // H1：clone-only 行不进已装口径——它主用户没装，存值里
+        // 若有同名包按记忆保留（装回主用户时恢复），不在此洗掉。
+        val mainApps = apps.filter { !it.cloneOnly }
+        val installedSelected = mainApps
             .filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
             .map { it.packageName }
-        val installedPackages = apps.map { it.packageName }.toSet()
+        val installedPackages = mainApps.map { it.packageName }.toSet()
         DataStore.individual = PerAppSelection.mergeForStore(
-            stored = DataStore.individual.lineSequence().toList(),
+            stored = if (clearRemembered) emptyList()
+            else DataStore.individual.lineSequence().toList(),
             installedSelected = installedSelected,
             installedPackages = installedPackages,
         ).joinToString("\n")
+        updateRememberedRow()
+    }
+
+    /** 卸载记忆包名：存值里主用户未装的（clone-only 同名也算）。 */
+    private fun rememberedPackages(): List<String> {
+        if (apps.isEmpty()) return emptyList()
+        val mainPackages = apps.filter { !it.cloneOnly }
+            .map { it.packageName }.toSet()
+        return DataStore.individual.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it !in mainPackages }
+            .distinct()
+            .toList()
+    }
+
+    /** M4 可见出口：有记忆才出行，点按清除（见 setupSearch）。 */
+    private fun updateRememberedRow() {
+        if (!::binding.isInitialized) return
+        binding.root.post {
+            val remembered = rememberedPackages()
+            binding.rememberedUninstalled.isVisible = remembered.isNotEmpty()
+            if (remembered.isNotEmpty()) {
+                binding.rememberedUninstalled.text = getString(
+                    R.string.remembered_uninstalled_apps, remembered.size
+                )
+            }
+        }
     }
 
     private fun applyFilter() {
@@ -263,10 +306,10 @@ class AppManagerActivity : ThemedActivity() {
         for (line in str.lineSequence()) {
             val pkg = line.trim()
             if (pkg.isEmpty()) continue
-            // 250：只装在分身的应用按 appId 回填（与行 uid 口径一致）。
-            val uid = installed[pkg]?.applicationInfo?.uid
-                ?: PackageCache.cloneOnlyApps[pkg]?.uid?.rem(100000)
-                ?: continue
+            // H1：只装在分身的应用不回填勾选态——主用户 VPN 管
+            // 不到分身 uid，勾上是假保证；存值按卸载记忆保留，
+            // 装回主用户时再恢复。
+            val uid = installed[pkg]?.applicationInfo?.uid ?: continue
             // 存量绕过名单里的系统包（uid 1000，188 按 uid 不只认 android）
             // 在保护开启时不回填勾选态；下一次 refreshIndividual 会把它从
             // 存值里清掉，建 VPN 时也有兜底剔除。
@@ -294,6 +337,7 @@ class AppManagerActivity : ThemedActivity() {
             }
             adapter.filter.filter(binding.search.text?.toString() ?: "")
             setupPresetChips()
+            updateRememberedRow()
             if (apps.isEmpty()) {
                 binding.list.visibility = View.GONE
                 binding.appPlaceholder.root.crossFadeFrom(loading)
@@ -391,6 +435,20 @@ class AppManagerActivity : ThemedActivity() {
             selectedOnly = isChecked
             applyFilter()
         }
+
+        // M4：点按清除卸载记忆，只删存值里未装的包名，已装
+        // 勾选不动。
+        binding.rememberedUninstalled.setOnClickListener {
+            val remembered = rememberedPackages().toSet()
+            if (remembered.isEmpty()) return@setOnClickListener
+            FirstLaunchPreset.onManualTakeover()
+            DataStore.individual = DataStore.individual.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it !in remembered }
+                .distinct()
+                .joinToString("\n")
+            updateRememberedRow()
+        }
     }
 
     private fun openAppDetails() {
@@ -417,6 +475,8 @@ class AppManagerActivity : ThemedActivity() {
                     // row must flip against the state before the inversion.
                     val proxiedUidsOld = proxiedUids.clone()
                     for (app in apps) {
+                        // H1：clone-only 行开关禁用，反选也不碰。
+                        if (app.cloneOnly) continue
                         // 反选也不能把受保护的 android 翻进直连名单。
                         if (isSystemTrafficProtected(app)) {
                             proxiedUids.delete(app.uid)
@@ -444,6 +504,7 @@ class AppManagerActivity : ThemedActivity() {
                     FirstLaunchPreset.onManualTakeover()
                     DataStore.individual = ""
                     apps = sortApps(apps)
+                    updateRememberedRow()
                     onMainDispatcher {
                         applyFilter()
                     }
@@ -487,6 +548,7 @@ class AppManagerActivity : ThemedActivity() {
                         // package list; the field is `this.apps`.
                         this.apps = sortApps(this.apps)
                         applyFilter()
+                        updateRememberedRow()
                         return true
                     } catch (_: IllegalArgumentException) {
                     }
@@ -620,6 +682,20 @@ class AppManagerActivity : ThemedActivity() {
             val directPackages =
                 PerAppPreset.bypassDirectPackages(installed, needProxyAppsList)
             for (app in installed) {
+                // M1：补集只认旧口径。扩围的启动器应用（如 Gemini）
+                // 不在补集里，也不能被 else 分支顺手取消勾选——
+                // 它的去留归预设/手动，不归补集。预设内的启动器
+                // 应用（Gemini 在名单）在此明确翻到代理侧。
+                if (!PackageCache.isNetworkApp(app.value)) {
+                    if (app.key in needProxyAppsList) {
+                        val uid = app.value.applicationInfo?.uid ?: continue
+                        if (proxiedUids[uid]) {
+                            proxiedUids.delete(uid)
+                            changed++
+                        }
+                    }
+                    continue
+                }
                 val uid = app.value.applicationInfo?.uid ?: continue
                 if (app.key in directPackages) {
                     if (!proxiedUids[uid]) {
@@ -643,7 +719,8 @@ class AppManagerActivity : ThemedActivity() {
                 }
             }
         }
-        refreshIndividual()
+        // M4：自动选择全量重算清卸载记忆。
+        refreshIndividual(clearRemembered = true)
         apps = sortApps(apps)
         applyFilter()
         if (changed == 0) {

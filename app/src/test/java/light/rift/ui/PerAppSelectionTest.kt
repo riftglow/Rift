@@ -1,5 +1,6 @@
 package light.rift.ui
 
+import light.rift.utils.PackageCache
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -45,8 +46,9 @@ class PerAppSelectionTest {
     }
 
     @Test
-    fun dedupeCloneProfiles_mergesLabels() {
-        val result = PerAppSelection.dedupeCloneProfiles(
+    fun mergeCloneProfiles_mergesLabels() {
+        // L2：去重逻辑统一在 PackageCache，单测测同一份实现。
+        val result = PackageCache.mergeCloneProfiles(
             listOf(
                 "com.tencent.mm" to "分身",
                 "com.tencent.mm" to "私密空间",

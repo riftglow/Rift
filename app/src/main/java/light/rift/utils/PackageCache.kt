@@ -9,6 +9,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Process
+import light.rift.R
 import light.rift.ktx.app
 import light.rift.ktx.listenForPackageChanges
 import kotlinx.coroutines.runBlocking
@@ -66,17 +67,24 @@ object PackageCache {
     }
 
     /**
-     * 代理分流只关心能联网的应用；系统 android 包本身没有联网
-     * 权限声明，要特判留下。250：带启动器入口的应用也纳入——
-     * Gemini 类应用不声明 INTERNET（流量走 GMS），此前在分
-     * 应用列表里找不到、选不了，等于漏在隧道外。
+     * 旧口径：能联网的应用（INTERNET 权限 + android 特判）。
+     * 预设补集/应用表完整性只认这个口径——250 扩围的启动器
+     * 应用只用于分应用列表展示，不进补集，否则一堆不联网的
+     * 启动器应用被划进直连名单（M1）。
+     */
+    fun isNetworkApp(info: PackageInfo): Boolean {
+        return info.packageName == "android" ||
+            info.requestedPermissions?.contains(Manifest.permission.INTERNET) == true
+    }
+
+    /**
+     * 展示口径：旧口径 + 带启动器入口的应用。250：Gemini 类
+     * 应用不声明 INTERNET（流量走 GMS），此前在分应用列表里
+     * 找不到、选不了，等于漏在隧道外；扩围只为可见可选，
+     * 补集仍走 isNetworkApp 旧口径。
      */
     private fun isListable(info: PackageInfo, launcherPackages: Set<String>): Boolean {
-        return when (info.packageName) {
-            "android" -> true
-            else -> info.requestedPermissions?.contains(Manifest.permission.INTERNET) == true ||
-                info.packageName in launcherPackages
-        }
+        return isNetworkApp(info) || info.packageName in launcherPackages
     }
 
     private fun launcherPackages(): Set<String> {
@@ -88,11 +96,24 @@ object PackageCache {
         }.getOrDefault(emptySet())
     }
 
+    /** 分身枚举去重：同包名多 profile 只留一行，profile 标签合并。 */
+    fun mergeCloneProfiles(
+        entries: List<Pair<String, String>>,
+    ): Map<String, List<String>> {
+        val out = LinkedHashMap<String, MutableList<String>>()
+        for ((pkg, label) in entries) {
+            val labels = out.getOrPut(pkg) { mutableListOf() }
+            if (label.isNotBlank() && label !in labels) labels.add(label)
+        }
+        return out
+    }
+
     /**
      * 枚举分身/克隆 profile/私密空间里的启动器应用。
      * LauncherApps.getProfiles 含主用户与各 profile；逐 profile
-     * getActivityList 拿应用。失败（ROM 限制/权限）返回空表，
-     * 调用方按无分身处理，不崩不假装。
+     * getActivityList 拿应用。枚举失败（ROM 限制/权限）保留
+     * 上次结果不清零（L7）：一次失败把已知分身行抹掉，用户
+     * 会以为分身没了；首次失败则维持空表，不假装全覆盖。
      */
     private fun enumerateClones(mainPackages: Set<String>) {
         val result = runCatching {
@@ -104,9 +125,9 @@ object PackageCache {
             val cloneOnly = LinkedHashMap<String, ApplicationInfo>()
             for (profile in launcherApps.profiles) {
                 if (profile == myUser) continue
-                val activities = runCatching {
-                    launcherApps.getActivityList(null, profile)
-                }.getOrDefault(emptyList())
+                // 任一 profile 枚举抛错 = 本轮失败，保留上次结果，
+                // 不拿半份结果冒充全量。
+                val activities = launcherApps.getActivityList(null, profile)
                 for (activity in activities) {
                     val pkg = activity.applicationInfo.packageName
                     entries.add(pkg to cloneLabel(profile.toString()))
@@ -116,21 +137,9 @@ object PackageCache {
                 }
             }
             entries to cloneOnly
-        }.getOrNull()
-        if (result == null) {
-            cloneProfiles = emptyMap()
-            cloneOnlyApps = emptyMap()
-            return
-        }
+        }.getOrNull() ?: return
         val (entries, cloneOnly) = result
-        // 去重合并 profile 标签（与单测同一纯逻辑的内联版，
-        // 避免 utils 反向依赖 ui 包）。
-        val merged = LinkedHashMap<String, MutableList<String>>()
-        for ((pkg, label) in entries) {
-            val labels = merged.getOrPut(pkg) { mutableListOf() }
-            if (label !in labels) labels.add(label)
-        }
-        cloneProfiles = merged
+        cloneProfiles = mergeCloneProfiles(entries)
         cloneOnlyApps = cloneOnly
     }
 
@@ -138,7 +147,11 @@ object PackageCache {
      *  不猜 ROM 的分身/私密空间叫法。 */
     private fun cloneLabel(profile: String): String {
         val id = profile.substringAfter('{').substringBefore('}')
-        return if (id.isBlank() || id == "0") "分身" else "分身 $id"
+        return if (id.isBlank() || id == "0") {
+            app.getString(R.string.clone_app_label)
+        } else {
+            app.getString(R.string.clone_app_label_id, id)
+        }
     }
 
     /** 按 uid 建包名索引：分流按 uid 查应用时用。 */

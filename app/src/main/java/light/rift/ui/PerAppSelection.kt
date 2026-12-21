@@ -25,16 +25,4 @@ object PerAppSelection {
         }
         return out.toList()
     }
-
-    /** 分身枚举去重：同包名多 profile 只留一行，profile 标签合并。 */
-    fun dedupeCloneProfiles(
-        entries: List<Pair<String, String>>,
-    ): Map<String, List<String>> {
-        val out = LinkedHashMap<String, MutableList<String>>()
-        for ((pkg, label) in entries) {
-            val labels = out.getOrPut(pkg) { mutableListOf() }
-            if (label.isNotBlank() && label !in labels) labels.add(label)
-        }
-        return out
-    }
 }

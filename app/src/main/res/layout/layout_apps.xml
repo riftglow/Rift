@@ -146,6 +146,24 @@
 
                         </com.google.android.material.textfield.TextInputLayout>
 
+                        <!-- M4：卸载记忆可见出口。存值里已卸载应用的开关
+                             会被记住、重装恢复；这里明示个数并可点按清除，
+                             不让记忆无声积压。无记忆时整行隐藏。 -->
+                        <TextView
+                            android:id="@+id/remembered_uninstalled"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="4dp"
+                            android:paddingTop="4dp"
+                            android:paddingEnd="4dp"
+                            android:paddingBottom="4dp"
+                            android:textAppearance="?android:attr/textAppearanceSmall"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:visibility="gone" />
 
                     </LinearLayout>
 

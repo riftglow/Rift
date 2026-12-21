@@ -4,6 +4,7 @@ go 1.26.11
 
 require (
 	github.com/gofrs/uuid/v5 v5.5.1 // indirect
+	github.com/metacubex/utls v1.9.0-alpha.1
 	github.com/miekg/dns v1.1.72
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1
 	github.com/sagernet/sing v0.9.7-0.20261215065026-5380e42d66c5
@@ -14,7 +15,7 @@ require (
 	github.com/sagernet/sing-tun v0.9.7-0.20261217104837-1f4fbb5fdec8
 	github.com/sagernet/sing-vmess v0.2.9-0.20261215040148-b26a184b5b73
 	github.com/ulikunitz/xz v0.5.15
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.59.0
 	golang.org/x/mobile v0.0.0-20231108233038-35478a0c49da
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
@@ -55,7 +56,6 @@ require (
 	github.com/logrusorgru/aurora v2.0.3+incompatible // indirect
 	github.com/mdlayher/netlink v1.11.2 // indirect
 	github.com/mdlayher/socket v0.7.0 // indirect
-	github.com/metacubex/utls v1.9.0-alpha.1 // indirect
 	github.com/mholt/acmez/v3 v3.1.6 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/sagernet/bbolt v0.0.0-20261124060517-2ab7bd6d2bff // indirect

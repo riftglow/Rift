@@ -1221,6 +1221,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val items = listOfNotNull(
             glassItem(R.id.action_scan_qr_code, R.drawable.ic_image_camera_alt),
             glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
+            glassItem(R.id.action_new_warp, R.drawable.ic_baseline_cloud_24),
             glassItem(R.id.action_import_file, R.drawable.ic_baseline_rule_folder_24),
             manual?.let {
                 GlassMenuItem(
@@ -1231,6 +1232,92 @@ class ConfigurationFragment @JvmOverloads constructor(
             },
         )
         return listOf(GlassMenuSection(null, items))
+    }
+
+    // WARP 一键（2026-12-21 批）：注册+优选扫描在 Warp.kt，
+    // 这里只管进度与结果明示；失败按分类文案，不静默。
+    private fun createWarpProfile() {
+        val progress = RiftAlertDialogBuilder(requireContext())
+            .setMessage(R.string.warp_creating)
+            .setCancelable(false)
+            .create()
+        progress.show()
+        runOnDefaultDispatcher {
+            try {
+                val (_, scanned) = Warp.createProfile()
+                onMainDispatcher {
+                    progress.dismiss()
+                    snackbar(
+                        if (scanned) R.string.warp_created
+                        else R.string.warp_created_no_scan
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Logs.w(e)
+                onMainDispatcher {
+                    progress.dismiss()
+                    snackbar(Warp.errorMessageRes(e)).show()
+                }
+            }
+        }
+    }
+
+    fun rescanWarpProfile(profile: ProxyEntity) {
+        val progress = RiftAlertDialogBuilder(requireContext())
+            .setMessage(R.string.warp_rescanning)
+            .setCancelable(false)
+            .create()
+        progress.show()
+        runOnDefaultDispatcher {
+            try {
+                val ok = Warp.rescanProfile(profile)
+                onMainDispatcher {
+                    progress.dismiss()
+                    snackbar(
+                        if (ok) R.string.warp_rescan_ok
+                        else R.string.warp_rescan_fail
+                    ).show()
+                }
+            } catch (e: Exception) {
+                Logs.w(e)
+                onMainDispatcher {
+                    progress.dismiss()
+                    snackbar(Warp.errorMessageRes(e)).show()
+                }
+            }
+        }
+    }
+
+    fun bindWarpLicense(profile: ProxyEntity) {
+        val input = EditText(requireContext()).apply {
+            hint = getString(R.string.warp_license_hint)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        RiftAlertDialogBuilder(requireContext())
+            .setTitle(R.string.warp_bind_license)
+            .setView(input)
+            .setPositiveButton(R.string.confirm) { _, _ ->
+                val license = input.text.toString().trim()
+                if (license.isEmpty()) return@setPositiveButton
+                runOnDefaultDispatcher {
+                    try {
+                        val plus = Warp.bindLicense(profile, license)
+                        onMainDispatcher {
+                            snackbar(
+                                if (plus) R.string.warp_license_ok
+                                else R.string.warp_license_not_plus
+                            ).show()
+                        }
+                    } catch (e: Exception) {
+                        Logs.w(e)
+                        onMainDispatcher {
+                            snackbar(Warp.errorMessageRes(e)).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // 手动输入底部弹窗（2026-12-18 设计图）：标题「选择协议类型」+
@@ -1286,6 +1373,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.string.protocol_group_tunnel to listOf(
                 Triple(R.id.action_new_shadowtls, R.drawable.ic_baseline_layers_24,
                     R.string.protocol_desc_shadowtls),
+                Triple(R.id.action_new_wg, R.drawable.ic_baseline_cloud_24,
+                    R.string.protocol_desc_wireguard),
                 Triple(R.id.action_new_masque, R.drawable.ic_baseline_domain_24,
                     R.string.protocol_desc_masque),
                 Triple(R.id.action_new_snell, R.drawable.ic_baseline_near_me_24,
@@ -1674,6 +1763,17 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             R.id.action_new_snell -> {
                 startActivity(Intent(requireActivity(), SnellSettingsActivity::class.java))
+            }
+
+            R.id.action_new_warp -> createWarpProfile()
+
+            R.id.action_new_wg -> {
+                startActivity(
+                    Intent(
+                        requireActivity(),
+                        light.rift.ui.profile.WireGuardSettingsActivity::class.java,
+                    )
+                )
             }
 
             R.id.action_new_masque -> {
@@ -4512,6 +4612,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                     popup.menu.removeItem(R.id.action_item_set_primary)
                 }
                 popup.menu.findItem(R.id.action_item_delete)?.isEnabled = !started
+                // WARP 批：重新优选只给 WireGuard 节点，绑 license
+                // 只给一键生成的 WARP 节点（有注册元数据）。
+                if (proxyEntity.type != ProxyEntity.TYPE_WG) {
+                    popup.menu.removeItem(R.id.action_item_warp_rescan)
+                }
+                if (!Warp.hasMeta(proxyEntity.id)) {
+                    popup.menu.removeItem(R.id.action_item_warp_license)
+                }
                 // 套右上角 GlassMenu 磨砂套（2026-12-21 真机：纯白
                 // PopupMenu 与整套暖白不像同一软件）：图标/行距/分割
                 // 线/字体与 ⋮ 菜单一致；项的显隐与置灰仍读上面原
@@ -4524,6 +4632,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     R.id.action_item_set_dns to R.drawable.ic_action_dns,
                     R.id.action_item_share to R.drawable.ic_social_share,
                     R.id.action_item_qr to R.drawable.ic_image_camera_alt,
+                    R.id.action_item_warp_rescan to R.drawable.ic_baseline_refresh_24,
+                    R.id.action_item_warp_license to R.drawable.ic_baseline_cloud_24,
                     R.id.action_item_delete to R.drawable.ic_action_delete,
                 )
                 val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
@@ -4561,6 +4671,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                         R.id.action_item_set_dns -> showSetDnsDialog(proxyEntity)
                         R.id.action_item_share -> showShare(anchor, proxyEntity)
                         R.id.action_item_qr -> showQrCode(proxyEntity)
+                        R.id.action_item_warp_rescan ->
+                            (parentFragment as? ConfigurationFragment)
+                                ?.rescanWarpProfile(proxyEntity)
+                        R.id.action_item_warp_license ->
+                            (parentFragment as? ConfigurationFragment)
+                                ?.bindWarpLicense(proxyEntity)
                         R.id.action_item_delete -> deleteProfile(proxyEntity)
                     }
                 }
@@ -4628,10 +4744,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             /** ⋮ 菜单“编辑”：原来卡上编辑按钮的逻辑。 */
             private fun editProfile(proxyEntity: ProxyEntity) {
-                if (proxyEntity.type == ProxyEntity.TYPE_WG) {
-                    alert(getString(R.string.wireguard_removed)).tryToShow()
-                    return
-                }
+                // WARP 批：WireGuard 以 endpoint 形态复活，编辑放开。
                 view.context.startActivity(
                     proxyEntity.settingIntent(
                         view.context, proxyGroup.type == GroupType.SUBSCRIPTION

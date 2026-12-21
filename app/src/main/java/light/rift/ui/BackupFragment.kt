@@ -1328,6 +1328,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     // v4 旁路键只认 subscriptionExtras 段，settings
                     // 段里手改塞入的 subExtras_ 丢弃，防两路打架。
                     it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX) ||
+                    // WARP 元数据含 token，导出本就不带；手改备份
+                    // 塞入的也丢弃，不认外来凭据。
+                    it.key.startsWith(DataStore.WARP_META_PREFIX) ||
                     // 188：首启预设标记是设备本地状态，不跨机——源机
                     // pending/prompted 带过来会让新机授权引导永不弹、
                     // 补全覆盖恢复的名单。导入一律丢弃，写完设置后
@@ -1777,6 +1780,17 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                                     )
                         }
                     }
+                // WARP 批：warpMeta_*（含 token）不进备份、导入已
+                // 过滤，覆盖 reset 全表时把本机那份带回来（同密码/
+                // 旁路保留路），否则恢复一次就静默丢掉 license
+                // 绑定入口。只留恢复后仍存在的节点（validProfileIds
+                // 已含只恢复设置/合并口径），不留孤儿凭据。
+                val preservedWarpMetaPairs = PublicDatabase.kvPairDao.all()
+                    .filter { pair ->
+                        pair.key.startsWith(DataStore.WARP_META_PREFIX) &&
+                            pair.key.removePrefix(DataStore.WARP_META_PREFIX)
+                                .toLongOrNull() in validProfileIds
+                    }
                 val settingsToInsert = if (shouldRestore) {
                     // The settings transaction resets the whole table
                     // first, so "keep current" cannot mean "leave the keys
@@ -1788,7 +1802,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD],
                         passphrasePair,
                         routeHistoryPair
-                    ) + preservedExtrasPairs
+                    ) + preservedExtrasPairs + preservedWarpMetaPairs
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
                             it.key == Key.WEBDAV_USERNAME ||
@@ -1796,7 +1810,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     } + currentPairs
                 } else {
                     settings + listOfNotNull(passphrasePair, routeHistoryPair) +
-                        preservedExtrasPairs
+                        preservedExtrasPairs + preservedWarpMetaPairs
                 }
                 PublicDatabase.instance.runInTransaction {
                     PublicDatabase.kvPairDao.reset()

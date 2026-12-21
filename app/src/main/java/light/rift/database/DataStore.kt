@@ -260,9 +260,31 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         configurationStore.remove("$SUB_EXTRAS_PREFIX$groupId")
     }
 
-    // 节点 key：记住的出口国家。
+    // WARP 批：免费 WARP 节点的注册元数据（device_id/token/
+    // license_bound 的 JSON），按节点 id 存动态键
+    // warpMeta_<profileId>。bean 二进制已冻结不加字段；token 是
+    // 凭据，不进备份（导出/导入两侧都过滤此键前缀，见
+    // BackupContent/BackupFragment），写它也不触发自动备份
+    // （autoBackupExcludedPrefixes）。license 本身不落盘，只存
+    // license_bound 标志。
+    const val WARP_META_PREFIX = "warpMeta_"
+
+    fun warpMeta(profileId: Long): String? =
+        configurationStore.getString("$WARP_META_PREFIX$profileId", "")
+            ?.takeIf { it.isNotBlank() }
+
+    fun setWarpMeta(profileId: Long, json: String?) {
+        if (json.isNullOrBlank()) {
+            configurationStore.remove("$WARP_META_PREFIX$profileId")
+        } else {
+            configurationStore.putString("$WARP_META_PREFIX$profileId", json)
+        }
+    }
+
+    // 节点 key：记住的出口国家、WARP 注册元数据。
     fun removeNodeKeys(nodeId: Long) {
         configurationStore.remove("nodeEgressCountry_$nodeId")
+        configurationStore.remove("$WARP_META_PREFIX$nodeId")
     }
 
     // 主节点被删时清掉指向它的主节点 key（缺省即 0 = 无主节点）。
@@ -689,6 +711,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     private val autoBackupExcludedPrefixes = listOf(
         "nodeEgressCountry_", "subEtag_", "subLastModified_",
         "subLastMissing_", "subReminder",
+        // WARP 元数据含 token、不进备份，写它不触发自动备份。
+        WARP_META_PREFIX,
     )
 
     init {

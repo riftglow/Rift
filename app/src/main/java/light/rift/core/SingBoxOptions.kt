@@ -4847,4 +4847,49 @@ class SingBoxOptions {
 
     }
 
+    // WARP 批：WireGuard 以 endpoint 形态复活（核心 endpoint
+    // "wireguard"，不是 outbound——outbound 侧仍是报错 stub，见
+    // Formats.VALID_CONFIG_OUTBOUND_TYPES）。只含 Rift 用到的字段：
+    // DialerOptions 里只要 detour / domain_strategy（buildChain 用
+    // findField 探查这两个字段决定注不注入 detour、domain_strategy、
+    // tcp_keep_alive、domain_resolver；没有就静默跳过、链路走错，
+    // 口径同 Endpoint_MASQUEClientOptions）。tag 不写字段，
+    // buildChain 经 _hack_config_map 注入。
+    class Endpoint_WireGuardOptions : SingBoxOption() {
+
+        var type: String? = null
+
+        // Generate note: nested type DialerOptions
+        var detour: String? = null
+
+        var domain_strategy: String? = null
+
+        var mtu: Int? = null
+
+        // 本地地址（CIDR 形，如 172.16.0.2/32、2606:4700::/128）。
+        var address: MutableList<String>? = null
+
+        var private_key: String? = null
+
+        var peers: MutableList<Endpoint_WireGuardPeer>? = null
+
+    }
+
+    class Endpoint_WireGuardPeer : SingBoxOption() {
+
+        var address: String? = null
+
+        var port: Int? = null
+
+        var public_key: String? = null
+
+        var pre_shared_key: String? = null
+
+        var allowed_ips: MutableList<String>? = null
+
+        // 三字节 reserved（WARP client_id），整数数组形。
+        var reserved: MutableList<Int>? = null
+
+    }
+
 }

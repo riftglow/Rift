@@ -233,6 +233,13 @@ object BackupContent {
                         .filterNot {
                             it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX)
                         }
+                        // WARP 批：warpMeta_ 含注册 token，是凭据，
+                        // 不进任何备份（完整档/匿名档都不带）；节点
+                        // 本身照常备份，恢复后只是没了 license 绑定
+                        // 入口的元数据，连接不受影响。
+                        .filterNot {
+                            it.key.startsWith(DataStore.WARP_META_PREFIX)
+                        }
                         .forEach {
                             put(it.toBase64Str())
                         }

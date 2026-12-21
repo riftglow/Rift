@@ -512,7 +512,7 @@ object RawUpdater : GroupUpdater() {
         }
         proxies = proxiesMap.values.toList()
 
-        // 空订阅当更新失败处理：解析出空列表（订阅返回空、纯 WireGuard 订阅被滤空等）
+        // 空订阅当更新失败处理：解析出空列表（订阅返回空、节点全被校验跳过等）
         // 不得走到后面的删除逻辑，否则一次更新会删光该组全部节点且无确认。
         if (proxies.isEmpty()) {
             error(noProxiesMessage(R.string.no_proxies_found, parseResult))
@@ -1128,33 +1128,15 @@ object RawUpdater : GroupUpdater() {
     }
 
     /**
-     * WireGuard was removed from the sing-box 1.15 core, so no import
-     * path (subscription, file, clipboard, scan) may create a WireGuard
-     * profile any more: a profile that looks valid here would fail the
-     * whole service at box start (the core only has a stub). Filter
-     * them out centrally, at the one entry point every import path
-     * shares, and log how many were skipped.
+     * WARP 批：WireGuard 以 endpoint 形态复活，导入路径（订阅/
+     * 文件/剪贴板/扫码）不再过滤 WG 节点；坏 WG 由 validateBean
+     * 在各分支进 skipped 点名（密钥/localAddress 校验）。
      */
     suspend fun parseRaw(
         text: String,
         fileName: String = "",
         inSubscription: Boolean = false,
-    ): RawParseResult {
-        val result = parseRawInternal(text, fileName, inSubscription)
-        val wgCount = result.proxies.count { it is WireGuardBean }
-        if (wgCount > 0) {
-            Logs.w("Skipped $wgCount WireGuard profiles: unsupported in sing-box 1.15 core")
-        }
-        val filtered = result.proxies.filterNot { it is WireGuardBean }
-        // 191 B⑧：纯 WireGuard 订阅滤完为空、且分支没记 skipped 时，
-        // 补一条原因，全零报错弹窗能说清为什么没节点。
-        val skipped = if (filtered.isEmpty() && wgCount > 0 && result.skipped.isEmpty()) {
-            listOf("WireGuard ×$wgCount (type: wireguard)")
-        } else {
-            result.skipped
-        }
-        return result.copy(proxies = filtered, skipped = skipped)
-    }
+    ): RawParseResult = parseRawInternal(text, fileName, inSubscription)
 
     /**
      * Structured format checks for parseRawInternal. The old substring
@@ -1947,14 +1929,10 @@ object RawUpdater : GroupUpdater() {
                     if (fileName.isNotBlank()) it.name = fileName.removeSuffix(".conf")
                     it
                 }
-                // WireGuard was removed from the sing-box 1.15 core:
-                // parseRaw() filters these out below, but dropping
-                // them silently hides the loss. Record each one as
-                // skipped so the update dialog can say so.
-                wgBeans.forEach {
-                    skipped.add("${it.name ?: "?"} (type: wireguard)")
-                }
-                proxies.addAll(wgBeans)
+                // WARP 批：.conf 的 WG 节点正常导入；坏密钥/空
+                // localAddress 由 validateBean 进 skipped 点名，
+                // 不整份静默丢弃、也不让坏节点进库起不来。
+                proxies.addAll(wgBeans.validateAndInit(skipped))
                 return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
             } catch (e: Exception) {
                 Logs.w(e)

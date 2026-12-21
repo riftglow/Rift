@@ -532,7 +532,9 @@ object UdpProbe {
      * 裸发（老设备取舍，报告注明）。绑失败返回 false（M25：调用方
      * 据此判没测成，不把 bind 异常算成目标不通）。
      */
-    private fun bindToUnderlying(socket: DatagramSocket, underlying: Network?): Boolean {
+    // WARP 批：endpoint 优选扫描复用同口径（定底层网络 + bindSocket，
+    // 定不下/绑不上不明示裸发），故 internal 暴露给 Warp.kt。
+    internal fun bindToUnderlying(socket: DatagramSocket, underlying: Network?): Boolean {
         if (underlying == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
         return try {
             underlying.bindSocket(socket)
@@ -561,7 +563,7 @@ object UdpProbe {
      * 双网时可能挑到另一张网，测的不是节点实际走的路。它不可用
      * （空/VPN 传输/无 INTERNET）才退回旧排序。找不到返回 null。
      */
-    private fun underlyingNetwork(): Network? {
+    internal fun underlyingNetwork(): Network? {
         return try {
             val cm = RiftApp.connectivity
             RiftApp.underlyingNetwork?.let { preferred ->

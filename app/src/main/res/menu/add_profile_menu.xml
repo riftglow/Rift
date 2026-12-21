@@ -20,6 +20,9 @@
                 android:id="@+id/action_import_clipboard"
                 android:title="@string/action_import" />
             <item
+                android:id="@+id/action_new_warp"
+                android:title="@string/warp_add" />
+            <item
                 android:id="@+id/action_import_file"
                 android:title="@string/action_import_file" />
             <item android:title="@string/add_profile_methods_manual_settings">
@@ -57,6 +60,9 @@
                     <item
                         android:id="@+id/action_new_snell"
                         android:title="@string/action_snell" />
+                    <item
+                        android:id="@+id/action_new_wg"
+                        android:title="@string/action_wireguard" />
                     <item
                         android:id="@+id/action_new_masque"
                         android:title="@string/action_masque" />

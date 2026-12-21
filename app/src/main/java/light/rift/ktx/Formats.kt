@@ -16,6 +16,8 @@ import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
+import light.rift.fmt.wireguard.WireGuardBean
+import light.rift.fmt.wireguard.base64DecodeOrNull
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.AnyTLSBean
@@ -175,7 +177,8 @@ val VALID_UTLS_FINGERPRINTS = setOf(
  * sing-box JSON 出站（ConfigBean type=1）的 type 白名单（审核 #15）：
  * 与 libcore/box_include.go 的 outbound registry 对齐，剔除
  * direct/block/dns/selector/urltest（非节点出站，parseJSON 已单独
- * 跳过）与 wireguard（1.15 只有报错 stub，进组整组起不来）。
+ * 跳过）与 wireguard（outbound 侧仍只有报错 stub，进组整组起不来；
+ * WARP 批复活的是 endpoint 形态，JSON outbound 不在此列）。
  * 升核心时 registry 增删类型，这里同步。
  */
 private val VALID_CONFIG_OUTBOUND_TYPES = setOf(
@@ -239,6 +242,21 @@ fun validateBean(bean: AbstractBean): String? {
     // AnyTLS 与 StandardV2RayBean 同字段、同核心入口（utls 指纹），同白名单。
     if (bean is AnyTLSBean) {
         if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
+    }
+    if (bean is WireGuardBean) {
+        // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、
+        // localAddress 非空；坏条目进 skipped 点名，不进库让
+        // 核心启动时整组报错。preSharedKey 非空时同验。
+        if (bean.localAddress.isBlank()) return "empty wireguard local address"
+        if (base64DecodeOrNull(bean.privateKey.trim())?.size != 32) {
+            return "invalid wireguard private key"
+        }
+        if (base64DecodeOrNull(bean.peerPublicKey.trim())?.size != 32) {
+            return "invalid wireguard peer public key"
+        }
+        if (bean.peerPreSharedKey.isNotBlank() &&
+            base64DecodeOrNull(bean.peerPreSharedKey.trim())?.size != 32
+        ) return "invalid wireguard pre-shared key"
     }
     if (bean is ShadowTLSBean) {
         // sing-box 1.15 shadowtls 客户端：v1 只做一次普通 TLS 握手，密码不进

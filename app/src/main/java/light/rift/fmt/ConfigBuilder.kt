@@ -28,6 +28,7 @@ import light.rift.fmt.tuic.buildSingBoxOutboundTuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.buildSingBoxOutboundStandardV2RayBean
 import light.rift.fmt.wireguard.WireGuardBean
+import light.rift.fmt.wireguard.buildWireGuardEndpoint
 import light.rift.ktx.Logs
 import light.rift.ktx.isIpAddress
 import light.rift.ktx.mkPort
@@ -93,7 +94,9 @@ internal fun staleRuleNamesLabel(names: List<String>): String =
 // 的出站类型，逐个对过 option/*.go（shadowsocks/vless/vmess/trojan/
 // hysteria2/tuic/anytls/snell/http/ssh/shadowtls 各嵌一个 DialerOptions，
 // socks 的 SOCKSOutboundOptions 在 option/simple.go）。wireguard 不在列：
-// 1.15 已删 WireGuard 出站。ConfigBean 的 JSON type 在此表里时，detour
+// WireGuard 的 outbound 侧仍是报错 stub（WARP 批复活的是 endpoint
+// 形态，不走此表；endpoint 的 detour 靠字段探查注入）。ConfigBean 的
+// JSON type 在此表里时，detour
 // 注入才是安全的；其它类型（selector/urltest/block/dns/任意未知 type）
 // 仍按 S-C3 跳过。
 private val DIALER_OUTBOUND_TYPES = setOf(
@@ -879,18 +882,12 @@ fun buildConfig(
                         is ShadowsocksBean ->
                             buildSingBoxOutboundShadowsocksBean(bean)
 
-                        // WireGuard was removed from the sing-box 1.15
-                        // core: the core only has a stub that fails box
-                        // start. Fail here, with a message naming the
-                        // profile, instead of building a stub outbound
-                        // that kills the whole service at start. Import
-                        // paths already filter WireGuard out; this is
-                        // the guard for old profiles and chain members.
+                        // WARP 批：WireGuard 是 endpoint 不是
+                        // outbound（outbound 侧仍是 stub），生成
+                        // Endpoint_WireGuardOptions，下面按 bean
+                        // 类型进 endpoints 列表（同 MASQUE）。
                         is WireGuardBean ->
-                            throw IllegalStateException(
-                                "WireGuard is removed in sing-box 1.15 core, " +
-                                    "delete or replace profile '${bean.displayName()}'"
-                            )
+                            buildWireGuardEndpoint(bean)
 
                         is SSHBean ->
                             buildSingBoxOutboundSSHBean(bean)
@@ -991,13 +988,15 @@ fun buildConfig(
                 // pastInboundTag 恒为 null，下一跳不会拿到旧值。
                 pastInboundTag = null
 
-                // 第 6 批 MASQUE：MASQUE 是 endpoint 不是 outbound，
-                // 进 endpoints 列表；其它出站进 outbounds。tag 已在上面
-                // 经 _hack_config_map 注入；domain_strategy /
-                // tcp_keep_alive / domain_resolver 的注入也已在上面按
-                // DialerOptions 字段探查完成（Endpoint_MASQUEClientOptions
-                // 含 detour 与 domain_strategy，探查通过）。
-                if (bean is MasqueBean) {
+                // 第 6 批 MASQUE / WARP 批 WireGuard：两者都是
+                // endpoint 不是 outbound，进 endpoints 列表；其它
+                // 出站进 outbounds。tag 已在上面经 _hack_config_map
+                // 注入；domain_strategy / tcp_keep_alive /
+                // domain_resolver 的注入也已在上面按 DialerOptions
+                // 字段探查完成（Endpoint_MASQUEClientOptions 与
+                // Endpoint_WireGuardOptions 含 detour 与
+                // domain_strategy，探查通过）。
+                if (bean is MasqueBean || bean is WireGuardBean) {
                     endpoints?.add(currentOutbound)
                 } else {
                     outbounds?.add(currentOutbound)
@@ -1096,14 +1095,18 @@ fun buildConfig(
             // 否则下面组选择器的 default_ 回落（tagMap[proxy.id] 为空 →
             // memberTags[0]），且主节点作为组成员时会被重复 build 一次。
             tagMap[proxy.id] = buildChain(0, proxy)
-            // 第 6 批 MASQUE：单节点模式下主代理若是 MASQUE，必须显式
-            // final_=proxy。MASQUE 是 endpoint 不在 outbounds 里，final
-            // 不填时核心取“第一个出站”当默认（manager.go:185），会错指
-            // 到 direct/直连上去、流量不走代理。final 指 endpoint tag
-            // 时核心经 EndpointManager 解析（manager.go Initialize），
-            // 能正确落到 MASQUE 端点上。规则模式（routeMode 0）才需要；
-            // 全局模式上面已写 final_=proxy，直连模式 final_=direct 是对的。
-            if (proxy.requireBean() is MasqueBean && DataStore.routeMode == 0) {
+            // 第 6 批 MASQUE / WARP 批 WireGuard：单节点模式下主代理
+            // 若是 endpoint（MASQUE/WG），必须显式 final_=proxy。
+            // endpoint 不在 outbounds 里，final 不填时核心取“第一个
+            // 出站”当默认（manager.go:185），会错指到 direct/直连
+            // 上去、流量不走代理。final 指 endpoint tag 时核心经
+            // EndpointManager 解析（manager.go Initialize），能正确
+            // 落到端点上。规则模式（routeMode 0）才需要；全局模式
+            // 上面已写 final_=proxy，直连模式 final_=direct 是对的。
+            if ((proxy.requireBean() is MasqueBean ||
+                    proxy.requireBean() is WireGuardBean) &&
+                DataStore.routeMode == 0
+            ) {
                 route?.final_ = TAG_PROXY
             }
         }

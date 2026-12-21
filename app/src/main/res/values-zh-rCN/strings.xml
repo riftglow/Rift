@@ -1101,4 +1101,22 @@
     <string name="glass_menu_speed">测速</string>
     <string name="glass_menu_manage">管理</string>
     <string name="glass_menu_clean">清理</string>
+
+    <string name="warp_add">免费 WARP 节点</string>
+    <string name="warp_creating">正在生成 WARP 节点…</string>
+    <string name="warp_created">WARP 节点已生成，在未分组里</string>
+    <string name="warp_created_no_scan">WARP 节点已生成，但没扫到可用 endpoint，先用默认地址，连不上就点节点菜单重新优选</string>
+    <string name="warp_rescan">重新优选 endpoint</string>
+    <string name="warp_rescanning">正在优选 endpoint…</string>
+    <string name="warp_rescan_ok">endpoint 已更新</string>
+    <string name="warp_rescan_fail">没扫到可用 endpoint，当前网络 UDP 可能被封，换个网络再试</string>
+    <string name="warp_bind_license">绑定 WARP+ license</string>
+    <string name="warp_license_hint">填你自己的 WARP+ license key</string>
+    <string name="warp_license_ok">WARP+ 已绑定</string>
+    <string name="warp_license_not_plus">绑定成功，但账户不是 WARP+</string>
+    <string name="warp_error_rate_limited">生成太频繁被限流，稍后再试</string>
+    <string name="warp_error_network">连不上 Cloudflare 注册接口，检查网络后重试</string>
+    <string name="warp_error_api">WARP 注册接口异常，可能是接口变更，稍后再试</string>
+    <string name="action_wireguard">WireGuard</string>
+    <string name="protocol_desc_wireguard">通用隧道</string>
 </resources>

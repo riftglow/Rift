@@ -530,7 +530,7 @@
     <string name="leak_hint_vpn_mode">切 VPN 模式再测</string>
     <string name="leak_hint_private_dns">检查系统 Private DNS，可能绕过了隧道</string>
     <string name="leak_hint_network">检查网络或节点是否连通</string>
-    <string name="url_check_test">URL Check 诊断</string>
+    <string name="url_check_test">URL 连通性测试</string>
     <string name="streaming_available">可用</string>
     <string name="streaming_restricted">受限</string>
     <string name="streaming_unavailable">不可用</string>
@@ -542,7 +542,7 @@
     <string name="diagnostics_category_common">常用</string>
     <string name="diagnostics_testing">检测中…</string>
     <string name="diagnostics_region_unknown">地区未判明</string>
-    <string name="udp_probe_title">UDP / QUIC 探测</string>
+    <string name="udp_probe_title">UDP / QUIC 检测</string>
     <string name="udp_probe_summary_title">当前网络用 Hysteria2 / TUIC</string>
     <string name="udp_probe_direct_title">当前网络 · 直连</string>
     <string name="udp_probe_node_title">核心路由 · 经核心路由</string>
@@ -612,7 +612,7 @@
     <string name="url_check_conclusion_http">HTTP 请求失败，节点能连上但请求没完成。</string>
     <string name="url_check_retest">重新检测</string>
     <string name="egress_check_unknown">未提供</string>
-    <string name="stun_test">NAT 行为发现</string>
+    <string name="stun_test">NAT 类型检测</string>
     <string name="start">开始</string>
     <string name="stun_attest_loading">这可能需要几分钟的时间…</string>
     <string name="route_play_store">%s Play 商店规则</string>

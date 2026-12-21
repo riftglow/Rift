@@ -574,7 +574,7 @@
     <string name="leak_hint_vpn_mode">Switch to VPN mode and check again</string>
     <string name="leak_hint_private_dns">Check system Private DNS; it may bypass the tunnel</string>
     <string name="leak_hint_network">Check the network or whether the node is reachable</string>
-    <string name="url_check_test">URL Check</string>
+    <string name="url_check_test">URL Connectivity Test</string>
     <string name="streaming_available">Available</string>
     <string name="streaming_restricted">Restricted</string>
     <string name="streaming_unavailable">Unavailable</string>
@@ -586,7 +586,7 @@
     <string name="diagnostics_category_common">Common</string>
     <string name="diagnostics_testing">Testing…</string>
     <string name="diagnostics_region_unknown">Region unknown</string>
-    <string name="udp_probe_title">UDP / QUIC probe</string>
+    <string name="udp_probe_title">UDP / QUIC Check</string>
     <string name="udp_probe_summary_title">Hysteria2 / TUIC on this network</string>
     <string name="udp_probe_direct_title">Current network · direct</string>
     <string name="udp_probe_node_title">Core routing · via core routing</string>
@@ -656,7 +656,7 @@
     <string name="url_check_conclusion_http">HTTP request failed. The node connects but the request did not complete.</string>
     <string name="url_check_retest">Retest</string>
     <string name="egress_check_unknown">Not provided</string>
-    <string name="stun_test">NAT behaviour discovery</string>
+    <string name="stun_test">NAT Type Check</string>
     <string name="start">Start</string>
     <string name="stun_attest_loading">This may take a few minutes…</string>
     <string name="nat_stun_server_hint">Stun server</string>

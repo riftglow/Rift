@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.*
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -390,8 +389,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
     }
 
     inner class GroupHolder(binding: LayoutGroupItemBinding) :
-        RecyclerView.ViewHolder(binding.root),
-        PopupMenu.OnMenuItemClickListener {
+        RecyclerView.ViewHolder(binding.root) {
 
         lateinit var proxyGroup: ProxyGroup
 
@@ -432,7 +430,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         val updateButton = binding.groupUpdate
         val subscriptionUpdateProgress = binding.subscriptionUpdateProgress
 
-        override fun onMenuItemClick(item: MenuItem): Boolean {
+        private fun handleGroupAction(itemId: Int): Boolean {
 
             fun export(link: String) {
                 val success = RiftApp.trySetPrimaryClip(link)
@@ -440,7 +438,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                     .show()
             }
 
-            when (item.itemId) {
+            when (itemId) {
                 R.id.action_universal_qr -> {
                     QRCodeDialog(
                         proxyGroup.toUniversalLink(), proxyGroup.displayName()
@@ -503,17 +501,70 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                 GroupUpdater.startUpdate(proxyGroup, true)
             }
 
-            optionsButton.setOnClickListener {
+            optionsButton.setOnClickListener { anchor ->
                 selectedGroup = proxyGroup
-
-                val popup = PopupMenu(requireContext(), it)
-                popup.menuInflater.inflate(R.menu.group_action_menu, popup.menu)
-
-                if (proxyGroup.type != GroupType.SUBSCRIPTION) {
-                    popup.menu.removeItem(R.id.action_share_subscription)
+                // 分组 ⋮ 改玻璃菜单（2026-12-21，同节点菜单）：
+                // 不再弹 PopupMenu 系统白框；子菜单（分享/导出）
+                // 走 GlassMenu 换层，点击仍回 handleGroupAction
+                // 原处理，行为不变。
+                val ctx = anchor.context
+                val items = mutableListOf<GlassMenuItem>()
+                if (proxyGroup.type == GroupType.SUBSCRIPTION) {
+                    items += GlassMenuItem(
+                        R.id.action_share_subscription,
+                        ctx.getString(R.string.share_subscription),
+                        R.drawable.ic_social_share,
+                        submenu = {
+                            listOf(
+                                GlassMenuSection(
+                                    null,
+                                    listOf(
+                                        GlassMenuItem(
+                                            R.id.action_universal_clipboard,
+                                            ctx.getString(R.string.action_export_clipboard),
+                                        ),
+                                        GlassMenuItem(
+                                            R.id.action_universal_qr,
+                                            ctx.getString(R.string.share_qr_nfc),
+                                        ),
+                                    )
+                                )
+                            )
+                        },
+                    )
                 }
-                popup.setOnMenuItemClickListener(this)
-                popup.show()
+                items += GlassMenuItem(
+                    R.id.action_export,
+                    ctx.getString(R.string.action_export),
+                    R.drawable.ic_social_share,
+                    submenu = {
+                        listOf(
+                            GlassMenuSection(
+                                null,
+                                listOf(
+                                    GlassMenuItem(
+                                        R.id.action_export_clipboard,
+                                        ctx.getString(R.string.action_export_clipboard),
+                                    ),
+                                    GlassMenuItem(
+                                        R.id.action_export_file,
+                                        ctx.getString(R.string.action_export_file),
+                                    ),
+                                )
+                            )
+                        )
+                    },
+                )
+                items += GlassMenuItem(
+                    R.id.action_clear,
+                    ctx.getString(R.string.clear_profiles),
+                    R.drawable.ic_action_delete,
+                )
+                showGlassMenu(
+                    anchor, listOf(GlassMenuSection(null, items)),
+                    fillAlpha = 0xE6,
+                    alignToAnchorEnd = true,
+                ) { id -> handleGroupAction(id) }
             }
 
             if (proxyGroup.id in GroupUpdater.updating) {

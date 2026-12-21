@@ -39,6 +39,8 @@ import light.rift.databinding.LayoutImportBinding
 import light.rift.databinding.LayoutProgressBinding
 import light.rift.fmt.GROUP_OUTBOUND_BASE
 import light.rift.fmt.internal.ChainBean
+import light.rift.fmt.wireguard.WarpMetaIdentity
+import light.rift.fmt.wireguard.WireGuardBean
 import light.rift.ktx.*
 import kotlinx.coroutines.delay
 import light.rift.core.utils.Util
@@ -1780,16 +1782,30 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                                     )
                         }
                     }
-                // WARP 批：warpMeta_*（含 token）不进备份、导入已
-                // 过滤，覆盖 reset 全表时把本机那份带回来（同密码/
-                // 旁路保留路），否则恢复一次就静默丢掉 license
-                // 绑定入口。只留恢复后仍存在的节点（validProfileIds
-                // 已含只恢复设置/合并口径），不留孤儿凭据。
+                // WARP 批（263 审核 H-B2）：warpMeta_*（含 token）
+                // 不进备份、导入已过滤，覆盖 reset 全表时把本机
+                // 那份带回来（同密码/旁路保留路）。保留前核身份：
+                // 节点段已写库，此刻库里就是恢复后最终节点集，
+                // meta 的 key_hash 必须与该节点 privateKey 匹配
+                // 才留；孤儿/身份不符/无哈希旧 meta 一律不带回。
+                val finalProfilesById = RiftDatabase.proxyDao.getAll()
+                    .associateBy { it.id }
                 val preservedWarpMetaPairs = PublicDatabase.kvPairDao.all()
                     .filter { pair ->
-                        pair.key.startsWith(DataStore.WARP_META_PREFIX) &&
-                            pair.key.removePrefix(DataStore.WARP_META_PREFIX)
-                                .toLongOrNull() in validProfileIds
+                        if (!pair.key.startsWith(DataStore.WARP_META_PREFIX)) {
+                            return@filter false
+                        }
+                        val pid = pair.key
+                            .removePrefix(DataStore.WARP_META_PREFIX)
+                            .toLongOrNull() ?: return@filter false
+                        val bean = finalProfilesById[pid]?.let {
+                            try {
+                                it.requireBean() as? WireGuardBean
+                            } catch (e: Exception) {
+                                null
+                            }
+                        } ?: return@filter false
+                        WarpMetaIdentity.matches(pair.string, bean.privateKey)
                     }
                 val settingsToInsert = if (shouldRestore) {
                     // The settings transaction resets the whole table
@@ -1878,6 +1894,34 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             DataStore.setSubEtag(group.id, "")
             DataStore.setSubLastModified(group.id, "")
         }
+        // 263 审核 H-B2：节点段覆盖/合并恢复后统一清 warpMeta
+        // 孤儿与身份不符（含无 key_hash 的旧 meta）——覆盖模式
+        // settings 保留路已按身份过滤，这里再兜合并模式与
+        // 只恢复节点段（settings 没 reset、旧 meta 还在 kv 里）
+        // 两条路。清掉的计数进恢复提示。
+        var warpMetaDropped = 0
+        if (profiles != null) {
+            val finalById = RiftDatabase.proxyDao.getAll()
+                .associateBy { it.id }
+            for (pair in PublicDatabase.kvPairDao.all()) {
+                if (!pair.key.startsWith(DataStore.WARP_META_PREFIX)) continue
+                val pid = pair.key.removePrefix(DataStore.WARP_META_PREFIX)
+                    .toLongOrNull()
+                val bean = pid?.let { finalById[it] }?.let {
+                    try {
+                        it.requireBean() as? WireGuardBean
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                val keep = pid != null && bean != null &&
+                    WarpMetaIdentity.matches(pair.string, bean.privateKey)
+                if (!keep && pid != null) {
+                    DataStore.setWarpMeta(pid, null)
+                    warpMetaDropped++
+                }
+            }
+        }
         // 188：恢复后无有效选中时自动选第一个节点（同 187 导入自动
         // 选中语义，不覆盖有效选中）。
         // 审核 #5：选中校验不再只挂在导入节点时——只导入 settings
@@ -1931,6 +1975,19 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     mergeSkippedGroups, mergeSkippedRules
                 )
             )
+        }
+        // WARP 注册信息不随备份迁移明示：恢复的节点里有 WG
+        // 节点、或清掉了不匹配的 meta 时提示，免得用户以为
+        // license 绑定入口丢了是 bug。
+        val restoredHasWireGuard = profiles?.any {
+            try {
+                it.requireBean() is WireGuardBean
+            } catch (e: Exception) {
+                false
+            }
+        } == true
+        if (restoredHasWireGuard || warpMetaDropped > 0) {
+            noticeLines.add(app.getString(R.string.backup_import_warp_meta))
         }
         // v4：损坏/重复/无处可落被逐条跳过的条目明示，不静默。
         if (skippedItems > 0) {

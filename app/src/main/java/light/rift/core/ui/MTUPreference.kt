@@ -9,6 +9,8 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceViewHolder
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.R
+import light.rift.ui.showGlassChoiceMenu
+import java.lang.ref.WeakReference
 
 /**
  * MTU picker: a dropdown of presets whose summary always shows the current
@@ -32,13 +34,43 @@ constructor(
         private const val MAX_MTU = 10000
     }
 
+    private var anchorRef: WeakReference<View>? = null
+
     init {
         setSummaryProvider { value.toString() }
         dialogLayoutResource = R.layout.layout_mtu_help
     }
 
+    /**
+     * 预设选择改玻璃下拉（2026-12-21，同 SimpleMenuPreference）：
+     * 长按自定义的帮助文案作菜单标题保留，不再弹系统白框
+     * 对话框。存值/entries 不变；回退条件同 LongClick 版。
+     */
+    override fun onClick() {
+        val anchor = anchorRef?.get()
+        val entries = entries
+        val entryValues = entryValues
+        if (anchor == null || !anchor.isAttachedToWindow ||
+            entries.isNullOrEmpty() || entryValues.isNullOrEmpty()
+        ) {
+            super.onClick()
+            return
+        }
+        showGlassChoiceMenu(
+            anchor, entries.toList(), findIndexOfValue(value),
+            header = context.getString(R.string.mtu_help),
+        ) { index ->
+            val newValue = entryValues.getOrNull(index)?.toString()
+                ?: return@showGlassChoiceMenu
+            if (newValue != value && callChangeListener(newValue)) {
+                setValue(newValue)
+            }
+        }
+    }
+
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
+        anchorRef = WeakReference(holder.itemView)
         holder.itemView.setOnLongClickListener {
             showCustomMtuDialog()
             true

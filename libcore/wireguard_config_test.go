@@ -23,7 +23,8 @@ const wireGuardEndpointConfig = `{
           "address": "198.51.100.10",
           "port": 51820,
           "public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
-          "allowed_ips": ["0.0.0.0/0", "::/0"]
+          "allowed_ips": ["0.0.0.0/0", "::/0"],
+          "persistent_keepalive_interval": 25
         }
       ]
     }

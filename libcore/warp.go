@@ -7,15 +7,19 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,68 +32,168 @@ import (
 
 // WARP 账号注册/绑 license 与 WireGuard handshake initiation 构造。
 //
-// 错误前缀约定（Kotlin 靠前缀分开明示）：
-//   - warp_rate_limited: 服务端 429
+// 错误前缀约定（Kotlin 靠前缀 + 操作分开明示）：
+//   - warp_rate_limited: 服务端 429（限流，或请求形态不像官方
+//     客户端被服务端拒——两种都归此，文案不单断言限流）
 //   - warp_network:      DNS/TCP/TLS/超时等网络层失败
+//   - warp_tls:          证书校验失败（x509），与普通网络失败分开
+//   - warp_license_invalid: 绑 license 时 400（license 无效/已满）
+//   - warp_registration_invalid: 绑 license/刷新时 401/404（注册
+//     已失效，须重新生成节点）
+//   - warp_api_changed:  403（接口/指纹口径变更的典型信号）
 //   - warp_api:          其它非 2xx、响应解析失败、关键字段缺失
 //
-// 错误串不得包含 token、私钥或 license。
+// 错误串不得包含 token、私钥、license 或 device_id（URL 路径里
+// 有 device_id，网络错误串必须先脱敏再带出，见 warpNetworkError）。
 
 const (
-	warpAPIHost    = "api.cloudflareclient.com"
+	warpAPIHost     = "api.cloudflareclient.com"
 	warpHTTPTimeout = 20 * time.Second
+	// warpMaxResponseBytes 响应体上限；读满即判溢出，不把截断的
+	// 半截 JSON 当解析失败含糊带过。
+	warpMaxResponseBytes = 1 << 20
 )
 
-// warpStatusError 把非 2xx 状态码分类成带前缀的错误。纯函数，便于单测。
-func warpStatusError(status int) error {
-	if status == http.StatusTooManyRequests {
+// warpOp 标识一次 API 操作，状态码分类按操作细分（同一 400 在
+// 注册与绑 license 含义不同）。
+type warpOp int
+
+const (
+	warpOpRegister warpOp = iota
+	warpOpBindLicense
+	warpOpRefresh
+)
+
+// warpStatusError 把非 2xx 状态码按操作分类成带前缀的错误。
+// retryAfter 为响应头 Retry-After 原文（可空），只在 429 时带出。
+// 纯函数，便于单测。
+func warpStatusError(op warpOp, status int, retryAfter string) error {
+	switch {
+	case status == http.StatusTooManyRequests:
+		if retryAfter = strings.TrimSpace(retryAfter); retryAfter != "" {
+			return fmt.Errorf("warp_rate_limited: status %d retry_after=%s",
+				status, retryAfter)
+		}
 		return fmt.Errorf("warp_rate_limited: status %d", status)
+	case op == warpOpBindLicense && status == http.StatusBadRequest:
+		return fmt.Errorf("warp_license_invalid: status %d", status)
+	case op != warpOpRegister &&
+		(status == http.StatusUnauthorized || status == http.StatusNotFound):
+		return fmt.Errorf("warp_registration_invalid: status %d", status)
+	case status == http.StatusForbidden:
+		return fmt.Errorf("warp_api_changed: status %d", status)
+	default:
+		return fmt.Errorf("warp_api: status %d", status)
 	}
-	return fmt.Errorf("warp_api: status %d", status)
 }
 
 // warpNetworkError 把网络层失败分类成带前缀的错误。纯函数，便于单测。
-// 底层错误只含 URL 与网络原因，不含请求头，故不带 token/license。
+// url.Error 的串里含完整 URL——绑 license/刷新路径带 device_id，
+// 必须先剥掉 URL 只留底层原因；证书校验失败单列 warp_tls。
 func warpNetworkError(err error) error {
+	var certErr *tls.CertificateVerificationError
+	var hostErr x509.HostnameError
+	var authErr x509.UnknownAuthorityError
+	if errors.As(err, &certErr) || errors.As(err, &hostErr) ||
+		errors.As(err, &authErr) {
+		return fmt.Errorf("warp_tls: certificate verification failed")
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		err = urlErr.Err
+	}
 	return fmt.Errorf("warp_network: %v", err)
 }
 
-// warpDialTLS 用官方 Android 客户端的 TLS 指纹（HelloAndroid_11_OkHttp）
-// 建连。证书校验正常开启；ALPN 只给 http/1.1——该 hello 本身不带 ALPN
-// 扩展，手动补一个只含 http/1.1 的，避免协商出与 hello 不一致的 h2。
+// warpSessionCache 跨请求复用 TLS session ticket（wgcf 同口径）。
+var warpSessionCache = utls.NewLRUClientSessionCache(64)
+
+// warpClientHelloSpec 是 wgcf v2.3.0 的 ClientHello 元组（TLS 1.2
+// only、两条 ECDHE 套件、扩展顺序固定），逐项对齐 wgcf
+// cloudflare/api.go 的 warpClientHelloSpec。服务端按整套元组
+// （路径版本/UA/CF-Client-Version/ClientHello/请求体）判像不像
+// 官方客户端，任一处漂移都可能吃 429——改这里必须与 wgcf 同步。
+// 是否真能过服务端只能真机验，单测只锁元组形状防漂移。
+func warpClientHelloSpec() *utls.ClientHelloSpec {
+	return &utls.ClientHelloSpec{
+		TLSVersMin: utls.VersionTLS12,
+		TLSVersMax: utls.VersionTLS12,
+		CipherSuites: []uint16{
+			utls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			utls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		},
+		CompressionMethods: []uint8{0},
+		Extensions: []utls.TLSExtension{
+			&utls.SNIExtension{},
+			&utls.ExtendedMasterSecretExtension{},
+			&utls.RenegotiationInfoExtension{Renegotiation: utls.RenegotiateNever},
+			&utls.SupportedCurvesExtension{Curves: []utls.CurveID{
+				utls.X25519,
+				utls.CurveP256,
+				utls.CurveP384,
+			}},
+			&utls.SupportedPointsExtension{SupportedPoints: []uint8{0}},
+			&utls.SessionTicketExtension{},
+			&utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}},
+			&utls.StatusRequestExtension{},
+			&utls.SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: []utls.SignatureScheme{
+				utls.ECDSAWithP256AndSHA256,
+				utls.PSSWithSHA256,
+				utls.PKCS1WithSHA256,
+				utls.ECDSAWithP384AndSHA384,
+				utls.PSSWithSHA384,
+				utls.PKCS1WithSHA384,
+				utls.PSSWithSHA512,
+				utls.PKCS1WithSHA512,
+				utls.PKCS1WithSHA1,
+			}},
+			&utls.UtlsPaddingExtension{GetPaddingLen: utls.BoringPaddingStyle},
+		},
+	}
+}
+
+// warpDialTLS 按 wgcf v2.3.0 元组建连：HelloCustom + 上面的 spec、
+// TLS 1.2 only、session cache、ALPN 只 http/1.1。证书校验正常
+// 开启（InsecureSkipVerify 保持默认 false）。
 func warpDialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		host = warpAPIHost
 	}
-	dialer := &net.Dialer{Timeout: warpHTTPTimeout}
+	dialer := &net.Dialer{Timeout: warpHTTPTimeout, KeepAlive: 30 * time.Second}
 	rawConn, err := dialer.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
 	uconn := utls.UClient(rawConn, &utls.Config{
-		ServerName: host,
-		NextProtos: []string{"http/1.1"},
-		// InsecureSkipVerify 保持默认 false，正常校验证书链与主机名。
-	}, utls.HelloAndroid_11_OkHttp)
+		ServerName:         host,
+		NextProtos:         []string{"http/1.1"},
+		MinVersion:         utls.VersionTLS12,
+		MaxVersion:         utls.VersionTLS12,
+		ClientSessionCache: warpSessionCache,
+	}, utls.HelloCustom)
+	if err := uconn.ApplyPreset(warpClientHelloSpec()); err != nil {
+		rawConn.Close()
+		return nil, err
+	}
+	// Conscrypt 新鲜 TLS 1.2 连接 session ID 为空；uTLS 默认生成，
+	// 先清掉，有缓存 ticket 时再补随机值（wgcf 同处理）。
+	uconn.HandshakeState.Hello.SessionId = nil
 	if err := uconn.BuildHandshakeState(); err != nil {
 		rawConn.Close()
 		return nil, err
 	}
-	alpnFound := false
-	for i, ext := range uconn.Extensions {
-		if _, ok := ext.(*utls.ALPNExtension); ok {
-			uconn.Extensions[i] = &utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}}
-			alpnFound = true
-			break
+	if warpSessionTicketPresent(uconn) {
+		sessionID := make([]byte, 32)
+		if _, err := io.ReadFull(rand.Reader, sessionID); err != nil {
+			rawConn.Close()
+			return nil, err
 		}
-	}
-	if !alpnFound {
-		uconn.Extensions = append(uconn.Extensions, &utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}})
-	}
-	if err := uconn.MarshalClientHello(); err != nil {
-		rawConn.Close()
-		return nil, err
+		uconn.HandshakeState.Hello.SessionId = sessionID
+		if err := uconn.MarshalClientHello(); err != nil {
+			rawConn.Close()
+			return nil, err
+		}
 	}
 	if err := uconn.HandshakeContext(ctx); err != nil {
 		rawConn.Close()
@@ -98,19 +202,39 @@ func warpDialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
 	return uconn, nil
 }
 
-// warpHTTPDo 发一个请求并读完响应体（限 1MiB）。网络层失败归 warp_network，
-// 非 2xx 归 warpStatusError；成功返回响应体。
-func warpHTTPDo(method, rawURL string, headers http.Header, body []byte) ([]byte, error) {
-	transport := &http.Transport{
-		DialTLSContext:     warpDialTLS,
-		ForceAttemptHTTP2:  false,
-		TLSNextProto:       map[string]func(string, *tls.Conn) http.RoundTripper{},
-		DisableKeepAlives:  true,
+func warpSessionTicketPresent(conn *utls.UConn) bool {
+	for _, extension := range conn.Extensions {
+		if ticket, ok := extension.(*utls.SessionTicketExtension); ok {
+			return len(ticket.Ticket) != 0
+		}
 	}
-	client := &http.Client{Transport: transport, Timeout: warpHTTPTimeout}
+	return false
+}
+
+// warpHTTPDo 发一个请求并读完响应体。状态码先判（非 2xx 不读
+// 体、只带 Retry-After），2xx 才读体并判溢出；不跟随重定向
+// （ErrUseLastResponse，3xx 按状态码分类，不把 Authorization
+// 带去别处）。网络层失败归 warpNetworkError。
+func warpHTTPDo(op warpOp, method, rawURL string, headers http.Header, body []byte) ([]byte, error) {
+	transport := &http.Transport{
+		DialTLSContext:    warpDialTLS,
+		ForceAttemptHTTP2: false,
+		TLSNextProto:      map[string]func(string, *tls.Conn) http.RoundTripper{},
+		// Keep-Alive 与 Connection 头同口径（wgcf 元组）；单次
+		// 请求用完即弃 transport，不留空闲连接。
+		DisableKeepAlives: false,
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   warpHTTPTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	req, err := http.NewRequest(method, rawURL, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("warp_api: build request: %v", err)
+		return nil, fmt.Errorf("warp_api: build request failed")
 	}
 	for key, values := range headers {
 		for _, value := range values {
@@ -122,29 +246,40 @@ func warpHTTPDo(method, rawURL string, headers http.Header, body []byte) ([]byte
 		return nil, warpNetworkError(err)
 	}
 	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		// 不读不回显响应体，避免把服务端回显的任何敏感内容带进
+		// 错误串；Retry-After 只在 429 时由分类函数带出。
+		return nil, warpStatusError(op, resp.StatusCode,
+			resp.Header.Get("Retry-After"))
+	}
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, warpMaxResponseBytes+1))
 	if err != nil {
 		return nil, warpNetworkError(err)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// 不回显响应体，避免把服务端回显的任何敏感内容带进错误串。
-		return nil, warpStatusError(resp.StatusCode)
+	if len(respBody) > warpMaxResponseBytes {
+		return nil, fmt.Errorf("warp_api: response too large")
 	}
 	return respBody, nil
 }
 
+// warpAPIHeaders 组请求头（wgcf 元组）：UA/CF-Client-Version 由
+// 调用方传入的同代常量，Connection: Keep-Alive，不发 Accept
+// （Go 默认不发，OkHttp 也不发）。
 func warpAPIHeaders(userAgent, clientVersion string) http.Header {
 	headers := http.Header{}
-	headers.Set("User-Agent", userAgent)
-	headers.Set("CF-Client-Version", clientVersion)
+	headers.Set("User-Agent", strings.TrimSpace(userAgent))
+	headers.Set("CF-Client-Version", strings.TrimSpace(clientVersion))
 	headers.Set("Content-Type", "application/json; charset=UTF-8")
+	headers.Set("Connection", "Keep-Alive")
 	return headers
 }
 
+var warpAPIVersionPattern = regexp.MustCompile(`^v0a[0-9]+$`)
+
 func warpAPIBase(apiVersion string) (string, error) {
 	version := strings.Trim(strings.TrimSpace(apiVersion), "/")
-	if version == "" {
-		return "", fmt.Errorf("warp_api: empty api version")
+	if !warpAPIVersionPattern.MatchString(version) {
+		return "", fmt.Errorf("warp_api: invalid api version")
 	}
 	return "https://" + warpAPIHost + "/" + version, nil
 }
@@ -197,9 +332,105 @@ type warpRegisterResult struct {
 
 var warpDefaultPorts = []int{2408, 500, 1701, 4500}
 
+// normalizeWarpEndpoint 把服务端 endpoint（"host:port"、
+// "1.2.3.4:2408"、"[v6]:2408"，也可能裸地址）归一成裸地址：
+// Kotlin 侧 serverAddress 只存裸地址、端口单独存，带端口的
+// 原样存进去会让核心拨号地址非法。family: 0=不限（host 名或
+// 任一 IP），4/6=必须该家族 IP。非法返回 ""。纯函数，便于单测。
+func normalizeWarpEndpoint(raw string, family int) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	} else if addrPort, err := netip.ParseAddrPort(value); err == nil {
+		value = addrPort.Addr().String()
+	}
+	value = strings.Trim(value, "[]")
+	if value == "" || strings.ContainsAny(value, " \t/") {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(value); err == nil {
+		if family == 4 && !addr.Is4() && !addr.Is4In6() {
+			return ""
+		}
+		if family == 6 && !addr.Is6() {
+			return ""
+		}
+		return addr.Unmap().String()
+	}
+	// 非 IP 只允许 host 名形态，且家族限定字段（v4/v6）不收 host 名。
+	if family != 0 {
+		return ""
+	}
+	if strings.Contains(value, ":") {
+		return ""
+	}
+	return value
+}
+
+// warpDecodeBase64Len 解 base64（标准/无 padding 容忍）并验长度。
+func warpDecodeBase64Len(encoded string, want int) bool {
+	trimmed := strings.TrimSpace(encoded)
+	decoded, err := base64.StdEncoding.DecodeString(trimmed)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(trimmed)
+		if err != nil {
+			return false
+		}
+	}
+	return len(decoded) == want
+}
+
+// normalizeWarpPorts 过滤非法端口、去重保序；全非法/空回默认集。
+func normalizeWarpPorts(ports []int) []int {
+	seen := map[int]bool{}
+	out := []int{}
+	for _, port := range ports {
+		if port < 1 || port > 65535 || seen[port] {
+			continue
+		}
+		seen[port] = true
+		out = append(out, port)
+	}
+	if len(out) == 0 {
+		return append([]int{}, warpDefaultPorts...)
+	}
+	return out
+}
+
+// warpValidAddress 验隧道内地址：可带 CIDR 前缀或裸 IP，家族须对。
+func warpValidAddress(raw string, family int) bool {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return false
+	}
+	if strings.Contains(value, "/") {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return false
+		}
+		addr := prefix.Addr()
+		if family == 4 {
+			return addr.Is4() || addr.Is4In6()
+		}
+		return addr.Is6() && !addr.Is4In6()
+	}
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return false
+	}
+	if family == 4 {
+		return addr.Is4() || addr.Is4In6()
+	}
+	return addr.Is6() && !addr.Is4In6()
+}
+
 // parseWarpRegisterResponse 解析注册响应并拼出结果 JSON。纯函数，便于单测。
-// 关键字段（id/token/client_id/peer key/地址/endpoint）缺失时报 warp_api，
-// 不返回半成品；错误串只报字段名，不带字段值。
+// 关键字段缺失/非法时报 warp_api 不返回半成品；错误串只报字段名，
+// 不带字段值。endpoint 三字段归一裸地址（见 normalizeWarpEndpoint）；
+// address_v6 可空（个别响应只给 v4），给了就必须合法。
 func parseWarpRegisterResponse(body []byte, privateKey string) (string, error) {
 	var resp struct {
 		ID     string `json:"id"`
@@ -224,26 +455,24 @@ func parseWarpRegisterResponse(body []byte, privateKey string) (string, error) {
 		} `json:"config"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return "", fmt.Errorf("warp_api: parse register response: %v", err)
+		return "", fmt.Errorf("warp_api: parse register response failed")
 	}
 	result := warpRegisterResult{
-		DeviceID:   resp.ID,
-		Token:      resp.Token,
+		DeviceID:   strings.TrimSpace(resp.ID),
+		Token:      strings.TrimSpace(resp.Token),
 		PrivateKey: privateKey,
-		ClientID:   resp.Config.ClientID,
-		AddressV4:  resp.Config.Interface.Addresses.V4,
-		AddressV6:  resp.Config.Interface.Addresses.V6,
-		Ports:      warpDefaultPorts,
+		ClientID:   strings.TrimSpace(resp.Config.ClientID),
+		AddressV4:  strings.TrimSpace(resp.Config.Interface.Addresses.V4),
+		AddressV6:  strings.TrimSpace(resp.Config.Interface.Addresses.V6),
+		Ports:      normalizeWarpPorts(nil),
 	}
 	if len(resp.Config.Peers) > 0 {
 		peer := resp.Config.Peers[0]
-		result.PeerPublicKey = peer.PublicKey
-		result.EndpointHost = peer.Endpoint.Host
-		result.EndpointV4 = peer.Endpoint.V4
-		result.EndpointV6 = peer.Endpoint.V6
-		if len(peer.Endpoint.Ports) > 0 {
-			result.Ports = peer.Endpoint.Ports
-		}
+		result.PeerPublicKey = strings.TrimSpace(peer.PublicKey)
+		result.EndpointHost = normalizeWarpEndpoint(peer.Endpoint.Host, 0)
+		result.EndpointV4 = normalizeWarpEndpoint(peer.Endpoint.V4, 4)
+		result.EndpointV6 = normalizeWarpEndpoint(peer.Endpoint.V6, 6)
+		result.Ports = normalizeWarpPorts(peer.Endpoint.Ports)
 	}
 	var missing []string
 	if result.DeviceID == "" {
@@ -252,34 +481,44 @@ func parseWarpRegisterResponse(body []byte, privateKey string) (string, error) {
 	if result.Token == "" {
 		missing = append(missing, "token")
 	}
-	if result.ClientID == "" {
+	if !warpDecodeBase64Len(result.ClientID, 3) {
 		missing = append(missing, "client_id")
 	}
-	if result.PeerPublicKey == "" {
+	if !warpDecodeBase64Len(result.PeerPublicKey, 32) {
 		missing = append(missing, "peer_public_key")
 	}
-	if result.AddressV4 == "" {
+	if !warpValidAddress(result.AddressV4, 4) {
 		missing = append(missing, "address_v4")
 	}
-	if result.AddressV6 == "" {
+	if result.AddressV6 != "" && !warpValidAddress(result.AddressV6, 6) {
 		missing = append(missing, "address_v6")
 	}
 	if result.EndpointHost == "" && result.EndpointV4 == "" && result.EndpointV6 == "" {
 		missing = append(missing, "endpoint")
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("warp_api: register response missing %s", strings.Join(missing, ","))
+		return "", fmt.Errorf("warp_api: register response missing or invalid %s", strings.Join(missing, ","))
 	}
 	out, err := json.Marshal(result)
 	if err != nil {
-		return "", fmt.Errorf("warp_api: encode register result: %v", err)
+		return "", fmt.Errorf("warp_api: encode register result failed")
 	}
 	return string(out), nil
 }
 
+// wgcf v2.3.0 请求体固定元组：model/os_version 与 UA 里的
+// Android 版本同代写死，不用真机型号——元组一致性优先于如实
+// 上报（服务端按元组判客户端形态，见 warpClientHelloSpec）。
+const (
+	warpRegisterModel     = "PC"
+	warpRegisterOSVersion = "16.0.0"
+)
+
 // WarpRegister 注册一个 WARP 设备。成功返回 JSON 字符串：
 // {"device_id","token","private_key","client_id","address_v4","address_v6",
-// "peer_public_key","endpoint_host","endpoint_v4","endpoint_v6","ports"}。
+// "peer_public_key","endpoint_host","endpoint_v4","endpoint_v6","ports"}，
+// endpoint 三字段为裸地址。model 参数保留签名兼容，实际用固定
+// 元组值（见上），传入值忽略。
 func WarpRegister(apiVersion, userAgent, clientVersion, model string) (string, error) {
 	base, err := warpAPIBase(apiVersion)
 	if err != nil {
@@ -289,25 +528,22 @@ func WarpRegister(apiVersion, userAgent, clientVersion, model string) (string, e
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(model) == "" {
-		model = "Android"
-	}
 	reqBody, err := json.Marshal(warpRegisterRequest{
 		Key:          publicKey,
 		InstallID:    "",
 		FCMToken:     "",
 		TOS:          time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		Model:        model,
+		Model:        warpRegisterModel,
 		SerialNumber: "",
 		Locale:       "en_US",
-		OSVersion:    "",
+		OSVersion:    warpRegisterOSVersion,
 		KeyType:      "curve25519",
 		TunnelType:   "wireguard",
 	})
 	if err != nil {
-		return "", fmt.Errorf("warp_api: encode register request: %v", err)
+		return "", fmt.Errorf("warp_api: encode register request failed")
 	}
-	respBody, err := warpHTTPDo(http.MethodPost, base+"/reg",
+	respBody, err := warpHTTPDo(warpOpRegister, http.MethodPost, base+"/reg",
 		warpAPIHeaders(userAgent, clientVersion), reqBody)
 	if err != nil {
 		return "", err
@@ -318,59 +554,157 @@ func WarpRegister(apiVersion, userAgent, clientVersion, model string) (string, e
 type warpBindResult struct {
 	WarpPlus    bool   `json:"warp_plus"`
 	AccountType string `json:"account_type"`
+	// 绑定后 GET 刷新回来的配置（可能为空串/空集，Kotlin 侧
+	// 有值才回写节点，不拿空值盖现有配置）。
+	AddressV4     string `json:"address_v4"`
+	AddressV6     string `json:"address_v6"`
+	PeerPublicKey string `json:"peer_public_key"`
+	EndpointHost  string `json:"endpoint_host"`
+	EndpointV4    string `json:"endpoint_v4"`
+	EndpointV6    string `json:"endpoint_v6"`
+	Ports         []int  `json:"ports"`
 }
 
-// parseWarpBindResponse 解析绑 license 响应。纯函数，便于单测。
-// account.warp_plus/account.account_type 缺失时容忍，默认 false/""；
-// 个别版本把字段平铺在顶层，一并容忍。
+// parseWarpAccount 解析 account 对象：account/account_type 缺失
+// 或为空报 warp_api（绑没绑上判不了，不假报成功）；Plus 判定
+// warp_plus 为真或 account_type == "plus"（大小写不敏感）。
+// 纯函数，便于单测。
+func parseWarpAccount(account *struct {
+	WarpPlus    bool   `json:"warp_plus"`
+	AccountType string `json:"account_type"`
+}) (plus bool, accountType string, err error) {
+	if account == nil || strings.TrimSpace(account.AccountType) == "" {
+		return false, "", fmt.Errorf("warp_api: bind response missing account")
+	}
+	accountType = strings.TrimSpace(account.AccountType)
+	plus = account.WarpPlus || strings.EqualFold(accountType, "plus")
+	return plus, accountType, nil
+}
+
+// parseWarpBindResponse 解析绑 license 响应（PUT .../account）。
+// 纯函数，便于单测。
 func parseWarpBindResponse(body []byte) (string, error) {
 	var resp struct {
 		Account *struct {
 			WarpPlus    bool   `json:"warp_plus"`
 			AccountType string `json:"account_type"`
 		} `json:"account"`
-		WarpPlus    bool   `json:"warp_plus"`
-		AccountType string `json:"account_type"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return "", fmt.Errorf("warp_api: parse bind response: %v", err)
+		return "", fmt.Errorf("warp_api: parse bind response failed")
 	}
-	result := warpBindResult{WarpPlus: resp.WarpPlus, AccountType: resp.AccountType}
-	if resp.Account != nil {
-		result.WarpPlus = resp.Account.WarpPlus
-		result.AccountType = resp.Account.AccountType
-	}
-	out, err := json.Marshal(result)
+	plus, accountType, err := parseWarpAccount(resp.Account)
 	if err != nil {
-		return "", fmt.Errorf("warp_api: encode bind result: %v", err)
+		return "", err
+	}
+	out, err := json.Marshal(warpBindResult{WarpPlus: plus, AccountType: accountType})
+	if err != nil {
+		return "", fmt.Errorf("warp_api: encode bind result failed")
 	}
 	return string(out), nil
 }
 
-// WarpBindLicense 把 license 绑到已注册设备。成功返回 JSON 字符串
-// {"warp_plus":bool,"account_type":string}。
+// parseWarpRefreshResponse 解析 GET /reg/{id} 刷新响应：account
+// 判定同绑定，config 里能拿到的地址/peer/endpoint 一并带出供
+// Kotlin 回写；config 字段非法只丢该字段不整包失败（刷新是
+// 锦上添花，绑定本身已成功）。纯函数，便于单测。
+func parseWarpRefreshResponse(body []byte) (string, error) {
+	var resp struct {
+		Account *struct {
+			WarpPlus    bool   `json:"warp_plus"`
+			AccountType string `json:"account_type"`
+		} `json:"account"`
+		Config struct {
+			Interface struct {
+				Addresses struct {
+					V4 string `json:"v4"`
+					V6 string `json:"v6"`
+				} `json:"addresses"`
+			} `json:"interface"`
+			Peers []struct {
+				PublicKey string `json:"public_key"`
+				Endpoint  struct {
+					Host  string `json:"host"`
+					V4    string `json:"v4"`
+					V6    string `json:"v6"`
+					Ports []int  `json:"ports"`
+				} `json:"endpoint"`
+			} `json:"peers"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("warp_api: parse refresh response failed")
+	}
+	plus, accountType, err := parseWarpAccount(resp.Account)
+	if err != nil {
+		return "", err
+	}
+	result := warpBindResult{WarpPlus: plus, AccountType: accountType}
+	if v4 := strings.TrimSpace(resp.Config.Interface.Addresses.V4); warpValidAddress(v4, 4) {
+		result.AddressV4 = v4
+	}
+	if v6 := strings.TrimSpace(resp.Config.Interface.Addresses.V6); warpValidAddress(v6, 6) {
+		result.AddressV6 = v6
+	}
+	if len(resp.Config.Peers) > 0 {
+		peer := resp.Config.Peers[0]
+		if warpDecodeBase64Len(peer.PublicKey, 32) {
+			result.PeerPublicKey = strings.TrimSpace(peer.PublicKey)
+		}
+		result.EndpointHost = normalizeWarpEndpoint(peer.Endpoint.Host, 0)
+		result.EndpointV4 = normalizeWarpEndpoint(peer.Endpoint.V4, 4)
+		result.EndpointV6 = normalizeWarpEndpoint(peer.Endpoint.V6, 6)
+		result.Ports = normalizeWarpPorts(peer.Endpoint.Ports)
+	}
+	out, err := json.Marshal(result)
+	if err != nil {
+		return "", fmt.Errorf("warp_api: encode refresh result failed")
+	}
+	return string(out), nil
+}
+
+// WarpBindLicense 把 license 绑到已注册设备，绑定成功后 GET
+// 刷新一次配置（绑定可能换 peer/endpoint/地址）。成功返回
+// warpBindResult 的 JSON。刷新失败不推翻绑定成功——回绑定
+// 响应的判定结果，配置字段为空，Kotlin 不回写。
 func WarpBindLicense(apiVersion, userAgent, clientVersion, deviceID, token, license string) (string, error) {
 	base, err := warpAPIBase(apiVersion)
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(deviceID) == "" || token == "" || license == "" {
+	deviceID = strings.TrimSpace(deviceID)
+	token = strings.TrimSpace(token)
+	license = strings.TrimSpace(license)
+	if deviceID == "" || token == "" || license == "" {
 		return "", fmt.Errorf("warp_api: missing device id, token or license")
 	}
 	reqBody, err := json.Marshal(struct {
 		License string `json:"license"`
 	}{License: license})
 	if err != nil {
-		return "", fmt.Errorf("warp_api: encode bind request: %v", err)
+		return "", fmt.Errorf("warp_api: encode bind request failed")
 	}
 	headers := warpAPIHeaders(userAgent, clientVersion)
 	headers.Set("Authorization", "Bearer "+token)
-	respBody, err := warpHTTPDo(http.MethodPut,
+	respBody, err := warpHTTPDo(warpOpBindLicense, http.MethodPut,
 		base+"/reg/"+url.PathEscape(deviceID)+"/account", headers, reqBody)
 	if err != nil {
 		return "", err
 	}
-	return parseWarpBindResponse(respBody)
+	bindResult, err := parseWarpBindResponse(respBody)
+	if err != nil {
+		return "", err
+	}
+	refreshBody, err := warpHTTPDo(warpOpRefresh, http.MethodGet,
+		base+"/reg/"+url.PathEscape(deviceID), headers, nil)
+	if err != nil {
+		return bindResult, nil
+	}
+	refreshResult, err := parseWarpRefreshResponse(refreshBody)
+	if err != nil {
+		return bindResult, nil
+	}
+	return refreshResult, nil
 }
 
 // ---- WireGuard handshake initiation（Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s）----

@@ -26,6 +26,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,7 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.snackbar.Snackbar
 import light.rift.GroupOrder
 import light.rift.GroupType
 import light.rift.Key
@@ -188,6 +190,17 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 不留悬空窗口（子菜单换层时 GlassMenu 经 onPopup 回传最新弹窗）。
     private var glassPopup: PopupWindow? = null
     private var protocolDialog: BottomSheetDialog? = null
+
+    // WARP 操作（生成/优选/绑 license）登记：弹窗与 Job 都记
+    // 字段，onDestroyView dismiss + 取消，旋转不崩不悬空
+    // （263 审核 H-C1）；warpBusy 防连点，warpCancelled 供
+    // 扫描批次间/落盘前查取消标志。
+    private var warpDialog: androidx.appcompat.app.AlertDialog? = null
+    private var warpJob: Job? = null
+    @Volatile
+    private var warpCancelled = false
+    private val warpBusy: Boolean
+        get() = warpJob?.isActive == true
 
     // 节点 ⋮/分享菜单在 GroupFragment（静态嵌套类，拿不到
     // 外层字段）里弹出，经这里登记到 glassPopup，旋转/切页
@@ -937,6 +950,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         glassPopup = null
         protocolDialog?.dismiss()
         protocolDialog = null
+        warpDialog?.dismiss()
+        warpDialog = null
+        warpCancelled = true
+        Warp.cancelActiveScan()
+        warpJob?.cancel()
+        warpJob = null
         super.onDestroyView()
     }
 
@@ -1184,12 +1203,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
             toolbar.menuItemView(R.id.action_add)?.setOnClickListener { anchor ->
-                showGlassMenu(
-                    anchor, addMenuSections(),
-                    onPopup = { glassPopup = it },
-                ) { id ->
-                    toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
-                }
+                showAddGlassMenu(anchor)
             }
             toolbar.menuItemView(R.id.action_misc)?.setOnClickListener { anchor ->
                 refreshSelectionMenu()
@@ -1221,7 +1235,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val items = listOfNotNull(
             glassItem(R.id.action_scan_qr_code, R.drawable.ic_image_camera_alt),
             glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
-            glassItem(R.id.action_new_warp, R.drawable.ic_baseline_cloud_24),
+            glassItem(R.id.action_new_warp, R.drawable.ic_baseline_vpn_key_24),
             glassItem(R.id.action_import_file, R.drawable.ic_baseline_rule_folder_24),
             manual?.let {
                 GlassMenuItem(
@@ -1234,94 +1248,245 @@ class ConfigurationFragment @JvmOverloads constructor(
         return listOf(GlassMenuSection(null, items))
     }
 
-    // WARP 一键（2026-12-21 批）：注册+优选扫描在 Warp.kt，
-    // 这里只管进度与结果明示；失败按分类文案，不静默。
-    private fun createWarpProfile() {
-        val progress = RiftAlertDialogBuilder(requireContext())
-            .setMessage(R.string.warp_creating)
+    /** 添加玻璃菜单：工具栏 + 与空状态按钮共用。 */
+    internal fun showAddGlassMenu(anchor: View) {
+        if (!isAdded) return
+        showGlassMenu(
+            anchor, addMenuSections(),
+            onPopup = { glassPopup = it },
+        ) { id ->
+            toolbar.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
+        }
+    }
+
+    // WARP 一键（2026-12-21 批，263 审核修复）：注册+优选扫描
+    // 在 Warp.kt，这里只管进度/取消/结果明示；弹窗与 Job 登记
+    // 字段、回调 isAdded 守卫，旋转 detach 不崩（H-C1）。
+    private fun showWarpProgress(messageRes: Int, cancellable: Boolean) {
+        if (!isAdded) return
+        val ctx = requireContext()
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp2px(24), dp2px(20), dp2px(24), dp2px(20))
+            addView(ProgressBar(ctx))
+            addView(TextView(ctx).apply {
+                text = getString(messageRes)
+                setPadding(dp2px(16), 0, 0, 0)
+            })
+        }
+        val builder = RiftAlertDialogBuilder(ctx)
+            .setView(row)
             .setCancelable(false)
-            .create()
-        progress.show()
-        runOnDefaultDispatcher {
+        if (cancellable) {
+            builder.setNegativeButton(android.R.string.cancel) { _, _ ->
+                warpCancelled = true
+                Warp.cancelActiveScan()
+            }
+        }
+        val dialog = builder.create()
+        warpDialog?.dismiss()
+        warpDialog = dialog
+        dialog.show()
+    }
+
+    private fun dismissWarpDialog() {
+        warpDialog?.dismiss()
+        warpDialog = null
+    }
+
+    /** 长指导 snackbar：不定时，点「知道了」才关。 */
+    private fun showWarpLongSnackbar(text: String) {
+        if (!isAdded) return
+        snackbar(text).apply {
+            duration = Snackbar.LENGTH_INDEFINITE
+            setAction(android.R.string.ok) { dismiss() }
+        }.show()
+    }
+
+    private fun warpErrorText(e: Throwable): String {
+        val base = getString(Warp.errorMessageRes(e))
+        val retry = Warp.retryAfter(e) ?: return base
+        return base + getString(R.string.warp_error_retry_after, retry)
+    }
+
+    private fun warpRunning(profile: ProxyEntity): Boolean =
+        DataStore.serviceState.started &&
+            (DataStore.currentProfile == profile.id ||
+                DataStore.selectedProxy == profile.id)
+
+    private fun createWarpProfile() {
+        if (warpBusy || !isAdded) return
+        warpJob = runOnDefaultDispatcher {
+            val existing = Warp.existingWarpProfile()
+            onMainDispatcher {
+                if (!isAdded) return@onMainDispatcher
+                if (existing == null) {
+                    startCreateWarpProfile()
+                } else {
+                    // 重复生成先确认：再生成多一个免费账户。
+                    val dialog = RiftAlertDialogBuilder(requireContext())
+                        .setMessage(R.string.warp_duplicate_confirm)
+                        .setPositiveButton(R.string.confirm) { _, _ ->
+                            startCreateWarpProfile()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .create()
+                    warpDialog?.dismiss()
+                    warpDialog = dialog
+                    dialog.show()
+                }
+            }
+        }
+    }
+
+    private fun startCreateWarpProfile() {
+        if (!isAdded) return
+        warpCancelled = false
+        showWarpProgress(R.string.warp_creating, cancellable = true)
+        warpJob = runOnDefaultDispatcher {
             try {
-                val (_, scanned) = Warp.createProfile()
+                val result = Warp.createProfile { warpCancelled }
                 onMainDispatcher {
-                    progress.dismiss()
-                    snackbar(
-                        if (scanned) R.string.warp_created
-                        else R.string.warp_created_no_scan
-                    ).show()
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    showWarpLongSnackbar(
+                        getString(
+                            when (result.scan) {
+                                Warp.ScanOutcome.FOUND ->
+                                    R.string.warp_created_in_group
+                                Warp.ScanOutcome.NONE ->
+                                    R.string.warp_created_no_scan_in_group
+                                Warp.ScanOutcome.NOT_MEASURED ->
+                                    R.string.warp_created_not_measured_in_group
+                            },
+                            result.groupName,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                onMainDispatcher {
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    snackbar(R.string.warp_cancelled).show()
                 }
             } catch (e: Exception) {
                 Logs.w(e)
                 onMainDispatcher {
-                    progress.dismiss()
-                    snackbar(Warp.errorMessageRes(e)).show()
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    showWarpLongSnackbar(warpErrorText(e))
                 }
             }
         }
     }
 
     fun rescanWarpProfile(profile: ProxyEntity) {
-        val progress = RiftAlertDialogBuilder(requireContext())
-            .setMessage(R.string.warp_rescanning)
-            .setCancelable(false)
-            .create()
-        progress.show()
-        runOnDefaultDispatcher {
+        if (warpBusy || !isAdded) return
+        warpCancelled = false
+        showWarpProgress(R.string.warp_rescanning, cancellable = true)
+        warpJob = runOnDefaultDispatcher {
             try {
-                val ok = Warp.rescanProfile(profile)
+                val outcome = Warp.rescanProfile(profile) { warpCancelled }
                 onMainDispatcher {
-                    progress.dismiss()
-                    snackbar(
-                        if (ok) R.string.warp_rescan_ok
-                        else R.string.warp_rescan_fail
-                    ).show()
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    when (outcome) {
+                        Warp.ScanOutcome.FOUND -> showWarpLongSnackbar(
+                            getString(
+                                if (warpRunning(profile)) {
+                                    R.string.warp_rescan_ok_reconnect
+                                } else {
+                                    R.string.warp_rescan_ok
+                                }
+                            )
+                        )
+                        Warp.ScanOutcome.NONE ->
+                            showWarpLongSnackbar(getString(R.string.warp_rescan_fail))
+                        Warp.ScanOutcome.NOT_MEASURED -> showWarpLongSnackbar(
+                            getString(R.string.warp_rescan_not_measured)
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                onMainDispatcher {
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    snackbar(R.string.warp_cancelled).show()
                 }
             } catch (e: Exception) {
                 Logs.w(e)
                 onMainDispatcher {
-                    progress.dismiss()
-                    snackbar(Warp.errorMessageRes(e)).show()
+                    if (!isAdded) return@onMainDispatcher
+                    dismissWarpDialog()
+                    showWarpLongSnackbar(warpErrorText(e))
                 }
             }
         }
     }
 
     fun bindWarpLicense(profile: ProxyEntity) {
+        if (warpBusy || !isAdded) return
         val input = EditText(requireContext()).apply {
             hint = getString(R.string.warp_license_hint)
-            inputType = InputType.TYPE_CLASS_TEXT
+            // license 是凭据，密码型输入不回显。
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        RiftAlertDialogBuilder(requireContext())
+        val dialog = RiftAlertDialogBuilder(requireContext())
             .setTitle(R.string.warp_bind_license)
             .setView(input)
-            .setPositiveButton(R.string.confirm) { _, _ ->
-                val license = input.text.toString().trim()
-                if (license.isEmpty()) return@setPositiveButton
-                runOnDefaultDispatcher {
-                    try {
-                        val plus = Warp.bindLicense(profile, license)
-                        onMainDispatcher {
-                            snackbar(
-                                if (plus) R.string.warp_license_ok
-                                else R.string.warp_license_not_plus
-                            ).show()
-                        }
-                    } catch (e: Exception) {
-                        Logs.w(e)
-                        onMainDispatcher {
-                            snackbar(Warp.errorMessageRes(e)).show()
-                        }
+            .setPositiveButton(R.string.confirm, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        warpDialog?.dismiss()
+        warpDialog = dialog
+        dialog.show()
+        // 空输入不静默关框：接管确定按钮，校验过才关并绑定。
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            if (warpBusy) return@setOnClickListener
+            val license = input.text.toString().trim()
+            if (license.isEmpty()) {
+                Toast.makeText(
+                    requireContext(), R.string.warp_license_empty,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            warpCancelled = false
+            showWarpProgress(R.string.warp_license_binding, cancellable = false)
+            warpJob = runOnDefaultDispatcher {
+                try {
+                    val result = Warp.bindLicense(profile, license)
+                    onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
+                        dismissWarpDialog()
+                        showWarpLongSnackbar(
+                            getString(
+                                when {
+                                    result.plus && warpRunning(profile) ->
+                                        R.string.warp_license_ok_reconnect
+                                    result.plus -> R.string.warp_license_ok
+                                    else -> R.string.warp_license_not_plus
+                                }
+                            )
+                        )
+                    }
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
+                        dismissWarpDialog()
+                        showWarpLongSnackbar(warpErrorText(e))
                     }
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     // 手动输入底部弹窗（2026-12-18 设计图）：标题「选择协议类型」+
-    // 副标题（实际数量，含链式/自定义，现 15 种），推荐/主流、隧道与
+    // 副标题（实际数量，含链式/自定义，现 16 种），推荐/主流、隧道与
     // 拓展、基础与传统三组；暖白卡 + 小图标底色块 + 协议名/描述，
     // 图标黑白。弹窗底暖白 #F7F3EC 真半透明（非纯白）：玻璃开
     // 时暖白 92% 直接透出底下压暗的主界面（85% 无模糊、组标题空隙处
@@ -3607,13 +3772,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             emptyStateText = view.findViewById(R.id.empty_state_text)
             emptyStateAdd = view.findViewById(R.id.empty_state_add)
             emptyStateAdd.setOnClickListener {
-                val popup = PopupMenu(requireContext(), emptyStateAdd)
-                popup.menuInflater.inflate(R.menu.add_profile_menu, popup.menu)
-                popup.menu.removeItem(R.id.action_search)
-                popup.setOnMenuItemClickListener { item ->
-                    (parentFragment as? ConfigurationFragment)?.onMenuItemClick(item) ?: false
-                }
-                popup.show()
+                // 空状态复用工具栏玻璃添加菜单（263 审核：不再
+                // 弹纯白 PopupMenu，与整套暖白不一致）。
+                (parentFragment as? ConfigurationFragment)
+                    ?.showAddGlassMenu(emptyStateAdd)
             }
 
             // M8：订阅卡与空状态由 AdapterDataObserver 统一同步——
@@ -4612,13 +4774,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                     popup.menu.removeItem(R.id.action_item_set_primary)
                 }
                 popup.menu.findItem(R.id.action_item_delete)?.isEnabled = !started
-                // WARP 批：重新优选只给 WireGuard 节点，绑 license
-                // 只给一键生成的 WARP 节点（有注册元数据）。
-                if (proxyEntity.type != ProxyEntity.TYPE_WG) {
+                // WARP 批（263 审核 H-C2）：重新优选与绑 license
+                // 都只给有注册元数据且身份匹配的 WARP 节点；
+                // 已绑 license 菜单项标识出来。
+                if (!Warp.hasMeta(proxyEntity)) {
                     popup.menu.removeItem(R.id.action_item_warp_rescan)
-                }
-                if (!Warp.hasMeta(proxyEntity.id)) {
                     popup.menu.removeItem(R.id.action_item_warp_license)
+                } else if (Warp.licenseBound(proxyEntity)) {
+                    popup.menu.findItem(R.id.action_item_warp_license)
+                        ?.setTitle(R.string.warp_license_bound_menu)
                 }
                 // 套右上角 GlassMenu 磨砂套（2026-12-21 真机：纯白
                 // PopupMenu 与整套暖白不像同一软件）：图标/行距/分割
@@ -4633,7 +4797,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     R.id.action_item_share to R.drawable.ic_social_share,
                     R.id.action_item_qr to R.drawable.ic_image_camera_alt,
                     R.id.action_item_warp_rescan to R.drawable.ic_baseline_refresh_24,
-                    R.id.action_item_warp_license to R.drawable.ic_baseline_cloud_24,
+                    R.id.action_item_warp_license to R.drawable.ic_baseline_vpn_key_24,
                     R.id.action_item_delete to R.drawable.ic_action_delete,
                 )
                 val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }

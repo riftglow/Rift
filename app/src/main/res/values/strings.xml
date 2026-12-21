@@ -830,7 +830,6 @@
     <string name="route_mode_global">Global</string>
     <string name="route_mode_direct">Direct</string>
     <string name="local_backup_title">Local backup</string>
-    <string name="wireguard_removed">WireGuard was removed in the sing-box 1.15 core. This profile cannot be edited or started; please delete it and use another protocol.</string>
     <string name="local_backup_none_selected">None selected</string>
     <string name="webdav_nutstore_title">Nutstore WebDAV</string>
     <string name="webdav_file_name">Backup file</string>
@@ -1134,8 +1133,6 @@
 
     <string name="warp_add">Free WARP profile</string>
     <string name="warp_creating">Creating WARP profile…</string>
-    <string name="warp_created">WARP profile created in Ungrouped</string>
-    <string name="warp_created_no_scan">WARP profile created, but no reachable endpoint found; using the default address. If it cannot connect, re-optimize the endpoint from the profile menu</string>
     <string name="warp_rescan">Re-optimize endpoint</string>
     <string name="warp_rescanning">Optimizing endpoint…</string>
     <string name="warp_rescan_ok">Endpoint updated</string>
@@ -1144,9 +1141,27 @@
     <string name="warp_license_hint">Enter your own WARP+ license key</string>
     <string name="warp_license_ok">WARP+ bound</string>
     <string name="warp_license_not_plus">Bound, but the account is not WARP+</string>
-    <string name="warp_error_rate_limited">Rate limited; try again later</string>
+    <string name="warp_error_rate_limited">Rate limited by Cloudflare, or the API contract changed; try again later, and update the app if it persists</string>
     <string name="warp_error_network">Cannot reach the Cloudflare registration API; check your network and retry</string>
     <string name="warp_error_api">WARP registration API error; the API may have changed, try again later</string>
+    <string name="warp_created_in_group">WARP profile created in "%1$s"</string>
+    <string name="warp_created_no_scan_in_group">WARP profile created in "%1$s", but no reachable endpoint found; using the default address. If it cannot connect, re-optimize the endpoint from the profile menu</string>
+    <string name="warp_created_not_measured_in_group">WARP profile created in "%1$s", but endpoint optimization could not run on this network; using the default address. Re-optimize from the profile menu on another network</string>
+    <string name="warp_rescan_not_measured">Endpoint optimization could not run on this network; try another network</string>
+    <string name="warp_rescan_ok_reconnect">Endpoint updated; reconnect to apply</string>
+    <string name="warp_license_ok_reconnect">WARP+ bound; reconnect to apply</string>
+    <string name="warp_license_binding">Binding license…</string>
+    <string name="warp_license_empty">License must not be empty</string>
+    <string name="warp_license_bound_menu">Bind WARP+ license (bound)</string>
+    <string name="warp_duplicate_confirm">A WARP profile already exists. Creating another registers another free account. Continue?</string>
+    <string name="warp_cancelled">Cancelled</string>
+    <string name="warp_error_tls">Certificate verification for the Cloudflare API failed; check your network and system time</string>
+    <string name="warp_error_license_invalid">License is invalid or its device limit is reached; check it and retry</string>
+    <string name="warp_error_registration_invalid">This WARP profile registration is no longer valid; create a new WARP profile and bind again</string>
+    <string name="warp_error_api_changed">Cloudflare rejected the request; the API may have changed. Try again after an app update</string>
+    <string name="warp_error_meta_mismatch">This profile WARP registration no longer matches the profile; create a new WARP profile</string>
+    <string name="warp_error_retry_after"> (server suggests retrying after %1$s)</string>
+    <string name="backup_import_warp_meta">WARP registration info does not migrate with backups: matching local entries were kept, the rest cleared; the license bind entry may be unavailable</string>
     <string name="action_wireguard">WireGuard</string>
     <string name="protocol_desc_wireguard">General tunnel</string>
 </resources>

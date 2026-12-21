@@ -4890,6 +4890,10 @@ class SingBoxOptions {
         // 三字节 reserved（WARP client_id），整数数组形。
         var reserved: MutableList<Int>? = null
 
+        // persistent keepalive 秒数（263 审核低危评估：移动网
+        // NAT 映射易过期，25s 与 wgcf --keepalive 默认同档）。
+        var persistent_keepalive_interval: Int? = null
+
     }
 
 }

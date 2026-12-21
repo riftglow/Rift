@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -11,27 +12,33 @@ import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
+import light.rift.database.RiftDatabase
+import light.rift.fmt.wireguard.WarpMetaIdentity
 import light.rift.fmt.wireguard.WireGuardBean
 import libcore.Libcore
 import light.rift.ktx.Logs
+import light.rift.ktx.validateBean
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.util.Collections
 import kotlin.random.Random
 
 /**
- * WARP 一键（2026-12-21 批）：向 Cloudflare 注册免费账户生成
- * WireGuard 节点 + endpoint 优选扫描 + WARP+ license 自备绑定。
- * 注册/绑定/握手包构造在 libcore/warp.go（wgcf 现行常量，TLS
- * 指纹模仿官方 Android 客户端）；常量集中在此，API 变更时改
- * 这里跟 wgcf 同步。错误靠 Go 侧前缀分类明示，不回显凭据。
+ * WARP 一键（2026-12-21 批，263 审核修复）：向 Cloudflare 注册
+ * 免费账户生成 WireGuard 节点 + endpoint 优选扫描 + WARP+
+ * license 自备绑定。注册/绑定/握手包构造在 libcore/warp.go
+ * （wgcf v2.3.0 元组：路径版本/UA/CF-Client-Version/ClientHello
+ * spec/请求体/头必须同代，改常量与 wgcf 同步）；错误靠 Go 侧
+ * 前缀 + 操作分类明示，不回显凭据。注册元数据与节点身份绑定
+ * （key_hash，见 WarpMetaIdentity），不进备份。
  */
 object Warp {
 
-    // wgcf 现行注册常量（v2.3.x）：路径版本、UA、CF-Client-Version
+    // wgcf v2.3.0 注册常量：路径版本、UA、CF-Client-Version
     // 三者必须同代，2026 年已变两次、每次打挂一片客户端。
     private const val API_VERSION = "v0a5641"
     private const val USER_AGENT = "1.1.1.1/6.38.9-5641 (Android 16.0.0)"
@@ -47,138 +54,361 @@ object Warp {
     )
 
     private const val FALLBACK_ENDPOINT = "162.159.193.10"
-    private const val FALLBACK_PORT = 1701
     private const val SCAN_CANDIDATES = 100
     private const val SCAN_PARALLEL = 20
     private const val SCAN_TIMEOUT_MS = 900
+    private const val RETEST_TOP = 5
+    private const val RETEST_ROUNDS = 3
+
+    enum class ScanOutcome { FOUND, NONE, NOT_MEASURED }
+
+    data class CreateResult(
+        val profile: ProxyEntity,
+        val scan: ScanOutcome,
+        val groupName: String,
+    )
+
+    data class BindResult(
+        val plus: Boolean,
+        val configRefreshed: Boolean,
+    )
+
+    private data class ScanHit(val ip: String, val port: Int, val rttMs: Long)
+
+    private data class ScanResult(
+        val outcome: ScanOutcome,
+        val ip: String = "",
+        val port: Int = 0,
+    )
+
+    // 扫描 socket 登记：取消时统一 close，阻塞 receive 立即醒。
+    private val activeSockets: MutableSet<DatagramSocket> =
+        Collections.synchronizedSet(mutableSetOf())
+
+    fun cancelActiveScan() {
+        synchronized(activeSockets) {
+            activeSockets.toList().forEach { runCatching { it.close() } }
+        }
+    }
 
     /** 失败分类 → 文案资源。Go 侧错误前缀约定见 libcore/warp.go。 */
     fun errorMessageRes(e: Throwable): Int {
         val msg = e.message ?: ""
         return when {
             msg.startsWith("warp_rate_limited") -> R.string.warp_error_rate_limited
+            msg.startsWith("warp_tls") -> R.string.warp_error_tls
             msg.startsWith("warp_network") -> R.string.warp_error_network
+            msg.startsWith("warp_license_invalid") -> R.string.warp_error_license_invalid
+            msg.startsWith("warp_registration_invalid") ->
+                R.string.warp_error_registration_invalid
+            msg.startsWith("warp_api_changed") -> R.string.warp_error_api_changed
+            msg.startsWith("warp_meta_mismatch") -> R.string.warp_error_meta_mismatch
             else -> R.string.warp_error_api
         }
     }
 
+    /** 429 的 Retry-After（秒或 HTTP 日期原文），无则 null。 */
+    fun retryAfter(e: Throwable): String? =
+        Regex("""retry_after=(\S+)""").find(e.message ?: "")
+            ?.groupValues?.get(1)
+
     /**
-     * 一键生成：注册 → 优选扫描（扫不到用注册给的 endpoint/
-     * 兜底，不让生成失败）→ 落未分组 → 存注册元数据。
-     * 返回节点与是否扫到可用 endpoint。
+     * 节点是否有与身份匹配的 WARP 注册元数据（优选/license
+     * 入口口径，263 审核 H-C2：只给有 meta 的 WARP 节点）。
+     * 身份不符的 meta 当场清除；旧版 meta 无 key_hash 时按
+     * 当前节点回填（同机存量；恢复路径已统一清无哈希 meta，
+     * 不会把外来身份回填进来）。
      */
-    suspend fun createProfile(): Pair<ProxyEntity, Boolean> =
-        withContext(Dispatchers.IO) {
-            val json = Libcore.warpRegister(
-                API_VERSION, USER_AGENT, CLIENT_VERSION,
-                Build.MODEL ?: "Android",
-            )
-            val reg = JSONObject(json)
-            val ports = reg.optJSONArray("ports")?.let { arr ->
-                (0 until arr.length()).map { arr.optInt(it) }.filter { it > 0 }
-            }?.takeIf { it.isNotEmpty() } ?: DEFAULT_PORTS
-            val bean = WireGuardBean().apply {
-                name = "WARP"
-                privateKey = reg.getString("private_key")
-                peerPublicKey = reg.getString("peer_public_key")
-                reserved = reg.getString("client_id")
-                localAddress = listOf(
-                    reg.optString("address_v4"), reg.optString("address_v6"),
-                ).filter { it.isNotBlank() }.joinToString("\n")
-                mtu = 1280
-                serverAddress = reg.optString("endpoint_v4")
-                    .ifBlank { FALLBACK_ENDPOINT }
-                serverPort = ports.first()
-            }
-            val scanned = scanEndpoint(bean, ports)
-            if (scanned != null) {
-                bean.serverAddress = scanned.first
-                bean.serverPort = scanned.second
-            }
-            val group = GroupManager.ensureUngroupedGroup()
-            val profile = ProfileManager.createProfile(group.id, bean)
-            val meta = JSONObject()
-                .put("device_id", reg.getString("device_id"))
-                .put("token", reg.getString("token"))
-                .put("license_bound", false)
-            DataStore.setWarpMeta(profile.id, meta.toString())
-            profile to (scanned != null)
-        }
-
-    /** 节点菜单「重新优选 endpoint」：换网络后重扫，扫到才写回。 */
-    suspend fun rescanProfile(profile: ProxyEntity): Boolean =
-        withContext(Dispatchers.IO) {
-            val bean = profile.requireBean() as? WireGuardBean
-                ?: return@withContext false
-            val scanned = scanEndpoint(bean, DEFAULT_PORTS)
-                ?: return@withContext false
-            bean.serverAddress = scanned.first
-            bean.serverPort = scanned.second
-            profile.putBean(bean)
-            ProfileManager.updateProfile(profile)
-            true
-        }
-
-    /** WARP+ license 自备绑定：只绑用户自己的 license，不落盘。 */
-    suspend fun bindLicense(profile: ProxyEntity, license: String): Boolean =
-        withContext(Dispatchers.IO) {
-            val metaJson = DataStore.warpMeta(profile.id)
-                ?: throw IllegalStateException("warp_api: no warp meta")
-            val meta = JSONObject(metaJson)
-            val result = JSONObject(
-                Libcore.warpBindLicense(
-                    API_VERSION, USER_AGENT, CLIENT_VERSION,
-                    meta.getString("device_id"), meta.getString("token"),
-                    license.trim(),
-                )
-            )
-            val plus = result.optBoolean("warp_plus", false)
-            if (plus) {
-                meta.put("license_bound", true)
+    fun hasMeta(profile: ProxyEntity): Boolean {
+        if (profile.type != ProxyEntity.TYPE_WG) return false
+        val metaJson = DataStore.warpMeta(profile.id) ?: return false
+        val bean = try {
+            profile.requireBean() as? WireGuardBean
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        if (WarpMetaIdentity.storedKeyHash(metaJson) == null) {
+            runCatching {
+                val meta = JSONObject(metaJson)
+                meta.put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
                 DataStore.setWarpMeta(profile.id, meta.toString())
-            }
-            plus
+            }.onFailure { Logs.w(it) }
+            return true
         }
+        if (!WarpMetaIdentity.matches(metaJson, bean.privateKey)) {
+            DataStore.setWarpMeta(profile.id, null)
+            return false
+        }
+        return true
+    }
 
-    fun hasMeta(profileId: Long): Boolean = DataStore.warpMeta(profileId) != null
+    fun licenseBound(profile: ProxyEntity): Boolean =
+        hasMeta(profile) &&
+            WarpMetaIdentity.licenseBound(DataStore.warpMeta(profile.id))
+
+    /** 已有的一键 WARP 节点（重复生成先确认用），无则 null。 */
+    fun existingWarpProfile(): ProxyEntity? =
+        RiftDatabase.proxyDao.getAll().firstOrNull { hasMeta(it) }
+
+    /**
+     * 一键生成：注册 → 优选扫描（扫不到/没测成用注册给的
+     * endpoint/兜底，不让生成失败，但结果明示区分）→ 落未
+     * 分组 → 存注册元数据。落库前拼好 meta 并 validateBean，
+     * meta 写失败删节点清选中，不留半成品（原子补偿）。
+     * [isCancelled] 在扫描批次间与落盘前查，取消抛
+     * CancellationException 且不落盘。
+     */
+    suspend fun createProfile(
+        isCancelled: () -> Boolean = { false },
+    ): CreateResult = withContext(Dispatchers.IO) {
+        val json = Libcore.warpRegister(
+            API_VERSION, USER_AGENT, CLIENT_VERSION,
+            // model 形参保留签名，Go 侧用 wgcf 固定元组值。
+            Build.MODEL ?: "Android",
+        )
+        val reg = JSONObject(json)
+        val ports = reg.optJSONArray("ports")?.let { arr ->
+            (0 until arr.length()).map { arr.optInt(it) }
+                .filter { it in 1..65535 }.distinct()
+        }?.takeIf { it.isNotEmpty() } ?: DEFAULT_PORTS
+        val bean = WireGuardBean().apply {
+            name = "WARP"
+            privateKey = reg.getString("private_key")
+            peerPublicKey = reg.getString("peer_public_key")
+            reserved = reg.getString("client_id")
+            localAddress = listOf(
+                reg.optString("address_v4"), reg.optString("address_v6"),
+            ).filter { it.isNotBlank() }.joinToString("\n")
+            mtu = 1280
+            // endpoint 已由 Go 归一裸地址；优先 v4，其次 host，
+            // 再 v6，最后兜底。端口取 ports 首个（不用兜底
+            // 端口常量与注册端口打架）。
+            serverAddress = reg.optString("endpoint_v4")
+                .ifBlank { reg.optString("endpoint_host") }
+                .ifBlank { reg.optString("endpoint_v6") }
+                .ifBlank { FALLBACK_ENDPOINT }
+            serverPort = ports.first()
+        }
+        validateBean(bean)?.let { reason ->
+            throw IllegalStateException("warp_api: invalid generated profile: $reason")
+        }
+        // meta 落库前拼好（含身份哈希），写失败补偿删节点。
+        val meta = JSONObject()
+            .put("device_id", reg.getString("device_id"))
+            .put("token", reg.getString("token"))
+            .put("license_bound", false)
+            .put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
+            .toString()
+        val scan = scanEndpoint(bean, ports, isCancelled)
+        if (scan.outcome == ScanOutcome.FOUND) {
+            bean.serverAddress = scan.ip
+            bean.serverPort = scan.port
+        }
+        if (isCancelled()) throw CancellationException("warp create cancelled")
+        val group = GroupManager.ensureUngroupedGroup()
+        val profile = ProfileManager.createProfile(group.id, bean)
+        try {
+            DataStore.setWarpMeta(profile.id, meta)
+            check(DataStore.warpMeta(profile.id) == meta) {
+                "warp meta write failed"
+            }
+        } catch (e: Exception) {
+            // 原子补偿：meta 没存上就删节点（含清选中/node keys），
+            // 不留没有注册信息、绑不了 license 的半成品。
+            runCatching { ProfileManager.deleteProfile2(group.id, profile.id) }
+                .onFailure { Logs.w(it) }
+            throw e
+        }
+        CreateResult(profile, scan.outcome, group.displayName())
+    }
+
+    /**
+     * 节点菜单「重新优选 endpoint」：只给有 meta 的 WARP 节点
+     * （调用方菜单已按此显隐，这里再守一道）；重读库里最新
+     * 实体、只改地址/端口、核更新行数，不拿过期实体整行盖回。
+     */
+    suspend fun rescanProfile(
+        profile: ProxyEntity,
+        isCancelled: () -> Boolean = { false },
+    ): ScanOutcome = withContext(Dispatchers.IO) {
+        val fresh = RiftDatabase.proxyDao.getById(profile.id)
+            ?: throw IllegalStateException("warp_meta_mismatch: profile gone")
+        if (!hasMeta(fresh)) {
+            throw IllegalStateException("warp_meta_mismatch: no warp meta")
+        }
+        val bean = fresh.requireBean() as? WireGuardBean
+            ?: throw IllegalStateException("warp_meta_mismatch: not wireguard")
+        val scan = scanEndpoint(bean, DEFAULT_PORTS, isCancelled)
+        if (scan.outcome != ScanOutcome.FOUND) return@withContext scan.outcome
+        if (isCancelled()) throw CancellationException("warp rescan cancelled")
+        // 写回前再重读：扫描期间用户可能改过节点，只动地址/端口。
+        val latest = RiftDatabase.proxyDao.getById(profile.id)
+            ?: throw IllegalStateException("warp_meta_mismatch: profile gone")
+        val latestBean = latest.requireBean() as? WireGuardBean
+            ?: throw IllegalStateException("warp_meta_mismatch: not wireguard")
+        latestBean.serverAddress = scan.ip
+        latestBean.serverPort = scan.port
+        latest.putBean(latestBean)
+        val rows = RiftDatabase.proxyDao.updateProxy(latest)
+        check(rows == 1) { "warp rescan update rows=$rows" }
+        ProfileManager.postUpdate(latest)
+        AutoBackup.schedule()
+        ScanOutcome.FOUND
+    }
+
+    /**
+     * WARP+ license 自备绑定：只绑用户自己的 license，不落盘
+     * license 本身。绑定后 Go 侧 GET 刷新配置，这里回写
+     * 地址/peer 公钥（绑定换账户可能换这两样，旧的会连不上）；
+     * endpoint 不回写——优选结果比注册默认 endpoint 好，
+     * 不拿默认值盖掉。
+     */
+    suspend fun bindLicense(
+        profile: ProxyEntity,
+        license: String,
+    ): BindResult = withContext(Dispatchers.IO) {
+        val fresh = RiftDatabase.proxyDao.getById(profile.id)
+            ?: throw IllegalStateException("warp_meta_mismatch: profile gone")
+        if (!hasMeta(fresh)) {
+            throw IllegalStateException("warp_meta_mismatch: no warp meta")
+        }
+        val meta = JSONObject(DataStore.warpMeta(fresh.id)!!)
+        val deviceId = meta.optString("device_id")
+        val token = meta.optString("token")
+        if (deviceId.isBlank() || token.isBlank()) {
+            DataStore.setWarpMeta(fresh.id, null)
+            throw IllegalStateException("warp_meta_mismatch: meta incomplete")
+        }
+        val result = JSONObject(
+            Libcore.warpBindLicense(
+                API_VERSION, USER_AGENT, CLIENT_VERSION,
+                deviceId, token, license.trim(),
+            )
+        )
+        val plus = result.optBoolean("warp_plus", false)
+        meta.put("license_bound", plus)
+        meta.put("account_type", result.optString("account_type"))
+        val bean = fresh.requireBean() as WireGuardBean
+        meta.put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
+        DataStore.setWarpMeta(fresh.id, meta.toString())
+
+        var refreshed = false
+        val addressV4 = result.optString("address_v4")
+        val addressV6 = result.optString("address_v6")
+        val peerKey = result.optString("peer_public_key")
+        if (addressV4.isNotBlank() || peerKey.isNotBlank()) {
+            val latest = RiftDatabase.proxyDao.getById(profile.id)
+            val latestBean = latest?.requireBean() as? WireGuardBean
+            if (latest != null && latestBean != null &&
+                WarpMetaIdentity.matches(
+                    DataStore.warpMeta(latest.id), latestBean.privateKey,
+                )
+            ) {
+                var changed = false
+                if (addressV4.isNotBlank()) {
+                    val existingV6 = latestBean.localAddress
+                        .split('\n', ',', ';').map { it.trim() }
+                        .filter { ':' in it }
+                    val newLocal = listOf(addressV4) +
+                        (if (addressV6.isNotBlank()) listOf(addressV6)
+                        else existingV6)
+                    val joined = newLocal.joinToString("\n")
+                    if (joined != latestBean.localAddress) {
+                        latestBean.localAddress = joined
+                        changed = true
+                    }
+                }
+                if (peerKey.isNotBlank() && peerKey != latestBean.peerPublicKey) {
+                    latestBean.peerPublicKey = peerKey
+                    changed = true
+                }
+                if (changed && validateBean(latestBean) == null) {
+                    latest.putBean(latestBean)
+                    if (RiftDatabase.proxyDao.updateProxy(latest) == 1) {
+                        ProfileManager.postUpdate(latest)
+                        AutoBackup.schedule()
+                        refreshed = true
+                    }
+                }
+            }
+        }
+        BindResult(plus, refreshed)
+    }
 
     /**
      * endpoint 优选：随机抽 [SCAN_CANDIDATES] 个候选 IP × 端口
      * 轮换，并行发 WG handshake initiation（直连绑底层网络，
-     * 同 UdpProbe 口径，不串 TUN），收到 handshake response
-     * （type 2）或 cookie reply（type 3）即通，取 RTT 最小。
-     * 全不通返回 null，调用方明示/兜底，不假报成功。
+     * 同 UdpProbe 口径，不串 TUN）。底层网络定不下（API≥23）
+     * 判没测成不明示裸发；回包严格校验（长度/reserved/
+     * receiver index/来源地址，见 WarpScan）；每批换新
+     * initiation 包；前几名复测取中位，单次侥幸/伪造回包
+     * 不算数。全不通返回 NONE，调用方明示/兜底，不假报成功。
      */
     private suspend fun scanEndpoint(
         bean: WireGuardBean,
         ports: List<Int>,
-    ): Pair<String, Int>? {
-        val packet = try {
-            Libcore.warpBuildInitiation(
-                bean.privateKey, bean.peerPublicKey, bean.reserved,
-            )
-        } catch (e: Exception) {
-            Logs.w(e)
-            return null
-        }
+        isCancelled: () -> Boolean,
+    ): ScanResult {
         val underlying = UdpProbe.underlyingNetwork()
+        if (underlying == null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+        ) {
+            return ScanResult(ScanOutcome.NOT_MEASURED)
+        }
         val candidates = (0 until SCAN_CANDIDATES).map { i ->
             val pool = V4_POOLS[Random.nextInt(V4_POOLS.size)]
             val ip = pool + Random.nextInt(1, 255)
             ip to ports[i % ports.size]
         }.distinct()
-        val results = coroutineScope {
-            candidates.chunked(SCAN_PARALLEL).flatMap { batch ->
+        val hits = mutableListOf<ScanHit>()
+        for (batch in candidates.chunked(SCAN_PARALLEL)) {
+            if (isCancelled()) throw CancellationException("warp scan cancelled")
+            val packet = buildInitiation(bean)
+                ?: return ScanResult(ScanOutcome.NOT_MEASURED)
+            val batchHits = coroutineScope {
                 batch.map { (ip, port) ->
                     async(Dispatchers.IO) {
                         probeEndpoint(packet, ip, port, underlying)
-                            ?.let { rtt -> Triple(ip, port, rtt) }
+                            ?.let { rtt -> ScanHit(ip, port, rtt) }
                     }
                 }.awaitAll()
             }
+            hits += batchHits.filterNotNull()
         }
-        return results.filterNotNull().minByOrNull { it.third }
-            ?.let { it.first to it.second }
+        if (hits.isEmpty()) return ScanResult(ScanOutcome.NONE)
+        // 前几名复测：每轮换新包，每名测 RETEST_ROUNDS 次取
+        // 中位；复测全失败的淘汰（首轮可能是伪造/串包）。
+        val finalists = hits.sortedBy { it.rttMs }.take(RETEST_TOP)
+        val retestSamples = mutableListOf<ScanHit>()
+        for (round in 0 until RETEST_ROUNDS) {
+            if (isCancelled()) throw CancellationException("warp scan cancelled")
+            val packet = buildInitiation(bean) ?: break
+            val roundHits = coroutineScope {
+                finalists.map { hit ->
+                    async(Dispatchers.IO) {
+                        probeEndpoint(packet, hit.ip, hit.port, underlying)
+                            ?.let { rtt -> hit.copy(rttMs = rtt) }
+                    }
+                }.awaitAll()
+            }.filterNotNull()
+            retestSamples += roundHits
+        }
+        val winner = retestSamples.groupBy { it.ip to it.port }.entries
+            .mapNotNull { (key, samples) ->
+                WarpScan.medianRtt(samples.map { it.rttMs })
+                    ?.let { ScanHit(key.first, key.second, it) }
+            }.minByOrNull { it.rttMs }
+            ?: return ScanResult(ScanOutcome.NONE)
+        return ScanResult(ScanOutcome.FOUND, winner.ip, winner.port)
+    }
+
+    private fun buildInitiation(bean: WireGuardBean): ByteArray? = try {
+        Libcore.warpBuildInitiation(
+            bean.privateKey, bean.peerPublicKey, bean.reserved,
+        )
+    } catch (e: Exception) {
+        Logs.w(e)
+        null
     }
 
     private fun probeEndpoint(
@@ -190,16 +420,18 @@ object Warp {
         var socket: DatagramSocket? = null
         return try {
             socket = DatagramSocket()
+            activeSockets.add(socket)
             if (!UdpProbe.bindToUnderlying(socket, underlying)) return null
             socket.soTimeout = SCAN_TIMEOUT_MS
-            val address = InetSocketAddress(InetAddress.getByName(ip), port)
+            val target = InetAddress.getByName(ip)
+            val address = InetSocketAddress(target, port)
             val start = System.nanoTime()
             socket.send(DatagramPacket(packet, packet.size, address))
             val buf = ByteArray(256)
             val reply = DatagramPacket(buf, buf.size)
             socket.receive(reply)
-            val type = if (reply.length > 0) buf[0].toInt() else -1
-            if (type == 2 || type == 3) {
+            val fromTarget = reply.address == target && reply.port == port
+            if (fromTarget && WarpScan.isValidReply(packet, buf, reply.length)) {
                 (System.nanoTime() - start) / 1_000_000
             } else {
                 null
@@ -207,9 +439,14 @@ object Warp {
         } catch (e: SocketTimeoutException) {
             null
         } catch (e: Exception) {
+            // 取消时 socket 被 close，receive 抛 SocketException，
+            // 按没测到处理，取消由批次间标志统一抛。
             null
         } finally {
-            socket?.close()
+            socket?.let {
+                activeSockets.remove(it)
+                runCatching { it.close() }
+            }
         }
     }
 }

@@ -1,0 +1,38 @@
+package light.rift.fmt.wireguard
+
+import java.security.MessageDigest
+
+/**
+ * WARP 注册元数据与节点的身份绑定（263 审核 H-B2）：meta 里存
+ * privateKey 的 SHA-256 哈希（key_hash），恢复保留/绑定/优选前
+ * 核身份——备份恢复后同 id 换了别的节点时，旧 token 不能挂到
+ * 新节点头上。纯函数（不碰 Android/org.json），单测覆盖。
+ */
+object WarpMetaIdentity {
+
+    fun keyHash(privateKey: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(privateKey.trim().toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private val KEY_HASH_REGEX = Regex(""""key_hash"\s*:\s*"([0-9a-fA-F]+)"""")
+    private val LICENSE_BOUND_REGEX = Regex(""""license_bound"\s*:\s*true""")
+
+    /** meta JSON 里的 key_hash；旧版 meta 没有此字段返回 null。 */
+    fun storedKeyHash(metaJson: String?): String? =
+        metaJson?.let { KEY_HASH_REGEX.find(it)?.groupValues?.get(1)?.lowercase() }
+
+    fun licenseBound(metaJson: String?): Boolean =
+        metaJson?.let { LICENSE_BOUND_REGEX.containsMatchIn(it) } == true
+
+    /**
+     * meta 是否属于这个 privateKey：有 key_hash 必须相等；
+     * 没有 key_hash 的旧 meta 判不匹配（恢复保留时丢弃、正常
+     * 使用路径由 Warp.hasMeta 回填后才算数，见 Warp.kt）。
+     */
+    fun matches(metaJson: String?, privateKey: String): Boolean {
+        val stored = storedKeyHash(metaJson) ?: return false
+        return stored == keyHash(privateKey)
+    }
+}

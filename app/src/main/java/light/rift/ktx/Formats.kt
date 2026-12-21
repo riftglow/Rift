@@ -17,7 +17,9 @@ import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.wireguard.WireGuardBean
-import light.rift.fmt.wireguard.base64DecodeOrNull
+import light.rift.fmt.wireguard.normalizeWireGuardKey
+import light.rift.fmt.wireguard.parseWireGuardReserved
+import light.rift.fmt.wireguard.wireGuardLocalAddressesValid
 import light.rift.fmt.v2ray.StandardV2RayBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.AnyTLSBean
@@ -247,16 +249,32 @@ fun validateBean(bean: AbstractBean): String? {
         // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、
         // localAddress 非空；坏条目进 skipped 点名，不进库让
         // 核心启动时整组报错。preSharedKey 非空时同验。
+        // 263 审核补：localAddress 逐条验 CIDR/IP、mtu 区间、
+        // reserved 可解析；密钥验过即归一标准 base64 落库
+        // （构建期再归一一次兜存量）。
         if (bean.localAddress.isBlank()) return "empty wireguard local address"
-        if (base64DecodeOrNull(bean.privateKey.trim())?.size != 32) {
-            return "invalid wireguard private key"
+        if (!wireGuardLocalAddressesValid(bean.localAddress)) {
+            return "invalid wireguard local address"
         }
-        if (base64DecodeOrNull(bean.peerPublicKey.trim())?.size != 32) {
-            return "invalid wireguard peer public key"
-        }
+        val privateKey = normalizeWireGuardKey(bean.privateKey)
+            ?: return "invalid wireguard private key"
+        val peerPublicKey = normalizeWireGuardKey(bean.peerPublicKey)
+            ?: return "invalid wireguard peer public key"
         if (bean.peerPreSharedKey.isNotBlank() &&
-            base64DecodeOrNull(bean.peerPreSharedKey.trim())?.size != 32
+            normalizeWireGuardKey(bean.peerPreSharedKey) == null
         ) return "invalid wireguard pre-shared key"
+        if (bean.mtu != 0 && bean.mtu !in 576..9000) {
+            return "invalid wireguard mtu"
+        }
+        if (bean.reserved.isNotBlank() &&
+            parseWireGuardReserved(bean.reserved) == null
+        ) return "invalid wireguard reserved"
+        bean.privateKey = privateKey
+        bean.peerPublicKey = peerPublicKey
+        if (bean.peerPreSharedKey.isNotBlank()) {
+            bean.peerPreSharedKey =
+                normalizeWireGuardKey(bean.peerPreSharedKey)!!
+        }
     }
     if (bean is ShadowTLSBean) {
         // sing-box 1.15 shadowtls 客户端：v1 只做一次普通 TLS 握手，密码不进

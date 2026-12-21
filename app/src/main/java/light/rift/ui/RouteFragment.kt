@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -633,6 +634,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun setupSpinner(cat: ServiceMap.Category, spinner: Spinner) {
+                // 下拉改玻璃菜单（2026-12-21，同 SimpleMenuPreference）：
+                // 拦截触摸不弹 Spinner 系统白框，选中走同一套
+                // applyTarget/pick 逻辑，存值与档位不变。无障碍
+                // performClick 同样拦截。
+                spinner.setOnTouchListener { view, event ->
+                    if (event.action == MotionEvent.ACTION_UP) {
+                        showTargetMenu(cat, spinner)
+                    }
+                    true
+                }
+                spinner.setOnClickListener { showTargetMenu(cat, spinner) }
                 spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(
                         parent: AdapterView<*>?, view: View?, position: Int, id: Long
@@ -656,6 +668,30 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     }
 
                     override fun onNothingSelected(parent: AdapterView<*>?) {}
+                }
+            }
+
+            private fun showTargetMenu(cat: ServiceMap.Category, spinner: Spinner) {
+                if (!isAdded) return
+                val current = targets[cat.id]
+                showGlassChoiceMenu(
+                    spinner,
+                    spinnerItems(cat, current),
+                    spinnerPosition(current),
+                ) { position ->
+                    // 分组…/节点…两档每次都要弹选择器（同原
+                    // onItemSelected 口径）：同位也放行换组/换节点。
+                    if (position == spinnerPosition(targets[cat.id]) && position < 4) {
+                        return@showGlassChoiceMenu
+                    }
+                    when (position) {
+                        0 -> applyTarget(cat, null)
+                        1 -> applyTarget(cat, 0L)
+                        2 -> applyTarget(cat, -1L)
+                        3 -> applyTarget(cat, -2L)
+                        4 -> pickGroup(cat)
+                        5 -> pickProfile(cat)
+                    }
                 }
             }
 

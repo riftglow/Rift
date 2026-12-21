@@ -76,8 +76,12 @@ object GroupManager {
     }
 
     suspend fun clearGroup(groupId: Long) {
+        // 263 审核 H-B2：清组前记下节点 id，删完清 node keys
+        // （含 warpMeta token），不留孤儿凭据。
+        val profileIds = RiftDatabase.proxyDao.getIdsByGroup(groupId)
         DataStore.selectedProxy = 0L
         RiftDatabase.proxyDao.deleteAll(groupId)
+        for (pid in profileIds) DataStore.removeNodeKeys(pid)
         iterator { groupUpdated(groupId) }
     }
 

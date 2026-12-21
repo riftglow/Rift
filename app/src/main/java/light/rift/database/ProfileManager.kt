@@ -8,6 +8,8 @@ import light.rift.R
 import light.rift.aidl.TrafficData
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.outboundGroupId
+import light.rift.fmt.wireguard.WarpMetaIdentity
+import light.rift.fmt.wireguard.WireGuardBean
 import light.rift.ktx.FrontLink
 import light.rift.ktx.FrontTarget
 import light.rift.ktx.Logs
@@ -126,14 +128,33 @@ object ProfileManager {
         return profile
     }
 
+    // 263 审核：编辑保存后节点身份（WG privateKey）与 warpMeta
+    // 绑定的不一致时清 meta——旧 token 不能挂到换了密钥的节点
+    // 头上。旧 meta 无 key_hash 时不在这里清（正常使用路径
+    // Warp.hasMeta 回填；恢复路径统一清，见 BackupFragment）。
+    private fun clearWarpMetaIfIdentityChanged(profile: ProxyEntity) {
+        val meta = DataStore.warpMeta(profile.id) ?: return
+        if (WarpMetaIdentity.storedKeyHash(meta) == null) return
+        val bean = try {
+            profile.requireBean()
+        } catch (e: Exception) {
+            null
+        }
+        val matches = bean is WireGuardBean &&
+            WarpMetaIdentity.matches(meta, bean.privateKey)
+        if (!matches) DataStore.setWarpMeta(profile.id, null)
+    }
+
     suspend fun updateProfile(profile: ProxyEntity) {
         RiftDatabase.proxyDao.updateProxy(profile)
+        clearWarpMetaIfIdentityChanged(profile)
         iterator { onUpdated(profile, false) }
         AutoBackup.schedule()
     }
 
     suspend fun updateProfile(profiles: List<ProxyEntity>) {
         RiftDatabase.proxyDao.updateProxy(profiles)
+        profiles.forEach { clearWarpMetaIfIdentityChanged(it) }
         profiles.forEach {
             iterator { onUpdated(it, false) }
         }

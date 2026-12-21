@@ -90,6 +90,18 @@ internal fun ruleOutboundStale(
 internal fun staleRuleNamesLabel(names: List<String>): String =
     names.take(5).joinToString("、") + if (names.size > 5) "…" else ""
 
+/**
+ * route.final 判定（263 审核 H-B1，纯函数）：规则/全局模式恒
+ * TAG_PROXY，直连模式 TAG_DIRECT，测速实例恒 TAG_PROXY。
+ * 不能靠核心「第一个出站」默认——主链落地（index0）或分组
+ * 成员是 WireGuard/MASQUE endpoint 时它不在 outbounds 里，
+ * 第一个出站会错指 direct，流量不走代理；显式 final=proxy
+ * 时核心经 EndpointManager 解析 endpoint tag，链/分组/单
+ * 节点三种形态都对。
+ */
+internal fun routeFinalTag(routeMode: Int, forTest: Boolean): String =
+    if (forTest || routeMode != 2) TAG_PROXY else TAG_DIRECT
+
 // ShadowTLS Tier 2：sing-box 1.15 里带 DialerOptions（即可接受顶层 detour）
 // 的出站类型，逐个对过 option/*.go（shadowsocks/vless/vmess/trojan/
 // hysteria2/tuic/anytls/snell/http/ssh/shadowtls 各嵌一个 DialerOptions，
@@ -638,26 +650,14 @@ fun buildConfig(
             auto_detect_interface = true
             rules = mutableListOf()
             rule_set = mutableListOf()
-            // S-C2：route.final_ 故意不赋值。sing-box 未设 final 时默认用
-            // 配置里的第一个出站（box.go 把 route.Final 传给 outbound
-            // manager，manager.go:185：defaultTag 为空时首个注册的出站即
-            // 默认出站）；本配置首个出站恒为主代理（selector 模式是 proxy
-            // selector，非 selector 模式是 tag 为 "proxy" 的主链出站），
-            // 与显式 final_=proxy 等价，故不硬赋值。
-            // 分流模式（2026-11-10，DataStore.routeMode）：0=规则（默认，
-            // 上面这条仍成立）；1=全局：跳过全部用户规则，final=主代理；
-            // 2=直连：跳过全部用户规则，final=直连。全局/直连下规则不
-            // 生成，DNS 规则也随之为空，FakeDNS 兜底。
-            // 191 审计 C⑫：测速实例（forTest）final 恒主代理——此前
-            // routeMode=2 时 final=direct，节点测速存的是直连延迟。
-            // forTest 本就不带用户规则（extraRules 为空），恒 proxy 与
-            // 规则/全局模式下测速语义一致，不破坏其它 forTest 语义。
-            if (forTest) {
-                final_ = TAG_PROXY
-            } else when (DataStore.routeMode) {
-                1 -> final_ = TAG_PROXY
-                2 -> final_ = TAG_DIRECT
-            }
+            // route.final_ 恒显式赋值（263 审核 H-B1，推翻 S-C2
+            // 的不赋值）：sing-box 未设 final 时默认用第一个出站
+            // （manager.go:185），但主链落地/分组主节点是
+            // WireGuard/MASQUE endpoint 时不在 outbounds 里，
+            // 第一个出站错指 direct。规则（0）/全局（1）恒
+            // proxy，直连（2）恒 direct；测速实例恒 proxy
+            // （191 审计 C⑫：routeMode=2 时测速存直连延迟）。
+            final_ = routeFinalTag(DataStore.routeMode, forTest)
             // 内核配置三件套（2026-11-06），两个路由级选项走 _hack_config_map，
             // 因为生成的 RouteOptions.java 里没有这两个 1.15 字段：
             // 1. 并行拨号回退延迟 300ms（核心默认）→ 100ms：双网并行拨号时
@@ -1095,20 +1095,9 @@ fun buildConfig(
             // 否则下面组选择器的 default_ 回落（tagMap[proxy.id] 为空 →
             // memberTags[0]），且主节点作为组成员时会被重复 build 一次。
             tagMap[proxy.id] = buildChain(0, proxy)
-            // 第 6 批 MASQUE / WARP 批 WireGuard：单节点模式下主代理
-            // 若是 endpoint（MASQUE/WG），必须显式 final_=proxy。
-            // endpoint 不在 outbounds 里，final 不填时核心取“第一个
-            // 出站”当默认（manager.go:185），会错指到 direct/直连
-            // 上去、流量不走代理。final 指 endpoint tag 时核心经
-            // EndpointManager 解析（manager.go Initialize），能正确
-            // 落到端点上。规则模式（routeMode 0）才需要；全局模式
-            // 上面已写 final_=proxy，直连模式 final_=direct 是对的。
-            if ((proxy.requireBean() is MasqueBean ||
-                    proxy.requireBean() is WireGuardBean) &&
-                DataStore.routeMode == 0
-            ) {
-                route?.final_ = TAG_PROXY
-            }
+            // final 已在 route 初始化时恒显式赋值（routeFinalTag，
+            // 263 审核 H-B1）：单节点/链落地/分组落地是 WG/MASQUE
+            // endpoint 都落到 TAG_PROXY，不靠第一个出站默认。
         }
         // build outbounds from route item
         extraProxies.forEach { (key, p) ->

@@ -6,11 +6,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	utls "github.com/metacubex/utls"
 	"golang.org/x/crypto/blake2s"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/curve25519"
@@ -214,7 +216,7 @@ const warpRegisterSample = `{
     "client_id": "AQID",
     "interface": {"addresses": {"v4": "172.16.0.2", "v6": "2606:4700:110::2"}},
     "peers": [{
-      "public_key": "peer-public-sample",
+      "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       "endpoint": {
         "host": "engage.cloudflareclient.com:2408",
         "v4": "162.159.192.1:2408",
@@ -237,10 +239,10 @@ func TestParseWarpRegisterResponse(t *testing.T) {
 	if result.DeviceID != "device-sample-id" || result.Token != "token-sample" ||
 		result.PrivateKey != "private-sample" || result.ClientID != "AQID" ||
 		result.AddressV4 != "172.16.0.2" || result.AddressV6 != "2606:4700:110::2" ||
-		result.PeerPublicKey != "peer-public-sample" ||
-		result.EndpointHost != "engage.cloudflareclient.com:2408" ||
-		result.EndpointV4 != "162.159.192.1:2408" ||
-		result.EndpointV6 != "[2606:4700:d0::a29f:c001]:2408" {
+		result.PeerPublicKey != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" ||
+		result.EndpointHost != "engage.cloudflareclient.com" ||
+		result.EndpointV4 != "162.159.192.1" ||
+		result.EndpointV6 != "2606:4700:d0::a29f:c001" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	if len(result.Ports) != 4 || result.Ports[0] != 2408 || result.Ports[3] != 4500 {
@@ -292,38 +294,198 @@ func TestParseWarpBindResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !result.WarpPlus || result.AccountType != "unlimited" {
-		t.Fatalf("unexpected result: %+v", result)
+		t.Fatalf("unexpected bind result: %+v", result)
 	}
 
-	// 缺 account 容忍默认 false/""。
-	out, err = parseWarpBindResponse([]byte(`{}`))
+	// account_type == "plus" 即使 warp_plus 缺失也判 Plus。
+	out, err = parseWarpBindResponse([]byte(
+		`{"account":{"account_type":"plus"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.WarpPlus || result.AccountType != "" {
-		t.Fatalf("want defaults, got %+v", result)
+	if !result.WarpPlus {
+		t.Fatalf("account_type plus should be warp plus: %+v", result)
 	}
 
-	if _, err := parseWarpBindResponse([]byte("{not json")); err == nil ||
-		!strings.HasPrefix(err.Error(), "warp_api:") {
-		t.Fatalf("want warp_api parse error, got %v", err)
+	// account 缺失/空 account_type：判不了绑没绑上，报 warp_api
+	// 不假报成功。
+	for _, body := range []string{`{}`, `{"account":{}}`,
+		`{"account":{"warp_plus":true,"account_type":""}}`, `{not json`} {
+		if _, err := parseWarpBindResponse([]byte(body)); err == nil ||
+			!strings.HasPrefix(err.Error(), "warp_api:") {
+			t.Fatalf("bind body %s: want warp_api error, got %v", body, err)
+		}
+	}
+}
+
+func TestParseWarpRefreshResponse(t *testing.T) {
+	body := `{"account":{"account_type":"plus"},"config":{
+		"interface":{"addresses":{"v4":"172.16.0.2","v6":"2606:4700:110::2"}},
+		"peers":[{"public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"endpoint":{"host":"engage.cloudflareclient.com:2408",
+		"v4":"162.159.192.1:2408","v6":"[2606:4700:d0::1]:2408",
+		"ports":[2408,2408,0,70000,500]}}]}}`
+	out, err := parseWarpRefreshResponse([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result warpBindResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.WarpPlus || result.AddressV4 != "172.16.0.2" ||
+		result.EndpointHost != "engage.cloudflareclient.com" ||
+		result.EndpointV4 != "162.159.192.1" ||
+		result.EndpointV6 != "2606:4700:d0::1" {
+		t.Fatalf("unexpected refresh result: %+v", result)
+	}
+	if len(result.Ports) != 2 || result.Ports[0] != 2408 || result.Ports[1] != 500 {
+		t.Fatalf("ports not filtered/deduped: %v", result.Ports)
+	}
+}
+
+func TestNormalizeWarpEndpoint(t *testing.T) {
+	cases := []struct {
+		raw    string
+		family int
+		want   string
+	}{
+		{"engage.cloudflareclient.com:2408", 0, "engage.cloudflareclient.com"},
+		{"engage.cloudflareclient.com", 0, "engage.cloudflareclient.com"},
+		{"162.159.192.1:2408", 4, "162.159.192.1"},
+		{"162.159.192.1", 4, "162.159.192.1"},
+		{"[2606:4700:d0::a29f:c001]:2408", 6, "2606:4700:d0::a29f:c001"},
+		{"2606:4700:d0::a29f:c001", 6, "2606:4700:d0::a29f:c001"},
+		{"162.159.192.1:2408", 6, ""},
+		{"[2606:4700:d0::1]:2408", 4, ""},
+		{"engage.cloudflareclient.com:2408", 4, ""},
+		{"", 0, ""},
+		{"not a host:2408", 0, ""},
+	}
+	for _, tc := range cases {
+		if got := normalizeWarpEndpoint(tc.raw, tc.family); got != tc.want {
+			t.Fatalf("normalizeWarpEndpoint(%q,%d) = %q, want %q",
+				tc.raw, tc.family, got, tc.want)
+		}
+	}
+}
+
+func TestParseWarpRegisterResponseValidation(t *testing.T) {
+	// address_v6 可空。
+	body := strings.Replace(warpRegisterSample,
+		`"v6": "2606:4700:110::2"`, `"v6": ""`, 1)
+	if _, err := parseWarpRegisterResponse([]byte(body), "private-sample"); err != nil {
+		t.Fatalf("empty address_v6 should be tolerated: %v", err)
+	}
+	// peer key 不是 32 字节 / client_id 不是 3 字节 / 地址家族错：
+	// 都报 warp_api，不返回半成品。
+	bad := []string{
+		strings.Replace(warpRegisterSample,
+			"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "AQID", 1),
+		strings.Replace(warpRegisterSample, `"AQID"`, `"AQIDBA=="`, 1),
+		strings.Replace(warpRegisterSample, "172.16.0.2", "2606:4700:110::2", 1),
+		strings.Replace(warpRegisterSample, "2606:4700:110::2", "172.16.0.2", 1),
+	}
+	for _, b := range bad {
+		if _, err := parseWarpRegisterResponse([]byte(b), "private-sample"); err == nil ||
+			!strings.HasPrefix(err.Error(), "warp_api:") {
+			t.Fatalf("want warp_api error, got %v", err)
+		}
+	}
+	// 端口过滤去重。
+	body = strings.Replace(warpRegisterSample,
+		`"ports": [2408, 500, 1701, 4500]`, `"ports": [2408, 2408, 0, 70000, 500]`, 1)
+	out, err := parseWarpRegisterResponse([]byte(body), "private-sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result warpRegisterResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Ports) != 2 || result.Ports[1] != 500 {
+		t.Fatalf("ports not filtered/deduped: %v", result.Ports)
 	}
 }
 
 func TestWarpErrorClassification(t *testing.T) {
-	if err := warpStatusError(429); !strings.HasPrefix(err.Error(), "warp_rate_limited:") {
+	if err := warpStatusError(warpOpRegister, 429, ""); !strings.HasPrefix(
+		err.Error(), "warp_rate_limited:") {
 		t.Fatalf("429: %v", err)
 	}
-	for _, status := range []int{400, 401, 403, 500} {
-		err := warpStatusError(status)
-		if err.Error() != "warp_api: status "+strconv.Itoa(status) {
-			t.Fatalf("%d: %v", status, err)
+	if err := warpStatusError(warpOpRegister, 429, "120"); !strings.Contains(
+		err.Error(), "retry_after=120") {
+		t.Fatalf("429 retry-after: %v", err)
+	}
+	cases := []struct {
+		op     warpOp
+		status int
+		prefix string
+	}{
+		{warpOpBindLicense, 400, "warp_license_invalid:"},
+		{warpOpRegister, 400, "warp_api:"},
+		{warpOpBindLicense, 401, "warp_registration_invalid:"},
+		{warpOpRefresh, 404, "warp_registration_invalid:"},
+		{warpOpRegister, 403, "warp_api_changed:"},
+		{warpOpBindLicense, 403, "warp_api_changed:"},
+		{warpOpRegister, 500, "warp_api:"},
+	}
+	for _, tc := range cases {
+		err := warpStatusError(tc.op, tc.status, "")
+		if !strings.HasPrefix(err.Error(), tc.prefix) ||
+			!strings.Contains(err.Error(), strconv.Itoa(tc.status)) {
+			t.Fatalf("op %d status %d: %v", tc.op, tc.status, err)
 		}
 	}
-	if err := warpNetworkError(errors.New("dial tcp: timeout")); !strings.HasPrefix(err.Error(), "warp_network:") {
+	if err := warpNetworkError(errors.New("dial tcp: timeout")); !strings.HasPrefix(
+		err.Error(), "warp_network:") {
 		t.Fatalf("network: %v", err)
+	}
+}
+
+func TestWarpNetworkErrorStripsDeviceID(t *testing.T) {
+	// url.Error 串里含完整 URL（路径带 device_id），带出前必须剥掉。
+	err := warpNetworkError(&url.Error{
+		Op:  "Put",
+		URL: "https://api.cloudflareclient.com/v0a5641/reg/device-secret-id/account",
+		Err: errors.New("dial tcp: timeout"),
+	})
+	if strings.Contains(err.Error(), "device-secret-id") {
+		t.Fatalf("error leaks device id: %v", err)
+	}
+	if !strings.HasPrefix(err.Error(), "warp_network:") {
+		t.Fatalf("network prefix: %v", err)
+	}
+}
+
+func TestWarpTupleConstants(t *testing.T) {
+	// wgcf v2.3.0 元组：model/os_version 固定、头带 Keep-Alive、
+	// apiVersion 形态校验。改元组先与 wgcf 同步再改这里。
+	if warpRegisterModel != "PC" || warpRegisterOSVersion != "16.0.0" {
+		t.Fatalf("register tuple drifted: %q %q",
+			warpRegisterModel, warpRegisterOSVersion)
+	}
+	headers := warpAPIHeaders("ua-sample", "a-sample")
+	if headers.Get("Connection") != "Keep-Alive" ||
+		headers.Get("Content-Type") != "application/json; charset=UTF-8" ||
+		headers.Get("Accept") != "" {
+		t.Fatalf("headers drifted: %v", headers)
+	}
+	if _, err := warpAPIBase("v0a5641"); err != nil {
+		t.Fatalf("valid api version rejected: %v", err)
+	}
+	for _, bad := range []string{"", "v1", "v0a", "../reg", "v0a5641/extra"} {
+		if _, err := warpAPIBase(bad); err == nil {
+			t.Fatalf("api version %q should fail", bad)
+		}
+	}
+	spec := warpClientHelloSpec()
+	if spec.TLSVersMin != utls.VersionTLS12 ||
+		spec.TLSVersMax != utls.VersionTLS12 ||
+		len(spec.CipherSuites) != 2 || len(spec.Extensions) != 10 {
+		t.Fatalf("client hello spec drifted: %+v", spec)
 	}
 }

@@ -784,7 +784,6 @@
     <string name="route_mode_global">全局</string>
     <string name="route_mode_direct">直连</string>
     <string name="local_backup_title">本地备份</string>
-    <string name="wireguard_removed">WireGuard 已在 sing-box 1.15 核心中移除，该节点无法编辑或启动，请删除并换其他协议。</string>
     <string name="local_backup_none_selected">未选任何项</string>
     <string name="webdav_nutstore_title">坚果云 WebDAV</string>
     <string name="webdav_file_name">备份文件</string>
@@ -1104,8 +1103,6 @@
 
     <string name="warp_add">免费 WARP 节点</string>
     <string name="warp_creating">正在生成 WARP 节点…</string>
-    <string name="warp_created">WARP 节点已生成，在未分组里</string>
-    <string name="warp_created_no_scan">WARP 节点已生成，但没扫到可用 endpoint，先用默认地址，连不上就点节点菜单重新优选</string>
     <string name="warp_rescan">重新优选 endpoint</string>
     <string name="warp_rescanning">正在优选 endpoint…</string>
     <string name="warp_rescan_ok">endpoint 已更新</string>
@@ -1114,9 +1111,27 @@
     <string name="warp_license_hint">填你自己的 WARP+ license key</string>
     <string name="warp_license_ok">WARP+ 已绑定</string>
     <string name="warp_license_not_plus">绑定成功，但账户不是 WARP+</string>
-    <string name="warp_error_rate_limited">生成太频繁被限流，稍后再试</string>
+    <string name="warp_error_rate_limited">被 Cloudflare 限流或接口口径变更，稍后再试；反复出现等软件更新</string>
     <string name="warp_error_network">连不上 Cloudflare 注册接口，检查网络后重试</string>
     <string name="warp_error_api">WARP 注册接口异常，可能是接口变更，稍后再试</string>
+    <string name="warp_created_in_group">WARP 节点已生成，在「%1$s」里</string>
+    <string name="warp_created_no_scan_in_group">WARP 节点已生成，在「%1$s」里，但没扫到可用 endpoint，先用默认地址；连不上就点节点菜单重新优选 endpoint</string>
+    <string name="warp_created_not_measured_in_group">WARP 节点已生成，在「%1$s」里，但当前网络没测成 endpoint 优选，先用默认地址；换个网络后点节点菜单重新优选 endpoint</string>
+    <string name="warp_rescan_not_measured">当前网络没测成 endpoint 优选（定不下底层网络），换个网络再试</string>
+    <string name="warp_rescan_ok_reconnect">endpoint 已更新，断开重连后生效</string>
+    <string name="warp_license_ok_reconnect">WARP+ 已绑定，断开重连后生效</string>
+    <string name="warp_license_binding">正在绑定 license…</string>
+    <string name="warp_license_empty">license 不能为空</string>
+    <string name="warp_license_bound_menu">绑定 WARP+ license（已绑定）</string>
+    <string name="warp_duplicate_confirm">已经有一个 WARP 节点了，再生成一个会多一个免费账户。继续生成？</string>
+    <string name="warp_cancelled">已取消</string>
+    <string name="warp_error_tls">Cloudflare 接口证书校验失败，检查网络/系统时间后重试</string>
+    <string name="warp_error_license_invalid">license 无效或绑定设备已满，核对后重试</string>
+    <string name="warp_error_registration_invalid">这个 WARP 节点的注册已失效，重新生成一个 WARP 节点再绑定</string>
+    <string name="warp_error_api_changed">Cloudflare 接口拒绝了请求，可能是接口变更，等软件更新后再试</string>
+    <string name="warp_error_meta_mismatch">这个节点的 WARP 注册信息已失效（与节点不匹配），重新生成 WARP 节点</string>
+    <string name="warp_error_retry_after">（服务端建议 %1$s 后再试）</string>
+    <string name="backup_import_warp_meta">WARP 注册信息不随备份迁移：本机原有且与节点匹配的已保留，其余已清除，license 绑定入口可能不可用</string>
     <string name="action_wireguard">WireGuard</string>
     <string name="protocol_desc_wireguard">通用隧道</string>
 </resources>

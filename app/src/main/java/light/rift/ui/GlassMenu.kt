@@ -93,6 +93,9 @@ fun showGlassMenu(
     // 节点 ⋮/分享菜单盖在白卡片上，调用方传 90%（0xE6）透感
     // 稍强一档；玻璃关/低内存仍 100% 实色，不受此参数影响。
     fillAlpha: Int = 0xEB,
+    // 下拉类（编辑页/设置页 SimpleMenuPreference 等）：菜单右缘对齐
+    // 锚点行右缘，而不是贴窗口右上角；仍夹在窗口内、向上翻转不变。
+    alignToAnchorEnd: Boolean = false,
     onItem: (Int) -> Unit,
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
@@ -155,7 +158,11 @@ fun showGlassMenu(
                 setBackgroundColor(dividerColor)
                 layoutParams = LinearLayout.LayoutParams(0, context.dp(0.75f))
                     .apply {
-                        marginStart = context.dp(48f)
+                        // 无图标的下拉项文字从 16dp 起，分割线同步内缩到
+                        // 文字处；带图标菜单仍对齐图标后文字（48dp）。
+                        marginStart = context.dp(
+                            if (section.items.any { it.iconRes != 0 }) 48f else 16f
+                        )
                         marginEnd = context.dp(16f)
                     }
                 dividers += this
@@ -198,7 +205,7 @@ fun showGlassMenu(
                                 if (activeGlassPopup == null) {
                                     showGlassMenu(
                                         anchor, sub(), onPopup,
-                                        fillAlpha, onItem,
+                                        fillAlpha, alignToAnchorEnd, onItem,
                                     )
                                 }
                             }
@@ -224,6 +231,8 @@ fun showGlassMenu(
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(textColor)
+                // 选中态标记：✓ 之外标题加粗，一眼分清当前值。
+                if (item.checked) typeface = android.graphics.Typeface.DEFAULT_BOLD
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -287,7 +296,15 @@ fun showGlassMenu(
     val loc = IntArray(2)
     anchor.getLocationInWindow(loc)
     val rtl = anchor.layoutDirection == View.LAYOUT_DIRECTION_RTL
-    val x = if (rtl) context.dp(8f)
+    val x = if (alignToAnchorEnd) {
+        // 下拉对齐锚点行右缘（RTL 左缘），夹在窗口留白内。
+        val anchorEnd = if (rtl) loc[0] else loc[0] + anchor.width
+        val raw = if (rtl) anchorEnd else anchorEnd - width
+        raw.coerceIn(
+            context.dp(8f),
+            (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
+        )
+    } else if (rtl) context.dp(8f)
     else (windowW - width - context.dp(8f)).coerceAtLeast(context.dp(8f))
     var y = loc[1] + anchor.height + context.dp(6f)
 
@@ -420,4 +437,36 @@ fun Toolbar.menuItemView(itemId: Int): View? {
         }
     }
     return null
+}
+
+/**
+ * 单选下拉（编辑页/设置页 SimpleMenuPreference、MTU/日志级别、
+ * 服务地图目标等）：玻璃菜单同套——真半透明、36dp 紧凑行高、
+ * 分割线、选中 ✓+加粗。锚点行下方展开、空间不足向上翻转
+ * （showGlassMenu 既有逻辑），右缘对齐锚点行。
+ */
+fun showGlassChoiceMenu(
+    anchor: View,
+    entries: List<CharSequence>,
+    selectedIndex: Int,
+    header: String? = null,
+    onSelect: (Int) -> Unit,
+) {
+    if (entries.isEmpty()) return
+    showGlassMenu(
+        anchor,
+        listOf(
+            GlassMenuSection(
+                header,
+                entries.mapIndexed { index, entry ->
+                    GlassMenuItem(
+                        id = index,
+                        title = entry,
+                        checked = index == selectedIndex,
+                    )
+                }
+            )
+        ),
+        alignToAnchorEnd = true,
+    ) { index -> onSelect(index) }
 }

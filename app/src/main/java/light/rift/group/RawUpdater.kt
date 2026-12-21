@@ -1845,6 +1845,82 @@ object RawUpdater : GroupUpdater() {
                             proxies.add(bean)
                         }
 
+                        "wireguard" -> {
+                            // 263 审核：Clash/mihomo wireguard 此前落
+                            // else 被记 skipped 整节点丢弃。平铺字段
+                            // （server/port/ip/ipv6/private-key/
+                            // public-key/pre-shared-key/reserved/mtu）
+                            // 与 peers 列表两种形态都读；坏值由尾部
+                            // validateBean 点名进 skipped。AmneziaWG
+                            // 参数改握手、Rift 不支持，整节点跳过明示，
+                            // 不导一个连不上的半成品。
+                            val wgName = proxy["name"]?.toString() ?: ""
+                            if (proxy.containsKey("amnezia-wg-option")) {
+                                skipped.add(
+                                    "$wgName (wireguard amnezia-wg-option unsupported)"
+                                )
+                            } else {
+                                val localAddresses = listOfNotNull(
+                                    proxy["ip"]?.toString()?.takeIf { it.isNotBlank() },
+                                    proxy["ipv6"]?.toString()?.takeIf { it.isNotBlank() },
+                                )
+                                fun reservedText(raw: Any?): String = when (raw) {
+                                    is List<*> -> raw.joinToString(",") { it.toString() }
+                                    null -> ""
+                                    else -> raw.toString()
+                                }
+                                val peers = (proxy["peers"] as? List<*>)
+                                    ?.filterIsInstance<Map<String, Any?>>()
+                                if (peers.isNullOrEmpty()) {
+                                    proxies.add(WireGuardBean().apply {
+                                        serverAddress = proxy["server"]?.toString() ?: ""
+                                        serverPort = proxy["port"]?.toString()
+                                            ?.toIntOrNull() ?: 0
+                                        localAddress = localAddresses.joinToString("\n")
+                                        privateKey = proxy["private-key"]?.toString() ?: ""
+                                        peerPublicKey = proxy["public-key"]?.toString() ?: ""
+                                        peerPreSharedKey =
+                                            proxy["pre-shared-key"]?.toString() ?: ""
+                                        reserved = reservedText(proxy["reserved"])
+                                        mtu = proxy["mtu"]?.toString()?.toIntOrNull() ?: 1420
+                                        name = wgName
+                                    })
+                                } else {
+                                    peers.forEachIndexed { index, peer ->
+                                        proxies.add(WireGuardBean().apply {
+                                            serverAddress = peer["server"]?.toString()
+                                                ?: proxy["server"]?.toString() ?: ""
+                                            serverPort = peer["port"]?.toString()
+                                                ?.toIntOrNull()
+                                                ?: proxy["port"]?.toString()
+                                                    ?.toIntOrNull() ?: 0
+                                            localAddress =
+                                                localAddresses.joinToString("\n")
+                                            privateKey =
+                                                proxy["private-key"]?.toString() ?: ""
+                                            peerPublicKey = peer["public-key"]
+                                                ?.toString()
+                                                ?: proxy["public-key"]?.toString() ?: ""
+                                            peerPreSharedKey = peer["pre-shared-key"]
+                                                ?.toString()
+                                                ?: proxy["pre-shared-key"]?.toString()
+                                                ?: ""
+                                            reserved = reservedText(
+                                                peer["reserved"] ?: proxy["reserved"]
+                                            )
+                                            mtu = proxy["mtu"]?.toString()
+                                                ?.toIntOrNull() ?: 1420
+                                            name = if (peers.size > 1) {
+                                                "$wgName-${index + 1}"
+                                            } else {
+                                                wgName
+                                            }
+                                        })
+                                    }
+                                }
+                            }
+                        }
+
                         // Batch 2 item 6: an unknown Clash proxy
                         // type used to fall through silently and
                         // vanish. Record it so the update dialog
@@ -1923,20 +1999,24 @@ object RawUpdater : GroupUpdater() {
                 }
             }
         } else if (looksLikeWireGuardConf(text)) {
-            // wireguard
+            // wireguard .conf（263 审核）：认准了就只走这条路，
+            // 解析失败也直接返回记账结果，不落穿 JSON/base64/
+            // 明文分支把 conf 里的地址捡成假节点。坏 Peer 与
+            // 丢弃字段由 parseWireGuard 记 skipped，坏密钥/空
+            // localAddress 由 validateBean 点名。
             try {
-                val wgBeans = parseWireGuard(text).map {
+                val wgBeans = parseWireGuard(text, skipped).map {
                     if (fileName.isNotBlank()) it.name = fileName.removeSuffix(".conf")
                     it
                 }
-                // WARP 批：.conf 的 WG 节点正常导入；坏密钥/空
-                // localAddress 由 validateBean 进 skipped 点名，
-                // 不整份静默丢弃、也不让坏节点进库起不来。
                 proxies.addAll(wgBeans.validateAndInit(skipped))
-                return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
             } catch (e: Exception) {
                 Logs.w(e)
+                skipped.add(
+                    "WireGuard .conf (parse failed: ${e.readableMessage})"
+                )
             }
+            return RawParseResult(proxies, skipped.take(20), frontLinks, failureHint)
         }
 
         // 235：探针失败（YAML 损坏等）的 providers 型文本也不落穿
@@ -2025,29 +2105,84 @@ object RawUpdater : GroupUpdater() {
         }
     }
 
-    fun parseWireGuard(conf: String): List<WireGuardBean> {
+    /**
+     * WireGuard .conf 解析（263 审核）：坏 Peer 逐个记 [skipped]
+     * 点名原因，不再静默 continue；Rift 存不下的字段（Interface
+     * DNS/Table/PreUp 等脚本、ListenPort、Peer AllowedIPs 非全
+     * 路由、PersistentKeepalive 非 25）明示丢弃，不假装完整导入。
+     * 一个可用 Peer 都没有时抛错，调用方记账后直接返回，不落穿
+     * JSON/base64/明文分支捡假节点。
+     */
+    fun parseWireGuard(
+        conf: String,
+        skipped: MutableList<String> = mutableListOf(),
+    ): List<WireGuardBean> {
         val ini = Ini(StringReader(conf))
         val iface = ini["Interface"] ?: error("Missing 'Interface' selection")
         val bean = WireGuardBean().applyDefaultValues()
         val localAddresses = iface.getAll("Address")
         if (localAddresses.isNullOrEmpty()) error("Empty address in 'Interface' selection")
-        bean.localAddress = localAddresses.flatMap { it.split(",") }.joinToString("\n")
-        bean.privateKey = iface["PrivateKey"] ?: ""
+        bean.localAddress = localAddresses.flatMap { it.split(",") }
+            .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        bean.privateKey = iface["PrivateKey"]?.trim() ?: ""
         bean.mtu = iface["MTU"]?.toIntOrNull() ?: 1420
+        // Interface 丢弃字段明示（大小写不敏感比对 ini 键）。
+        val droppedIface = listOf(
+            "DNS", "Table", "ListenPort", "FwMark", "SaveConfig",
+            "PreUp", "PostUp", "PreDown", "PostDown",
+        ).filter { field ->
+            iface.keys.any { it.equals(field, ignoreCase = true) }
+        }
+        if (droppedIface.isNotEmpty()) {
+            skipped.add(
+                "WireGuard .conf Interface ${droppedIface.joinToString("/")} " +
+                    "(not imported)"
+            )
+        }
         val peers = ini.getAll("Peer")
         if (peers.isNullOrEmpty()) error("Missing 'Peer' selections")
         val beans = mutableListOf<WireGuardBean>()
-        for (peer in peers) {
-            val endpoint = peer["Endpoint"]
+        peers.forEachIndexed { index, peer ->
+            val label = "WireGuard .conf Peer ${index + 1}"
+            val endpoint = peer["Endpoint"]?.trim()
             if (endpoint.isNullOrBlank() || !endpoint.contains(":")) {
-                continue
+                skipped.add("$label (missing/invalid Endpoint)")
+                return@forEachIndexed
             }
-
+            val port = endpoint.substringAfterLast(":").trim().toIntOrNull()
+            if (port == null || port !in 1..65535) {
+                skipped.add("$label (invalid Endpoint port)")
+                return@forEachIndexed
+            }
+            val publicKey = peer["PublicKey"]?.trim()
+            if (publicKey.isNullOrBlank()) {
+                skipped.add("$label (missing PublicKey)")
+                return@forEachIndexed
+            }
+            // Peer 丢弃字段明示：AllowedIPs 非全路由意味着原配置
+            // 只走部分网段，Rift 按全隧道导入，行为不同必须说清；
+            // PersistentKeepalive Rift 固定 25s，不同值不保留。
+            val allowed = peer["AllowedIPs"]?.split(",")
+                ?.map { it.trim() }?.filter { it.isNotEmpty() }
+            if (!allowed.isNullOrEmpty() &&
+                allowed.toSet() != setOf("0.0.0.0/0", "::/0") &&
+                allowed.toSet() != setOf("0.0.0.0/0")
+            ) {
+                skipped.add("$label AllowedIPs (imported as full tunnel)")
+            }
+            val keepalive = peer["PersistentKeepalive"]?.trim()?.toIntOrNull()
+            if (keepalive != null && keepalive != 25) {
+                skipped.add(
+                    "$label PersistentKeepalive=$keepalive (Rift uses 25)"
+                )
+            }
             val peerBean = bean.clone()
+            // IPv6 endpoint 带 []，裸地址存（与 WARP 归一口径一致）。
             peerBean.serverAddress = endpoint.substringBeforeLast(":")
-            peerBean.serverPort = endpoint.substringAfterLast(":").toIntOrNull() ?: continue
-            peerBean.peerPublicKey = peer["PublicKey"] ?: continue
-            peerBean.peerPreSharedKey = peer["PresharedKey"] ?: ""
+                .trim().removeSurrounding("[", "]")
+            peerBean.serverPort = port
+            peerBean.peerPublicKey = publicKey
+            peerBean.peerPreSharedKey = peer["PresharedKey"]?.trim() ?: ""
             beans.add(peerBean.applyDefaultValues())
         }
         if (beans.isEmpty()) error("Empty available peer list")
@@ -2096,13 +2231,14 @@ object RawUpdater : GroupUpdater() {
                     return beans
                 }
 
-                json.has("outbounds") -> {
+                json.has("outbounds") || json.has("endpoints") -> {
                     val beans = ArrayList<AbstractBean>()
                     // 191 B⑧：direct/block 等非节点出站正常订阅里都有，
                     // 不能逐条记 skipped 污染成功弹窗；只计数，全零时
                     // 补一条汇总原因（见下方 valid 为空处）。
                     var nonNodeOutbounds = 0
-                    for (entry in json.getJSONArray("outbounds").filterIsInstance<JSONObject>()) {
+                    for (entry in (json.optJSONArray("outbounds") ?: JSONArray())
+                        .filterIsInstance<JSONObject>()) {
                         val ty = entry.getStr("type")
                         if (ty.isNullOrBlank() ||
                             ty == "dns" || ty == "block" || ty == "direct" || ty == "selector" || ty == "urltest"
@@ -2154,6 +2290,40 @@ object RawUpdater : GroupUpdater() {
                                 if (detourTag != null) links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
                             }
 
+                            "wireguard" -> {
+                                // 263 审核：旧式 sing-box wireguard
+                                // outbound 此前落 ConfigBean 被
+                                // validateBean 拒掉整节点丢。字段
+                                // 齐全就真解析成 WireGuardBean。
+                                val bean = WireGuardBean().apply {
+                                    serverAddress = entry.getStr("server") ?: ""
+                                    serverPort = entry.getIntNya("server_port") ?: 0
+                                    localAddress = entry.optJSONArray("local_address")
+                                        ?.let { arr ->
+                                            (0 until arr.length())
+                                                .joinToString("\n") { arr.optString(it) }
+                                        } ?: entry.getStr("local_address") ?: ""
+                                    privateKey = entry.getStr("private_key") ?: ""
+                                    peerPublicKey =
+                                        entry.getStr("peer_public_key") ?: ""
+                                    peerPreSharedKey =
+                                        entry.getStr("pre_shared_key") ?: ""
+                                    reserved = entry.optJSONArray("reserved")
+                                        ?.let { arr ->
+                                            (0 until arr.length())
+                                                .joinToString(",") {
+                                                    arr.optInt(it).toString()
+                                                }
+                                        } ?: ""
+                                    mtu = entry.getIntNya("mtu") ?: 1420
+                                    name = tag
+                                }
+                                beans.add(bean)
+                                if (detourTag != null) {
+                                    links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
+                                }
+                            }
+
                             else -> {
                                 val bean = ConfigBean().apply {
                                     applyDefaultValues()
@@ -2166,6 +2336,63 @@ object RawUpdater : GroupUpdater() {
                                 }
                                 bean.config = entry.toStringPretty()
                                 beans.add(bean)
+                            }
+                        }
+                    }
+                    // 263 审核：sing-box endpoints（WireGuard 新式
+                    // 写法）此前整段被忽略、节点静默消失。wireguard
+                    // endpoint 真解析成 WireGuardBean（每 peer 一
+                    // 个），其它 endpoint 类型 skipped 点名。
+                    for (entry in (json.optJSONArray("endpoints") ?: JSONArray())
+                        .filterIsInstance<JSONObject>()) {
+                        val ty = entry.getStr("type") ?: ""
+                        val tag = entry.getStr("tag") ?: ""
+                        if (ty != "wireguard") {
+                            skipped.add(
+                                "${tag.ifBlank { "?" }} (endpoint type: $ty)"
+                            )
+                            continue
+                        }
+                        val peers = entry.optJSONArray("peers")
+                        if (peers == null || peers.length() == 0) {
+                            skipped.add(
+                                "${tag.ifBlank { "?" }} (wireguard endpoint: no peers)"
+                            )
+                            continue
+                        }
+                        val localAddress = entry.optJSONArray("address")
+                            ?.let { arr ->
+                                (0 until arr.length())
+                                    .joinToString("\n") { arr.optString(it) }
+                            } ?: ""
+                        val detourTag = entry.getStr("detour")
+                        for (i in 0 until peers.length()) {
+                            val peer = peers.optJSONObject(i) ?: continue
+                            val bean = WireGuardBean().apply {
+                                serverAddress = peer.getStr("address") ?: ""
+                                serverPort = peer.getIntNya("port") ?: 0
+                                this.localAddress = localAddress
+                                privateKey = entry.getStr("private_key") ?: ""
+                                peerPublicKey = peer.getStr("public_key") ?: ""
+                                peerPreSharedKey =
+                                    peer.getStr("pre_shared_key") ?: ""
+                                reserved = peer.optJSONArray("reserved")
+                                    ?.let { arr ->
+                                        (0 until arr.length())
+                                            .joinToString(",") {
+                                                arr.optInt(it).toString()
+                                            }
+                                    } ?: ""
+                                mtu = entry.getIntNya("mtu") ?: 1420
+                                name = if (peers.length() > 1) {
+                                    "$tag-${i + 1}"
+                                } else {
+                                    tag
+                                }
+                            }
+                            beans.add(bean)
+                            if (detourTag != null) {
+                                links.add(FrontLink(bean, FrontTarget.ByName(detourTag)))
                             }
                         }
                     }

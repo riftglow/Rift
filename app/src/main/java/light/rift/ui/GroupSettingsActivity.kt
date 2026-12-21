@@ -406,8 +406,8 @@ class GroupSettingsActivity(
         supportActionBar?.apply {
             setTitle(R.string.group_settings)
             setDisplayHomeAsUpEnabled(true)
-            // 2026-12-21 重构：顶栏只留返回箭头 + 保存 ✓（设计图口径）。
-            setHomeAsUpIndicator(R.drawable.baseline_arrow_back_24)
+            // 顶栏只留关闭 ✕ + 保存 ✓，与节点编辑/路由编辑一致。
+            setHomeAsUpIndicator(R.drawable.ic_navigation_close)
         }
 
         if (savedInstanceState == null) {
@@ -537,7 +537,10 @@ class GroupSettingsActivity(
     }
 
     override fun onSupportNavigateUp(): Boolean {
-        if (!super.onSupportNavigateUp()) finish()
+        // 顶栏 ✕ 与系统返回同口径：有未保存改动先弹提示，不静默丢弃。
+        if (needSave()) {
+            UnsavedChangesDialogFragment().apply { key() }.show(supportFragmentManager, null)
+        } else if (!super.onSupportNavigateUp()) finish()
         return true
     }
 

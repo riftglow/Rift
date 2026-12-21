@@ -483,7 +483,7 @@
     <string name="group_order_by_delay">By Delay</string>
     <string name="group_order_by_speed">By Speed</string>
     <string name="group_outbound_mode">Group outbound mode</string>
-    <string name="group_outbound_mode_summary">Applies when referenced · auto reload</string>
+    <string name="group_outbound_mode_summary">Applies as primary group or in routing rules · auto reload</string>
     <string name="group_basic_config">Basic</string>
     <string name="group_outbound_switch">Outbound &amp; Switching</string>
     <string name="group_chain_proxy">Chain Proxy</string>

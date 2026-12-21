@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 分组设置行（2026-12-21 重构）：图标灰底圆角块 + 细线图标，
      标题 15sp 深暖棕黑（256 字阶标准档），副标题 13sp 次要色。
+     副标题上限 5 行：路由应用行摘要最多逐行列 5 个应用名，
+     2 行会截断（同布局其它行摘要只多显示、不受影响）。
      结构与 androidx preference 默认布局同 id，框架绑定逻辑不变。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:minHeight="64dp"
     android:orientation="horizontal"
@@ -48,7 +51,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="2"
+            android:maxLines="5"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="13sp" />
     </LinearLayout>

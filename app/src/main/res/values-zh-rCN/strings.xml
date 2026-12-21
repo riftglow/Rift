@@ -444,7 +444,7 @@
     <string name="group_order_by_delay">以延时</string>
     <string name="group_order_by_speed">以速度</string>
     <string name="group_outbound_mode">分组出站模式</string>
-    <string name="group_outbound_mode_summary">主分组引用时生效 · 自动重载</string>
+    <string name="group_outbound_mode_summary">主分组与路由规则引用时均生效 · 自动重载</string>
     <string name="group_basic_config">基础配置</string>
     <string name="group_outbound_switch">出站与切换</string>
     <string name="group_chain_proxy">链式代理</string>

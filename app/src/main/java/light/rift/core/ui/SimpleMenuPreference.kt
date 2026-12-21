@@ -48,7 +48,15 @@ open class SimpleMenuPreference
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         val spinner = holder.itemView.findViewById<Spinner>(R.id.spinner)
-        spinner.layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
+        // 卡片行布局（preference_row_group）里 Spinner 是隐藏的下拉
+        // 锚点（1dp、alpha=0，值由副标题/右侧值显示）：不能改回
+        // WRAP_CONTENT，否则它按选中项文字占宽、把右侧 chevron
+        // 顶离右缘。默认下拉布局里 Spinner 可见显示当前值，仍按
+        // 内容自适应宽度。锚点保留 1dp 在行右缘，下拉弹窗由
+        // ListPopupWindow 自行贴屏内对齐。
+        if (spinner.alpha != 0f) {
+            spinner.layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
     }
 
     override fun createAdapter(): ArrayAdapter<CharSequence?> {

@@ -377,6 +377,7 @@
         <item>@string/group_order_origin</item>
         <item>@string/group_order_by_name</item>
         <item>@string/group_order_by_delay</item>
+        <item>@string/group_order_by_speed</item>
     </string-array>
 
     <string-array name="group_outbound_modes">

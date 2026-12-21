@@ -22,7 +22,7 @@
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="0"
             app:entries="@array/group_orders"
-            app:entryValues="@array/int_array_3"
+            app:entryValues="@array/int_array_4"
             app:icon="@drawable/ic_baseline_low_priority_24"
             app:key="groupOrder"
             app:title="@string/group_order"

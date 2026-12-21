@@ -348,7 +348,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     }
 
     override fun onSupportNavigateUp(): Boolean {
-        if (!super.onSupportNavigateUp()) finish()
+        // 顶栏 ✕ 与系统返回同口径：有未保存改动先弹提示，不静默丢弃。
+        if (DataStore.dirty) {
+            UnsavedChangesDialogFragment().apply { key() }
+                .show(supportFragmentManager, null)
+        } else if (!super.onSupportNavigateUp()) finish()
         return true
     }
 

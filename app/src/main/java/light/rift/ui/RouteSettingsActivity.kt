@@ -333,6 +333,12 @@ class RouteSettingsActivity(
             }
 
 
+        } else {
+            // 旋转重建也要重注册 dirty 监听（注册只在首次创建的异步
+            // 加载回调里走，与 GroupSettingsActivity 同法），否则旋转后
+            // 改任何设置都不置 dirty，保存直接退出/返回不弹未保存提示、
+            // 改动静默丢失。dirty 本身不重置，保留旋转前状态。
+            DataStore.profileCacheStore.registerChangeListener(this)
         }
 
     }
@@ -386,7 +392,10 @@ class RouteSettingsActivity(
     }
 
     override fun onSupportNavigateUp(): Boolean {
-        if (!super.onSupportNavigateUp()) finish()
+        // 顶栏 ✕ 与系统返回同口径：有未保存改动先弹提示，不静默丢弃。
+        if (needSave()) {
+            UnsavedChangesDialogFragment().apply { key() }.show(supportFragmentManager, null)
+        } else if (!super.onSupportNavigateUp()) finish()
         return true
     }
 

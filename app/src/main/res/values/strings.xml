@@ -11,7 +11,7 @@
     <string name="about_current_version">Current version</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_kernel_version">Core version (sing-box)</string>
-    <string name="about_builtin">Built-in: gVisor, WireGuard, UTLS, Clash API</string>
+    <string name="about_builtin">Built-in: Sing-Tun, WireGuard, UTLS, Clash API</string>
     <string name="about_view">View</string>
     <string name="about_go">Open</string>
     <string name="about_go_settings">Settings</string>

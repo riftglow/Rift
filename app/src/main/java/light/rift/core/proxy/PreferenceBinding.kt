@@ -4,9 +4,9 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import light.rift.database.DataStore
 import light.rift.ktx.Logs
-import light.rift.ktx.readableMessage
 import java.lang.reflect.Field
 
+/** Cache encoding of one bound field; values are persisted in call sites, never renumber. */
 object Type {
     const val Text = 0
     const val TextToInt = 1
@@ -14,101 +14,103 @@ object Type {
     const val Bool = 3
 }
 
-/** 沿继承链找字段（含私有）：Kotlin 属性的 backing field 是私有的，Class.getField 只找公开字段，-8 Java 转 Kotlin 后永远找不到。 */
+/**
+ * Pure type conversion between a bean field value and its cached form
+ * (de-NekoBox stage 3). The profile cache is stringly typed for some
+ * rows, so each [Type] pins exactly which Kotlin type crosses in each
+ * direction; anything else is dropped, as before.
+ */
+object BindingCodec {
+
+    /** Cached raw value -> field value, or null for an unknown [type]. */
+    fun decode(type: Int, raw: Any?): Any? = when (type) {
+        Type.Text -> raw as? String ?: ""
+        Type.TextToInt -> (raw as? String)?.toIntOrNull() ?: 0
+        Type.Int -> raw as? Int ?: 0
+        Type.Bool -> raw as? Boolean ?: false
+        else -> null
+    }
+
+    /**
+     * Field value -> (cache kind, value to store), or null when the
+     * value's type does not match [type] and must be discarded.
+     * Cache kind is one of [Type.Text]/[Type.Int]/[Type.Bool] — note
+     * [Type.TextToInt] stores as text.
+     */
+    fun encode(type: Int, value: Any?): Pair<Int, Any>? = when (type) {
+        Type.Text -> (value as? String)?.let { Type.Text to it }
+        Type.TextToInt -> (value as? Int)?.let { Type.Text to it.toString() }
+        Type.Int -> (value as? Int)?.let { Type.Int to it }
+        Type.Bool -> (value as? Boolean)?.let { Type.Bool to it }
+        else -> null
+    }
+}
+
+/** 沿继承链找字段（含私有）：Kotlin 属性的 backing field 是私有的，Class.getField 只找公开字段。 */
 internal fun findField(clazz: Class<*>, name: String): Field? {
-    var c: Class<*>? = clazz
-    while (c != null) {
-        try {
-            return c.getDeclaredField(name).apply { isAccessible = true }
-        } catch (_: NoSuchFieldException) {
-            c = c.superclass
-        }
+    var current: Class<*>? = clazz
+    while (current != null) {
+        val field = runCatching { current.getDeclaredField(name) }.getOrNull()
+        if (field != null) return field.apply { isAccessible = true }
+        current = current.superclass
     }
     return null
 }
 
+/**
+ * Binds one preference row to one bean field through the profile
+ * cache: [fromCache] loads the cached value into the bean,
+ * [writeToCache] stores the bean's value back. A missing field is a
+ * logged no-op, never a crash; [disable] rows are skipped entirely.
+ */
 class PreferenceBinding(
     val type: Int = Type.Text,
     var fieldName: String,
     var bean: Any? = null,
     var pf: PreferenceFragmentCompat? = null
 ) {
-
     var cacheName = fieldName
     var disable = false
 
-    fun readStringFromCache(): String {
-        return DataStore.profileCacheStore.getString(cacheName) ?: ""
-    }
+    private val store get() = DataStore.profileCacheStore
 
-    fun readBoolFromCache(): Boolean {
-        return DataStore.profileCacheStore.getBoolean(cacheName, false)
-    }
+    fun readStringFromCache(): String = store.getString(cacheName) ?: ""
 
-    fun readIntFromCache(): Int {
-        return DataStore.profileCacheStore.getInt(cacheName, 0)
-    }
+    fun readBoolFromCache(): Boolean = store.getBoolean(cacheName, false)
 
-    fun readStringToIntFromCache(): Int {
-        val value = DataStore.profileCacheStore.getString(cacheName)?.toIntOrNull() ?: 0
-        return value
-    }
+    fun readIntFromCache(): Int = store.getInt(cacheName, 0)
 
-    /** 取 bean 上同名字段；字段不存在就记一行日志，返回 null。 */
+    fun readStringToIntFromCache(): Int = store.getString(cacheName)?.toIntOrNull() ?: 0
+
     private fun beanField(): Field? {
-        val f = findField(bean!!.javaClass, fieldName)
-        if (f == null) Logs.d("binding no field: $fieldName")
-        return f
+        val field = findField(bean!!.javaClass, fieldName)
+        if (field == null) Logs.d("binding no field: $fieldName")
+        return field
     }
 
-    /** 按类型从缓存读当前值；未知类型返回 null，调用方直接跳过。 */
-    private fun readCachedValue(): Any? {
-        return when (type) {
-            Type.Text -> readStringFromCache()
-            Type.TextToInt -> readStringToIntFromCache()
-            Type.Int -> readIntFromCache()
-            Type.Bool -> readBoolFromCache()
-            else -> null
-        }
-    }
-
-    /** 按类型把字段值写回缓存；类型对不上的值直接丢弃。 */
-    private fun writeCachedValue(value: Any?) {
-        when (type) {
-            Type.Text -> {
-                if (value is String) {
-                    DataStore.profileCacheStore.putString(cacheName, value)
-                }
-            }
-            Type.TextToInt -> {
-                if (value is Int) {
-                    DataStore.profileCacheStore.putString(cacheName, value.toString())
-                }
-            }
-            Type.Int -> {
-                if (value is Int) {
-                    DataStore.profileCacheStore.putInt(cacheName, value)
-                }
-            }
-            Type.Bool -> {
-                if (value is Boolean) {
-                    DataStore.profileCacheStore.putBoolean(cacheName, value)
-                }
-            }
-        }
+    private fun readCachedRaw(): Any? = when (type) {
+        Type.Text, Type.TextToInt -> store.getString(cacheName)
+        Type.Int -> store.getInt(cacheName, 0)
+        Type.Bool -> store.getBoolean(cacheName, false)
+        else -> null
     }
 
     fun fromCache() {
         if (disable) return
-        val f = beanField() ?: return
-        val value = readCachedValue() ?: return
-        f.set(bean, value)
+        val field = beanField() ?: return
+        val value = BindingCodec.decode(type, readCachedRaw()) ?: return
+        field.set(bean, value)
     }
 
     fun writeToCache() {
         if (disable) return
-        val f = beanField() ?: return
-        writeCachedValue(f.get(bean))
+        val field = beanField() ?: return
+        val (kind, value) = BindingCodec.encode(type, field.get(bean)) ?: return
+        when (kind) {
+            Type.Text -> store.putString(cacheName, value as String)
+            Type.Int -> store.putInt(cacheName, value as Int)
+            Type.Bool -> store.putBoolean(cacheName, value as Boolean)
+        }
     }
 
     val preference by lazy {

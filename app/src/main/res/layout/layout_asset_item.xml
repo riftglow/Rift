@@ -1,19 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 资源行（285 按设计图）：左名+本地版本，更新/回滚胶囊右侧居中。
+     服务分流展开子项与父卡拼成一张卡：子项顶分割线、浅暖底、内缩，
+     圆角/边距/底色由 AssetsActivity 按位置逐 bind 设置（回收复位）。 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/content"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginLeft="8dp"
+    android:layout_marginStart="8dp"
     android:layout_marginTop="8dp"
-    android:layout_marginRight="8dp"
+    android:layout_marginEnd="8dp"
     android:clickable="true"
-    android:focusable="true">
+    android:focusable="true"
+    app:cardCornerRadius="20dp"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/color_rift_card_stroke"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="bottom"
         android:orientation="vertical">
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -24,100 +30,92 @@
             android:visibility="invisible"
             app:indicatorColor="?selectedColorPrimary" />
 
+        <View
+            android:id="@+id/asset_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:background="@color/color_rift_card_stroke"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:baselineAligned="false">
+            android:paddingStart="16dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="14dp">
 
             <LinearLayout
+                android:id="@+id/asset_text_column"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:gravity="center_vertical"
-                android:paddingStart="15dp"
-                android:paddingTop="15dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="12dp">
+                android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/asset_name"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:textAppearance="?android:attr/textAppearanceMedium"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textStyle="bold" />
-            </LinearLayout>
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="4dp"
-            android:layout_marginRight="4dp"
-            android:layout_marginBottom="4dp"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:paddingStart="12.5dp"
-                android:paddingEnd="12.5dp">
 
                 <TextView
                     android:id="@+id/asset_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:lineSpacingExtra="2dp"
                     android:textAppearance="?android:attr/textAppearanceSmall"
                     android:textColor="?attr/accentOrTextSecondary" />
-
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="end"
-                android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/rules_update"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_caramel_light_pill"
-                android:clickable="true"
-                android:focusable="true"
+                android:layout_marginStart="12dp"
                 android:gravity="center"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
-                android:text="@string/group_update"
-                android:textColor="@color/color_rift_button_light_text"
-                android:textSize="14sp" />
+                android:orientation="vertical">
 
-            <!-- Shown only when a versioned backup exists for this file. -->
-            <TextView
-                android:id="@+id/rules_rollback"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_grey_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
-                android:text="@string/route_rollback"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/rules_update"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_caramel_light_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
+                    android:text="@string/group_update"
+                    android:textColor="@color/color_rift_button_light_text"
+                    android:textSize="14sp" />
+
+                <!-- Shown only when a versioned backup exists for this file. -->
+                <TextView
+                    android:id="@+id/rules_rollback"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_grey_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
+                    android:text="@string/route_rollback"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 

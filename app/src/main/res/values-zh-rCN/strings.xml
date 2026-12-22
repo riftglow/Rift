@@ -366,6 +366,7 @@
     <string name="route_update_partial">部分规则集更新失败：%s</string>
     <string name="route_asset_no_update">已为最新</string>
     <string name="route_asset_status">本地版本: %s</string>
+    <string name="route_asset_not_downloaded">未下载</string>
     <string name="route_asset_service_map_group">服务分流规则包（%1$d 个）</string>
     <string name="route_asset_versions_differ">版本不一致</string>
     <string name="route_asset_service_map_partial">已下载 %1$d/%2$d · 缺失 %3$d 个</string>

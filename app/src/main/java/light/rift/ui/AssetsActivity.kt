@@ -2,15 +2,17 @@ package light.rift.ui
 
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.text.format.DateFormat
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.delay
 import light.rift.PROXY_APPS_FILE
@@ -27,6 +29,7 @@ import light.rift.databinding.LayoutAssetsBinding
 import light.rift.ktx.*
 import light.rift.widget.UndoSnackbarManager
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -319,7 +322,12 @@ class AssetsActivity : ThemedActivity() {
         }
 
         override fun onBindViewHolder(holder: AssetHolder, position: Int) {
-            holder.bind(assets[position])
+            val file = assets[position]
+            val isMember = file.name in serviceMapFileNames
+            // 展开子项包进父卡：末个子项才收底圆角，其余与下一行拼平。
+            val isLastMember = isMember &&
+                assets.getOrNull(position + 1)?.name !in serviceMapFileNames
+            holder.bind(file, isMember, isLastMember)
         }
 
         override fun getItemCount(): Int {
@@ -405,26 +413,14 @@ class AssetsActivity : ThemedActivity() {
         RecyclerView.ViewHolder(binding.root) {
         lateinit var file: File
 
-        fun bind(file: File) {
+        fun bind(file: File, isMember: Boolean, isLastMember: Boolean) {
             this.file = file
 
             // I12: a recycled holder may carry a stale update spinner
             // from its previous row — always reset it here, for both
             // bind paths below (the group path returns early).
             binding.subscriptionUpdateProgress.isInvisible = true
-            // G20: service-map member rows sit one level deeper than
-            // top-level rows. Reset every bind: a holder recycled from
-            // a member row must not keep the indent on a top-level row.
-            val rowIndentDp = if (file.name in serviceMapFileNames) 32 else 8
-            val rowIndentPx =
-                (rowIndentDp * binding.root.resources.displayMetrics.density).toInt()
-            (binding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
-                if (params.marginStart != rowIndentPx || params.leftMargin != rowIndentPx) {
-                    params.marginStart = rowIndentPx
-                    params.leftMargin = rowIndentPx
-                    binding.root.layoutParams = params
-                }
-            }
+            applyRowShape(isMember, isLastMember)
 
             if (file.name == serviceMapGroupName) {
                 bindServiceMapGroup()
@@ -436,24 +432,30 @@ class AssetsActivity : ThemedActivity() {
             binding.assetName.text = file.name
             val versionFile = File(file.parentFile, "${file.nameWithoutExtension}.version.txt")
 
+            // 285：去 Unknown——没版本文件就统一显文件日期
+            // yyyy-MM-dd，与有版本的行同格式；文件不在显未下载。
             val localVersion = if (file.isFile) {
                 if (versionFile.isFile) {
                     try {
-                        versionFile.readText().trim()
+                        versionFile.readText().trim().ifEmpty { isoDate(file) }
                     } catch (e: Throwable) {
                         snackbar(e.readableMessage)
-                        "<unknown>"
+                        isoDate(file)
                     }
                 } else {
-                    "Unknown-" + DateFormat.getDateFormat(app).format(Date(file.lastModified()))
+                    isoDate(file)
                 }
             } else {
-                "<unknown>"
+                ""
             }
 
             // Status shows the precise version plus staleness, never just a
             // coarse label: "Local version: 2026-10-31 · a1b2c3d".
-            var status = getString(R.string.route_asset_status, displayVersion(localVersion))
+            var status = if (localVersion.isEmpty()) {
+                getString(R.string.route_asset_not_downloaded)
+            } else {
+                getString(R.string.route_asset_status, displayVersion(localVersion))
+            }
             val checkedFile = File(file.parentFile, "${file.nameWithoutExtension}.checked.txt")
             var checkedDate: String? = null
             var checkedSha: String? = null
@@ -475,7 +477,7 @@ class AssetsActivity : ThemedActivity() {
             val isSrs = file.name.endsWith(".srs") &&
                 (file.name.startsWith("geoip-") || file.name.startsWith("geosite-"))
             val isProxyApps = file.name == PROXY_APPS_FILE
-            binding.rulesUpdate.isInvisible = !(isSrs || isProxyApps)
+            binding.rulesUpdate.isVisible = isSrs || isProxyApps
             binding.rulesUpdate.setOnClickListener {
                 // G23：单个导入的 Custom 文件不静默覆盖（与 pack 更新一致）：
                 // 点更新只提示，不下载；想换仓库版先左滑删掉该文件再更新。
@@ -519,14 +521,57 @@ class AssetsActivity : ThemedActivity() {
             }
 
             val backups = listBackups(file)
-            binding.rulesRollback.isInvisible = backups.isEmpty()
+            binding.rulesRollback.isVisible = backups.isNotEmpty()
             binding.rulesRollback.setOnClickListener {
                 showRollbackDialog(file, versionFile, backups)
             }
 
         }
 
-        // 服务地图规则包行：一个版本号、一把更新键；点整行展开/收起。
+        // 285 设计图：展开子项包进父卡——父卡展开时底圆角收平，
+        // 子项无上边距、浅暖底、顶分割线、文字内缩，末子项收底
+        // 圆角。回收 holder 每 bind 全量复位，不留残形。
+        private fun applyRowShape(isMember: Boolean, isLastMember: Boolean) {
+            val density = binding.root.resources.displayMetrics.density
+            fun dp(value: Int) = (value * density).toInt()
+            val isGroup = file.name == serviceMapGroupName
+            val joinedTop = isMember
+            val joinedBottom = (isGroup && adapter.serviceMapExpanded) ||
+                (isMember && !isLastMember)
+            (binding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+                params.marginStart = dp(8)
+                params.leftMargin = dp(8)
+                params.marginEnd = dp(8)
+                params.rightMargin = dp(8)
+                params.topMargin = if (isMember) 0 else dp(8)
+                params.bottomMargin = 0
+                binding.root.layoutParams = params
+            }
+            val radius = 20f * density
+            binding.root.shapeAppearanceModel = ShapeAppearanceModel.builder()
+                .setTopLeftCornerSize(if (joinedTop) 0f else radius)
+                .setTopRightCornerSize(if (joinedTop) 0f else radius)
+                .setBottomLeftCornerSize(if (joinedBottom) 0f else radius)
+                .setBottomRightCornerSize(if (joinedBottom) 0f else radius)
+                .build()
+            binding.root.setCardBackgroundColor(
+                androidx.core.content.ContextCompat.getColor(
+                    binding.root.context,
+                    if (isMember) {
+                        R.color.color_rift_asset_child_bg
+                    } else {
+                        R.color.color_rift_card
+                    },
+                )
+            )
+            binding.assetDivider.visibility =
+                if (isMember) View.VISIBLE else View.GONE
+            binding.assetTextColumn.setPadding(
+                if (isMember) dp(24) else 0, 0, 0, 0
+            )
+        }
+
+        // 服务分流规则包行：一个版本号、一把更新键；点整行展开/收起。
         // 版本只在全部已下载成员一致时才显示（它们本就是一次同步发出
         // 来的，正常总是一致）；不一致时明说，不挑一个顶上去。展开后
         // 各成员行照常带自己的版本、更新与回滚；过期提示也只在成员行上。
@@ -591,7 +636,12 @@ class AssetsActivity : ThemedActivity() {
                 packVersion != null ->
                     getString(R.string.route_asset_status, displayVersion(packVersion))
                 versions.isEmpty() ->
-                    getString(R.string.route_asset_status, "<unknown>")
+                    // 成员都在但没版本文件：统一显最新文件日期，不写 Unknown。
+                    getString(
+                        R.string.route_asset_status,
+                        members.maxOfOrNull { isoDate(it) }
+                            ?: getString(R.string.route_asset_not_downloaded)
+                    )
                 else -> getString(
                     R.string.route_asset_status,
                     getString(R.string.route_asset_versions_differ)
@@ -600,9 +650,9 @@ class AssetsActivity : ThemedActivity() {
             binding.assetStatus.text = status
             // No rollback for the pack itself: members keep their own
             // in the expanded list.
-            binding.rulesRollback.isInvisible = true
+            binding.rulesRollback.isVisible = false
             binding.rulesRollback.setOnClickListener(null)
-            binding.rulesUpdate.isInvisible = false
+            binding.rulesUpdate.isVisible = true
             binding.rulesUpdate.setOnClickListener {
                 startServiceMapUpdate(binding)
             }
@@ -626,6 +676,9 @@ class AssetsActivity : ThemedActivity() {
     // optional third field "downloaded" for manually downloaded files
     // (Go I-1, -79: libcore never overwrites those). All parsers below
     // only read fields 0/1, so the marker changes nothing here.
+    private fun isoDate(file: File): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(file.lastModified()))
+
     private fun versionDate(version: String): String? {
         val first = version.trim().split(" ").firstOrNull() ?: return null
         return if (first.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) first else null

@@ -192,6 +192,7 @@
     <!-- 路由资源更新源只剩 Rift 自编译，且只做显示、不可选。 -->
     <string name="rules_provider_rift">Built by Rift</string>
     <string name="route_asset_status">Local version: %s</string>
+    <string name="route_asset_not_downloaded">Not downloaded</string>
     <string name="route_asset_no_update">No update</string>
     <string name="route_asset_service_map_group">Service routing pack (%1$d)</string>
     <string name="route_asset_versions_differ">Versions differ</string>

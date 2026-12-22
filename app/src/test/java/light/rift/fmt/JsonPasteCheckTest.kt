@@ -54,6 +54,22 @@ class JsonPasteCheckTest {
     }
 
     @Test
+    fun errorPositionTranslatedToOneBased() {
+        assertEquals(
+            1,
+            JsonPasteCheck.errorPosition(
+                "Expected literal value at character 0 of ,:_\"\""
+            ),
+        )
+        assertEquals(
+            13,
+            JsonPasteCheck.errorPosition("Unterminated object at character 12"),
+        )
+        assertEquals(null, JsonPasteCheck.errorPosition("no position here"))
+        assertEquals(null, JsonPasteCheck.errorPosition(null))
+    }
+
+    @Test
     fun mismatchedBracketsInvalid() {
         assertEquals(false, JsonPasteCheck.isJsonObject("{\"a\": [1, 2}"))
         assertEquals(true, JsonPasteCheck.isJsonObject("{\"a\": \"} not bracket\"}"))

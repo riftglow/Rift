@@ -42,7 +42,6 @@ import light.rift.fmt.JsonPasteCheck
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.onMainDispatcher
-import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ktx.toStringPretty
 import org.json.JSONObject
@@ -180,8 +179,11 @@ class CustomConfigActivity : ThemedActivity() {
             // 黑卡配暖白字同色系，不再一律深色主题。
             colorScheme = editorColorScheme()
             plugins(PluginSupplier.create {
+                // 行号改自绘栏（288，见 EditorGutterView）：插件
+                // 行号在 2.6.0 真机字号放大挤叠、被卡片裁半截；
+                // 这里只留当前行高亮，行号栏独立贴左。
                 lineNumbers {
-                    lineNumbers = true
+                    lineNumbers = false
                     highlightCurrentLine = true
                 }
                 highlightDelimiters()
@@ -191,19 +193,53 @@ class CustomConfigActivity : ThemedActivity() {
                     autoCloseQuotes = true
                 }
             })
-            // 英文键盘（287）：URI variation + 无联想 +
-            // FORCE_ASCII，点进来就是英文全键盘，不用手动切。
+            // 英文键盘（288 查因）：287 的 URI variation +
+            // FORCE_ASCII 在搜狗等输入法上仍弹中文九宫格
+            // （URI 只作提示、FORCE_ASCII 多数输入法不认）。
+            // 改 VISIBLE_PASSWORD variation——输入法普遍按
+            // 密码类切英文全键盘，文字照常可见；多行 flag
+            // 保留回车换行。聚焦时再 restartInput 兜底，
+            // 防切模式回来输入法沿用上一字段的中文布局。
             inputType = InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_FLAG_FORCE_ASCII
+            imeOptions = EditorInfo.IME_FLAG_FORCE_ASCII or
+                EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) {
+                    (getSystemService(INPUT_METHOD_SERVICE)
+                        as? android.view.inputmethod.InputMethodManager)
+                        ?.restartInput(view)
+                }
+            }
             setHorizontallyScrolling(true)
             setTextContent(originalText)
             addTextChangedListener {
                 if (!syncingEditor) sourceEdited = true
             }
             addTextChangedListener(pasteWatcher)
+        }
+        // 自绘行号栏（288）：字号与编辑器同 px，颜色随昼夜
+        // 与 editorColorScheme 的 gutter 三色一致。
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        binding.editorGutter.apply {
+            setTextSizePx(binding.editor.textSize)
+            if (night) {
+                setColors(
+                    Color.parseColor("#8A9BA8"),
+                    Color.parseColor("#E8A33D"),
+                    Color.parseColor("#3A3A3A"),
+                )
+            } else {
+                setColors(
+                    Color.parseColor("#A79E8F"),
+                    Color.parseColor("#B45309"),
+                    Color.parseColor("#E7E2DA"),
+                )
+            }
+            bind(binding.editor)
         }
         binding.actionTab.setOnClickListener {
             runQuietly { binding.editor.insert(binding.editor.tab()) }
@@ -396,6 +432,25 @@ class CustomConfigActivity : ThemedActivity() {
         }
     }
 
+    /**
+     * 非法 JSON 报错（288）：中文说法 + 「知道了」按钮，
+     * 不再把 JSONObject 英文原文（Expected literal value…）
+     * 无按钮弹窗甩给用户。原文里带 character N 时译成
+     * 「第 N 个字符附近」帮定位，其余细节不露。
+     */
+    private fun showJsonInvalid(e: Exception) {
+        val position = JsonPasteCheck.errorPosition(e.message)
+        val message = if (position != null) {
+            getString(R.string.custom_config_json_invalid_at, position)
+        } else {
+            getString(R.string.custom_config_json_invalid)
+        }
+        RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.got_it, null)
+            .show()
+    }
+
     /** 源码文本格式化；不合法弹窗明示并返回 null。 */
     private fun formatSourceText(): String? {
         val text = binding.editor.text.toString()
@@ -403,8 +458,7 @@ class CustomConfigActivity : ThemedActivity() {
         return try {
             JSONObject(text).toStringPretty()
         } catch (e: Exception) {
-            RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
-                .setMessage(e.readableMessage).show()
+            showJsonInvalid(e)
             null
         }
     }
@@ -752,6 +806,13 @@ class CustomConfigActivity : ThemedActivity() {
         if (multiline) {
             minLines = 3
             gravity = Gravity.TOP
+        } else {
+            // 单行占位字防裁（288）：弹窗玻璃给右侧留 × 位，
+            // 长 hint 末字曾被右缘裁掉半个。单行 + 省略号 +
+            // 左右内边距，占位字再长也完整收尾。
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         setSelection(text.length)
     }
@@ -984,8 +1045,7 @@ class CustomConfigActivity : ThemedActivity() {
             try {
                 JSONObject(candidate).toStringPretty()
             } catch (e: Exception) {
-                RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
-                    .setMessage(e.readableMessage).show()
+                showJsonInvalid(e)
                 return
             }
         }
@@ -1016,6 +1076,7 @@ class CustomConfigActivity : ThemedActivity() {
                                     validation.rejection.orEmpty(),
                                 )
                             )
+                            .setPositiveButton(R.string.got_it, null)
                             .show()
                     CustomConfigVerdict.UNVERIFIED ->
                         RiftAlertDialogBuilder(this@CustomConfigActivity)

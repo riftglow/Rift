@@ -42,13 +42,18 @@ object LeakChecks {
     /** 一项检测结果：状态 + 详情 + 修复提示；hint 只在未通过/需注意时给，点名要改的设置。
      * detail 首行是 verdict，后面是证据行；ip 只给出口 IP 项（点 IP 测速用）。
      * egress 是出口 IP 项的结构化字段（统一页 hero 行用：国旗 + 大 IP + 地区/
-     * 运营商/模式/来源耗时各一行）；其余项为 null。 */
+     * 运营商/模式/来源耗时各一行）；其余项为 null。
+     * summary 是可折叠项的收起态摘要（288 WebRTC 三行：STUN 拦截/出口 IP/
+     * 经由节点，结构化拼好不靠拆 detail 行、抗 i18n）；非 null 时页里默认
+     * 只显 summary、点展开显 detail 全文。无摘要可拆的早期返回（未连接/
+     * 无响应）summary 为 null，直接显 detail 全文、无展开按钮。 */
     data class Item(
         val status: Status,
         val detail: String,
         val hint: String?,
         val ip: String? = null,
         val egress: EgressInfo? = null,
+        val summary: String? = null,
     )
 
     /** 出口 IP 项的结构化字段。modeLine 在未连时是“直连（VPN 未开启）”
@@ -277,21 +282,30 @@ object LeakChecks {
             }
             else -> Triple(Status.PASS, app.getString(R.string.leak_webrtc_safe), null)
         }
-        val lines = mutableListOf(verdict)
-        lines += app.getString(
+        // 摘要三行先结构化拼好（288 默认收起只显这三行）：与 detail 里
+        // 同名行共用同一份值，两边文案不可能对不上。出口 IP 没取到时
+        // 摘要仍占一行明示未提供（detail 照旧省略该行，verdict 已说明）。
+        val blockLine = app.getString(
             if (DataStore.blockStun) R.string.webrtc_leak_block_on
             else R.string.webrtc_leak_block_off
         )
-        if (egressIp != null) {
-            lines += app.getString(R.string.dns_leak_egress, egressIp)
-        }
-        lines += natTypeLine(nat)
-        lines += app.getString(R.string.webrtc_leak_nat_note)
-        lines += if (outboundName != null) {
+        val egressLine = app.getString(
+            R.string.dns_leak_egress,
+            egressIp ?: app.getString(R.string.egress_check_unknown)
+        )
+        val viaLine = if (outboundName != null) {
             app.getString(R.string.webrtc_leak_via_node, outboundName)
         } else {
             app.getString(R.string.webrtc_leak_via_unknown)
         }
+        val lines = mutableListOf(verdict)
+        lines += blockLine
+        if (egressIp != null) {
+            lines += egressLine
+        }
+        lines += natTypeLine(nat)
+        lines += app.getString(R.string.webrtc_leak_nat_note)
+        lines += viaLine
         for (server in listOf("google", "miwifi")) {
             val ips = srflxByServer[server].orEmpty()
             if (ips.isEmpty()) {
@@ -308,7 +322,10 @@ object LeakChecks {
             // 两路都没回候选：拦截生效还是网络不通，这里区分不了——原话照搬。
             lines += app.getString(R.string.webrtc_leak_conclusion_safe_no_srflx)
         }
-        return Item(status, lines.joinToString("\n"), hint)
+        return Item(
+            status, lines.joinToString("\n"), hint,
+            summary = listOf(blockLine, egressLine, viaLine).joinToString("\n")
+        )
     }
 
     // A12：NAT 检测服务器与 StunActivity 默认值、sing-box 默认一致。

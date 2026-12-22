@@ -2,8 +2,10 @@
 <!-- 统一泄露检测页：DNS / WebRTC / IPv6 / 出口 IP 四项并行跑，
      每项给状态 + 详情 + 一行修复提示（点名要改的设置），不写说明段落。
      -160：四项各一张卡（跟网络页一个做法，一项一卡）；之前一张卡塞四项
-     只靠空行隔开，看不清楚，WebRTC 那项九行更混。汇总 + 开始按钮放顶上，
-     不用滑到底才找得到。出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角，
+     只靠空行隔开，看不清楚，WebRTC 那项九行更混。288 头部改紧凑左右卡
+     （盾牌 + 状态标题/范围行 + 开始/重新检测胶囊），汇总并入标题；
+     WebRTC 详情默认收起只显摘要三行，右下展开看全文。
+     出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角，
      下面再排地区、运营商、模式、来源耗时、点 IP 测速。探针见 ui/LeakChecks.kt。
      卡片样式与全软件统一：白圆角卡 + 黑细线图标浅暖底小方块 + 淡焦糖小药丸（TextView，
      Button 加自定义背景会变灰）。 -->
@@ -18,86 +20,93 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- 设计图顶栏：盾牌主视觉居中 + 标题 + 范围一行；开始按钮居中、缩小版稍加长、淡焦糖底，汇总在其下。 -->
-    <LinearLayout
+    <!-- 288 紧凑左右头部卡：未检测/检测中/检测后同一张卡——左金色原盾牌，
+         中状态标题 + 范围行（真实状态，警告红字保留），右淡焦糖胶囊按钮
+         （开始检测/重新检测，检测中禁用变灰）。汇总并入标题，不再单独居中一行。 -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:padding="12dp">
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="12dp">
 
-        <!-- 细线盾牌 + 圆环，无色块底（设计图，2026-12-18）。 -->
-        <ImageView
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:contentDescription="@null"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_leak_shield_line" />
-
-        <!-- 设计图头部原样：中英文标题 + 一行真实状态（范围 · Private DNS，
-             LeakCheckFragment.updateScopeStatus 填，警告时多一行红字）。 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:text="@string/leak_check_header_title"
-            android:textAppearance="?attr/textAppearanceHeadline6" />
-
-        <TextView
-            android:id="@+id/leakScopeLine"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center"
-            android:lineSpacingExtra="4dp"
-            android:textAppearance="?attr/textAppearanceBody2"
-            android:textColor="?android:attr/textColorSecondary" />
-
-        <TextView
-            android:id="@+id/leakCheckStart"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_caramel_light_pill"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingStart="40dp"
-            android:paddingEnd="40dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/leak_check_start_all"
-            android:textColor="@color/color_rift_button_light_text"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/leakSummary"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:textAppearance="?attr/textAppearanceBody2"
-            android:textColor="?android:attr/textColorSecondary"
-            android:visibility="gone" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
 
-    </LinearLayout>
+            <!-- 金色原盾牌（细线 + 圆环），不用绿色盾：绿色只给通过状态。 -->
+            <ImageView
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_leak_shield_line" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/leakHeaderTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/leak_header_idle"
+                    android:textColor="@color/color_rift_icon"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <!-- 范围一行真实状态（范围 · Private DNS，
+                     LeakCheckFragment.updateScopeStatus 填，警告时多一行红字）。 -->
+                <TextView
+                    android:id="@+id/leakScopeLine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="12sp" />
+
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/leakCheckStart"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_caramel_light_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:text="@string/leak_check_start"
+                android:textColor="@color/color_rift_button_light_text"
+                android:textSize="14sp" />
+
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- DNS 泄露检测 -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
-        >
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -136,7 +145,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
             </LinearLayout>
@@ -148,7 +157,7 @@
                 android:layout_marginTop="4dp"
                 android:lineSpacingExtra="4dp"
                 android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
+                android:textColor="?android:attr/textColorPrimary"
                 android:visibility="gone" />
 
             <TextView
@@ -167,14 +176,15 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
-        >
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -213,7 +223,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
             </LinearLayout>
@@ -225,7 +235,7 @@
                 android:layout_marginTop="4dp"
                 android:lineSpacingExtra="4dp"
                 android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
+                android:textColor="?android:attr/textColorPrimary"
                 android:visibility="gone" />
 
             <TextView
@@ -237,6 +247,23 @@
                 android:textColor="@color/color_rift_accent_dark"
                 android:visibility="gone" />
 
+            <!-- WebRTC 详情默认收起：先显摘要三行，右下展开看全文（288）。 -->
+            <TextView
+                android:id="@+id/leakWebrtcExpand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="2dp"
+                android:text="@string/leak_expand_detail"
+                android:textColor="@color/color_rift_accent_dark"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -244,14 +271,15 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
-        >
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -290,7 +318,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
             </LinearLayout>
@@ -302,7 +330,7 @@
                 android:layout_marginTop="4dp"
                 android:lineSpacingExtra="4dp"
                 android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
+                android:textColor="?android:attr/textColorPrimary"
                 android:visibility="gone" />
 
             <TextView
@@ -322,14 +350,16 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
-        >
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -368,7 +398,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/leak_status_idle"
                     android:textColor="?android:attr/textColorSecondary"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
             </LinearLayout>
@@ -401,7 +431,7 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:textColor="?android:attr/textColorPrimary"
+                        android:textColor="@color/color_rift_icon"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
@@ -451,7 +481,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="@color/color_rift_accent_dark"
                     android:textSize="12sp"
                     android:visibility="gone" />
 
@@ -465,7 +495,7 @@
                 android:layout_marginTop="4dp"
                 android:lineSpacingExtra="4dp"
                 android:textAppearance="?attr/textAppearanceBody2"
-                android:textColor="?primaryOrTextPrimary"
+                android:textColor="?android:attr/textColorPrimary"
                 android:visibility="gone" />
 
             <TextView

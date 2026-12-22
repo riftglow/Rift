@@ -297,7 +297,7 @@
     <string name="custom_config_dns_cache_off">Off</string>
     <string name="custom_config_dns_cache_independent">Independent</string>
     <string name="custom_config_dns_capacity">DNS cache capacity</string>
-    <string name="custom_config_dns_capacity_hint">Entries (at least 1024), empty = default</string>
+    <string name="custom_config_dns_capacity_hint">Min 1024, empty = default</string>
     <string name="custom_config_ecs">ECS client subnet</string>
     <string name="custom_config_not_set">Not set</string>
     <string name="custom_config_manage">Manage</string>
@@ -323,6 +323,9 @@
     <string name="custom_config_not_validated">This config could not be validated: the core also rejects the currently saved config, so the problem may be in the current profile rather than this edit. It has not been checked. Save anyway?\n%s</string>
     <string name="custom_config_save_anyway">Save anyway</string>
     <string name="custom_config_paste_invalid">Pasted text is not valid JSON yet; check brackets and trailing commas. Saving will validate again.</string>
+    <string name="custom_config_json_invalid">Invalid JSON. Check brackets, quotes and commas, then save again.</string>
+    <string name="custom_config_json_invalid_at">Invalid JSON: problem near character %d. Check brackets, quotes and commas.</string>
+    <string name="got_it">Got it</string>
     <string name="custom_config_paste_full_width">Pasted text contains full-width punctuation (such as “ ” or ，); replace with half-width symbols.</string>
     <string name="custom_config_hosts_hint">One per line: domain IP (more IPs after spaces)</string>
     <string name="custom_config_tun_exclude_hint">One CIDR per line, e.g. 192.168.0.0/16</string>
@@ -637,15 +640,17 @@
     <string name="webrtc_leak_conclusion_direct">VPN is not connected — the check is meaningless.</string>
     <string name="webrtc_leak_no_response">The STUN check got no response (local proxy not ready or network error), cannot tell.</string>
     <string name="leak_check_title">Leak check</string>
-    <string name="leak_check_header_title">Privacy Leak Check · Security Check</string>
-    <string name="leak_check_failed">Check failed, please try again.</string>
+    <string name="leak_header_idle">Not checked yet</string>
+    <string name="leak_header_failed">Check failed</string>
+    <string name="leak_expand_detail">Show details ⌄</string>
+    <string name="leak_collapse_detail">Hide details ⌃</string>
     <string name="leak_status_idle">Not checked</string>
     <string name="leak_status_pass">Pass</string>
     <string name="leak_status_fail">Leak</string>
     <string name="leak_status_warn">Check</string>
     <string name="leak_status_unknown">Unknown</string>
     <string name="leak_summary">%1$d/%2$d passed, %3$d leaking</string>
-    <string name="leak_summary_all_pass">All passed.</string>
+    <string name="leak_summary_all_pass">All passed</string>
     <string name="leak_state_on">On</string>
     <string name="leak_state_off">Off</string>
     <string name="leak_scope_global">Global VPN · System protection: %1$s</string>
@@ -823,7 +828,8 @@
     <string name="port_scan_direct_note">TCP, direct (not via node)</string>
     <string name="port_scan_none">No common port open (%1$d scanned)</string>
     <string name="port_scan_summary">%1$d scanned, %2$d open, %3$d closed, %4$d no response</string>
-    <string name="leak_check_start_all">Start full check</string>
+    <string name="leak_check_start">Start check</string>
+    <string name="leak_check_restart">Check again</string>
     <string name="route_query_invalid_port">Invalid port (1–65535)</string>
     <string name="route_query_cancelled">Cancelled</string>
     <string name="route_query_busy">A check is already running, please wait</string>

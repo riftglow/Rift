@@ -35,10 +35,15 @@ import light.rift.ktx.runOnLifecycleDispatcher
  * 一行修复提示（点名要改的设置），不写说明段落。详情首行是 verdict，
  * 下面是证据行（-158 全量移植：网络页三张卡的详情行原样搬进来）。
  * -160：四项各一张卡（跟网络页一个做法，一项一卡）；之前一张卡塞四项
- * 只靠空行隔开，看不清楚。汇总 + 开始按钮在顶栏，不用滑到底才找得到。
- * 出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角。探针见 LeakChecks。
+ * 只靠空行隔开，看不清楚。出口 IP 卡按旧出口自检卡摆法：国旗 + 大 IP 做主角。
+ * 探针见 LeakChecks。
+ * 288：头部改紧凑左右卡（左金色原盾牌、中状态标题 + 范围行、右淡焦糖
+ * 胶囊开始/重新检测），未检测/检测中/检测后同一张卡，汇总并入标题；
+ * 绿色只给通过状态（全部通过标题绿、通过胶囊绿底绿字），失败红、
+ * 注意焦糖、未知/未检测灰，胶囊底色随状态换。WebRTC 详情默认收起
+ * 只显摘要三行，右下展开看全文。
  * 检测中禁用开始按钮（NetworkFragment.setStartEnabled 同一做法：
- * TextView 禁用时字色不会自动变灰，手动换色）。
+ * TextView 禁用时字色不会自动变灰，手动换色并换灰底）。
  */
 class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
 
@@ -50,6 +55,15 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     // view 重建时 onViewCreated 同步渲染回来，不停在初始空白。
     private var lastItems: List<LeakChecks.Item>? = null
     private var lastCheckFailed = false
+
+    // WebRTC 详情展开态（288 默认收起）：记在 fragment 字段里，
+    // view 重建后 renderStored 按它恢复，不每次重建都收回去；
+    // 新一轮检测开始时重置回默认收起。
+    private var webrtcExpanded = false
+
+    // 是否已完成过一轮（成功或失败）：头部按钮文案「开始检测/重新检测」
+    // 的依据。检测中 view 重建时上一轮存量已被清掉，靠它恢复按钮文案。
+    private var hasCheckedOnce = false
 
     // 当前 view 的 binding：检测跑在 fragment 生命周期里，view 可先销毁重建，
     // 完成只渲染当前 view。写旧 binding 看不见，新页按钮还会停在禁用/可点错态。
@@ -63,8 +77,11 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     private var speedTesting = false
     private var egressReady = false
 
-    /** 一行检测项的三个控件。 */
-    private data class Row(val status: TextView, val detail: TextView, val hint: TextView)
+    /** 一行检测项的控件；expand 只 WebRTC 卡有（详情展开/收起，288）。 */
+    private data class Row(
+        val status: TextView, val detail: TextView, val hint: TextView,
+        val expand: TextView? = null,
+    )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -76,6 +93,12 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             binding.leakEgressIp.paintFlags or Paint.UNDERLINE_TEXT_FLAG
         binding.leakEgressIp.setOnClickListener { onEgressIpClicked() }
         binding.leakCheckStart.setOnClickListener { runChecks() }
+        binding.leakWebrtcExpand.setOnClickListener {
+            webrtcExpanded = !webrtcExpanded
+            // 只重渲染 WebRTC 行（摘要/全文 + 展开按钮文案），其余不动；
+            // 无存量时按钮本就隐藏，点不到这里。
+            lastItems?.getOrNull(1)?.let { renderRow(rows(binding)[1], it) }
+        }
         updateScopeStatus(binding)
         // 检测中 view 重建：新页按钮同步禁用、四项状态同步“检测中”，
         // checking 完成渲染当前 view 时才恢复。非检测中则把已存的
@@ -103,12 +126,15 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
     /** 前三项的三个控件；出口 IP 卡是结构化展示，另走 renderEgressCard。 */
     private fun rows(binding: LayoutLeakCheckBinding) = listOf(
         Row(binding.leakDnsStatus, binding.leakDnsDetail, binding.leakDnsHint),
-        Row(binding.leakWebrtcStatus, binding.leakWebrtcDetail, binding.leakWebrtcHint),
+        Row(
+            binding.leakWebrtcStatus, binding.leakWebrtcDetail, binding.leakWebrtcHint,
+            binding.leakWebrtcExpand
+        ),
         Row(binding.leakIpv6Status, binding.leakIpv6Detail, binding.leakIpv6Hint),
     )
 
     /**
-     * 头部状态行（设计图原样）：标题下只一行「范围：… · Private DNS：…」，
+     * 头部范围行（288 左右卡中栏第二行）：状态标题下只一行「范围：… · Private DNS：…」，
      * 两段都填真实状态（模式/分应用/系统保护、Private DNS 开关与服务器名），
      * 不再单独一张范围卡、不写解释。Private DNS 开时该段琥珀色提示，
      * 只提示、不判 FAIL、不拦截；系统包绕过警告多一行红字，不等四项 PASS。
@@ -189,35 +215,93 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         }.getOrNull()
     }
 
+    /**
+     * 头部左右卡的状态标题 + 按钮文案（288）：同一张卡四态——
+     * 未检测「尚未检测」+「开始检测」、检测中「检测中…」（按钮只禁用变灰，
+     * 文案按 hasCheckedOnce：首检「开始检测」、重检「重新检测」）、
+     * 检测后汇总标题 +「重新检测」、
+     * 失败「检测失败」+「重新检测」。绿色只给全部通过；有泄露红、
+     * 无泄露但未全过（注意/未知）焦糖、未检测/检测中深棕。
+     * 范围行不在这里，updateScopeStatus 单独填、警告红字保留。
+     */
+    private fun renderHeader(
+        binding: LayoutLeakCheckBinding, title: String,
+        titleColorRes: Int, buttonTextRes: Int,
+    ) {
+        binding.leakHeaderTitle.text = title
+        binding.leakHeaderTitle.setTextColor(
+            ContextCompat.getColor(binding.root.context, titleColorRes)
+        )
+        binding.leakCheckStart.text = getString(buttonTextRes)
+    }
+
+    private fun renderHeaderIdle(binding: LayoutLeakCheckBinding) = renderHeader(
+        binding, getString(R.string.leak_header_idle),
+        R.color.color_rift_icon,
+        if (hasCheckedOnce) R.string.leak_check_restart else R.string.leak_check_start
+    )
+
     /** 四项置“检测中…”（开始检测与检测中 view 重建同步共用）。 */
     private fun renderChecking(binding: LayoutLeakCheckBinding) {
-        binding.leakSummary.isVisible = false
+        renderHeader(
+            binding, getString(R.string.egress_check_testing),
+            R.color.color_rift_icon,
+            if (hasCheckedOnce) R.string.leak_check_restart else R.string.leak_check_start
+        )
         for (row in rows(binding)) {
-            row.status.text = getString(R.string.egress_check_testing)
-            row.status.setTextColor(
-                ContextCompat.getColor(binding.root.context, android.R.color.darker_gray)
-            )
+            setPillIdle(row.status, getString(R.string.egress_check_testing))
             row.detail.isVisible = false
             row.hint.isVisible = false
+            row.expand?.isVisible = false
         }
         // 出口卡：状态置“检测中…”，内容区与提示藏起。
-        binding.leakEgressStatus.text = getString(R.string.egress_check_testing)
-        binding.leakEgressStatus.setTextColor(
-            ContextCompat.getColor(binding.root.context, android.R.color.darker_gray)
-        )
+        setPillIdle(binding.leakEgressStatus, getString(R.string.egress_check_testing))
         binding.leakEgressBody.isVisible = false
         binding.leakEgressDetail.isVisible = false
         binding.leakEgressHint.isVisible = false
         egressReady = false
     }
 
-    /** 把已存的上一轮结果（或失败态）渲染到给定 view；无存量不动。 */
+    /** 取消后整页回未检测态：头部标题 + 四卡胶囊/详情一并复位，
+     * 不留「检测中…」胶囊与未检测标题对不上。 */
+    private fun renderIdle(binding: LayoutLeakCheckBinding) {
+        renderHeaderIdle(binding)
+        resetCards(binding)
+    }
+
+    /** 四卡复位未检测（取消/失败共用）：胶囊灰底、详情藏起。 */
+    private fun resetCards(binding: LayoutLeakCheckBinding) {
+        for (row in rows(binding)) {
+            setPillIdle(row.status, getString(R.string.leak_status_idle))
+            row.detail.isVisible = false
+            row.hint.isVisible = false
+            row.expand?.isVisible = false
+        }
+        setPillIdle(binding.leakEgressStatus, getString(R.string.leak_status_idle))
+        binding.leakEgressBody.isVisible = false
+        binding.leakEgressDetail.isVisible = false
+        binding.leakEgressHint.isVisible = false
+        egressReady = false
+    }
+
+    /**
+     * 把已存的上一轮结果（或失败态）渲染到给定 view；无存量渲染未检测
+     * 头部（首进页面走这条，头部标题/按钮文案一并落位）。
+     * 汇总并入头部标题（288），不再单独一行居中汇总。
+     */
     private fun renderStored(binding: LayoutLeakCheckBinding) {
         val items = lastItems
         if (items == null) {
             if (lastCheckFailed) {
-                binding.leakSummary.isVisible = true
-                binding.leakSummary.text = getString(R.string.leak_check_failed)
+                // 失败态四卡一并复位，不停在「检测中…」像还在跑；
+                // view 重建后与原地失败态一致（288 审查）。
+                resetCards(binding)
+                renderHeader(
+                    binding, getString(R.string.leak_header_failed),
+                    R.color.color_rift_danger, R.string.leak_check_restart
+                )
+            } else {
+                renderHeaderIdle(binding)
             }
             return
         }
@@ -227,19 +311,20 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         renderEgressCard(binding, items[3], preserveSpeedLine = true)
         val pass = items.count { it.status == LeakChecks.Status.PASS }
         val fail = items.count { it.status == LeakChecks.Status.FAIL }
-        binding.leakSummary.isVisible = true
-        binding.leakSummary.text = if (fail == 0 && pass == items.size) {
-            getString(R.string.leak_summary_all_pass)
-        } else {
-            getString(R.string.leak_summary, pass, items.size, fail)
-        }
-        binding.leakSummary.setTextColor(
-            ContextCompat.getColor(
-                binding.root.context,
-                if (fail == 0 && pass == items.size) R.color.color_rift_success
-                else R.color.color_rift_accent
+        when {
+            fail == 0 && pass == items.size -> renderHeader(
+                binding, getString(R.string.leak_summary_all_pass),
+                R.color.color_rift_success, R.string.leak_check_restart
             )
-        )
+            fail > 0 -> renderHeader(
+                binding, getString(R.string.leak_summary, pass, items.size, fail),
+                R.color.color_rift_danger, R.string.leak_check_restart
+            )
+            else -> renderHeader(
+                binding, getString(R.string.leak_summary, pass, items.size, fail),
+                R.color.color_rift_accent_dark, R.string.leak_check_restart
+            )
+        }
     }
 
     private fun runChecks() {
@@ -249,6 +334,8 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         // 新一轮覆盖上一轮存量：取消后重建不摆旧结果冒充本轮。
         lastItems = null
         lastCheckFailed = false
+        // 新一轮 WebRTC 详情回默认收起（288），不带上一轮展开态。
+        webrtcExpanded = false
         egressSpeedLine = null
         updateScopeStatus(binding)
         setStartEnabled(binding, false)
@@ -312,6 +399,7 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
             // onViewCreated 靠存量同步渲染，不丢这一轮。
             lastItems = items
             lastCheckFailed = items == null
+            hasCheckedOnce = true
             // 上一轮 IP 的测速行不带到这一轮（测速可能在本轮
             // 检测期间才完成、把旧结果写回来）。
             egressSpeedLine = null
@@ -331,7 +419,12 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
                 onMainDispatcher {
                     // 按钮恢复不被 isAdded 门控：detach 间隙里
                     // currentBinding 还在却不恢复，回来按钮永久禁用。
-                    currentBinding?.let { setStartEnabled(it, true) }
+                    // 头部标题一并回未检测态，不停在「检测中…」冒充还在跑
+                    //（本轮存量已清，按钮文案按 hasCheckedOnce）。
+                    currentBinding?.let {
+                        setStartEnabled(it, true)
+                        renderIdle(it)
+                    }
                 }
             }
             throw e
@@ -339,32 +432,63 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         }
     }
 
-    /** 状态字 + 状态色（四张卡共用）。 */
+    /**
+     * 状态胶囊（四张卡共用，288）：字 + 字色 + 底色随状态一起换——
+     * 通过绿底绿字（绿色只给通过）、泄露红底红字、注意焦糖底焦糖字、
+     * 未知灰底灰字。底色 drawable 都走 color 资源，夜间色已在
+     * values-night 对应（success/danger pill bg、焦糖按钮底、灰药丸底）。
+     */
     private fun setStatus(statusView: TextView, status: LeakChecks.Status) {
-        statusView.text = getString(
-            when (status) {
-                LeakChecks.Status.PASS -> R.string.leak_status_pass
-                LeakChecks.Status.FAIL -> R.string.leak_status_fail
-                LeakChecks.Status.WARN -> R.string.leak_status_warn
-                LeakChecks.Status.UNKNOWN -> R.string.leak_status_unknown
-            }
-        )
-        statusView.setTextColor(
-            ContextCompat.getColor(
-                statusView.context,
-                when (status) {
-                    LeakChecks.Status.PASS -> R.color.color_rift_success
-                    LeakChecks.Status.FAIL -> R.color.color_rift_danger
-                    LeakChecks.Status.WARN -> R.color.color_rift_accent
-                    LeakChecks.Status.UNKNOWN -> android.R.color.darker_gray
-                }
+        val (textRes, bgRes, colorRes) = when (status) {
+            LeakChecks.Status.PASS -> Triple(
+                R.string.leak_status_pass,
+                R.drawable.bg_state_pill_success, R.color.color_rift_success
             )
+            LeakChecks.Status.FAIL -> Triple(
+                R.string.leak_status_fail,
+                R.drawable.bg_state_pill_danger, R.color.color_rift_danger
+            )
+            LeakChecks.Status.WARN -> Triple(
+                R.string.leak_status_warn,
+                R.drawable.bg_caramel_light_pill, R.color.color_rift_accent_dark
+            )
+            LeakChecks.Status.UNKNOWN -> Triple(
+                R.string.leak_status_unknown,
+                R.drawable.bg_grey_pill, R.color.color_rift_secondary_text
+            )
+        }
+        statusView.text = getString(textRes)
+        statusView.background = ContextCompat.getDrawable(statusView.context, bgRes)
+        statusView.setTextColor(ContextCompat.getColor(statusView.context, colorRes))
+    }
+
+    /** 未检测/检测中胶囊：灰底灰字（重检时把上一轮的绿/红底一并换掉）。 */
+    private fun setPillIdle(statusView: TextView, text: String) {
+        statusView.text = text
+        statusView.background =
+            ContextCompat.getDrawable(statusView.context, R.drawable.bg_grey_pill)
+        statusView.setTextColor(
+            ContextCompat.getColor(statusView.context, R.color.color_rift_secondary_text)
         )
     }
 
     private fun renderRow(row: Row, item: LeakChecks.Item) {
         setStatus(row.status, item.status)
-        row.detail.text = item.detail
+        // 可折叠项（WebRTC）：收起显摘要三行、展开显 detail 全文
+        //（verdict/NAT/服务器/结论都在全文里，不丢）；无摘要的早期
+        // 返回（未连接/无响应）直接显全文、无展开按钮。
+        val summary = item.summary
+        if (summary != null && row.expand != null) {
+            row.detail.text = if (webrtcExpanded) item.detail else summary
+            row.expand.isVisible = true
+            row.expand.text = getString(
+                if (webrtcExpanded) R.string.leak_collapse_detail
+                else R.string.leak_expand_detail
+            )
+        } else {
+            row.detail.text = item.detail
+            row.expand?.isVisible = false
+        }
         row.detail.isVisible = true
         row.hint.isVisible = !item.hint.isNullOrBlank()
         row.hint.text = item.hint
@@ -463,12 +587,19 @@ class LeakCheckFragment : NamedFragment(R.layout.layout_leak_check) {
         }
     }
 
+    /** 开始/重新检测胶囊启用态：可用淡焦糖底焦糖字，检测中禁用变灰
+     *（灰底 + 灰字，TextView 禁用不会自动变灰，手动换）。 */
     private fun setStartEnabled(binding: LayoutLeakCheckBinding, enabled: Boolean) {
         binding.leakCheckStart.isEnabled = enabled
+        binding.leakCheckStart.background = ContextCompat.getDrawable(
+            binding.root.context,
+            if (enabled) R.drawable.bg_caramel_light_pill else R.drawable.bg_grey_pill
+        )
         binding.leakCheckStart.setTextColor(
             ContextCompat.getColor(
                 binding.root.context,
-                if (enabled) R.color.color_rift_button_light_text else android.R.color.darker_gray
+                if (enabled) R.color.color_rift_button_light_text
+                else R.color.color_rift_secondary_text
             )
         )
     }

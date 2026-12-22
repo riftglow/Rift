@@ -61,6 +61,14 @@ object JsonPasteCheck {
     }
 
     /**
+     * JSONObject 英文报错里的 character N（0 起）译成给用户
+     * 看的 1 起字符位置（288 中文报错定位）；无位置返回 null。
+     */
+    fun errorPosition(message: String?): Int? =
+        Regex("character (\\d+)").find(message.orEmpty())
+            ?.groupValues?.get(1)?.toIntOrNull()?.plus(1)
+
+    /**
      * 轻量 JSON 对象合法性判定（括号配平 + 字符串闭合 +
      * 顶层是对象），不引 org.json（单测 JVM 里是 stub）。
      * 只作粘贴后的即时提示，保存时的正式判定仍走

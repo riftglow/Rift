@@ -216,6 +216,9 @@ object BackupContent {
                                 it.key == Key.FIRST_LAUNCH_PRESET_PENDING ||
                                 it.key == Key.FIRST_LAUNCH_PRESET_MANAGED ||
                                 it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED ||
+                                // 297：壳应用补齐迁移标记同为设备本地
+                                // 状态——带过去会让恢复的旧名单跳过补齐。
+                                it.key == Key.PER_APP_SHELL_HEAL_VERSION ||
                                 // 审核 #25：防抖首排时间是本机记账，不跨机。
                                 it.key == Key.AUTO_BACKUP_FIRST_PENDING
                         }

@@ -446,6 +446,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 首启预设权限已提示（187）：默认 false = 还没提示过「获取应用
     // 列表」权限；提示过后置 true，避免重复弹窗打扰。
     var firstLaunchPresetPermissionPrompted by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED) { false }
+    // 297：存量手动名单入口壳补齐迁移版本，默认 0 = 未补；
+    // 补完/全新安装首启处理后置 1，永不重跑。
+    var perAppShellHealVersion by configurationStore.int(Key.PER_APP_SHELL_HEAL_VERSION) { 0 }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)
@@ -695,6 +698,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         Key.FIRST_LAUNCH_PRESET_HANDLED, Key.FIRST_LAUNCH_PRESET_PENDING,
         Key.FIRST_LAUNCH_PRESET_MANAGED,
         Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED,
+        Key.PER_APP_SHELL_HEAL_VERSION,
         Key.PROFILE_CURRENT, Key.PROFILE_ID, Key.PROFILE_GROUP,
         Key.MTU_MIGRATED_1400, Key.LAST_UPDATE_CHECK,
         Key.PENDING_UPDATE_VERSION, Key.RULE_AUTO_UPDATE_LAST_CHECK,

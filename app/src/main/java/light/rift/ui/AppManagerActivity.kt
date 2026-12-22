@@ -129,7 +129,8 @@ class AppManagerActivity : ThemedActivity() {
         override fun onClick(v: View?) {
             if (isSystemTrafficProtected(item) || item.cloneOnly) return
             toggleProxied(item)
-            refreshIndividual()
+            // 297：同步外部增删（壳自愈等），本次点按的 uid 除外。
+            refreshIndividual(resyncExternal = true, excludeUid = item.uid)
             appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
         }
     }
@@ -197,9 +198,12 @@ class AppManagerActivity : ThemedActivity() {
                 if (!sysApps) filteredApps = filteredApps.filter { !it.sys }
                 // H1：clone-only 行开关禁用、恒未勾，不进「只看已选」
                 // ——它归一化 uid 可能与主用户同 uid 应用撞键，
-                // isProxiedApp 会误判它已选。
+                // isProxiedApp 会误判它已选。297：系统流量保护行
+                // 同理恒未勾锁死，陈旧 uid1000 勾选态也不进已选。
                 if (selectedOnly) filteredApps =
-                    filteredApps.filter { !it.cloneOnly && isProxiedApp(it) }
+                    filteredApps.filter {
+                        !it.cloneOnly && !isSystemTrafficProtected(it) && isProxiedApp(it)
+                    }
                 count = filteredApps.size
                 values = filteredApps
             }
@@ -229,9 +233,35 @@ class AppManagerActivity : ThemedActivity() {
     private var sysApps = true
     private var selectedOnly = false
 
-    /** Selected apps first, then by name. */
-    private fun sortApps(list: List<ProxiedApp>): List<ProxiedApp> =
-        list.sortedWith(compareBy({ !isProxiedApp(it) }, { it.name.toString() }))
+    // 297：勾选态回填时的名单快照。页开着时外部（壳自愈/托管
+    // 重算）改了名单，refreshIndividual 靠它认出外部增删并同步
+    // 进 proxiedUids，不拿陈旧勾选态把外部补齐的壳洗掉。
+    @Volatile
+    private var individualBaseline: String? = null
+
+    /**
+     * 297：可操作行在前（已选优先、再按名），置灰行沉底——
+     * 系统流量保护行（uid1000 一大片、开关锁死）混在中间看着
+     * 像没生效，沉底后首屏只见可勾行；搜索/滚动仍找得到，
+     * 「显示系统应用」开关口径不变，GMS/Gemini 等预设行是
+     * 可操作行、位置不受影响。
+     */
+    private fun sortApps(list: List<ProxiedApp>): List<ProxiedApp> {
+        // 开关只读一次：DataStore 读是查库，比较器逐次求值
+        // 会把上万次查询塞进一次排序。
+        val protectSystem = DataStore.bypass && DataStore.systemTrafficProtection
+        return list.sortedWith(
+            compareBy(
+                {
+                    PerAppSelection.rowRank(
+                        protectSystem && it.uid == Process.SYSTEM_UID, it.cloneOnly
+                    )
+                },
+                { !isProxiedApp(it) },
+                { it.name.toString() },
+            )
+        )
+    }
 
     private fun toggleProxied(app: ProxiedApp) {
         if (isProxiedApp(app)) proxiedUids.delete(app.uid) else proxiedUids[app.uid] = true
@@ -252,26 +282,69 @@ class AppManagerActivity : ThemedActivity() {
      * 补集是整表口径，旧记忆不该在重算后还留着，清掉的个数由
      * 调用方计数明示。代理模式只加不减，绝不清记忆。
      */
-    private fun refreshIndividual(clearRemembered: Boolean = false) {
-        // 186：用户手动改名单即接管，首启预设待补全作废，
-        // 之后补全流程绝不覆盖手动选择。
-        FirstLaunchPreset.onManualTakeover()
-        // 250 卸载记忆：存值里已卸载的包名保留，重装自动恢复；
-        // 显式清空走菜单 clear（直接写空），不受记忆影响。
-        // H1：clone-only 行不进已装口径——它主用户没装，存值里
-        // 若有同名包按记忆保留（装回主用户时恢复），不在此洗掉。
-        val mainApps = apps.filter { !it.cloneOnly }
-        val installedSelected = mainApps
-            .filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
-            .map { it.packageName }
-        val installedPackages = mainApps.map { it.packageName }.toSet()
-        DataStore.individual = PerAppSelection.mergeForStore(
-            stored = if (clearRemembered) emptyList()
-            else DataStore.individual.lineSequence().toList(),
-            installedSelected = installedSelected,
-            installedPackages = installedPackages,
-        ).joinToString("\n")
+    private fun refreshIndividual(
+        clearRemembered: Boolean = false,
+        resyncExternal: Boolean = false,
+        excludeUid: Int? = null,
+    ) {
+        // 297：与自愈/补全/托管重算同锁串行，锁内读存值合并，
+        // 外部写入不会在读-写之间插进来被陈旧勾选态覆盖。
+        FirstLaunchPreset.withTakeoverLock {
+            // 186：用户手动改名单即接管，首启预设待补全作废，
+            // 之后补全流程绝不覆盖手动选择。
+            FirstLaunchPreset.onManualTakeover()
+            if (resyncExternal) resyncExternalChanges(excludeUid)
+            // 250 卸载记忆：存值里已卸载的包名保留，重装自动恢复；
+            // 显式清空走菜单 clear（直接写空），不受记忆影响。
+            // H1：clone-only 行不进已装口径——它主用户没装，存值里
+            // 若有同名包按记忆保留（装回主用户时恢复），不在此洗掉。
+            val mainApps = apps.filter { !it.cloneOnly }
+            val installedSelected = mainApps
+                .filter { isProxiedApp(it) && !isSystemTrafficProtected(it) }
+                .map { it.packageName }
+            val installedPackages = mainApps.map { it.packageName }.toSet()
+            val merged = PerAppSelection.mergeForStore(
+                stored = if (clearRemembered) emptyList()
+                else DataStore.individual.lineSequence().toList(),
+                installedSelected = installedSelected,
+                installedPackages = installedPackages,
+            ).joinToString("\n")
+            DataStore.individual = merged
+            individualBaseline = merged
+        }
         updateRememberedRow()
+    }
+
+    /**
+     * 297：页开着时外部（壳自愈/托管重算）改了名单，把外部
+     * 增删同步进勾选态再合并写回——否则随手拨一个应用，
+     * mergeForStore 按陈旧勾选态把外部补齐的壳整体洗掉。
+     * [excludeUid] 是本次点按刚翻动的 uid，它的去留以点按
+     * 为准，不被外部同步拨回。调用方须持 takeoverLock。
+     */
+    private fun resyncExternalChanges(excludeUid: Int?) {
+        val baseline = individualBaseline ?: return
+        val current = DataStore.individual
+        if (current == baseline) return
+        fun packagesOf(value: String) = value.lineSequence()
+            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val baselinePackages = packagesOf(baseline)
+        val currentPackages = packagesOf(current)
+        val installed = runCatching { installedAppMap }.getOrElse {
+            Logs.e(it)
+            return
+        }
+        fun uidOf(pkg: String) =
+            installed[pkg]?.applicationInfo?.uid?.let { normalizeUid(it) }
+        for (pkg in currentPackages - baselinePackages) {
+            val uid = uidOf(pkg) ?: continue
+            if (uid != excludeUid) proxiedUids[uid] = true
+        }
+        val currentUids = currentPackages.mapNotNull { uidOf(it) }.toSet()
+        for (pkg in baselinePackages - currentPackages) {
+            val uid = uidOf(pkg) ?: continue
+            if (uid != excludeUid && uid !in currentUids) proxiedUids.delete(uid)
+        }
     }
 
     /**
@@ -343,6 +416,8 @@ class AppManagerActivity : ThemedActivity() {
             }
             proxiedUids[uid] = true
         }
+        // 297：记回填快照，refreshIndividual 靠它认外部增删。
+        individualBaseline = str
     }
 
     private fun isProxiedApp(app: ProxiedApp) = proxiedUids[app.uid]
@@ -354,7 +429,16 @@ class AppManagerActivity : ThemedActivity() {
             loading.crossFadeFrom(binding.list)
             val adapter = binding.list.adapter as AppsAdapter
             try {
-                withContext(Dispatchers.IO) { adapter.reload() }
+                withContext(Dispatchers.IO) {
+                    adapter.reload()
+                    // 297：进页先补齐存量手动名单漏掉的入口壳
+                    // 直连（冷启动路的同一次自愈，复用刚重查的
+                    // 表），补完重新回填勾选态，用户看到的就是
+                    // 补齐后的名单，之后手动取消永不覆盖。
+                    FirstLaunchPreset.healManualBypassShellsOnce(installedAppMap)
+                    initProxiedUids()
+                    apps = sortApps(apps)
+                }
             } finally {
                 // Only now is `apps` populated; auto-select before this point
                 // would persist an empty selection (M-9).
@@ -423,10 +507,15 @@ class AppManagerActivity : ThemedActivity() {
                     DataStore.bypass = true
                     // 切到绕过后 android 行变受保护态；顺手把存值里的它清掉
                     //（列表还没加载完时不能 refresh，会把已保存选择写空）。
-                    if (apps.isNotEmpty()) refreshIndividual()
+                    if (apps.isNotEmpty()) refreshIndividual(resyncExternal = true)
                 }
             }
-            if (appsAdapter.itemCount > 0) {
+            // 297：保护置灰行沉底依赖模式，页内切模式必须重排，
+            // 只刷勾选态会让锁死行继续散在可操作行中间。
+            if (apps.isNotEmpty()) {
+                apps = sortApps(apps)
+                applyFilter()
+            } else if (appsAdapter.itemCount > 0) {
                 appsAdapter.notifyItemRangeChanged(0, appsAdapter.itemCount, PAYLOAD_SELECTION)
             }
         }
@@ -758,6 +847,9 @@ class AppManagerActivity : ThemedActivity() {
             emptyList()
         }
         refreshIndividual(clearRemembered = bypass)
+        // 297：绕过补集已按列表口径整表重算（含入口壳），
+        // 壳补齐迁移盖章，之后手动取消壳不被自愈补回。
+        if (bypass) DataStore.perAppShellHealVersion = 1
         var clearedRemembered = 0
         if (bypass) {
             val mainPackages = apps.filter { !it.cloneOnly }

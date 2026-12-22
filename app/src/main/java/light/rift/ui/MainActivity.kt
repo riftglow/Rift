@@ -237,10 +237,10 @@ class MainActivity : ThemedActivity(),
             else -> {
                 runStartupPromptsOnce()
                 // 189：非首启弹窗、非 pending 的冷启动，异步静默
-                // 重算托管名单（新装国内应用自动进直连）；不挡首帧，
-                // 不影响上面的启动提示。托管/完整性/连接判定都在
-                // refreshManagedList 内，非托管直接返回。
-                runManagedListRefreshOnce()
+                // 重算托管名单（新装国内应用自动进直连）；297 同路
+                // 一次性补齐存量手动名单漏掉的入口壳直连。不挡首帧，
+                // 不影响上面的启动提示。各项跳过判定都在各自函数内。
+                runPerAppListMaintenanceOnce()
             }
         }
     }
@@ -250,11 +250,17 @@ class MainActivity : ThemedActivity(),
      * 重建重复跑），后台线程执行不挡首帧；首启预设应用中不触发
      * （名单正由应用/补全流程写，重算只会竞态）。连接中、表不
      * 完整、非托管等跳过判定在 refreshManagedList 内。
+     * 297：存量手动名单壳应用补齐同路串行先跑（托管中它自会
+     * 跳过、交给托管重算；非托管时托管重算自会跳过），两路
+     * 同线程顺序执行，不竞态写 individual。
      */
-    private fun runManagedListRefreshOnce() {
+    private fun runPerAppListMaintenanceOnce() {
         if (firstLaunchPresetApplying || managedListRefreshTriggered) return
         managedListRefreshTriggered = true
-        runOnDefaultDispatcher { FirstLaunchPreset.refreshManagedList() }
+        runOnDefaultDispatcher {
+            FirstLaunchPreset.healManualBypassShellsOnce()
+            FirstLaunchPreset.refreshManagedList()
+        }
     }
 
     /**

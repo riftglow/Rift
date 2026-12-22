@@ -98,6 +98,40 @@ object PerAppPreset {
             .map { it.key }
             .toSet()
     }
+
+    /**
+     * 297 存量手动名单自愈纯逻辑：只挑 296 口径统一前被补集漏掉
+     * 的入口壳应用——在列表口径已装表里、但不声明 INTERNET
+     * （[networkPackages] 之外）、不在预设名单、且还没勾进直连
+     * 名单的。联网应用缺勾选是手动名单的既有语义（用户可能故意
+     * 让它走代理），绝不顺手补；预设壳应用（Gemini）与共享其
+     * uid 的包留代理侧；uid1000 系统包自动行为永不划直连（同
+     * 托管重算口径，与系统流量保护开关无关）。
+     */
+    fun missingShellDirectPackagesCore(
+        installedUids: Map<String, Int?>,
+        networkPackages: Set<String>,
+        presetPackages: Collection<String>,
+        storedPackages: Collection<String>,
+    ): Set<String> {
+        val preset = presetPackages.toSet()
+        val stored = storedPackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val proxyUids = installedUids.entries
+            .filter { it.key in preset }
+            .mapNotNull { it.value }
+            .toMutableSet()
+        proxyUids.add(1000)
+        // Rift 装在分身时系统 uid 带 userId 段，字面 1000 守不住
+        // 同胞壳：表中 android 的实际 uid 一并并入（同补集核心）。
+        installedUids["android"]?.let { proxyUids.add(it) }
+        return installedUids.entries
+            .filter { (pkg, uid) ->
+                uid != null && uid !in proxyUids &&
+                    pkg !in networkPackages && pkg !in preset && pkg !in stored
+            }
+            .map { it.key }
+            .toSet()
+    }
 }
 
 /**
@@ -210,12 +244,22 @@ object FirstLaunchPreset {
      * 跳过“自己设置”：只落标记（pending=false、handled=true、
      * managed=false），六个预设键一个都不写，全走现默认。
      */
-    fun skip() {
+    fun skip(stampShellHeal: Boolean = true) {
         DataStore.configurationStore.putAll(
-            listOf(
+            listOfNotNull(
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(false),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(true),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_MANAGED).put(false),
+                // 297：首启明确自己设置的名单生来归用户管，壳
+                // 应用补齐迁移直接盖章，不在日后反手覆盖手动
+                // 选择。但 pending 放弃/接管时名单是未授权的
+                // 残名单、壳大概率不在内，盖章会永久漏补——
+                // 那两路传 stampShellHeal=false，留给自愈补齐。
+                if (stampShellHeal) {
+                    KeyValuePair(Key.PER_APP_SHELL_HEAL_VERSION).put(1)
+                } else {
+                    null
+                },
             )
         )
     }
@@ -251,7 +295,8 @@ object FirstLaunchPreset {
     private fun onManualTakeoverLocked() {
         if (isPending()) {
             Logs.i("FirstLaunchPreset: manual takeover, pending preset cancelled")
-            skip()
+            // 297：残名单不盖壳补齐章，留给自愈（见 skip）。
+            skip(stampShellHeal = false)
         } else if (DataStore.firstLaunchPresetManaged) {
             Logs.i("FirstLaunchPreset: manual takeover, preset no longer managed")
             DataStore.firstLaunchPresetManaged = false
@@ -261,7 +306,8 @@ object FirstLaunchPreset {
     /** 放弃补全名单：保留已落的五开关+可见名单，盖章并清 managed，永不再提示。 */
     fun abandonPending() {
         Logs.i("FirstLaunchPreset: pending completion abandoned by user")
-        skip()
+        // 297：残名单不盖壳补齐章，留给自愈（见 skip）。
+        skip(stampShellHeal = false)
     }
 
     /**
@@ -367,6 +413,11 @@ object FirstLaunchPreset {
                 .filter { it.isNotEmpty() }
                 .toSet()
             if (individual == individualSnapshot) {
+                // 297：托管名单已验为列表口径全集，壳补齐迁移
+                // 顺手盖章——日后转手动接管取消壳，不被自愈补回。
+                if (DataStore.perAppShellHealVersion < 1) {
+                    DataStore.perAppShellHealVersion = 1
+                }
                 Logs.i(
                     "FirstLaunchPreset: managed refresh unchanged " +
                         "(direct=${direct.size})"
@@ -385,8 +436,15 @@ object FirstLaunchPreset {
                     )
                     return
                 }
-                // 只写 individual 一个键，其余预设键与标记一概不动。
-                DataStore.individual = individual
+                // 只写 individual 一个键，其余预设键一概不动；
+                // 297 例外：名单已按列表口径重算，壳补齐迁移
+                // 同事务盖章（见 unchanged 路径同理）。
+                DataStore.configurationStore.putAll(
+                    listOf(
+                        KeyValuePair(Key.INDIVIDUAL).put(individual),
+                        KeyValuePair(Key.PER_APP_SHELL_HEAL_VERSION).put(1),
+                    )
+                )
             }
             Logs.i(
                 "FirstLaunchPreset: managed refresh applied " +
@@ -396,6 +454,116 @@ object FirstLaunchPreset {
             )
         } catch (e: Exception) {
             Logs.e("FirstLaunchPreset managed refresh failed, old list kept", e)
+        }
+    }
+
+    /**
+     * 297 存量手动名单一次性自愈：296 前手动接管的绕过名单是
+     * 旧补集口径快照，入口壳应用（手机管家/超级小爱等）不在
+     * 代理名单却没勾直连。冷启动静默补齐这批壳应用，只补一次
+     * （版本标记盖章后永不重跑，之后手动取消永不覆盖）。
+     * 红线：
+     * - 只补壳应用（见 missingShellDirectPackagesCore），联网
+     *   应用的缺勾选是手动语义，一概不碰；代理模式/分应用关
+     *   不动且不盖章，日后切绕过模式的冷启动再补。
+     * - 托管中不跑（托管重算整表按新口径算，不重复）；pending
+     *   不跑（补全流程算全名单）；未 handled（全新安装未选择）
+     *   不跑，首启处理时直接盖章。
+     * - 连接中、应用表不完整、预设名单为空时跳过且不盖章，
+     *   下次冷启动重试；绝不拿残表盖章把壳应用永久漏掉。
+     * - 写入与手动接管同锁串行，锁内复查全部条件与名单快照，
+     *   接管/改名单/连上任一发生都放弃本次（不盖章下次再判，
+     *   若已手动改过名单则以新名单为准重新算缺口）。
+     * - 只追加缺失壳应用到 individual 并盖版本标记，不动任何
+     *   开关与托管状态；分应用改动下次连接生效（连接中已跳过）。
+     */
+    /** 手动写名单与自愈/补全同锁串行（297 M1 竞态修复）。 */
+    fun <T> withTakeoverLock(block: () -> T): T = synchronized(takeoverLock, block)
+
+    fun healManualBypassShellsOnce(
+        preloadedInstalled: Map<String, PackageInfo>? = null,
+    ) {
+        try {
+            if (DataStore.perAppShellHealVersion >= 1) return
+            if (!DataStore.firstLaunchPresetHandled ||
+                DataStore.firstLaunchPresetPending ||
+                DataStore.firstLaunchPresetManaged
+            ) return
+            if (!DataStore.proxyApps || !DataStore.bypass) return
+            if (DataStore.serviceState.canStop) {
+                Logs.i("PerAppShellHeal: skipped while connected")
+                return
+            }
+            val individualSnapshot = DataStore.individual
+            // 进分应用页时表刚重查过，传入复用免二次全量查询；
+            // 冷启动路自己 reload。两路完整性判定同一标准。
+            if (preloadedInstalled == null) PackageCache.reload()
+            val presets = PerAppPreset.load()
+            if (presets.master.isEmpty()) {
+                Logs.e("PerAppShellHeal: preset master empty, retry next launch")
+                return
+            }
+            val installed = (preloadedInstalled
+                ?: PackageCache.installedPackages).toMutableMap().apply {
+                remove(BuildConfig.APPLICATION_ID)
+            }
+            if (!isInstalledComplete(installed)) {
+                Logs.w(
+                    "PerAppShellHeal: app list incomplete " +
+                        "(installed=${installed.size}), retry next launch"
+                )
+                return
+            }
+            // 启动器入口查询静默失败时表里一个壳都没有，missing
+            // 算出空集照样盖章会永久漏补。正常手机必有不声明
+            // INTERNET 的启动器应用；一个都没有按表不可信处理，
+            // 不盖章下次重试。
+            if (installed.values.none { !PackageCache.isNetworkApp(it) }) {
+                Logs.w("PerAppShellHeal: no launcher shell in table, retry next launch")
+                return
+            }
+            val missing = PerAppPreset.missingShellDirectPackagesCore(
+                installedUids = installed.mapValues { it.value.applicationInfo?.uid },
+                networkPackages = installed.values
+                    .filter { PackageCache.isNetworkApp(it) }
+                    .map { it.packageName }
+                    .toSet(),
+                presetPackages = presets.master,
+                storedPackages = individualSnapshot.lineSequence().toList(),
+            )
+            synchronized(takeoverLock) {
+                if (DataStore.perAppShellHealVersion >= 1 ||
+                    DataStore.firstLaunchPresetPending ||
+                    DataStore.firstLaunchPresetManaged ||
+                    !DataStore.proxyApps || !DataStore.bypass ||
+                    DataStore.individual != individualSnapshot ||
+                    DataStore.serviceState.canStop
+                ) {
+                    Logs.i("PerAppShellHeal: superseded, retry next launch")
+                    return
+                }
+                val healed = if (missing.isEmpty()) {
+                    individualSnapshot
+                } else {
+                    val added = missing
+                        .sortedWith(compareBy({ PackageCache.loadLabel(it) }, { it }))
+                    (individualSnapshot.lineSequence()
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .toList() + added)
+                        .distinct()
+                        .joinToString("\n")
+                }
+                DataStore.configurationStore.putAll(
+                    listOf(
+                        KeyValuePair(Key.INDIVIDUAL).put(healed),
+                        KeyValuePair(Key.PER_APP_SHELL_HEAL_VERSION).put(1),
+                    )
+                )
+            }
+            Logs.i("PerAppShellHeal: applied (added=${missing.size})")
+        } catch (e: Exception) {
+            Logs.e("PerAppShellHeal failed, retry next launch", e)
         }
     }
 
@@ -465,7 +633,7 @@ object FirstLaunchPreset {
             if (completing) store.getBoolean(key) ?: true else true
         )
         store.putAll(
-            listOf(
+            listOfNotNull(
                 presetSwitch(Key.PROXY_APPS),
                 presetSwitch(Key.BYPASS_MODE),
                 KeyValuePair(Key.INDIVIDUAL).put(individual),
@@ -475,6 +643,14 @@ object FirstLaunchPreset {
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_PENDING).put(!complete),
                 KeyValuePair(Key.FIRST_LAUNCH_PRESET_HANDLED).put(complete),
                 presetSwitch(Key.FIRST_LAUNCH_PRESET_MANAGED),
+                // 297：完整预设名单按列表口径算（含入口壳），壳
+                // 补齐迁移无需再跑，盖章；表不完整落 pending 的
+                // 残名单不盖——放弃/接管后还要靠自愈补壳。
+                if (complete) {
+                    KeyValuePair(Key.PER_APP_SHELL_HEAL_VERSION).put(1)
+                } else {
+                    null
+                },
             )
         )
     }

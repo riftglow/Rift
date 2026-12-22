@@ -107,6 +107,47 @@ class PerAppPresetTest {
     }
 
     @Test
+    fun healAddsOnlyMissingShellApps() {
+        // 297：只补缺勾选的入口壳；联网国内应用缺勾选是手动
+        // 语义不补，已勾壳不重复，预设壳（Gemini）不补。
+        assertEquals(
+            setOf("com.miui.securitymanager", "com.miui.themestore"),
+            PerAppPreset.missingShellDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.miui.securitymanager" to 10271,
+                    "com.miui.themestore" to 10272,
+                    "com.miui.miservice" to 10273,
+                    "com.example.domestic" to 10400,
+                    "com.google.android.apps.bard" to 10329,
+                ),
+                networkPackages = setOf("com.example.domestic"),
+                presetPackages = listOf("com.google.android.apps.bard"),
+                storedPackages = listOf("com.miui.miservice"),
+            )
+        )
+    }
+
+    @Test
+    fun healKeepsSharedUidAndSystemUidOnProxy() {
+        // 与预设共享 uid 的壳、uid1000 系统壳都不补直连。
+        assertEquals(
+            setOf("com.example.shell"),
+            PerAppPreset.missingShellDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.google.android.apps.bard" to 10127,
+                    "com.example.gmsShell" to 10127,
+                    "com.example.systemShell" to 1000,
+                    "com.example.shell" to 10401,
+                    "com.example.nouidShell" to null,
+                ),
+                networkPackages = emptySet(),
+                presetPackages = listOf("com.google.android.apps.bard"),
+                storedPackages = emptyList(),
+            )
+        )
+    }
+
+    @Test
     fun missingUidExcludedAndUninstalledPresetIgnored() {
         assertEquals(
             setOf("com.example.domestic"),

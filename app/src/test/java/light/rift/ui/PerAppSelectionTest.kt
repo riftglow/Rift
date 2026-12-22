@@ -46,6 +46,15 @@ class PerAppSelectionTest {
     }
 
     @Test
+    fun rowRank_actionableFirstProtectedLast() {
+        // 297：可操作行 < 分身置灰行 < 系统流量保护置灰行。
+        assertEquals(0, PerAppSelection.rowRank(false, false))
+        assertEquals(1, PerAppSelection.rowRank(false, true))
+        assertEquals(2, PerAppSelection.rowRank(true, false))
+        assertEquals(2, PerAppSelection.rowRank(true, true))
+    }
+
+    @Test
     fun mergeCloneProfiles_mergesLabels() {
         // L2：去重逻辑统一在 PackageCache，单测测同一份实现。
         val result = PackageCache.mergeCloneProfiles(

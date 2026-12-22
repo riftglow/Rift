@@ -182,6 +182,11 @@ object Key {
     // 首启预设权限已提示（187）：已向用户提示过「获取应用列表」权限，
     // 避免重复弹窗；默认 false，提示过后置 true。
     const val FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED = "firstLaunchPresetPermissionPrompted"
+    // 297：存量手动名单入口壳应用直连补齐的一次性迁移版本标记
+    // （设备本地状态，不进备份）。补过置 1 永不重跑，之后用户
+    // 手动取消壳应用直连不受影响；全新安装首启处理时直接置 1
+    // （名单生来就是 296 列表口径，无需补）。
+    const val PER_APP_SHELL_HEAL_VERSION = "perAppShellHealVersion"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

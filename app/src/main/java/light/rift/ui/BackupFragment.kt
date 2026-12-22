@@ -1431,7 +1431,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     it.key == Key.FIRST_LAUNCH_PRESET_HANDLED ||
                     it.key == Key.FIRST_LAUNCH_PRESET_PENDING ||
                     it.key == Key.FIRST_LAUNCH_PRESET_MANAGED ||
-                    it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED
+                    it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED ||
+                    // 297：壳应用补齐迁移标记不跨机——恢复的旧
+                    // 手动名单仍要在本机补齐一次。
+                    it.key == Key.PER_APP_SHELL_HEAL_VERSION
             }
         }
         // A10 + v4 容忍：Dao.insert 无冲突策略，同段重复 id/key
@@ -1931,6 +1934,13 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             DataStore.firstLaunchPresetPending = false
             DataStore.firstLaunchPresetManaged = false
             DataStore.firstLaunchPresetPermissionPrompted = false
+            // 297：恢复的名单可能是旧口径手动名单，壳应用补齐
+            // 标记清零，下次冷启动补齐一次后重新盖章。合并恢复
+            // 且备份没带名单时本机名单原样保留，不清标记——
+            // 否则已补齐后手动取消的壳会被重新勾上。
+            if (!merge || settings.any { it.key == Key.INDIVIDUAL }) {
+                DataStore.perAppShellHealVersion = 0
+            }
             // 审核 #29：旧备份带回 mtu=1500 且无迁移标记时立即迁，
             // 不等下次启动；已迁过的备份带标记、手动 1500 不动。
             DataStore.migrateMtu1500To1400()

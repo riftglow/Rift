@@ -34,7 +34,9 @@ object JsonPasteCheck {
      * 换行但长度 1，不误判；粘贴片段通常两者都占）。
      */
     fun check(inserted: String, fullText: String): Verdict {
-        if (inserted.length < 20 && '\n' !in inserted) return Verdict.NOT_PASTE
+        if (inserted.length <= 1 ||
+            (inserted.length < 20 && '\n' !in inserted)
+        ) return Verdict.NOT_PASTE
         if (hasFullWidthOutsideString(inserted)) return Verdict.FULL_WIDTH
         return if (isJsonObject(fullText)) Verdict.VALID else Verdict.INVALID
     }

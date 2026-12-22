@@ -322,6 +322,8 @@
     <string name="custom_config_core_rejected">The core rejected this config; not saved:\n%s</string>
     <string name="custom_config_not_validated">This config could not be validated: the core also rejects the currently saved config, so the problem may be in the current profile rather than this edit. It has not been checked. Save anyway?\n%s</string>
     <string name="custom_config_save_anyway">Save anyway</string>
+    <string name="custom_config_paste_invalid">Pasted text is not valid JSON yet; check brackets and trailing commas. Saving will validate again.</string>
+    <string name="custom_config_paste_full_width">Pasted text contains full-width punctuation (such as “ ” or ，); replace with half-width symbols.</string>
     <string name="custom_config_hosts_hint">One per line: domain IP (more IPs after spaces)</string>
     <string name="custom_config_tun_exclude_hint">One CIDR per line, e.g. 192.168.0.0/16</string>
     <string name="custom_config_ecs_hint">IP or CIDR, empty = off</string>

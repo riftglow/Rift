@@ -394,6 +394,20 @@ fun showGlassMenu(
     // 触发按钮底块，关闭时还原。四周内收 4dp，
     // 不贴满按钮格、底边不挨导航栏下缘（2026-12-18 细节）。
     val anchorBg = anchor.background
+    // 换背景会把 drawable 的 padding 顶进 view padding
+    // （InsetDrawable 内收 4dp）：宽行锚点（如下拉行）内容
+    // 当场左移错位（287 真机：DNS 缓存行点开下拉整行左移）。
+    // 换前存、换后与还原后都把原 padding 钉回去。
+    val anchorPadding = intArrayOf(
+        anchor.paddingLeft, anchor.paddingTop,
+        anchor.paddingRight, anchor.paddingBottom,
+    )
+    fun restoreAnchorPadding() {
+        anchor.setPadding(
+            anchorPadding[0], anchorPadding[1],
+            anchorPadding[2], anchorPadding[3],
+        )
+    }
     anchor.background = android.graphics.drawable.InsetDrawable(
         GradientDrawable().apply {
             cornerRadius = context.dp(9f).toFloat()
@@ -401,6 +415,7 @@ fun showGlassMenu(
         },
         context.dp(4f),
     )
+    restoreAnchorPadding()
     // anchor detach 自清理（覆盖全部调用方）：旋转/切页/列表行
     // 回收时锚点脱离窗口，PopupWindow 是独立窗口不会自己关，
     // 不主动 dismiss 会悬空留在旧窗口上、锚点底块也无人还原。
@@ -420,6 +435,7 @@ fun showGlassMenu(
         cleaned = true
         anchor.removeOnAttachStateChangeListener(detachListener)
         anchor.background = anchorBg
+        restoreAnchorPadding()
         if (activeGlassPopup === popup) activeGlassPopup = null
     }
     popup.setOnDismissListener {

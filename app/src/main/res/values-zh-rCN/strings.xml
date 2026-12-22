@@ -333,6 +333,8 @@
     <string name="custom_config_core_rejected">核心拒绝这份配置，未保存：\n%s</string>
     <string name="custom_config_not_validated">这份配置没能校验：核心连已保存的配置也拒绝，问题可能出在当前节点、不是这次编辑。本次未校验，仍要保存吗？\n%s</string>
     <string name="custom_config_save_anyway">仍要保存</string>
+    <string name="custom_config_paste_invalid">粘贴的内容还不是合法 JSON，检查括号与尾随逗号；保存时会再校验。</string>
+    <string name="custom_config_paste_full_width">粘贴的内容带中文全角符号（如“ ”或，），换成半角符号。</string>
     <string name="custom_config_hosts_hint">每行一条：域名 IP（多个 IP 空格分隔）</string>
     <string name="custom_config_tun_exclude_hint">每行一个 CIDR，如 192.168.0.0/16</string>
     <string name="custom_config_ecs_hint">IP 或 CIDR，留空关闭</string>

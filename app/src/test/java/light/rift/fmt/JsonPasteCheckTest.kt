@@ -1,0 +1,54 @@
+package light.rift.fmt
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class JsonPasteCheckTest {
+
+    @Test
+    fun typingIsNotPaste() {
+        assertEquals(
+            JsonPasteCheck.Verdict.NOT_PASTE,
+            JsonPasteCheck.check("{", "{"),
+        )
+        assertEquals(
+            JsonPasteCheck.Verdict.NOT_PASTE,
+            JsonPasteCheck.check("\n", "{\n}"),
+        )
+    }
+
+    @Test
+    fun validFragmentPaste() {
+        val fragment = "{\n  \"log\": { \"level\": \"warn\" }\n}"
+        assertEquals(
+            JsonPasteCheck.Verdict.VALID,
+            JsonPasteCheck.check(fragment, fragment),
+        )
+    }
+
+    @Test
+    fun trailingCommaStillBalancedButQuotesUnclosedInvalid() {
+        val broken = "{\n  \"log\": { \"level\": \"warn }\n}"
+        assertEquals(
+            JsonPasteCheck.Verdict.INVALID,
+            JsonPasteCheck.check(broken, broken),
+        )
+    }
+
+    @Test
+    fun fullWidthQuotesFlagged() {
+        val pasted = "{\n  “log”: { “level”: “warn” }\n}"
+        assertEquals(
+            JsonPasteCheck.Verdict.FULL_WIDTH,
+            JsonPasteCheck.check(pasted, pasted),
+        )
+    }
+
+    @Test
+    fun mismatchedBracketsInvalid() {
+        assertEquals(false, JsonPasteCheck.isJsonObject("{\"a\": [1, 2}"))
+        assertEquals(true, JsonPasteCheck.isJsonObject("{\"a\": \"} not bracket\"}"))
+        assertEquals(true, JsonPasteCheck.isJsonObject(""))
+        assertEquals(false, JsonPasteCheck.isJsonObject("[1, 2, 3]"))
+    }
+}

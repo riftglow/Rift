@@ -195,32 +195,54 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <FrameLayout
+            <!-- 源码白卡（287 按设计图）：编辑器进纯白圆角卡，
+                 行号/等宽/浅色高亮由代码配；卡外暖白页底。 -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginBottom="12dp"
+                android:layout_weight="1"
+                app:cardBackgroundColor="@color/color_rift_card"
+                app:cardCornerRadius="20dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/color_rift_card_stroke"
+                app:strokeWidth="1dp">
 
-                <com.blacksquircle.ui.editorkit.widget.TextProcessor
-                    android:id="@+id/editor"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@null"
-                    android:completionThreshold="2"
-                    android:importantForAutofill="no"
-                    android:scrollbars="none" />
+                    android:layout_height="match_parent">
 
-                <com.blacksquircle.ui.editorkit.widget.TextScroller
-                    android:id="@+id/scroller"
-                    android:layout_width="30dp"
-                    android:layout_height="match_parent"
-                    android:layout_gravity="end"
-                    app:thumbTint="?colorPrimary" />
-            </FrameLayout>
+                    <com.blacksquircle.ui.editorkit.widget.TextProcessor
+                        android:id="@+id/editor"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@null"
+                        android:completionThreshold="2"
+                        android:gravity="top|start"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:padding="12dp"
+                        android:scrollbars="none"
+                        android:textSize="14sp"
+                        android:typeface="monospace" />
+
+                    <com.blacksquircle.ui.editorkit.widget.TextScroller
+                        android:id="@+id/scroller"
+                        android:layout_width="30dp"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="end"
+                        app:thumbTint="@color/color_rift_accent" />
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout
                 android:id="@+id/keyboard_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@color/color_rift_primary"
                 android:elevation="2dp"
                 android:orientation="horizontal">
 
@@ -228,17 +250,17 @@
                     android:id="@+id/action_tab"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:background="?primaryOrTextPrimary"
+                    android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/baseline_keyboard_tab_24"
-                    app:tint="?colorOnSurface" />
+                    app:tint="@color/color_rift_icon" />
 
                 <light.rift.core.ui.ExtendedKeyboard
                     android:id="@+id/extended_keyboard"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="?colorSecondaryVariant"
+                    android:background="@color/color_rift_primary"
                     android:orientation="horizontal"
                     app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
 
@@ -246,36 +268,36 @@
                     android:id="@+id/action_undo"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:background="?primaryOrTextPrimary"
+                    android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/baseline_undo_24"
-                    app:tint="?colorOnSurface" />
+                    app:tint="@color/color_rift_icon" />
 
                 <ImageView
                     android:id="@+id/action_redo"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:background="?primaryOrTextPrimary"
+                    android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/baseline_redo_24"
-                    app:tint="?colorOnSurface" />
+                    app:tint="@color/color_rift_icon" />
 
                 <ImageView
                     android:id="@+id/action_format"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:background="?primaryOrTextPrimary"
+                    android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_baseline_format_align_left_24"
-                    app:tint="?colorOnSurface" />
+                    app:tint="@color/color_rift_icon" />
 
                 <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="?primaryOrTextPrimary"
+                    android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null" />
             </LinearLayout>
         </LinearLayout>

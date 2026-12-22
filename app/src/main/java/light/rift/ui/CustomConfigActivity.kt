@@ -1,7 +1,13 @@
 package light.rift.ui
 
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
+import android.view.inputmethod.EditorInfo
+import android.widget.Toast
 import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
@@ -18,6 +24,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.addTextChangedListener
 import com.blacksquircle.ui.editorkit.insert
+import com.blacksquircle.ui.editorkit.model.ColorScheme
+import com.blacksquircle.ui.editorkit.plugin.PluginSupplier
 import com.blacksquircle.ui.language.json.JsonLanguage
 import light.rift.R
 import light.rift.bg.proto.CoreConfigValidator
@@ -27,6 +35,7 @@ import light.rift.database.DataStore
 import light.rift.databinding.LayoutCustomConfigBinding
 import light.rift.fmt.CustomConfigDocument
 import light.rift.fmt.CustomConfigItems
+import light.rift.fmt.JsonPasteCheck
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.onMainDispatcher
@@ -159,11 +168,36 @@ class CustomConfigActivity : ThemedActivity() {
     private fun setupEditor() {
         binding.editor.apply {
             language = JsonLanguage()
+            // 浅色高对比高亮（287 按设计图）：原默认 Darcula
+            // 深底配色套在暖白底上，括号/逗号近乎隐身。白天
+            // 暖白卡配深炭符号+焦糖键名+苔藓绿字符串，夜间
+            // 黑卡配暖白字同色系，不再一律深色主题。
+            colorScheme = editorColorScheme()
+            plugins(PluginSupplier.create {
+                lineNumbers {
+                    lineNumbers = true
+                    highlightCurrentLine = true
+                }
+                highlightDelimiters()
+                autoIndentation {
+                    autoIndentLines = true
+                    autoCloseBrackets = true
+                    autoCloseQuotes = true
+                }
+            })
+            // 英文键盘（287）：URI variation + 无联想 +
+            // FORCE_ASCII，点进来就是英文全键盘，不用手动切。
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_FORCE_ASCII
             setHorizontallyScrolling(true)
             setTextContent(originalText)
             addTextChangedListener {
                 if (!syncingEditor) sourceEdited = true
             }
+            addTextChangedListener(pasteWatcher)
         }
         binding.actionTab.setOnClickListener {
             runQuietly { binding.editor.insert(binding.editor.tab()) }
@@ -174,10 +208,14 @@ class CustomConfigActivity : ThemedActivity() {
             formatSourceText()?.let { syncEditor(it) }
         }
         val keyboard = findViewById<ExtendedKeyboard>(R.id.extended_keyboard)
+        // 符号栏暖白深字（287）：原深藏青底+黑图标糊成一片。
+        keyboard.keyTextColor = ContextCompat.getColor(this, R.color.color_rift_icon)
         keyboard.setKeyListener { char -> runQuietly { binding.editor.insert(char) } }
         keyboard.setHasFixedSize(true)
         keyboard.submitList("{},:_\"".map { it.toString() })
-        keyboard.setBackgroundColor(getColorAttr(R.attr.primaryOrTextPrimary))
+        keyboard.setBackgroundColor(
+            ContextCompat.getColor(this, R.color.color_rift_primary)
+        )
         // 键盘容器抬到 IME 上方（同 ConfigEditActivity）。
         ViewCompat.setOnApplyWindowInsetsListener(binding.keyboardContainer) { v, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -187,6 +225,112 @@ class CustomConfigActivity : ThemedActivity() {
                 bottomMargin = if (imeVisible) ime.bottom - bars.bottom else 0
             }
             WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    /** 编辑器配色：白天暖白高对比、夜间黑底暖色（287）。 */
+    private fun editorColorScheme(): ColorScheme {
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return if (night) ColorScheme(
+            textColor = Color.parseColor("#F3EDE4"),
+            cursorColor = Color.parseColor("#E8A33D"),
+            backgroundColor = Color.parseColor("#1E1E1E"),
+            gutterColor = Color.parseColor("#1E1E1E"),
+            gutterDividerColor = Color.parseColor("#3A3A3A"),
+            gutterCurrentLineNumberColor = Color.parseColor("#E8A33D"),
+            gutterTextColor = Color.parseColor("#8A9BA8"),
+            selectedLineColor = Color.parseColor("#2A2113"),
+            selectionColor = Color.parseColor("#4A3820"),
+            suggestionQueryColor = Color.parseColor("#E8A33D"),
+            findResultBackgroundColor = Color.parseColor("#4A3820"),
+            delimiterBackgroundColor = Color.parseColor("#4A3820"),
+            numberColor = Color.parseColor("#8FB4E8"),
+            operatorColor = Color.parseColor("#D8CDBB"),
+            keywordColor = Color.parseColor("#E8A33D"),
+            typeColor = Color.parseColor("#E8B877"),
+            langConstColor = Color.parseColor("#8FB4E8"),
+            preprocessorColor = Color.parseColor("#E8A33D"),
+            variableColor = Color.parseColor("#E8B877"),
+            methodColor = Color.parseColor("#E8B877"),
+            stringColor = Color.parseColor("#93B07C"),
+            commentColor = Color.parseColor("#8A9BA8"),
+            tagColor = Color.parseColor("#D8CDBB"),
+            tagNameColor = Color.parseColor("#E8B877"),
+            attrNameColor = Color.parseColor("#E8B877"),
+            attrValueColor = Color.parseColor("#93B07C"),
+            entityRefColor = Color.parseColor("#8FB4E8"),
+        ) else ColorScheme(
+            textColor = Color.parseColor("#494039"),
+            cursorColor = Color.parseColor("#D97706"),
+            backgroundColor = Color.parseColor("#FFFFFF"),
+            gutterColor = Color.parseColor("#FFFFFF"),
+            gutterDividerColor = Color.parseColor("#E7E2DA"),
+            gutterCurrentLineNumberColor = Color.parseColor("#B45309"),
+            gutterTextColor = Color.parseColor("#A79E8F"),
+            selectedLineColor = Color.parseColor("#FFF8EE"),
+            selectionColor = Color.parseColor("#F6E0C2"),
+            suggestionQueryColor = Color.parseColor("#B45309"),
+            findResultBackgroundColor = Color.parseColor("#FDEBD6"),
+            delimiterBackgroundColor = Color.parseColor("#F6E0C2"),
+            numberColor = Color.parseColor("#2F5DA3"),
+            operatorColor = Color.parseColor("#494039"),
+            keywordColor = Color.parseColor("#B45309"),
+            typeColor = Color.parseColor("#C2703D"),
+            langConstColor = Color.parseColor("#2F5DA3"),
+            preprocessorColor = Color.parseColor("#B45309"),
+            variableColor = Color.parseColor("#C2703D"),
+            methodColor = Color.parseColor("#C2703D"),
+            stringColor = Color.parseColor("#55703F"),
+            commentColor = Color.parseColor("#8A9BA8"),
+            tagColor = Color.parseColor("#494039"),
+            tagNameColor = Color.parseColor("#C2703D"),
+            attrNameColor = Color.parseColor("#C2703D"),
+            attrValueColor = Color.parseColor("#55703F"),
+            entityRefColor = Color.parseColor("#2F5DA3"),
+        )
+    }
+
+    /**
+     * 粘贴校验（287）：大段插入后判整份合法性——合法自动
+     * 格式化（粘贴片段缩进常乱），带全角符号或不合法只
+     * Toast 明示、不吞不改，用户自己修，保存还有正式校验。
+     */
+    private val pasteWatcher = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun afterTextChanged(s: Editable?) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            if (syncingEditor || s == null || count <= 0) return
+            val inserted = s.subSequence(start, start + count).toString()
+            val verdict = JsonPasteCheck.check(inserted, s.toString())
+            if (verdict == JsonPasteCheck.Verdict.NOT_PASTE) return
+            // watcher 里不能改文本，post 到下一帧处理。
+            binding.editor.post {
+                if (isFinishing || isDestroyed) return@post
+                when (verdict) {
+                    JsonPasteCheck.Verdict.VALID -> {
+                        val formatted = formatSourceText()
+                        if (formatted != null &&
+                            formatted != binding.editor.text.toString()
+                        ) {
+                            syncEditor(formatted)
+                            binding.editor.setSelection(formatted.length)
+                            sourceEdited = true
+                        }
+                    }
+                    JsonPasteCheck.Verdict.FULL_WIDTH -> Toast.makeText(
+                        this@CustomConfigActivity,
+                        R.string.custom_config_paste_full_width,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    JsonPasteCheck.Verdict.INVALID -> Toast.makeText(
+                        this@CustomConfigActivity,
+                        R.string.custom_config_paste_invalid,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    JsonPasteCheck.Verdict.NOT_PASTE -> Unit
+                }
+            }
         }
     }
 

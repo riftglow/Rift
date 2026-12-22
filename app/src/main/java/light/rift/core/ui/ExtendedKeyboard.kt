@@ -45,8 +45,11 @@ class ExtendedKeyboard @JvmOverloads constructor(
 
     private lateinit var keyAdapter: KeyAdapter
 
+    /** 键字色：默认白（深底符号栏）；暖白符号栏传深色（287）。 */
+    var keyTextColor: Int = Color.WHITE
+
     fun setKeyListener(keyListener: OnKeyListener) {
-        keyAdapter = KeyAdapter(keyListener)
+        keyAdapter = KeyAdapter(keyListener) { keyTextColor }
         adapter = keyAdapter
     }
 
@@ -55,14 +58,15 @@ class ExtendedKeyboard @JvmOverloads constructor(
     }
 
     private class KeyAdapter(
-        private val keyListener: OnKeyListener
+        private val keyListener: OnKeyListener,
+        private val keyTextColor: () -> Int,
     ) : ListAdapter<String, KeyAdapter.KeyViewHolder>(keyboardKeyDiff) {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): KeyViewHolder {
             val binding = ItemKeyboardKeyBinding.inflate(
                 LayoutInflater.from(parent.context), parent, false
             )
-            return KeyViewHolder(binding, keyListener)
+            return KeyViewHolder(binding, keyListener, keyTextColor)
         }
 
         override fun onBindViewHolder(holder: KeyViewHolder, position: Int) {
@@ -71,7 +75,8 @@ class ExtendedKeyboard @JvmOverloads constructor(
 
         private class KeyViewHolder(
             private val binding: ItemKeyboardKeyBinding,
-            private val keyListener: OnKeyListener
+            private val keyListener: OnKeyListener,
+            private val keyTextColor: () -> Int,
         ) : ViewHolder(binding.root) {
 
             private lateinit var keyText: String
@@ -85,7 +90,7 @@ class ExtendedKeyboard @JvmOverloads constructor(
             fun bind(item: String) {
                 keyText = item
                 binding.itemTitle.text = keyText
-                binding.itemTitle.setTextColor(Color.WHITE)
+                binding.itemTitle.setTextColor(keyTextColor())
             }
         }
     }

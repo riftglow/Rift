@@ -28,7 +28,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 | 首页 | 服务分流 |
 | --- | --- |
-| ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流](docs/screenshots/service-map.png?v=2) |
+| ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流](docs/screenshots/service-routing.png?v=3) |
 
 | 抽屉菜单 | 泄露检测 |
 | --- | --- |

@@ -105,11 +105,15 @@ class SparklineView @JvmOverloads constructor(
             val p1 = pts[i]
             val p2 = pts[i + 1]
             val p3 = pts.getOrNull(i + 2) ?: p2
+            // 284：张力 /6 -> /8 更平缓，控制点 y 夹在两端点之间，
+            // 尖峰不再过冲成双峰小山（用量页实时流量）。
+            val lo = minOf(p1.second, p2.second)
+            val hi = maxOf(p1.second, p2.second)
             path.cubicTo(
-                p1.first + (p2.first - p0.first) / 6f,
-                p1.second + (p2.second - p0.second) / 6f,
-                p2.first - (p3.first - p1.first) / 6f,
-                p2.second - (p3.second - p1.second) / 6f,
+                p1.first + (p2.first - p0.first) / 8f,
+                (p1.second + (p2.second - p0.second) / 8f).coerceIn(lo, hi),
+                p2.first - (p3.first - p1.first) / 8f,
+                (p2.second - (p3.second - p1.second) / 8f).coerceIn(lo, hi),
                 p2.first, p2.second
             )
         }
@@ -142,12 +146,12 @@ class SparklineView @JvmOverloads constructor(
             close()
         }
         // 渐变填充（2026-11-12 首页重设计 -4）：线下是琥珀色渐变，上面实、下面淡出，
-        // 有层次感，不像平色填充那么死板。渐变按视图高度来，上面琥珀 alpha 约 110，
+        // 有层次感，不像平色填充那么死板。渐变按视图高度来，上面琥珀 alpha 约 64（284 提淡），
         // 下面完全透明。shader 每帧重建（每秒才画一次），省得管尺寸变化。
         val accent = context.getColor(R.color.color_rift_accent)
         fillPaint.shader = LinearGradient(
             0f, 0f, 0f, height.toFloat(),
-            Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent)),
+            Color.argb(64, Color.red(accent), Color.green(accent), Color.blue(accent)),
             Color.TRANSPARENT,
             Shader.TileMode.CLAMP
         )

@@ -22,38 +22,34 @@
                 android:orientation="vertical"
                 android:padding="14dp">
 
+                <!-- 284：Tab 已叫路由查询，卡内标题行去掉；端口收成
+                     右上角小胶囊，点按原地展开输入框与快捷胶囊。 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:contentDescription="@null"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:background="@drawable/bg_icon_tile"
-                        android:padding="8dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_baseline_route_24"
-                        android:tint="@color/color_rift_icon" />
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/route_query_target"
+                        android:textAppearance="?attr/textAppearanceSubtitle2" />
 
                     <TextView
+                        android:id="@+id/route_query_port_toggle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:text="@string/route_query"
-                        android:textColor="@color/color_rift_icon"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:background="@drawable/bg_grey_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/route_query_target"
-                    android:textAppearance="?attr/textAppearanceSubtitle2" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -97,6 +93,13 @@
                         android:tint="@color/color_rift_icon"
                         android:visibility="gone" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/route_query_port_section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -142,6 +145,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:orientation="horizontal" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/route_query_button"

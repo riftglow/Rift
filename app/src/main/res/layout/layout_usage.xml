@@ -111,7 +111,7 @@
                     <light.rift.widget.UsageChartView
                         android:id="@+id/usage_chart_7d"
                         android:layout_width="match_parent"
-                        android:layout_height="74dp"
+                        android:layout_height="88dp"
                         android:layout_marginTop="12dp" />
 
                 </LinearLayout>
@@ -310,18 +310,28 @@
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
+                    <!-- 284：总流量数字提权，与今日大数字同层级呼应。 -->
                     <TextView
                         android:id="@+id/usage_month_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/usage_month_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
                         android:textAppearance="?attr/textAppearanceBody2"
                         android:textColor="?android:attr/textColorSecondary" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 本期流量：结算日起到今天；点结算日行改结算日（1-28）。 -->
+            <!-- 本期流量：结算日起到今天；点结算日行改结算日（1-28）。
+                 284：标题与结算日同行，总流量大数字提权，上行/下行作副行。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -335,35 +345,10 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/usage_period"
-                        android:textColor="@color/color_rift_icon"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/usage_period_sub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:textAppearance="?attr/textAppearanceBody2"
-                        android:textColor="?android:attr/textColorSecondary" />
-
-                    <TextView
-                        android:id="@+id/usage_period_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:textAppearance="?attr/textAppearanceBody2"
-                        android:textColor="?android:attr/textColorSecondary" />
-
                     <LinearLayout
                         android:id="@+id/usage_billing_row"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
                         android:background="?attr/selectableItemBackground"
                         android:clickable="true"
                         android:focusable="true"
@@ -374,17 +359,43 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:text="@string/usage_period"
+                            android:textColor="@color/color_rift_icon"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
                             android:text="@string/usage_billing_day"
-                            android:textAppearance="?attr/textAppearanceBody2" />
+                            android:textAppearance="?attr/textAppearanceBody2"
+                            android:textColor="?android:attr/textColorSecondary" />
 
                         <TextView
                             android:id="@+id/usage_billing_value"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
                             android:textAppearance="?attr/textAppearanceBody2"
                             android:textColor="?android:attr/textColorSecondary" />
 
                     </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/usage_period_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/usage_period_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textAppearance="?attr/textAppearanceBody2"
+                        android:textColor="?android:attr/textColorSecondary" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -414,7 +425,7 @@
                     <light.rift.widget.UsageChartView
                         android:id="@+id/usage_chart"
                         android:layout_width="match_parent"
-                        android:layout_height="120dp"
+                        android:layout_height="134dp"
                         android:layout_marginTop="12dp" />
 
                 </LinearLayout>
@@ -588,7 +599,7 @@
 
                     </LinearLayout>
 
-                    <!-- 0.2.21 -3：说明这是自导入起的累计，别跟“今日”那本账混淆。 -->
+                    <!-- 284：副标题只说自导入起累计，不露内部版本号。 -->
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

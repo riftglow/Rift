@@ -667,6 +667,7 @@
     <string name="usage_active_connections">活跃连接</string>
     <string name="usage_uptime">运行时长</string>
     <string name="usage_last_7_days">近 7 天</string>
+    <string name="usage_today_short">今日</string>
     <string name="usage_realtime_note">实时</string>
     <string name="speed_test_title">网速测试</string>
     <string name="speed_jitter">抖动</string>
@@ -711,6 +712,7 @@
     <string name="route_query">路由查询</string>
     <string name="route_query_target">域名或 IP</string>
     <string name="route_query_port">端口</string>
+    <string name="route_query_port_value">端口：%1$s %2$s</string>
     <string name="route_query_query">查询</string>
     <string name="route_query_rule">命中规则</string>
     <string name="route_query_action">动作</string>
@@ -1036,7 +1038,7 @@
     <string name="usage_per_day">按日期明细</string>
     <string name="usage_last_7_days_total">最近 7 天合计：%1$s↑ %2$s↓</string>
     <string name="usage_per_node">各节点流量</string>
-    <string name="usage_per_node_note">累计流量（自导入起，含 0.2.21 之前的旧数据）</string>
+    <string name="usage_per_node_note">自导入起累计</string>
     <string name="usage_no_data">还没有流量记录</string>
     <string name="usage_session_today">本次 %1$s↑ %2$s↓ · 今日 %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>

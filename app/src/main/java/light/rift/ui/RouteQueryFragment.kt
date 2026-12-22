@@ -49,6 +49,23 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * 284：端口小胶囊的显示值与提醒态。空 = 默认 443（与 parsePort 同口径）；
+ * 非 443 或无效输入都带琥珀提醒，免得改过端口忘了、查错还不知道。
+ * 返回 (显示文本, 是否提醒)。
+ */
+internal fun portToggleState(raw: String): Pair<String, Boolean> {
+    val text = raw.trim()
+    if (text.isEmpty()) return "443" to false
+    val port = text.toIntOrNull()
+    return if (port != null && port in 1..65535) {
+        port.toString() to (port != 443)
+    } else {
+        // 超长粘贴不撑宽胶囊，截断显示（原值仍在输入框里）。
+        (if (text.length > 6) text.take(6) + "…" else text) to true
+    }
+}
+
+/**
  * Route path query: ask the running core which rule a domain/IP + port
  * would hit, and show the matched rule, action, outbound and resolved IP.
  *
@@ -124,6 +141,12 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             DataStore.routeQueryHistoryJson = ""
             renderHistory(binding)
         }
+        // 284：端口默认收起，点小胶囊原地展开/收回。
+        binding.routeQueryPortToggle.setOnClickListener {
+            binding.routeQueryPortSection.isVisible =
+                !binding.routeQueryPortSection.isVisible
+            refreshPortToggle(binding)
+        }
         buildPortChips(binding)
         buildUtilities(binding)
         renderHistory(binding)
@@ -191,6 +214,9 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
         }
         val port = parsePort(binding.routeQueryPort.text.toString())
         if (port == null) {
+            // 284 审查 L3：端口无效自动展开，改的地方就在眼前。
+            binding.routeQueryPortSection.isVisible = true
+            refreshPortToggle(binding)
             showStatus(binding, getString(R.string.route_query_invalid_port))
             return
         }
@@ -294,6 +320,24 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
     }
 
 
+    // 284：小胶囊文案/底色与端口框同步；展开时箭头朝上。
+    private fun refreshPortToggle(binding: LayoutRouteQueryBinding) {
+        val (label, warn) = portToggleState(binding.routeQueryPort.text.toString())
+        val expanded = binding.routeQueryPortSection.isVisible
+        binding.routeQueryPortToggle.text = getString(
+            R.string.route_query_port_value, label, if (expanded) "▴" else "▾"
+        )
+        binding.routeQueryPortToggle.setBackgroundResource(
+            if (warn) R.drawable.bg_selected_pill else R.drawable.bg_grey_pill
+        )
+        binding.routeQueryPortToggle.setTextColor(
+            ContextCompat.getColor(
+                requireContext(),
+                if (warn) R.color.color_rift_accent_dark else R.color.color_rift_icon
+            )
+        )
+    }
+
     // 端口胶囊：等宽一排。250 设计图选中态淡橙底+橙描边+深橙字
     // （bg_selected_pill），未选中灰底；与端口框双向
     // 同步——点 chip 填端口，手改端口匹配对应 chip 或取消选中。
@@ -318,6 +362,7 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                     )
                 )
             }
+            refreshPortToggle(binding)
         }
         for ((index, port) in ports.withIndex()) {
             val chip = TextView(ctx).apply {
@@ -327,6 +372,8 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     binding.routeQueryPort.setText(port.toString())
+                    // 284：快捷选完自动收回，胶囊上显示选的值。
+                    binding.routeQueryPortSection.isVisible = false
                     refresh()
                 }
             }

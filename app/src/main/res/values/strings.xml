@@ -711,6 +711,7 @@
     <string name="usage_active_connections">Active connections</string>
     <string name="usage_uptime">Uptime</string>
     <string name="usage_last_7_days">Last 7 days</string>
+    <string name="usage_today_short">Today</string>
     <string name="usage_realtime_note">Live</string>
     <string name="speed_test_title">Speed test</string>
     <string name="speed_jitter">Jitter</string>
@@ -756,6 +757,7 @@
     <string name="route_query">Route Query</string>
     <string name="route_query_target">Domain or IP</string>
     <string name="route_query_port">Port</string>
+    <string name="route_query_port_value">Port: %1$s %2$s</string>
     <string name="route_query_query">Query</string>
     <string name="route_query_rule">Matched rule</string>
     <string name="route_query_action">Action</string>
@@ -1081,7 +1083,7 @@
     <string name="usage_per_day">Daily breakdown</string>
     <string name="usage_last_7_days_total">Last 7 days: %1$s↑ %2$s↓</string>
     <string name="usage_per_node">Per-node traffic</string>
-    <string name="usage_per_node_note">Cumulative since import, including data recorded before 0.2.21</string>
+    <string name="usage_per_node_note">Cumulative since import</string>
     <string name="usage_no_data">No traffic recorded yet</string>
     <string name="usage_session_today">Session %1$s↑ %2$s↓ · Today %3$s↑ %4$s↓</string>
     <string name="route_mode_next">→%1$s</string>

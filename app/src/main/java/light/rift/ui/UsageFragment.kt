@@ -21,6 +21,34 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
+ * 284：各节点流量同名区分。输入 (节点名, 分组名) 列表（已按流量排序）：
+ * 名字不重复原样；重复的带上分组名；同组还重名再加序号。
+ * 不合并行——每个节点自己的账分开列，只是把身份说清。
+ * 返回 (名字, 区分后缀)：后缀单独成列不参与省略号截断，
+ * 长名节点截断后分组/序号仍看得见（审查 M1）。
+ */
+internal fun disambiguateNodeNames(
+    entries: List<Pair<String, String?>>,
+): List<Pair<String, String>> {
+    val nameCounts = entries.groupingBy { it.first }.eachCount()
+    val labelled = entries.map { (name, group) ->
+        if ((nameCounts[name] ?: 0) > 1 && !group.isNullOrBlank()) {
+            name to " · $group"
+        } else name to ""
+    }
+    val seen = mutableMapOf<Pair<String, String>, Int>()
+    val labelCounts = labelled.groupingBy { it }.eachCount()
+    return labelled.map { label ->
+        if ((labelCounts[label] ?: 0) <= 1) label
+        else {
+            val n = (seen[label] ?: 0) + 1
+            seen[label] = n
+            label.first to label.second + " #$n"
+        }
+    }
+}
+
+/**
  * 用量统计页（2026-11-12，0.2.21）：今日 / 本月（B1，自然月）/
  * 本期（可设结算日）/ 最近 30 天柱状图 / 各节点累计流量。抽屉第二组（工具组）。
  * 结算日=1 时本月卡隐藏（与本期重复，2026-12-01 用户让我定）。
@@ -48,6 +76,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     private var backendJob: Job? = null
     private lateinit var monthCard: View
     private lateinit var monthValue: TextView
+    private lateinit var monthSub: TextView
     private lateinit var periodValue: TextView
     private lateinit var periodSub: TextView
     private lateinit var billingValue: TextView
@@ -84,6 +113,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         uptimeValue = view.findViewById(R.id.usage_uptime_value)
         monthCard = view.findViewById(R.id.usage_month_card)
         monthValue = view.findViewById(R.id.usage_month_value)
+        monthSub = view.findViewById(R.id.usage_month_sub)
         periodValue = view.findViewById(R.id.usage_period_value)
         periodSub = view.findViewById(R.id.usage_period_sub)
         billingValue = view.findViewById(R.id.usage_billing_value)
@@ -198,21 +228,23 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         todayValue.text = Formatter.formatFileSize(ctx, todayTxBytes + todayRxBytes)
         todayRx.text = Formatter.formatFileSize(ctx, todayRxBytes)
         todayTx.text = Formatter.formatFileSize(ctx, todayTxBytes)
-        chart7d.setData(TrafficStatsStore.getLast30Days().takeLast(7))
+        chart7d.setData(TrafficStatsStore.getLast30Days().takeLast(7), labelEveryDay = true)
 
         val billingDay = DataStore.trafficBillingDay
         // 结算日=1 时本月与本期是同一区间、数字完全相同，本月卡隐藏，免得两张重复卡。
         monthCard.visibility = if (billingDay == 1) View.GONE else View.VISIBLE
+        // 284：总流量大数字，上行/下行降为副行。
         val (monthTx, monthRx) = TrafficStatsStore.getThisMonth()
-        monthValue.text = trafficText(monthTx, monthRx)
+        monthValue.text = Formatter.formatFileSize(ctx, monthTx + monthRx)
+        monthSub.text = trafficText(monthTx, monthRx)
 
         val (periodTx, periodRx) = TrafficStatsStore.getThisPeriod(billingDay)
-        periodValue.text = trafficText(periodTx, periodRx)
+        periodValue.text = Formatter.formatFileSize(ctx, periodTx + periodRx)
         val start = TrafficStatsStore.periodStart(billingDay)
         periodSub.text = getString(
             R.string.usage_period_from,
             start.monthValue, start.dayOfMonth
-        )
+        ) + " · " + trafficText(periodTx, periodRx)
         billingValue.text = getString(R.string.usage_billing_day_value, billingDay)
 
         chart.setData(TrafficStatsStore.getLast30Days())
@@ -234,12 +266,18 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
             val profiles = RiftDatabase.proxyDao.getAll()
                 .filter { it.tx > 0L || it.rx > 0L }
                 .sortedByDescending { it.tx + it.rx }
+            // 284：同名节点带分组名区分（同组重名再加序号），不合并账。
+            val groupNames = RiftDatabase.groupDao.allGroups()
+                .associate { it.id to it.displayName() }
+            val labels = disambiguateNodeNames(
+                profiles.map { it.displayName() to groupNames[it.groupId] }
+            )
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
                 nodeList.removeAllViews()
                 nodeEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
-                for (profile in profiles) {
-                    addTrafficRow(nodeList, profile.displayName(), profile.tx, profile.rx)
+                for ((index, profile) in profiles.withIndex()) {
+                    addTrafficRow(nodeList, labels[index].first, profile.tx, profile.rx, labels[index].second)
                 }
                 nodeTotal = profiles.size
                 applyNodeExpanded()
@@ -273,7 +311,9 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
 
     // 程序化流量行（节点列表与日期明细共用）：左名右数，与 refreshNodeList
     // 原来那套做法一致。
-    private fun addTrafficRow(container: LinearLayout, name: String, tx: Long, rx: Long) {
+    private fun addTrafficRow(
+        container: LinearLayout, name: String, tx: Long, rx: Long, suffix: String = "",
+    ) {
         val ctx = requireContext()
         val padY = (6 * resources.displayMetrics.density).toInt()
         val secondary = ctx.getColorAttr(android.R.attr.textColorSecondary)
@@ -300,6 +340,19 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
             setTextColor(secondary)
         }
         row.addView(nameView)
+        if (suffix.isNotEmpty()) {
+            // 284 审查 M1：区分后缀单独一列，长名省略号吃不到它。
+            row.addView(TextView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                text = suffix
+                textSize = 13f
+                maxLines = 1
+                setTextColor(secondary)
+            })
+        }
         row.addView(traffic)
         container.addView(row)
     }

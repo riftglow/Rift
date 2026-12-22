@@ -1,100 +1,108 @@
 package light.rift.fmt.shadowsocks
 
-import light.rift.ktx.*
 import light.rift.core.SingBoxOptions
 import light.rift.core.utils.Util
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.hostForLink
+import light.rift.ktx.decodeBase64UrlSafe
+import light.rift.ktx.getIntNya
+import light.rift.ktx.getStr
+import light.rift.ktx.unUrlSafe
+import light.rift.ktx.urlSafe
 import org.json.JSONObject
 
+/**
+ * Shadowsocks 分享链接的解析与导出（Rift 自有实现，去 NekoBox 化阶段 2）。
+ *
+ * 在野有三种链接形，靠结构区分：
+ * 1. SIP002：ss://base64(方法:密码)@host:port[?plugin=...]#名称，
+ *    方法:密码也可能明文写（旧式），两种都认；
+ * 2. justmysocks 形：整段 base64 后用户名位为空，解开再按 SIP002 读；
+ * 3. v2rayN 形：ss://base64(方法:密码@host:port)#名称，整段编码、无插件位。
+ * 端口缺省按 443（与旧版借道 https 解析的口径一致）。
+ */
 fun ShadowsocksBean.fixPluginName() {
     if (plugin.startsWith("simple-obfs")) {
-        plugin = plugin.replaceFirst("simple-obfs", "obfs-local")
+        plugin = "obfs-local" + plugin.removePrefix("simple-obfs")
     }
 }
 
 fun parseShadowsocks(url: String): ShadowsocksBean {
-    return if (url.substringBefore("#").contains("@")) {
-        parseSsAndroidStyle(url)
+    val beforeFragment = url.substringBefore("#")
+    return if ("@" in beforeFragment) {
+        parseSip002(url)
     } else {
-        parseSsV2rayNStyle(url)
+        parseV2rayN(url)
     }
 }
 
-private fun parseSsAndroidStyle(url: String): ShadowsocksBean {
-    var link = url.replace("ss://", "https://").toHttpUrlOrNull() ?: error(
-        "invalid ss-android link $url"
-    )
+private fun parseSip002(url: String): ShadowsocksBean {
+    var parsed = ProxyLink.parse(url, defaultPort = 443)
+        ?: error("invalid ss-android link $url")
 
-    if (link.username.isBlank()) { // fix justmysocks's shit link
-        link = (("https://" + url.substringAfter("ss://")
-            .substringBefore("#")
-            .decodeBase64UrlSafe()).toHttpUrlOrNull()
+    if (parsed.username.isBlank()) {
+        // justmysocks 形：ss:// 后整段是 base64 的「方法:密码@host:port」，
+        // 外层只剩一个空用户名位。解开重组再读，名称沿用外层 fragment。
+        val inner = url.substringAfter("ss://").substringBefore("#")
+            .decodeBase64UrlSafe()
+        val reparsed = ProxyLink.parse("ss://$inner", defaultPort = 443)
             ?: error("invalid jms link $url")
-                ).newBuilder().fragment(url.substringAfter("#", "")).build()
+        parsed = reparsed.withFragment(parsed.fragment)
     }
 
-    // ss-android style
-    if (link.password.isNotBlank()) {
-        return ShadowsocksBean().apply {
-            serverAddress = link.host
-            serverPort = link.port
-            method = link.username
-            password = link.password
-            plugin = link.queryParameter("plugin") ?: ""
-            name = link.fragment ?: ""
-            fixPluginName()
-        }
+    val (method, password) = if (parsed.password.isNotBlank()) {
+        // 明文形：用户名位是方法、密码位是密码。
+        parsed.username to parsed.password
+    } else {
+        // SIP002 形：用户名位是 base64 的「方法:密码」。
+        val decoded = parsed.username.decodeBase64UrlSafe()
+        val colon = decoded.indexOf(':')
+        if (colon < 0) error("invalid ss link $url")
+        decoded.substring(0, colon) to decoded.substring(colon + 1)
     }
 
-    val methodAndPswd = link.username.decodeBase64UrlSafe()
-    // 无冒号时 substringAfter(":") 返回原串，方法与密码会变成同一值。
-    if (!methodAndPswd.contains(":")) error("invalid ss link $url")
     return ShadowsocksBean().apply {
-        serverAddress = link.host
-        serverPort = link.port
-        method = methodAndPswd.substringBefore(":")
-        password = methodAndPswd.substringAfter(":")
-        plugin = link.queryParameter("plugin") ?: ""
-        name = link.fragment ?: ""
+        serverAddress = parsed.host
+        serverPort = parsed.port
+        this.method = method
+        this.password = password
+        plugin = parsed.queryParameter("plugin") ?: ""
+        name = parsed.fragment ?: ""
         fixPluginName()
     }
 }
 
-private fun parseSsV2rayNStyle(url: String): ShadowsocksBean {
-    // v2rayN style
-    var stripped = url
-    if (stripped.contains("#")) stripped = stripped.substringBefore("#")
-
-    val link = ("https://" + stripped.substringAfter("ss://")
-        .decodeBase64UrlSafe()).toHttpUrlOrNull() ?: error("invalid v2rayN link $url")
+private fun parseV2rayN(url: String): ShadowsocksBean {
+    val encoded = url.substringAfter("ss://").substringBefore("#")
+    val decoded = encoded.decodeBase64UrlSafe()
+    val parsed = ProxyLink.parse("ss://$decoded", defaultPort = 443)
+        ?: error("invalid v2rayN link $url")
 
     return ShadowsocksBean().apply {
-        serverAddress = link.host
-        serverPort = link.port
-        method = link.username
-        password = link.password
+        serverAddress = parsed.host
+        serverPort = parsed.port
+        method = parsed.username
+        password = parsed.password
         plugin = ""
-        // 无 "#" 时 substringAfter("#") 返回整条链接，节点名会被写成链接本身。
+        // 无 "#" 时名称留空，不能把整条链接当节点名。
         val remarks = url.substringAfter("#", "").unUrlSafe()
         if (remarks.isNotBlank()) name = remarks
     }
 }
 
 fun ShadowsocksBean.toUri(): String {
-    val builder = linkBuilder().username(Util.b64EncodeUrlSafe("$method:$password"))
-        .host(serverAddress)
-        .port(serverPort)
-
+    val out = StringBuilder("ss://")
+    out.append(Util.b64EncodeUrlSafe("$method:$password")).append('@')
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
     if (plugin.isNotBlank()) {
-        builder.addQueryParameter("plugin", plugin)
+        out.append("?plugin=").append(encodeQueryValue(plugin))
     }
-    if (name.isNotBlank()) {
-        builder.encodedFragment(name.urlSafe())
-    }
-
-    return builder.toLink("ss").replace("$serverPort/", "$serverPort")
+    if (name.isNotBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
+/** sing-box / shadowsocks-android 的 JSON 配置形（非链接）。 */
 fun JSONObject.parseShadowsocks(): ShadowsocksBean {
     val bean = ShadowsocksBean()
     bean.serverAddress = getStr("server") ?: ""
@@ -110,20 +118,21 @@ fun JSONObject.parseShadowsocks(): ShadowsocksBean {
     return bean
 }
 
-fun buildSingBoxOutboundShadowsocksBean(bean: ShadowsocksBean): SingBoxOptions.Outbound_ShadowsocksOptions {
-    val outbound = SingBoxOptions.Outbound_ShadowsocksOptions()
-    outbound.type = "shadowsocks"
-    outbound.server = bean.serverAddress
-    outbound.server_port = bean.serverPort
-    outbound.password = bean.password
-    outbound.method = bean.method
-    if (bean.plugin.isNotBlank()) {
-        outbound.plugin = bean.plugin.substringBefore(";")
-        outbound.plugin_opts = bean.plugin.substringAfter(";")
-        if (outbound.plugin == "none") {
-            outbound.plugin = null
-            outbound.plugin_opts = null
+fun buildSingBoxOutboundShadowsocksBean(
+    bean: ShadowsocksBean,
+): SingBoxOptions.Outbound_ShadowsocksOptions {
+    return SingBoxOptions.Outbound_ShadowsocksOptions().apply {
+        type = "shadowsocks"
+        server = bean.serverAddress
+        server_port = bean.serverPort
+        password = bean.password
+        method = bean.method
+        if (bean.plugin.isNotBlank()) {
+            val pluginName = bean.plugin.substringBefore(";")
+            if (pluginName != "none") {
+                plugin = pluginName
+                plugin_opts = bean.plugin.substringAfter(";")
+            }
         }
     }
-    return outbound
 }

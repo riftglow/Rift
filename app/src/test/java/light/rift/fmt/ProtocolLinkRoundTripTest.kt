@@ -188,6 +188,77 @@ class ProtocolLinkRoundTripTest {
     }
 
     @Test
+    fun shadowsocksPlainEdgeCases() {
+        // 密码里的冒号/艾特符号百分号编码，解析须还原；无插件位。
+        val bean = parseShadowsocks(
+            "ss://aes-128-gcm:p%3Ass%40word@example.com:8388#golden-ss-edge"
+        )
+        assertEquals("aes-128-gcm", bean.method)
+        assertEquals("p:ss@word", bean.password)
+        assertEquals("", bean.plugin)
+        assertEquals("golden-ss-edge", bean.name)
+
+        // IPv6 服务器地址去方括号入库。
+        val v6 = parseShadowsocks(
+            "ss://aes-256-gcm:fake-password@[2001:db8::1]:8388#golden-ss-v6"
+        )
+        assertEquals("2001:db8::1", v6.serverAddress)
+        assertEquals(8388, v6.serverPort)
+
+        // JSON 形无 plugin_opts 时插件串带尾随分号（旧口径，照实锁）。
+        val fromJson = JSONObject(
+            """{"server":"example.com","server_port":8388,""" +
+                """"method":"aes-256-gcm","password":"fake-password",""" +
+                """"plugin":"obfs-local"}"""
+        ).parseShadowsocks()
+        assertEquals("obfs-local;", fromJson.plugin)
+    }
+
+    @Test
+    fun socksEdgeCases() {
+        // 无认证、默认端口 80、名称带空格往返。
+        val bean = parseSOCKS("socks://example.com#golden socks")
+        assertEquals(SOCKSBean.PROTOCOL_SOCKS5, bean.protocol)
+        assertEquals("", bean.username)
+        assertEquals(80, bean.serverPort)
+        assertEquals("golden socks", bean.name)
+        val again = parseSOCKS(bean.socksToUri())
+        assertEquals(bean.serverPort, again.serverPort)
+        assertEquals(bean.name, again.name)
+
+        // 口令百分号编码还原，IPv6 去方括号。
+        val v6 = parseSOCKS(
+            "socks5://fake-user:p%40ss%3Aword@[2001:db8::2]:1080#golden-socks-v6"
+        )
+        assertEquals("p@ss:word", v6.password)
+        assertEquals("2001:db8::2", v6.serverAddress)
+        val v6Again = parseSOCKS(v6.socksToUri())
+        assertEquals(v6.password, v6Again.password)
+        assertEquals(v6.serverAddress, v6Again.serverAddress)
+    }
+
+    @Test
+    fun httpEdgeCases() {
+        // 默认端口：http 80 / https 443，导出不写默认端口。
+        val http = parseHttp("http://example.com#golden-http-default")
+        assertEquals(80, http.serverPort)
+        assertFalse(http.httpToUri().contains(":80"))
+        val https = parseHttp("https://example.com#golden-https-default")
+        assertEquals(443, https.serverPort)
+        assertEquals("tls", https.security)
+        assertFalse(https.httpToUri().contains(":443"))
+
+        // 带路径的是普通网址不是代理，须拒绝（上层按订阅处理）。
+        var rejected = false
+        try {
+            parseHttp("https://example.com/subscribe?token=fake")
+        } catch (_: IllegalStateException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+    }
+
+    @Test
     fun hysteria2RoundTrip() {
         val pin = "0123456789abcdef".repeat(4)
         val bean = parseHysteria2(

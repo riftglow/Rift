@@ -2,36 +2,139 @@ package light.rift.database.preference
 
 import android.os.Parcel
 import android.os.Parcelable
-import androidx.room.*
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Ignore
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Transaction
 
+/**
+ * One row of the key/value preference tables: a key, a type code, and
+ * the value encoded by [KvCodec]. The table name, column names, type
+ * codes and byte format are the persisted schema of every existing
+ * install and backup, so they must not drift; only the code around
+ * them is ours to rearrange.
+ *
+ * Typed views ([boolean], [long], ...) return null when the row holds
+ * a different type, which is how callers tell "absent or wrong type"
+ * apart from a stored value and fall back to their default. The
+ * `put` overloads stamp the matching type code and return `this` so a
+ * row can be built inline: `KeyValuePair(key).put(value)`. Storing
+ * null is not representable here — that is deleting the row, which
+ * the data-store layer handles.
+ */
 @Entity
 class KeyValuePair() : Parcelable {
+
+    @PrimaryKey
+    var key: String = ""
+
+    var valueType: Int = TYPE_UNINITIALIZED
+
+    var value: ByteArray = ByteArray(0)
+
+    @Ignore
+    constructor(key: String) : this() {
+        this.key = key
+    }
+
+    // Parcel order is key, type, bytes. Backup restore reads rows back
+    // through CREATOR, so writer and reader must stay in this order.
+    constructor(parcel: Parcel) : this() {
+        key = parcel.readString()!!
+        valueType = parcel.readInt()
+        value = parcel.createByteArray()!!
+    }
+
+    override fun writeToParcel(parcel: Parcel, flags: Int) {
+        parcel.writeString(key)
+        parcel.writeInt(valueType)
+        parcel.writeByteArray(value)
+    }
+
+    override fun describeContents(): Int = 0
+
+    // ---- typed views ----
+
+    val boolean: Boolean?
+        get() = if (valueType == TYPE_BOOLEAN) KvCodec.decodeBoolean(value) else null
+
+    val float: Float?
+        get() = if (valueType == TYPE_FLOAT) KvCodec.decodeFloat(value) else null
+
+    @Suppress("DEPRECATION")
+    @Deprecated("Use long.", ReplaceWith("long"))
+    val int: Int?
+        get() = if (valueType == TYPE_INT) KvCodec.decodeInt(value) else null
+
+    /** Long view; legacy int rows (4 bytes) widen, see [KvCodec.decodeLongView]. */
+    val long: Long?
+        get() = KvCodec.decodeLongView(valueType, value)
+
+    val string: String?
+        get() = if (valueType == TYPE_STRING) KvCodec.decodeString(value) else null
+
+    /** Null for other types and for corrupt bytes alike; see [KvCodec.decodeStringSet]. */
+    val stringSet: Set<String>?
+        get() = if (valueType == TYPE_STRING_SET) KvCodec.decodeStringSet(value) else null
+
+    // ---- writers ----
+
+    fun put(value: Boolean): KeyValuePair = stamp(TYPE_BOOLEAN, KvCodec.encodeBoolean(value))
+
+    fun put(value: Float): KeyValuePair = stamp(TYPE_FLOAT, KvCodec.encodeFloat(value))
+
+    @Suppress("DEPRECATION")
+    @Deprecated("Use long.")
+    fun put(value: Int): KeyValuePair = stamp(TYPE_INT, KvCodec.encodeInt(value))
+
+    fun put(value: Long): KeyValuePair = stamp(TYPE_LONG, KvCodec.encodeLong(value))
+
+    fun put(value: String): KeyValuePair = stamp(TYPE_STRING, KvCodec.encodeString(value))
+
+    fun put(value: Set<String>): KeyValuePair =
+        stamp(TYPE_STRING_SET, KvCodec.encodeStringSet(value))
+
+    private fun stamp(type: Int, bytes: ByteArray): KeyValuePair {
+        valueType = type
+        value = bytes
+        return this
+    }
+
+    @Suppress("IMPLICIT_CAST_TO_ANY")
+    override fun toString(): String = when (valueType) {
+        TYPE_BOOLEAN -> boolean
+        TYPE_FLOAT -> float
+        TYPE_LONG -> long
+        TYPE_STRING -> string
+        TYPE_STRING_SET -> stringSet
+        else -> null
+    }?.toString() ?: "null"
+
     companion object {
-        const val TYPE_UNINITIALIZED = 0
-        const val TYPE_BOOLEAN = 1
-        const val TYPE_FLOAT = 2
+        const val TYPE_UNINITIALIZED = KvCodec.TYPE_UNINITIALIZED
+        const val TYPE_BOOLEAN = KvCodec.TYPE_BOOLEAN
+        const val TYPE_FLOAT = KvCodec.TYPE_FLOAT
 
         @Deprecated("Use TYPE_LONG.")
-        const val TYPE_INT = 3
-        const val TYPE_LONG = 4
-        const val TYPE_STRING = 5
-        const val TYPE_STRING_SET = 6
+        const val TYPE_INT = KvCodec.TYPE_INT
+        const val TYPE_LONG = KvCodec.TYPE_LONG
+        const val TYPE_STRING = KvCodec.TYPE_STRING
+        const val TYPE_STRING_SET = KvCodec.TYPE_STRING_SET
 
         @JvmField
         val CREATOR = object : Parcelable.Creator<KeyValuePair> {
-            override fun createFromParcel(parcel: Parcel): KeyValuePair {
-                return KeyValuePair(parcel)
-            }
+            override fun createFromParcel(parcel: Parcel): KeyValuePair =
+                KeyValuePair(parcel)
 
-            override fun newArray(size: Int): Array<KeyValuePair?> {
-                return arrayOfNulls(size)
-            }
+            override fun newArray(size: Int): Array<KeyValuePair?> = arrayOfNulls(size)
         }
     }
 
-    @androidx.room.Dao
+    @Dao
     interface Dao {
 
         @Query("SELECT * FROM `KeyValuePair`")
@@ -82,136 +185,4 @@ class KeyValuePair() : Parcelable {
             return true
         }
     }
-
-    @PrimaryKey
-    var key: String = ""
-    var valueType: Int = TYPE_UNINITIALIZED
-    var value: ByteArray = ByteArray(0)
-
-    val boolean: Boolean?
-        get() = if (valueType == TYPE_BOOLEAN) ByteBuffer.wrap(value).get() != 0.toByte() else null
-    val float: Float?
-        get() = if (valueType == TYPE_FLOAT) ByteBuffer.wrap(value).float else null
-
-    @Suppress("DEPRECATION")
-    @Deprecated("Use long.", ReplaceWith("long"))
-    val int: Int?
-        get() = if (valueType == TYPE_INT) ByteBuffer.wrap(value).int else null
-    val long: Long?
-        get() = when (valueType) {
-            @Suppress("DEPRECATION") TYPE_INT,
-            -> ByteBuffer.wrap(value).int.toLong()
-            TYPE_LONG -> ByteBuffer.wrap(value).long
-            else -> null
-        }
-    val string: String?
-        get() = if (valueType == TYPE_STRING) String(value) else null
-    val stringSet: Set<String>?
-        get() {
-            if (valueType != TYPE_STRING_SET) return null
-            val buffer = ByteBuffer.wrap(value)
-            val result = HashSet<String>()
-            while (buffer.hasRemaining()) {
-                // 损坏防护（2026-12-07 闪退）：长度前缀本身要占 4 字节；
-                // 长度为负、或超过剩余字节数，说明字节流已错位——旧
-                // put 写的是字符数、存的却是 UTF-8 字节，含非 ASCII
-                // （如中文节点名）的集合读回时必然错位，下一段长度读
-                // 成负数就抛 NegativeArraySizeException。停止解析、返
-                // 回 null 走调用方默认值，不抛。
-                if (buffer.remaining() < 4) return null
-                val len = buffer.int
-                if (len < 0 || len > buffer.remaining()) return null
-                val chArr = ByteArray(len)
-                buffer.get(chArr)
-                result.add(String(chArr))
-            }
-            return result
-        }
-
-    @Ignore
-    constructor(key: String) : this() {
-        this.key = key
-    }
-
-    // putting null requires using DataStore
-    fun put(value: Boolean): KeyValuePair {
-        valueType = TYPE_BOOLEAN
-        this.value = ByteBuffer.allocate(1).put((if (value) 1 else 0).toByte()).array()
-        return this
-    }
-
-    fun put(value: Float): KeyValuePair {
-        valueType = TYPE_FLOAT
-        this.value = ByteBuffer.allocate(4).putFloat(value).array()
-        return this
-    }
-
-    @Suppress("DEPRECATION")
-    @Deprecated("Use long.")
-    fun put(value: Int): KeyValuePair {
-        valueType = TYPE_INT
-        this.value = ByteBuffer.allocate(4).putInt(value).array()
-        return this
-    }
-
-    fun put(value: Long): KeyValuePair {
-        valueType = TYPE_LONG
-        this.value = ByteBuffer.allocate(8).putLong(value).array()
-        return this
-    }
-
-    fun put(value: String): KeyValuePair {
-        valueType = TYPE_STRING
-        this.value = value.toByteArray()
-        return this
-    }
-
-    fun put(value: Set<String>): KeyValuePair {
-        valueType = TYPE_STRING_SET
-        val stream = ByteArrayOutputStream()
-        val intBuffer = ByteBuffer.allocate(4)
-        for (v in value) {
-            // 2026-12-07 闪退：长度前缀必须写 UTF-8 字节数，不能写
-            // v.length（字符数）。中文一个字符 3 字节，旧写法读回时
-            // 必然错位、下一段长度读成负数炸 NegativeArraySizeException。
-            // 旧数据兼容：全 ASCII 的旧数据字符数 = 字节数，新读法照
-            // 常读出；含非 ASCII 的旧数据已错位，新 getter 校验到即
-            // 返回 null 走默认值，下次订阅更新重写为新格式。
-            val bytes = v.toByteArray()
-            intBuffer.rewind()
-            stream.write(intBuffer.putInt(bytes.size).array())
-            stream.write(bytes)
-        }
-        this.value = stream.toByteArray()
-        return this
-    }
-
-    @Suppress("IMPLICIT_CAST_TO_ANY")
-    override fun toString(): String {
-        return when (valueType) {
-            TYPE_BOOLEAN -> boolean
-            TYPE_FLOAT -> float
-            TYPE_LONG -> long
-            TYPE_STRING -> string
-            TYPE_STRING_SET -> stringSet
-            else -> null
-        }?.toString() ?: "null"
-    }
-
-    constructor(parcel: Parcel) : this() {
-        key = parcel.readString()!!
-        valueType = parcel.readInt()
-        value = parcel.createByteArray()!!
-    }
-
-    override fun writeToParcel(parcel: Parcel, flags: Int) {
-        parcel.writeString(key)
-        parcel.writeInt(valueType)
-        parcel.writeByteArray(value)
-    }
-
-    override fun describeContents(): Int {
-        return 0
-    }
-
 }

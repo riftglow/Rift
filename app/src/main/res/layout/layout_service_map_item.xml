@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 服务分流一行：全家桶名 + 目标下拉框，行间极淡分割线（末行由代码隐藏）。
-     已设置目标套浅暖杏胶囊、未设置压灰，由 RouteFragment 的 adapter 上色。
-     长名字单行截断加省略号。 -->
+     已设置浅暖杏胶囊、未设置浅灰胶囊（291 统一），由 RouteFragment 的
+     adapter 上色；下拉走玻璃菜单规范。长名字单行截断加省略号。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

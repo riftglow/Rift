@@ -3,6 +3,7 @@ package light.rift.ui
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -698,9 +699,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 pendingSelection[cat.id] = spinnerPosition(current) to SystemClock.uptimeMillis()
                 suppressSelection = true
                 try {
-                    // 285：已设置套浅暖杏胶囊+焦糖字，未设置压灰，
-                    // 与路由规则动作胶囊同语言；只染选中态 getView，
-                    // 下拉菜单走玻璃菜单不受影响。
+                    // 285/291：已设置浅暖杏胶囊+焦糖字，未设置浅灰
+                    // 胶囊+次要字，两态同尺寸同内边距（统一胶囊
+                    // 规范，失效淡红保留）；只染选中态 getView，
+                    // 下拉走玻璃菜单规范（36dp 行高/选中✓/右缘对齐）。
                     val setPosition = if (current != null) spinnerPosition(current) else -1
                     // 失效目标（分组/节点已删、分组已空）不套焦糖高亮，
                     // 换淡红，免得看着像设置好了（285 审查）。
@@ -737,15 +739,18 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                                     )
                                     text.setPadding(dp(10), dp(4), dp(10), dp(4))
                                 } else {
-                                    text.background = null
+                                    text.setBackgroundResource(
+                                        R.drawable.bg_grey_pill
+                                    )
                                     text.setTextColor(
                                         androidx.core.content.ContextCompat.getColor(
                                             text.context,
                                             R.color.color_rift_secondary_text,
                                         )
                                     )
-                                    text.setPadding(dp(2), dp(4), dp(2), dp(4))
+                                    text.setPadding(dp(10), dp(4), dp(10), dp(4))
                                 }
+                                text.gravity = Gravity.CENTER
                             }
                             return view
                         }

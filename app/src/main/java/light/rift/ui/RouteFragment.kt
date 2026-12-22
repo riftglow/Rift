@@ -66,14 +66,14 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
     /**
      * Drag to reorder, swipe to delete. The two header rows (service map,
-     * position 0; document link, position 1) are not rules, so they can
+     * position 0; route warning, position 1) are not rules, so they can
      * neither be dragged nor swiped; a drop onto either is refused and the
      * new order is only written to the database once the drag ends.
      */
     private inner class RuleTouchCallback : ItemTouchHelper(
         object : SimpleCallback(UP or DOWN, START) {
             private fun isHeader(viewHolder: RecyclerView.ViewHolder) =
-                viewHolder is RuleAdapter.DocumentHolder ||
+                viewHolder is RuleAdapter.RouteWarningHolder ||
                     viewHolder is RuleAdapter.ServiceMapHolder
 
             override fun getSwipeDirs(
@@ -104,7 +104,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder,
             ): Boolean {
-                return if (target is RuleAdapter.DocumentHolder ||
+                return if (target is RuleAdapter.RouteWarningHolder ||
                     target is RuleAdapter.ServiceMapHolder
                 ) {
                     false
@@ -280,7 +280,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 0 -> ServiceMapHolder(
                     LayoutServiceMapBinding.inflate(layoutInflater, parent, false)
                 ).also { serviceMapHolder = it }
-                1 -> DocumentHolder(
+                1 -> RouteWarningHolder(
                     LayoutEmptyRouteBinding.inflate(layoutInflater, parent, false)
                 )
                 else -> RuleHolder(
@@ -289,7 +289,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
         }
 
-        // View types: 0 = service map section, 1 = document link,
+        // View types: 0 = service map section, 1 = route warning,
         // 2 = custom rule. Rules live at ruleList[position - 2].
         override fun getItemViewType(position: Int): Int {
             return when (position) {
@@ -302,7 +302,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (holder is ServiceMapHolder) {
                 holder.bind()
-            } else if (holder is DocumentHolder) {
+            } else if (holder is RouteWarningHolder) {
                 holder.bind()
             } else if (holder is RuleHolder) {
                 holder.bind(ruleList[position - 2])
@@ -866,11 +866,12 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
         }
 
-        inner class DocumentHolder(binding: LayoutEmptyRouteBinding) : RecyclerView.ViewHolder(binding.root) {
+        inner class RouteWarningHolder(binding: LayoutEmptyRouteBinding) : RecyclerView.ViewHolder(binding.root) {
             fun bind() {
-                itemView.setOnClickListener {
-                    it.context.launchCustomTab("https://github.com/riftglow/Rift")
-                }
+                // 纯警告卡，不跳转：仓库首页没有对应说明，点了像点错。
+                itemView.setOnClickListener(null)
+                itemView.isClickable = false
+                itemView.isFocusable = false
             }
         }
 

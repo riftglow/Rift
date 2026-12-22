@@ -51,7 +51,7 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
         binding.aboutVersionPill.text =
             "v" + BuildConfig.VERSION_NAME + if (isPreview) "-pre" else ""
         binding.aboutCurrentVersionValue.text = RiftApp.appVersionNameForDisplay
-        binding.aboutKernelVersionValue.text = Libcore.versionBox()
+        binding.aboutKernelVersionValue.text = formatKernelVersion(Libcore.versionBox())
 
         binding.aboutCheckUpdate.setOnClickListener {
             // 只查正式版：预览版不进更新检查。应用内下载安装，见 AppUpdater。
@@ -122,5 +122,23 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
                 )
             }
         }
+    }
+}
+
+/**
+ * 内核说明精炼成一行（285）：versionBox 原文是
+ * "sing-box: v1.15.0-beta.2\ngo1.26.11@android/arm64\nwith_conntrack,..."，
+ * 只留 "v1.15.0-beta.2 · go1.26.11 @ arm64"，with_ 一大堆去掉。
+ * 解析不到就退回第一行（去掉 sing-box: 前缀），不谎报。
+ */
+internal fun formatKernelVersion(raw: String): String {
+    val version = Regex("""v\d[^\s]*""").find(raw)?.value
+    val go = Regex("""(go[\d.]+)@\w+/(\w+)""").find(raw)
+    return when {
+        version != null && go != null ->
+            "$version · ${go.groupValues[1]} @ ${go.groupValues[2]}"
+        version != null -> version
+        else -> raw.lineSequence().firstOrNull()
+            ?.removePrefix("sing-box:")?.trim().orEmpty()
     }
 }

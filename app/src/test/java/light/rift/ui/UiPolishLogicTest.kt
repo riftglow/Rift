@@ -74,6 +74,20 @@ class UiPolishLogicTest {
     }
 
     @Test
+    fun kernelVersion_oneLine() {
+        assertEquals(
+            "v1.15.0-beta.2 · go1.26.11 @ arm64",
+            formatKernelVersion(
+                "sing-box: v1.15.0-beta.2\n" +
+                    "go1.26.11@android/arm64\n" +
+                    "with_conntrack,with_gvisor,with_quic"
+            ),
+        )
+        assertEquals("v1.15.0", formatKernelVersion("sing-box: v1.15.0"))
+        assertEquals("unknown", formatKernelVersion("sing-box: unknown\nwith_x"))
+    }
+
+    @Test
     fun trafficProgress_permille() {
         assertEquals(4, trafficProgressPermille(4, 897))
         assertEquals(500, trafficProgressPermille(50, 100))

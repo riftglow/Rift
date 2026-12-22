@@ -62,7 +62,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
         RuleTouchCallback().attachToRecyclerView(ruleListView)
 
-        // 服务地图预取（三个时机之一：打开分流页）。
+        // 服务分流预取（三个时机之一：打开分流页）。
         ServiceMap.prefetch()
     }
 
@@ -127,7 +127,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
     )
 
     override fun onDestroyView() {
-        // 切去别的页面时把服务地图收起：21 行顶着会把下面的自定义规则
+        // 切去别的页面时把服务分流收起：21 行顶着会把下面的自定义规则
         // 埋住。只改存值，不碰保存逻辑——展开是即时保存的，收起不丢
         // 任何设置；下次进分流页直接是收起状态。
         // 转屏（Activity 重建）不收，免得正看着地图一转屏就没了；
@@ -231,7 +231,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             DataStore.rulesFirstCreate = false
                             ruleAdapter.reload()
                             // reset() 是裸 DAO 调用，不经过 RuleListener，
-                            // 服务地图也要在这里直接刷（I4）。
+                            // 服务分流也要在这里直接刷（I4）。
                             ruleAdapter.refreshServiceMap()
                         }
                     }
@@ -249,7 +249,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
         val ruleList = ArrayList<RuleEntity>()
 
-        // 当前绑定的服务地图 holder（0 号位只有一个）：外部改动 family 规则
+        // 当前绑定的服务分流 holder（0 号位只有一个）：外部改动 family 规则
         // 后靠它直接刷地图，不用等重绑（I4）。
         private var serviceMapHolder: ServiceMapHolder? = null
 
@@ -383,7 +383,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
         }
 
         override suspend fun onUpdated(rule: RuleEntity) {
-            // family 规则不在自定义列表里（只在服务地图里改）：改了目标只刷地图。
+            // family 规则不在自定义列表里（只在服务分流里改）：改了目标只刷地图。
             if (rule.family.isNotBlank()) {
                 refreshServiceMap()
                 return
@@ -405,7 +405,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 val index = ruleList.indexOfFirst { it.id == ruleId }
                 if (index == -1) {
                     needReload()
-                    // 不在自定义列表里，很可能是 family 规则被删：刷服务地图。
+                    // 不在自定义列表里，很可能是 family 规则被删：刷服务分流。
                     refreshServiceMap()
                 } else {
                     ruleList.removeAt(index)
@@ -421,11 +421,11 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 ruleAdapter.notifyDataSetChanged()
                 needReload()
             }
-            // 清空含 family 规则：服务地图的下拉框也要回到未设置。
+            // 清空含 family 规则：服务分流的下拉框也要回到未设置。
             refreshServiceMap()
         }
 
-        // 服务地图段（2026-12-02）：21 个全家桶各一行，下拉框选目标。
+        // 服务分流段（2026-12-02）：21 个全家桶各一行，下拉框选目标。
         // 目标分六档：未设置 / 代理 / 直连 / 拦截 / 分组… / 节点…；
         // 选分组…/节点…再弹一层选分组/节点。当前目标记在 targets 里，
         // 改完立即写库并刷新摘要；下载失败时 Toast 并把下拉框拨回原位。

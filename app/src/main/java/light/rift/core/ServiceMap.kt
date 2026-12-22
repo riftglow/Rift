@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-// 服务地图（2026-12-02，驿站 HarmonyOS 版移植）：21 个海外全家桶各一行，
+// 服务分流（2026-12-02，驿站 HarmonyOS 版移植）：21 个海外全家桶各一行，
 // 点一下把整个全家桶指到某个分组、某个节点、直连或拦截；一家公司必须
 // 走同一个出口（风控）。国内不进地图。
 //

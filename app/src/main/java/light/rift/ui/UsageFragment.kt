@@ -91,7 +91,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
     // 实时曲线只种一次历史（与首页 ConfigurationFragment 同款守卫）。
     private var realtimeSeeded = false
     // 201 第 5 批：按日期明细与各节点流量默认收起（只露近 7 天
-    // 合计与流量靠前节点），点标题展开/收起，服务地图同款路子。
+    // 合计与流量靠前节点），点标题展开/收起，服务分流同款路子。
     // 状态只记在内存：每次进用量页默认收起，页内 refresh/onResume
     // 重刷不复位。收起时节点只露前 TOP_NODE_COUNT 个。
     private var dayExpanded = false
@@ -357,7 +357,7 @@ class UsageFragment : ToolbarFragment(R.layout.layout_usage) {
         container.addView(row)
     }
 
-    // 服务地图 applyExpanded 同款：容器显隐 + chevron 旋转 90°。
+    // 服务分流 applyExpanded 同款：容器显隐 + chevron 旋转 90°。
     private fun applyDayExpanded() {
         dayList.visibility = if (dayExpanded) View.VISIBLE else View.GONE
         dayChevron.rotation = if (dayExpanded) 90f else 0f

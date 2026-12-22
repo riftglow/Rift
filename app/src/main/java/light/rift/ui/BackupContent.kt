@@ -52,7 +52,7 @@ import org.json.JSONObject
 object BackupContent {
 
     /**
-     * 备份 JSON 顶层 version：RULE 载荷升 v2（服务地图 family）时顶层一起升
+     * 备份 JSON 顶层 version：RULE 载荷升 v2（服务分流 family）时顶层一起升
      * （-108 G7），旧版读到高于此值的顶层 version 时在解析前先报错
      * （BackupFragment.startImport / importFromJsonText）。
      * v3（186）：SubscriptionBean 末尾追加 excludeRegex，旧版读新备份

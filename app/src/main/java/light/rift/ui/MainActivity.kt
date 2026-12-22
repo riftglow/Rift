@@ -888,7 +888,7 @@ class MainActivity : ThemedActivity(),
             // -145：同上，成员 id 也清掉，状态卡先回选中节点，等第一次
             // 回调算出实际成员再跟过去。
             currentFailoverMemberId = null
-            // 服务地图预取（三个时机之一：会话连上；启动时 VPN 往往还没
+            // 服务分流预取（三个时机之一：会话连上；启动时 VPN 往往还没
             // 起来，下载会被 reset，连上后再跑一次才可靠）。
             ServiceMap.prefetch()
             // 状态卡出口 IP 行（国旗 + IP + 国家 + 城市）：走现有出口

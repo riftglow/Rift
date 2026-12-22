@@ -492,7 +492,7 @@
                  最新一天在上；第一行是最近 7 天合计。行是程序化建的，
                  与各节点列表同一套做法（UsageFragment.refreshDayList）。
                  201 第 5 批：默认收起只露近 7 天合计，点标题展开/收起
-                 （服务地图同款标题行 + chevron 旋转）。 -->
+                 （服务分流同款标题行 + chevron 旋转）。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -556,7 +556,7 @@
 
             <!-- 各节点流量：库里的累计 tx/rx，按总量降序；0 流量不列。
                  201 第 5 批：默认收起只露流量靠前 3 个节点，点标题
-                 展开全部/收起（服务地图同款）。 -->
+                 展开全部/收起（服务分流同款）。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

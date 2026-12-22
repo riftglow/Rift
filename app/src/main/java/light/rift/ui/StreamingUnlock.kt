@@ -22,7 +22,7 @@ import java.net.URL
  * Gemini 地区标记），不拿缓存出口 IP 冒充。
  * 探测走手动 SOCKS5 隧道（Socks5Tunnel，经 mixed 入站）：App 自身
  * 流量不进 TUN，裸连会测成直连。并发 6、单服务全程预算 8 秒。
- * 服务与服务地图 21 家多有重叠（OpenAI/Netflix/Disney/Spotify/Google/
+ * 服务与服务分流 21 家多有重叠（OpenAI/Netflix/Disney/Spotify/Google/
  * GitHub/Telegram/X/Reddit），诊断表按可判定性取舍，不硬凑。
  */
 object StreamingUnlock {

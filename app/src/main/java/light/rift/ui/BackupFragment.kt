@@ -1629,7 +1629,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 规则本身保留。合并模式下本机已有的分组/节点也算有效。
         if (rules != null) {
             // G6（-108）：family 为空白但非空（如 " "）的规则既不在自定义列表、
-            // 也不在服务地图，却照常进配置——恢复时统一归一化为 ""，消灭幽灵规则。
+            // 也不在服务分流，却照常进配置——恢复时统一归一化为 ""，消灭幽灵规则。
             var blankFamilyCount = 0
             for (rule in rules) {
                 if (rule.family.isBlank()) {

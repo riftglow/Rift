@@ -1040,7 +1040,7 @@
     <string name="route_group_name_empty">Group: %1$s (empty)</string>
     <string name="route_group_pick">Pick a group</string>
     <string name="route_group_none">No groups yet. Create a group first.</string>
-    <!-- 服务地图（2026-12-02）：分流页里的全家桶分流段。 -->
+    <!-- 服务分流（2026-12-02）：分流页里的全家桶分流段。 -->
     <string name="service_map_title">Service routing</string>
     <string name="service_map_summary_set">%1$d set</string>
     <string name="service_map_summary_none">None set</string>

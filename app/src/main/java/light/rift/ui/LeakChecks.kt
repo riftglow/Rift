@@ -127,7 +127,7 @@ object LeakChecks {
 
     /**
      * 统一页 DNS 项（带路由核查）：探针判 FAIL 时先 routeMatch 核
-     * 探针域名出口——服务地图/用户规则把 Google 判直连是合法配置，
+     * 探针域名出口——服务分流/用户规则把 Google 判直连是合法配置，
      * 直连规则的 DNS 镜像走 dns-direct，探针拿真实 IP 是预期结果，
      * 不报 FAIL（与 DnsSelfCheck 报警前核查同一判定，审核 #14）。
      * 核不出来按原 FAIL 显示，不因核查失败吞掉真异常。

@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 通知，点开直达泄露检测页。其余一律沉默——FakeDNS 关（WARN，
  * 本就判不了）、解析失败/超时（UNKNOWN，网络未就绪不算异常）、
  * 检测途中已断开，都不提示，避免误报噪音。探针域名被规则判直连
- * （服务地图/用户规则把 Google 判直连）时报警前 routeMatch 核出
+ * （服务分流/用户规则把 Google 判直连）时报警前 routeMatch 核出
  * 直连出口也沉默——那是合法配置，探针拿真实 IP 是预期结果。出口 IP 不查：主页
  * 连上时已查一次供状态卡用，这里再查只是多耗配额；出口国家与
  * 节点标注不一致更是常态，绝不做告警。
@@ -117,7 +117,7 @@ object DnsSelfCheck {
             return
         }
         if (!stillCurrent(gen)) return
-        // 191 审计 A⑤：探针域名写死 www.google.com，服务地图/用户规则
+        // 191 审计 A⑤：探针域名写死 www.google.com，服务分流/用户规则
         // 把 Google 判直连是合法配置——直连规则的 DNS 镜像走 dns-direct，
         // 探针必然拿到真实 IP、必然 FAIL。报警前先核路由出口，判直连
         // 就沉默，不拿合法配置吓用户。核不出来（超时/核心未跑）按原

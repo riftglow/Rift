@@ -121,7 +121,7 @@ class AssetsActivity : ThemedActivity() {
     // Bundled rule-sets, shown first and protected from swipe-delete.
     val assetNames = arrayOf("geoip-cn.srs", "geosite-cn.srs", "geosite-category-ads-all.srs")
 
-    // 服务地图规则包（2026-12-03）：21 个 geosite-<id>.srs 在磁盘上仍是
+    // 服务分流规则包（2026-12-03）：21 个 geosite-<id>.srs 在磁盘上仍是
     // 21 个独立文件（配置要逐个引用），只在列表里收成一行；点开才把
     // 成员逐条插进来。行本身是个不存在的哨兵文件，只用来占位。
     val serviceMapFileNames: Set<String> =
@@ -257,7 +257,7 @@ class AssetsActivity : ThemedActivity() {
 
         val assets = ArrayList<File>()
 
-        // 服务地图规则包是否展开（只在内存里，默认收起）。
+        // 服务分流规则包是否展开（只在内存里，默认收起）。
         var serviceMapExpanded = false
 
         init {
@@ -278,7 +278,7 @@ class AssetsActivity : ThemedActivity() {
             // The downloaded preset list sits with the rule-sets: same
             // screen, same manual update, same version sidecars.
             assets.add(File(filesDir, PROXY_APPS_FILE))
-            // 服务地图规则包：一行代替 21 行；点开才把成员逐条插进来。
+            // 服务分流规则包：一行代替 21 行；点开才把成员逐条插进来。
             assets.add(File(filesDir, serviceMapGroupName))
             if (files != null) assets.addAll(files)
             if (serviceMapExpanded) {
@@ -852,7 +852,7 @@ class AssetsActivity : ThemedActivity() {
         updateServiceMapGroup(holderBinding)
     }
 
-    // 服务地图规则包：一次更完 21 个成员（不存在的由下载新建，与
+    // 服务分流规则包：一次更完 21 个成员（不存在的由下载新建，与
     // updateAllSrs 的 Missing files are created by the download 一致）。
     // 结果与单文件更新一致：有更新就弹一次重连提示，全失败就报错。
     // G23: members imported one by one carry version "Custom" and are

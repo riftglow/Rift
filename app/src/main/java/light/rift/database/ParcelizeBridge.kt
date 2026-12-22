@@ -22,7 +22,7 @@ import android.os.Parcelable
  * 旧备份（没有版本头）继续认：第一个 int 是 id（Long）的低 32 位，
  * 几乎不可能恰好等于 magic，读到不是 magic 就倒回开头按旧格式读。
  *
- * 版本 2（2026-12-02，服务地图）：RuleEntity 末尾追加 family 字段。
+ * 版本 2（2026-12-02，服务分流）：RuleEntity 末尾追加 family 字段。
  * v1 备份是 v2 的严格前缀（只缺末尾一个 String），读 v1 时在
  * marshalled 字节末尾补 4 个零字节（一个空 String 的 Parcel 编码），
  * 再用现行 CREATOR 读，family 读到 ""——不用手写 v1 各字段的 wire

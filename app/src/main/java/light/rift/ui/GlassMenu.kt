@@ -468,7 +468,7 @@ fun Toolbar.menuItemView(itemId: Int): View? {
 
 /**
  * 单选下拉（编辑页/设置页 SimpleMenuPreference、MTU/日志级别、
- * 服务地图目标等）：玻璃菜单同套——真半透明、36dp 紧凑行高、
+ * 服务分流目标等）：玻璃菜单同套——真半透明、36dp 紧凑行高、
  * 分割线、选中 ✓+加粗。锚点行下方展开、空间不足向上翻转
  * （showGlassMenu 既有逻辑），右缘对齐锚点行。
  */

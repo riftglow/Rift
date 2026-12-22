@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 服务地图（2026-12-02）：分流页顶部的可收起段，默认收起。 -->
+<!-- 服务分流（2026-12-02）：分流页顶部的可收起段，默认收起。 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"

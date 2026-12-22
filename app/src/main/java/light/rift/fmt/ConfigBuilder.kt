@@ -316,7 +316,7 @@ fun buildConfig(
     // 分流模式（2026-11-10）：全局/直连模式下用户规则不参与生成，
     // 流量直接落到 route.final_；规则模式下与原来完全一致。
     val rulesToApply = if (DataStore.routeMode == 0) extraRules else emptyList()
-    // 服务地图（2026-12-02）：全家桶规则（family 非空）一律排在用户自定
+    // 服务分流（2026-12-02）：全家桶规则（family 非空）一律排在用户自定
     // 义规则之后、final 之前下发。自定义规则更具体，冲突时它先匹配赢。
     // 不用 userOrder 排：用户后建的自定义规则 order 更大，全家桶会
     // 被顶到自定义规则后面去，所以这里按 family 分区定序。DNS 规则
@@ -1194,7 +1194,7 @@ fun buildConfig(
         // C1（-113）：缺 .srs 而跳过的规则计数，循环结束汇总提示一次。
         var skippedRuleCount = 0
         // 236：失效规则名收集进函数作用域的 staleRuleNames（声明
-        // 见 apply 块外），自定义规则与服务地图 family 规则同走
+        // 见 apply 块外），自定义规则与服务分流 family 规则同走
         // 这个循环，一并覆盖；警告在构建成功后统一写（函数尾）。
         // 分流容错（-140）：规则按是否需要解析分流。域名规则（geosite/域名）
         // 不需要 resolve，排在 resolve 之前，匹配到直接走，轮不到 resolve；
@@ -1410,7 +1410,7 @@ fun buildConfig(
             }
         }
 
-        // DoT 策略（182）：853 在域名用户规则/服务地图之前处理，避免解析器
+        // DoT 策略（182）：853 在域名用户规则/服务分流之前处理，避免解析器
         // 域名或 IP 被国内直连等规则判直连、绕过 Rift 的 DNS 策略。默认强制
         // 走主节点代理；严格拦截开启时改 reject，并 supersede 强制代理。
         // 这里先于 domainRuleObjs 加入，后文再用 add(0) 把 53 劫持、sniff、

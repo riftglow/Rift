@@ -1,19 +1,3 @@
-/*
- * Copyright (C) 2020 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package light.rift.core.ui
 
 import android.content.Context
@@ -27,32 +11,32 @@ import androidx.preference.DropDownPreference
 import androidx.preference.PreferenceViewHolder
 import light.rift.R
 import light.rift.ktx.getColorAttr
-import light.rift.ui.showGlassChoiceMenu
-import java.lang.ref.WeakReference
 
 /**
- * A [DropDownPreference] restyled as a
- * [Simple Menu](https://material.google.com/components/menus.html#menus-behavior):
- * the popup is width-wrapped and the currently selected entry is highlighted.
+ * Dropdown preference row. Tapping it opens Rift's glass choice menu
+ * (2026-12-21: 真半透明+36dp 行高+分割线+选中 ✓, anchored under the
+ * row, flipping up when space runs out) instead of the platform Spinner
+ * popup; see [openGlassChoice] for the shared selection/fallback rules.
+ * Stored values and entries are unchanged.
+ *
+ * The hidden Spinner from [DropDownPreference] is still bound (it is the
+ * fallback when the glass menu cannot open, and some row layouts show
+ * it), so its adapter keeps highlighting the current entry.
  */
-
-
 open class SimpleMenuPreference
 @JvmOverloads constructor(
-    context: Context?,
+    context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.dropdownPreferenceStyle,
     defStyleRes: Int = 0
-) : DropDownPreference(context!!, attrs, defStyleAttr, defStyleRes) {
+) : DropDownPreference(context, attrs, defStyleAttr, defStyleRes) {
 
-    private lateinit var menuAdapter: SimpleMenuAdapter
-
-    // 最近一次绑定的行 view，下拉锚点（弱引用防泄漏行 view）。
-    private var anchorRef: WeakReference<View>? = null
+    private var menuAdapter: HighlightAdapter? = null
+    private val anchor = RowAnchor()
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
-        anchorRef = WeakReference(holder.itemView)
+        anchor.bind(holder.itemView)
         val spinner = holder.itemView.findViewById<Spinner>(R.id.spinner)
         // 卡片行布局（preference_row_group）里 Spinner 是隐藏的下拉
         // 锚点（1dp、alpha=0，值由副标题/右侧值显示）：不能改回
@@ -65,69 +49,41 @@ open class SimpleMenuPreference
         }
     }
 
-    /**
-     * 下拉改玻璃菜单（2026-12-21）：不再弹 Spinner 系统白框，
-     * 与节点 ⋮/添加菜单同套真半透明+36dp 行高+分割线+选中
-     * ✓。存值/entries 不变：选中走 callChangeListener 后
-     * setValue，与原 Spinner onItemSelected 口径一致；同值
-     * 重选不触发 change（原口径）。锚点行下方展开、空间不足
-     * 向上翻转（GlassMenu 既有逻辑）。entries 为空或行未绑定
-     * 时回退原 Spinner 行为，不静默无反应。
-     */
     override fun onClick() {
-        val anchor = anchorRef?.get()
-        val entries = entries
-        val entryValues = entryValues
-        if (anchor == null || !anchor.isAttachedToWindow ||
-            entries.isNullOrEmpty() || entryValues.isNullOrEmpty()
-        ) {
-            super.onClick()
-            return
-        }
-        showGlassChoiceMenu(
-            anchor,
-            entries.toList(),
-            findIndexOfValue(value),
-        ) { index ->
-            val newValue = entryValues.getOrNull(index)?.toString()
-                ?: return@showGlassChoiceMenu
-            if (newValue != value && callChangeListener(newValue)) {
-                setValue(newValue)
-            }
-        }
+        openGlassChoice(anchor) { super.onClick() }
     }
 
-    override fun createAdapter(): ArrayAdapter<CharSequence?> {
-        menuAdapter = SimpleMenuAdapter(getContext(), R.layout.simple_menu_dropdown_item)
-        return menuAdapter
-    }
+    override fun createAdapter(): ArrayAdapter<CharSequence?> =
+        HighlightAdapter(context, R.layout.simple_menu_dropdown_item)
+            .also { menuAdapter = it }
 
     override fun setValue(value: String?) {
         super.setValue(value)
-        if (::menuAdapter.isInitialized) {
-            menuAdapter.currentPosition = entryValues.indexOf(value)
-            menuAdapter.notifyDataSetChanged()
+        menuAdapter?.let { adapter ->
+            adapter.currentPosition = entryValues?.indexOf(value) ?: -1
+            adapter.notifyDataSetChanged()
         }
     }
 
-    private class SimpleMenuAdapter(context: Context, resource: Int) :
+    /** Spinner adapter that tints the currently selected entry's row. */
+    private class HighlightAdapter(context: Context, resource: Int) :
         ArrayAdapter<CharSequence?>(context, resource) {
 
         var currentPosition = -1
 
         override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view: View = super.getDropDownView(position, convertView, parent)
-            if (position == currentPosition) {
-                view.setBackgroundColor(context.getColorAttr(R.attr.colorMaterial100))
-            } else {
-                view.setBackgroundColor(
+            val row = super.getDropDownView(position, convertView, parent)
+            row.setBackgroundColor(
+                if (position == currentPosition) {
+                    context.getColorAttr(R.attr.colorMaterial100)
+                } else {
                     ContextCompat.getColor(
                         context,
                         R.color.preference_simple_menu_background
                     )
-                )
-            }
-            return view
+                }
+            )
+            return row
         }
     }
 }

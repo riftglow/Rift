@@ -13,10 +13,71 @@ import light.rift.ktx.readableMessage
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
+ * Live validation for a link-or-content field, as a pure decision: the
+ * Android/OkHttp parsing is injected so every branch (including the
+ * historical quirks below) is unit-testable on the JVM.
+ *
+ * Rules, unchanged from the original row:
+ * - blank input and `content:` URIs are fine;
+ * - plain `http:` shows the cleartext warning;
+ * - a stray newline replaces the error text with "Unexpected new line"
+ *   but does not by itself enable the error display (so an https value
+ *   with a newline carries the text while staying visually clean —
+ *   in practice OkHttp rejects such input before this point);
+ * - anything unparsable shows the parser's own message.
+ */
+internal object LinkInputCheck {
+
+    /**
+     * What to apply to the input layout. [updateErrorText] is false when
+     * the previous error text must be left untouched (only the enabled
+     * flag changes), matching the original row.
+     */
+    data class Outcome(
+        val errorText: String?,
+        val updateErrorText: Boolean,
+        val errorEnabled: Boolean,
+    )
+
+    private val clean = Outcome(errorText = null, updateErrorText = false, errorEnabled = false)
+
+    fun evaluate(
+        text: CharSequence?,
+        uriScheme: (String) -> String?,
+        httpScheme: (String) -> String,
+        describeError: (Exception) -> String,
+        cleartextWarning: String,
+    ): Outcome {
+        if (text.isNullOrBlank()) return clean
+        val raw = text.toString()
+        return try {
+            if (uriScheme(raw) == "content") {
+                clean
+            } else {
+                val isCleartext = "http".equals(httpScheme(raw), ignoreCase = true)
+                var outcome = if (isCleartext) {
+                    Outcome(cleartextWarning, updateErrorText = true, errorEnabled = true)
+                } else {
+                    clean
+                }
+                if (raw.contains("\n")) {
+                    outcome = outcome.copy(
+                        errorText = "Unexpected new line",
+                        updateErrorText = true,
+                    )
+                }
+                outcome
+            }
+        } catch (e: Exception) {
+            Outcome(describeError(e), updateErrorText = true, errorEnabled = true)
+        }
+    }
+}
+
+/**
  * Edit-text preference for a value that may be a URL or a content URI.
- * While the dialog is open the input is validated live: blank and
- * `content:` values are fine, plain-http shows a cleartext warning, a
- * stray newline is flagged, and anything unparsable shows its error.
+ * While the dialog is open the input is validated live via
+ * [LinkInputCheck]; the stored value is whatever the user typed.
  */
 class LinkOrContentPreference
 @JvmOverloads
@@ -35,38 +96,26 @@ constructor(
         setOnBindEditTextListener { field ->
             val linkLayout = field.rootView.findViewById<TextInputLayout>(R.id.input_layout)
             val validate: () -> Unit = {
-                validateLink(field.text, linkLayout)
+                applyOutcome(
+                    LinkInputCheck.evaluate(
+                        text = field.text,
+                        uriScheme = { raw -> Uri.parse(raw).scheme },
+                        httpScheme = { raw -> raw.toHttpUrl().scheme },
+                        describeError = { e -> e.readableMessage },
+                        cleartextWarning = app.getString(R.string.cleartext_http_warning),
+                    ),
+                    linkLayout,
+                )
             }
             validate()
             field.addTextChangedListener { validate() }
         }
     }
 
-    private fun validateLink(text: CharSequence?, linkLayout: TextInputLayout) {
-        if (text.isNullOrBlank()) {
-            linkLayout.isErrorEnabled = false
-            return
+    private fun applyOutcome(outcome: LinkInputCheck.Outcome, linkLayout: TextInputLayout) {
+        if (outcome.updateErrorText) {
+            linkLayout.error = outcome.errorText
         }
-        val raw = text.toString()
-        try {
-            if (Uri.parse(raw).scheme == "content") {
-                linkLayout.isErrorEnabled = false
-                return
-            }
-            val url = raw.toHttpUrl()
-            if ("http".equals(url.scheme, true)) {
-                linkLayout.error = app.getString(R.string.cleartext_http_warning)
-                linkLayout.isErrorEnabled = true
-            } else {
-                linkLayout.isErrorEnabled = false
-            }
-            if (raw.contains("\n")) {
-                linkLayout.error = "Unexpected new line"
-            }
-        } catch (e: Exception) {
-            linkLayout.error = e.readableMessage
-            linkLayout.isErrorEnabled = true
-        }
+        linkLayout.isErrorEnabled = outcome.errorEnabled
     }
-
 }

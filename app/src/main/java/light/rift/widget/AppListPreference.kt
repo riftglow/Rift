@@ -9,32 +9,50 @@ import light.rift.ktx.app
 import light.rift.utils.PackageCache
 
 /**
- * Preference row that summarises the per-app routing list: up to five app
- * names, one per line, or a "N apps" count when the list is longer.
+ * Summary text for the per-app routing row, as a pure decision so the
+ * thresholds can be unit-tested without a device: no apps reads as
+ * "not set", up to five apps are named one per line, anything longer
+ * collapses to a count.
  */
-class AppListPreference : Preference {
+internal object AppListSummaryText {
 
-    constructor(context: Context) : super(context)
-    constructor(context: Context, attrs: AttributeSet?) : super(context, attrs)
-    constructor(context: Context, attrs: AttributeSet?, defStyle: Int) : super(
-        context, attrs, defStyle,
-    )
-    constructor(
-        context: Context, attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int,
-    ) : super(context, attrs, defStyleAttr, defStyleRes)
+    const val MAX_NAMED_APPS = 5
+
+    fun of(
+        labels: List<CharSequence>,
+        notSetText: CharSequence,
+        countText: (Int) -> CharSequence,
+    ): CharSequence = when {
+        labels.isEmpty() -> notSetText
+        labels.size <= MAX_NAMED_APPS -> labels.joinToString("\n")
+        else -> countText(labels.size)
+    }
+}
+
+/**
+ * Preference row that summarises the per-app routing list. The stored
+ * value itself lives in [DataStore.routePackages] (one package name per
+ * line); this row only renders it.
+ */
+class AppListPreference
+@JvmOverloads
+constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle,
+    defStyleRes: Int = 0,
+) : Preference(context, attrs, defStyleAttr, defStyleRes) {
 
     override fun getSummary(): CharSequence {
         val labels = DataStore.routePackages
             .split("\n")
             .filter { it.isNotBlank() }
             .map { packageName -> labelFor(packageName) }
-        if (labels.isEmpty()) {
-            return context.getString(androidx.preference.R.string.not_set)
-        }
-        if (labels.size <= 5) {
-            return labels.joinToString("\n")
-        }
-        return context.getString(R.string.apps_message, labels.size)
+        return AppListSummaryText.of(
+            labels,
+            notSetText = context.getString(androidx.preference.R.string.not_set),
+            countText = { count -> context.getString(R.string.apps_message, count) },
+        )
     }
 
     /** Human-readable label for a package, falling back to the raw name. */
@@ -42,13 +60,11 @@ class AppListPreference : Preference {
         val manager = app.packageManager
         val installed = PackageCache.installedPackages[packageName]
             ?.applicationInfo?.loadLabel(manager)
-        if (installed != null) return installed
-        return packageName
+        return installed ?: packageName
     }
 
     /** Refresh the summary after the app list changed. */
     fun postUpdate() {
         notifyChanged()
     }
-
 }

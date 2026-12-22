@@ -9,7 +9,24 @@ import light.rift.R
 import light.rift.database.DataStore
 import light.rift.ktx.Logs
 import light.rift.ktx.app
+import light.rift.ui.CustomConfigActivity
 import light.rift.ui.profile.ConfigEditActivity
+
+/**
+ * Summary text for a raw-config row, as a pure decision: an empty (or
+ * whitespace-only) config reads as "not set", otherwise the summary is
+ * the line count. A trailing newline counts as one more line, exactly
+ * as the stored text splits.
+ */
+internal object ConfigSummaryText {
+
+    fun of(
+        config: String,
+        notSetText: CharSequence,
+        linesText: (Int) -> CharSequence,
+    ): CharSequence =
+        if (config.isBlank()) notSetText else linesText(config.split('\n').size)
+}
 
 /**
  * Preference row that opens the raw-config editor. Its summary shows how
@@ -17,16 +34,14 @@ import light.rift.ui.profile.ConfigEditActivity
  * [useConfigStore] switches the row to read/write a named config in the
  * configuration store instead of the active server config.
  */
-class EditConfigPreference : Preference {
-
-    constructor(context: Context) : super(context)
-    constructor(context: Context, attrs: AttributeSet?) : super(context, attrs)
-    constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) : super(
-        context, attrs, defStyleAttr,
-    )
-    constructor(
-        context: Context, attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int,
-    ) : super(context, attrs, defStyleAttr, defStyleRes)
+class EditConfigPreference
+@JvmOverloads
+constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle,
+    defStyleRes: Int = 0,
+) : Preference(context, attrs, defStyleAttr, defStyleRes) {
 
     init {
         intent = Intent(context, ConfigEditActivity::class.java)
@@ -60,16 +75,14 @@ class EditConfigPreference : Preference {
     fun useGlobalCustomConfig() {
         configKey = Key.GLOBAL_CUSTOM_CONFIG
         useConfigStore = true
-        intent = Intent(context, light.rift.ui.CustomConfigActivity::class.java)
+        intent = Intent(context, CustomConfigActivity::class.java)
     }
 
-    override fun getSummary(): CharSequence {
-        val config = readConfig()
-        if (config.isBlank()) {
-            return app.resources.getString(androidx.preference.R.string.not_set)
-        }
-        return app.resources.getString(R.string.lines, config.split('\n').size)
-    }
+    override fun getSummary(): CharSequence = ConfigSummaryText.of(
+        readConfig(),
+        notSetText = app.resources.getString(androidx.preference.R.string.not_set),
+        linesText = { lines -> app.resources.getString(R.string.lines, lines) },
+    )
 
     private fun readConfig(): String {
         val stored = if (useConfigStore) {
@@ -83,5 +96,4 @@ class EditConfigPreference : Preference {
     public override fun notifyChanged() {
         super.notifyChanged()
     }
-
 }

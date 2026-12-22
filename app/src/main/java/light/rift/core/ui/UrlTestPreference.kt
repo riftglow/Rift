@@ -11,10 +11,24 @@ import light.rift.R
 import light.rift.database.DataStore
 
 /**
+ * Parsing for the connection-test concurrency box, as a pure decision:
+ * blank, non-numeric, zero or negative input all fall back to
+ * [DEFAULT_CONCURRENT]; anything else is taken as typed.
+ */
+internal object ConcurrentCountInput {
+
+    const val DEFAULT_CONCURRENT = 5
+
+    fun parse(text: String?): Int {
+        val typed = text?.toIntOrNull()
+        return if (typed == null || typed <= 0) DEFAULT_CONCURRENT else typed
+    }
+}
+
+/**
  * Connection-test URL field with a second input for the concurrency level.
  * The concurrency box is shown inside the same dialog; when the dialog is
- * accepted its value is saved, defaulting to 5 for blank, zero, or
- * otherwise invalid input.
+ * accepted its value is saved via [ConcurrentCountInput].
  */
 class UrlTestPreference
 @JvmOverloads
@@ -40,14 +54,9 @@ constructor(
             dialogRoot.findViewById<LinearLayout>(R.id.concurrent_layout)?.isVisible = true
         }
         setOnPreferenceChangeListener { _, _ ->
-            saveConcurrent()
+            DataStore.connectionTestConcurrent =
+                ConcurrentCountInput.parse(concurrent?.text?.toString())
             true
         }
     }
-
-    private fun saveConcurrent() {
-        val typed = concurrent?.text?.toString()?.toIntOrNull()
-        DataStore.connectionTestConcurrent = if (typed == null || typed <= 0) 5 else typed
-    }
-
 }

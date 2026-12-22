@@ -327,7 +327,9 @@ class AssetsActivity : ThemedActivity() {
             // 展开子项包进父卡：末个子项才收底圆角，其余与下一行拼平。
             val isLastMember = isMember &&
                 assets.getOrNull(position + 1)?.name !in serviceMapFileNames
-            holder.bind(file, isMember, isLastMember)
+            val groupJoined = file.name == serviceMapGroupName &&
+                assets.getOrNull(position + 1)?.name in serviceMapFileNames
+            holder.bind(file, isMember, isLastMember, groupJoined)
         }
 
         override fun getItemCount(): Int {
@@ -337,6 +339,9 @@ class AssetsActivity : ThemedActivity() {
         fun remove(index: Int) {
             assets.removeAt(index)
             notifyItemRemoved(index)
+            // 拼卡圆角按位置算：相邻段要重绑复位（285 审查）。
+            if (index - 1 >= 0) notifyItemChanged(index - 1)
+            if (index < assets.size) notifyItemChanged(index)
         }
 
         override fun undo(actions: List<Pair<Int, File>>) {
@@ -346,6 +351,8 @@ class AssetsActivity : ThemedActivity() {
                 val safeIndex = index.coerceIn(0, assets.size)
                 assets.add(safeIndex, item)
                 notifyItemInserted(safeIndex)
+                if (safeIndex - 1 >= 0) notifyItemChanged(safeIndex - 1)
+                if (safeIndex + 1 < assets.size) notifyItemChanged(safeIndex + 1)
             }
         }
 
@@ -413,14 +420,14 @@ class AssetsActivity : ThemedActivity() {
         RecyclerView.ViewHolder(binding.root) {
         lateinit var file: File
 
-        fun bind(file: File, isMember: Boolean, isLastMember: Boolean) {
+        fun bind(file: File, isMember: Boolean, isLastMember: Boolean, groupJoined: Boolean) {
             this.file = file
 
             // I12: a recycled holder may carry a stale update spinner
             // from its previous row — always reset it here, for both
             // bind paths below (the group path returns early).
-            binding.subscriptionUpdateProgress.isInvisible = true
-            applyRowShape(isMember, isLastMember)
+            binding.subscriptionUpdateProgress.isVisible = false
+            applyRowShape(isMember, isLastMember, groupJoined)
 
             if (file.name == serviceMapGroupName) {
                 bindServiceMapGroup()
@@ -488,7 +495,7 @@ class AssetsActivity : ThemedActivity() {
                 // I11: an update already running means this tap is a
                 // no-op, not a second concurrent update.
                 if (!tryBeginUpdate()) return@setOnClickListener
-                binding.subscriptionUpdateProgress.isInvisible = false
+                binding.subscriptionUpdateProgress.isVisible = true
                 binding.rulesUpdate.isInvisible = true
                 runOnDefaultDispatcher {
                     runCatching {
@@ -514,7 +521,7 @@ class AssetsActivity : ThemedActivity() {
                     onMainDispatcher {
                         adapter.reloadAssets()
                         binding.rulesUpdate.isInvisible = false
-                        binding.subscriptionUpdateProgress.isInvisible = true
+                        binding.subscriptionUpdateProgress.isVisible = false
                         endUpdate()
                     }
                 }
@@ -531,13 +538,11 @@ class AssetsActivity : ThemedActivity() {
         // 285 设计图：展开子项包进父卡——父卡展开时底圆角收平，
         // 子项无上边距、浅暖底、顶分割线、文字内缩，末子项收底
         // 圆角。回收 holder 每 bind 全量复位，不留残形。
-        private fun applyRowShape(isMember: Boolean, isLastMember: Boolean) {
+        private fun applyRowShape(isMember: Boolean, isLastMember: Boolean, groupJoined: Boolean) {
             val density = binding.root.resources.displayMetrics.density
             fun dp(value: Int) = (value * density).toInt()
-            val isGroup = file.name == serviceMapGroupName
             val joinedTop = isMember
-            val joinedBottom = (isGroup && adapter.serviceMapExpanded) ||
-                (isMember && !isLastMember)
+            val joinedBottom = groupJoined || (isMember && !isLastMember)
             (binding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
                 params.marginStart = dp(8)
                 params.leftMargin = dp(8)
@@ -564,9 +569,7 @@ class AssetsActivity : ThemedActivity() {
                     },
                 )
             )
-            binding.assetDivider.visibility =
-                if (isMember) View.VISIBLE else View.GONE
-            binding.assetTextColumn.setPadding(
+            binding.assetTextColumn.setPaddingRelative(
                 if (isMember) dp(24) else 0, 0, 0, 0
             )
         }
@@ -578,7 +581,7 @@ class AssetsActivity : ThemedActivity() {
         private fun bindServiceMapGroup() {
             // I12: reset here too — this path returns early from bind(),
             // and a recycled member-row holder may carry a spinner.
-            binding.subscriptionUpdateProgress.isInvisible = true
+            binding.subscriptionUpdateProgress.isVisible = false
             val filesDir = file.parentFile ?: return
             val members = serviceMapMemberFiles(filesDir)
             val expanded = adapter.serviceMapExpanded
@@ -844,7 +847,7 @@ class AssetsActivity : ThemedActivity() {
     // spinner is never shown for an update that never starts.
     private fun startServiceMapUpdate(holderBinding: LayoutAssetItemBinding) {
         if (!tryBeginUpdate()) return
-        holderBinding.subscriptionUpdateProgress.isInvisible = false
+        holderBinding.subscriptionUpdateProgress.isVisible = true
         holderBinding.rulesUpdate.isInvisible = true
         updateServiceMapGroup(holderBinding)
     }
@@ -883,7 +886,7 @@ class AssetsActivity : ThemedActivity() {
                 adapter.reloadAssets()
                 endUpdate()
                 holderBinding.rulesUpdate.isInvisible = false
-                holderBinding.subscriptionUpdateProgress.isInvisible = true
+                holderBinding.subscriptionUpdateProgress.isVisible = false
                 val skippedNote = if (skippedCustom > 0) {
                     getString(R.string.route_asset_skipped_custom, skippedCustom)
                 } else {

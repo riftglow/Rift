@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import light.rift.R
 import light.rift.core.ServiceMap
@@ -889,6 +890,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 rule = ruleEntity
                 profileName.text = rule.displayName()
                 profileType.text = rule.mkSummary()
+                profileType.isVisible = profileType.text.isNotEmpty()
                 // 236：失效规则行加警告标记——「节点已删除」与正常
                 // 行同色同形容易漏看。⚠ 前缀 + 红色出口文字；
                 // Holder 复用，正常行必须把颜色写回默认。

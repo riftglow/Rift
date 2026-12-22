@@ -127,7 +127,7 @@
                     android:layout_marginTop="6dp"
                     android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_caramel_light_pill"
-                    android:ellipsize="end"
+                    android:ellipsize="middle"
                     android:maxLines="1"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"

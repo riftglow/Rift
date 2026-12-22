@@ -810,6 +810,8 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             runOnDefaultDispatcher {
                 val size = RiftDatabase.proxyDao.countByGroup(group.id)
                 onMainDispatcher {
+                    // 回收复用守卫：迟到回调不写到别的组卡上。
+                    if (proxyGroup.id != group.id) return@onMainDispatcher
                     @Suppress("DEPRECATION") when (group.type) {
                         GroupType.BASIC -> {
                             if (size == 0L) {

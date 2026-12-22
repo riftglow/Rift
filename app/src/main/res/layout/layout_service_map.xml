@@ -34,9 +34,8 @@
                 android:layout_gravity="center_vertical"
                 android:layout_weight="1"
                 android:text="@string/service_map_title"
-                android:textAppearance="?android:attr/textAppearanceSmall"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textStyle="bold" />
+                android:textColor="@color/color_rift_icon"
+                android:textSize="16sp" />
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/service_map_chevron"
@@ -56,7 +55,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textColor="?attr/accentOrTextSecondary" />
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="13sp" />
 
         <LinearLayout
             android:id="@+id/service_map_rows"

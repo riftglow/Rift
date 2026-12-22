@@ -50,10 +50,9 @@ data class RuleEntity(
         if (packages.isNotEmpty()) parts += app.getString(
             R.string.apps_message, packages.size
         )
-        return parts.joinToString(" · ")
-            .replace("\n", " · ")
-            .replace(Regex("( · )+"), " · ")
-            .trim(' ', '·')
+        return parts.flatMap { part ->
+            part.split('\n', '\r', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        }.joinToString(" · ")
     }
 
 

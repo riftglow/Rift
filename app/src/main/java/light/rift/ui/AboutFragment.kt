@@ -27,7 +27,7 @@ import light.rift.widget.ListListener
 /**
  * 关于页（284 按设计图重写自有布局，不再用 MaterialAbout 库）：
  * 图标+标题+版本胶囊 / 软件与内核（当前版本+检查更新胶囊、
- * 内核版本+查看（跳 sing-box 发布页）、忽略电池优化+去设置）/
+ * 内核版本+查看（跳 sing-box 发布页）+内置胶囊一行、忽略电池优化+去设置）/
  * 项目（源代码/反馈问题）/ 授权协议。
  */
 class AboutFragment : ToolbarFragment(R.layout.layout_about) {

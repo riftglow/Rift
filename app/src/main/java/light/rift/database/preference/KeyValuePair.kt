@@ -115,15 +115,18 @@ class KeyValuePair() : Parcelable {
     }?.toString() ?: "null"
 
     companion object {
-        const val TYPE_UNINITIALIZED = KvCodec.TYPE_UNINITIALIZED
-        const val TYPE_BOOLEAN = KvCodec.TYPE_BOOLEAN
-        const val TYPE_FLOAT = KvCodec.TYPE_FLOAT
+        // Persisted type codes. Literals on purpose: these values are
+        // already sitting in users' databases, and KvCodecTest pins
+        // them (and their agreement with KvCodec's copies).
+        const val TYPE_UNINITIALIZED = 0
+        const val TYPE_BOOLEAN = 1
+        const val TYPE_FLOAT = 2
 
         @Deprecated("Use TYPE_LONG.")
-        const val TYPE_INT = KvCodec.TYPE_INT
-        const val TYPE_LONG = KvCodec.TYPE_LONG
-        const val TYPE_STRING = KvCodec.TYPE_STRING
-        const val TYPE_STRING_SET = KvCodec.TYPE_STRING_SET
+        const val TYPE_INT = 3
+        const val TYPE_LONG = 4
+        const val TYPE_STRING = 5
+        const val TYPE_STRING_SET = 6
 
         @JvmField
         val CREATOR = object : Parcelable.Creator<KeyValuePair> {

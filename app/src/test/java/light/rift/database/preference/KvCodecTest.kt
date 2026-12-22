@@ -31,6 +31,15 @@ class KvCodecTest {
         assertEquals(4, KeyValuePair.TYPE_LONG)
         assertEquals(5, KeyValuePair.TYPE_STRING)
         assertEquals(6, KeyValuePair.TYPE_STRING_SET)
+        // The codec's copies must agree with the entity's.
+        assertEquals(KeyValuePair.TYPE_UNINITIALIZED, KvCodec.TYPE_UNINITIALIZED)
+        assertEquals(KeyValuePair.TYPE_BOOLEAN, KvCodec.TYPE_BOOLEAN)
+        assertEquals(KeyValuePair.TYPE_FLOAT, KvCodec.TYPE_FLOAT)
+        @Suppress("DEPRECATION")
+        assertEquals(KeyValuePair.TYPE_INT, KvCodec.TYPE_INT)
+        assertEquals(KeyValuePair.TYPE_LONG, KvCodec.TYPE_LONG)
+        assertEquals(KeyValuePair.TYPE_STRING, KvCodec.TYPE_STRING)
+        assertEquals(KeyValuePair.TYPE_STRING_SET, KvCodec.TYPE_STRING_SET)
     }
 
     // ---- golden bytes ----

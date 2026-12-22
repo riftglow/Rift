@@ -736,9 +736,9 @@ class CustomConfigActivity : ThemedActivity() {
                     ColorUtils.setAlphaComponent(
                         fillBase,
                         if (DataStore.glassEffect &&
-                            !(getSystemService(ACTIVITY_SERVICE)
+                            (getSystemService(ACTIVITY_SERVICE)
                                 as? android.app.ActivityManager)
-                                ?.isLowRamDevice == true
+                                ?.isLowRamDevice != true
                         ) 0xEB else 0xFF,
                     )
                 )

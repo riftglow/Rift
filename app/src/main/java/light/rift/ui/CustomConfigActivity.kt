@@ -956,24 +956,52 @@ class CustomConfigActivity : ThemedActivity() {
         // 缩到键盘顶（键盘在导航栏上方），只垫 24dp 即卡与
         // 键盘的间距，再叠导航栏会变成 24+导航栏高；键盘
         // 收起时垫 24+导航栏，浮在三键导航上方同一间距。
-        // 292 键盘联动：关键盘浮卡回屏幕中间、开键盘贴回
-        // 键盘上方。sheet 本身仍底部锚定，居中靠 translationY
-        // 上移（改 gravity 居中不了——wrapper 高是内容高）；
-        // 平移加在 design_bottom_sheet 上不加 container：
-        // container 上移出 wrapper 边界会被裁剪且点不到
-        // （292 审查高危），sheet 在全屏 CoordinatorLayout
-        // 内平移绘制/触摸都正常。首次打开键盘自动升起，
-        // ime 还没露面那一帧不居中，免得先闪中间再跳上方；
-        // 键盘露过面之后收起才回中间。
+        // 292 键盘联动、293 修触发：关键盘浮卡回屏幕中间、
+        // 开键盘贴回键盘上方。sheet 本身仍底部锚定，居中靠
+        // translationY 上移（改 gravity 居中不了——wrapper 高
+        // 是内容高）；平移加在 design_bottom_sheet 上不加
+        // container：container 上移出 wrapper 边界会被裁剪
+        // 且点不到（292 审查高危），sheet 在全屏
+        // CoordinatorLayout 内平移绘制/触摸都正常。
+        // 292 用 ime insets 判键盘显隐，实机永不触发：
+        // adjustResize + fitsSystemWindows 下窗口已被键盘
+        // 顶缩，ime inset 恒报 0、isVisible 恒 false。293
+        // 改测 decor 高度——键盘升起窗口变矮、收起变回
+        // 全高，高度差超阈值即键盘在场。首次打开键盘自动
+        // 升起，先见过键盘收起才居中，免得先闪中间再跳上方。
         val sheetView = dialog.findViewById<View>(
             com.google.android.material.R.id.design_bottom_sheet,
         )
+        val decorView = dialog.window?.decorView
         var imeWasVisible = false
         var cardCentered = false
         var cardAnimating = false
+        var animGen = 0
+        var fullDecorH = 0
+        var minDecorH = Int.MAX_VALUE
+        var firstDecorH = 0
+        var lastDecorH = 0
+        var pendingCenter: Runnable? = null
         fun centerOffsetY(): Float {
             val sheet = sheetView ?: return 0f
-            val decorH = dialog.window?.decorView?.height ?: 0
+            if (fullDecorH <= 0 || container.height <= 0) {
+                return sheet.translationY
+            }
+            val loc = IntArray(2)
+            container.getLocationInWindow(loc)
+            val cardCenter = loc[1] + container.height / 2f
+            // 窗口还在长回全高时 sheet 底锚会再下移剩余高度，
+            // 目标平移先扣掉这段，动画结束正好落屏幕中间。
+            val decorH = decorView?.height ?: fullDecorH
+            return sheet.translationY +
+                (fullDecorH / 2f - cardCenter) - (fullDecorH - decorH)
+        }
+        // 落定后贴正用当前 decor 高为中心：落定高度永久比
+        // 历史最高矮一截（导航栏模式切换等）时预测公式会
+        // 永久偏心，当前高度口径幂等贴正（293 审查 M2）。
+        fun centerOffsetExactY(): Float {
+            val sheet = sheetView ?: return 0f
+            val decorH = decorView?.height ?: 0
             if (decorH <= 0 || container.height <= 0) {
                 return sheet.translationY
             }
@@ -984,6 +1012,9 @@ class CustomConfigActivity : ThemedActivity() {
         }
         fun animateCardTo(offsetY: Float) {
             val sheet = sheetView ?: return
+            // 代际先递增再 cancel：cancel 同步触发旧动画
+            // endAction，顺序反了旧回调会误贴正瞬跳（M1）。
+            val gen = ++animGen
             sheet.animate().cancel()
             cardAnimating = true
             sheet.animate()
@@ -992,67 +1023,115 @@ class CustomConfigActivity : ThemedActivity() {
                 .setInterpolator(
                     android.view.animation.DecelerateInterpolator()
                 )
-                .withEndAction { cardAnimating = false }
-                .start()
-        }
-        // 等这轮 layout 落定再量卡位置（post 可能抢在 layout
-        // 前量到旧 padding/窗口高，292 审查中危）。
-        fun afterLayout(action: () -> Unit) {
-            if (!wrapper.isLayoutRequested) {
-                container.post(action)
-                return
-            }
-            val observer = wrapper.viewTreeObserver
-            observer.addOnGlobalLayoutListener(
-                object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-                    override fun onGlobalLayout() {
-                        if (observer.isAlive) {
-                            observer.removeOnGlobalLayoutListener(this)
+                .withEndAction {
+                    if (gen == animGen) {
+                        cardAnimating = false
+                        // 窗口落定高度与预测有差时贴正中心。
+                        if (cardCentered) {
+                            sheet.translationY = centerOffsetExactY()
                         }
-                        action()
                     }
                 }
-            )
+                .start()
+        }
+        // 居中态走 behavior 隐藏滑动关闭时，translationY
+        // 不随滑动清零会露一截再跳没（293 审查 M4）：隐藏
+        // 滑动中按比例把平移收向 0，与滑出同步。
+        var dismissBaseY: Float? = null
+        dialog.behavior.addBottomSheetCallback(
+            object : BottomSheetBehavior.BottomSheetCallback() {
+                override fun onStateChanged(
+                    bottomSheet: View, newState: Int,
+                ) = Unit
+
+                override fun onSlide(
+                    bottomSheet: View, slideOffset: Float,
+                ) {
+                    val sheet = sheetView ?: return
+                    val state = dialog.behavior.state
+                    if (slideOffset < 0 &&
+                        (state == BottomSheetBehavior.STATE_SETTLING ||
+                            state == BottomSheetBehavior.STATE_HIDDEN)
+                    ) {
+                        val base = dismissBaseY
+                            ?: sheet.translationY.also { dismissBaseY = it }
+                        sheet.translationY = base * (1f + slideOffset)
+                    } else if (slideOffset >= 0) {
+                        dismissBaseY = null
+                    }
+                }
+            }
+        )
+        decorView?.addOnLayoutChangeListener {
+                _, _, top, _, bottom, _, _, _, _ ->
+            val decorH = bottom - top
+            if (decorH <= 0 || sheetView == null) {
+                return@addOnLayoutChangeListener
+            }
+            if (firstDecorH == 0) firstDecorH = decorH
+            val shrinking = lastDecorH > 0 &&
+                decorH < lastDecorH - dp(8)
+            lastDecorH = decorH
+            if (decorH > fullDecorH) fullDecorH = decorH
+            if (decorH < minDecorH) minDecorH = decorH
+            val threshold = maxOf(dp(100), fullDecorH * 12 / 100)
+            if (fullDecorH - decorH > threshold) {
+                // 键盘在场：取消待居中；已居中则贴回键盘上方
+                // （translation 归零，底锚随 adjustResize 升）。
+                imeWasVisible = true
+                pendingCenter?.let { container.removeCallbacks(it) }
+                pendingCenter = null
+                if (cardCentered) {
+                    cardCentered = false
+                    animateCardTo(0f)
+                }
+            } else if (!cardCentered && imeWasVisible) {
+                // 关键盘：高度差跌破阈值即动画回中间（目标
+                // 已扣窗口剩余生长，不等完全落定再动）。
+                cardCentered = true
+                animateCardTo(centerOffsetY())
+            } else if (!cardCentered && !shrinking &&
+                decorH > firstDecorH + threshold &&
+                fullDecorH - minDecorH > threshold
+            ) {
+                // 首帧窗口已是键盘顶缩高、没见过键盘在场：
+                // decor 长过首帧高+阈值才证明键盘已收（切
+                // IME 面板再切回不会误触发，293 审查 M3），
+                // 等高度稳定再居中，免得拿中间高度算错中心。
+                pendingCenter?.let { container.removeCallbacks(it) }
+                val scheduledH = decorH
+                val task = Runnable {
+                    pendingCenter = null
+                    val nowH = decorView?.height ?: 0
+                    if (!cardCentered && dialog.isShowing &&
+                        container.isAttachedToWindow &&
+                        nowH >= scheduledH - dp(16) &&
+                        fullDecorH - nowH <= threshold
+                    ) {
+                        imeWasVisible = true
+                        cardCentered = true
+                        animateCardTo(centerOffsetExactY())
+                    }
+                }
+                pendingCenter = task
+                container.postDelayed(task, 90)
+            } else if (cardCentered && !cardAnimating) {
+                // 已居中时窗口尺寸变了（分屏/导航栏显隐）贴正。
+                sheetView.translationY = centerOffsetExactY()
+            }
+            if (shrinking && pendingCenter != null) {
+                // 高度在收缩（键盘重开）取消待居中，不续排。
+                pendingCenter?.let { container.removeCallbacks(it) }
+                pendingCenter = null
+            }
         }
         ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-            val imeBottom = insets.getInsets(
-                WindowInsetsCompat.Type.ime()
-            ).bottom
             v.setPadding(
                 0, dp(12), 0,
                 dp(24) + if (imeVisible) 0 else bars.bottom,
             )
-            if (imeVisible) {
-                imeWasVisible = true
-                if (cardCentered) {
-                    // 再开键盘：贴回键盘上方（translation 归零，
-                    // 底部锚定随 adjustResize 一起升）。
-                    cardCentered = false
-                    animateCardTo(0f)
-                }
-            } else if (imeWasVisible && imeBottom == 0 &&
-                sheetView != null
-            ) {
-                // 关键盘回中间：等 ime inset 归零（收起动画
-                // 结束、窗口高度落定）才动，逐帧 insets 不
-                // 掐动画（292 审查中危）；已居中且无动画时
-                // 窗口尺寸变了（分屏/导航栏显隐）直接重算。
-                val wasCentered = cardCentered
-                cardCentered = true
-                afterLayout {
-                    if (cardCentered) {
-                        if (wasCentered) {
-                            if (!cardAnimating) {
-                                sheetView?.translationY = centerOffsetY()
-                            }
-                        } else {
-                            animateCardTo(centerOffsetY())
-                        }
-                    }
-                }
-            }
             insets
         }
         dialog.show()

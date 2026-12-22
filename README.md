@@ -32,7 +32,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 | 抽屉菜单 | 泄露检测 |
 | --- | --- |
-| ![Rift 抽屉菜单](docs/screenshots/drawer.png?v=3) | ![Rift 泄露检测](docs/screenshots/leak-check.png?v=3) |
+| ![Rift 抽屉菜单](docs/screenshots/drawer.png?v=3) | ![Rift 泄露检测](docs/screenshots/leak-check.png?v=4) |
 
 ---
 

@@ -751,6 +751,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                                     text.setPadding(dp(10), dp(4), dp(10), dp(4))
                                 }
                                 text.gravity = Gravity.CENTER
+                                // 292：箭头进胶囊内 [未设置 ▾] 一体，
+                                // 不再胶囊+外置箭头两段式。只改选中态
+                                // 显示文本，菜单项与存值不变；无障碍
+                                // 读原标签不读箭头字形。
+                                val label = text.text?.toString().orEmpty()
+                                text.contentDescription = label
+                                text.text = "$label ▾"
                             }
                             return view
                         }
@@ -775,6 +782,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 // 直接抛 RuntimeException（265 点路由页崩溃）——
                 // 无障碍点击走 AccessibilityDelegate 拦截 ACTION_CLICK，
                 // 键盘确认键走 OnKeyListener，都不挂 click listener。
+                // 292：箭头已进胶囊内（getView 带 ▾），Spinner
+                // 自带下拉箭头背景去掉免双箭头；左右各留 3dp
+                // 给锚点高亮光晕，胶囊贴右缘一体显示。
+                spinner.background = null
+                val halo = (3 * spinner.resources.displayMetrics.density)
+                    .toInt()
+                spinner.setPadding(halo, 0, halo, 0)
                 spinner.setOnTouchListener { view, event ->
                     if (event.action == MotionEvent.ACTION_UP) {
                         showTargetMenu(cat, spinner)
@@ -835,12 +849,12 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             private fun showTargetMenu(cat: ServiceMap.Category, spinner: Spinner) {
                 if (!isAdded) return
                 val current = targets[cat.id]
-                // 292：Spinner minWidth 120dp 比胶囊宽，锚点高亮盖满
-                // 整个 Spinner 会伸到箭头区贴边成长色块。按选中胶囊
-                // 子视图实际边界算内收，高亮收短到胶囊同宽口径；
-                // 每边外扩 3dp 成光晕——同 bounds 会被实色胶囊全盖
-                // 住、打开态等于没标示（292 审查）。子视图还没布局
-                // 时传 null 回默认四周 4dp。
+                // 292：锚点高亮按选中胶囊子视图实际边界算内收，
+                // 收短到胶囊同宽口径不伸长色块；每边外扩 3dp 成
+                // 光晕（Spinner 左右 padding 正好留这 3dp）——
+                // 同 bounds 会被实色胶囊全盖住、打开态等于没标示
+                // （292 审查）。子视图还没布局时传 null 回默认
+                // 四周 4dp。
                 val capsule = spinner.selectedView
                 val highlightInsets = capsule?.takeIf {
                     spinner.width > 0 && spinner.height > 0 &&

@@ -1,0 +1,382 @@
+package light.rift.fmt
+
+import light.rift.core.proxy.anytls.parseAnytls
+import light.rift.core.proxy.anytls.toUri as anytlsToUri
+import light.rift.fmt.http.parseHttp
+import light.rift.fmt.http.toUri as httpToUri
+import light.rift.fmt.hysteria.parseHysteria2
+import light.rift.fmt.hysteria.toUri as hysteriaToUri
+import light.rift.fmt.masque.parseMasque
+import light.rift.fmt.masque.toUri as masqueToUri
+import light.rift.fmt.shadowsocks.parseShadowsocks
+import light.rift.fmt.snell.parseSnell
+import light.rift.fmt.snell.toUri as snellToUri
+import light.rift.fmt.socks.SOCKSBean
+import light.rift.fmt.socks.parseSOCKS
+import light.rift.fmt.socks.toUri as socksToUri
+import light.rift.fmt.trojan.parseTrojan
+import light.rift.fmt.tuic.parseTuic
+import light.rift.fmt.tuic.toUri as tuicToUri
+import light.rift.fmt.v2ray.VMessBean
+import light.rift.fmt.v2ray.parseDuckSoft
+import light.rift.fmt.v2ray.toUriVMessVLESSTrojan
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 协议链接黄金样本：解析 → 导出 → 再解析，关键字段往返不变。
+ * 样本全部脱敏假数据（example.com / 假 UUID / fake-* 密码），
+ * 不得换成真实节点。
+ *
+ * JVM 单测边界（无 returnDefaultValues、android stub 方法全抛）：
+ * - parseV2Ray 先试 Kitsunebi 格式，失败走 Logs.i → libcore native，
+ *   JVM 里必炸；VLESS/VMess 的 ducksoft 解析本体是 parseDuckSoft，
+ *   这里直接测它，导出走 toUriVMessVLESSTrojan（与 ProxyEntity
+ *   分享链接同一入口）。
+ * - VMess 导出 toV2rayN、SS 导出 toUri 都走 android.util.Base64，
+ *   JVM 里不可测，只断言解析侧黄金字段；导出往返靠真机/预览包。
+ * - SS 的 base64 userinfo 形同理只测明文 method:password 形与
+ *   JSONObject 形。
+ */
+class ProtocolLinkRoundTripTest {
+
+    private val uuid = "11111111-2222-3333-4444-555555555555"
+
+    private fun parseVless(link: String): VMessBean =
+        VMessBean().apply { alterId = -1 }.apply {
+            parseDuckSoft(link.replace("vless://", "https://").toHttpUrl())
+        }
+
+    @Test
+    fun vlessRealityTcpRoundTrip() {
+        val bean = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=reality" +
+                "&sni=example.com&fp=chrome&pbk=FAKE-PUBLIC-KEY&sid=abcd1234" +
+                "&type=tcp&flow=xtls-rprx-vision#golden-vless"
+        )
+        assertTrue(bean.isVLESS)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(443, bean.serverPort)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("xtls-rprx-vision", bean.encryption)
+        assertEquals("tcp", bean.type)
+        // reality 在库里存 security=tls + realityPubKey，导出再还原。
+        assertEquals("tls", bean.security)
+        assertEquals("example.com", bean.sni)
+        assertEquals("chrome", bean.utlsFingerprint)
+        assertEquals("FAKE-PUBLIC-KEY", bean.realityPubKey)
+        assertEquals("abcd1234", bean.realityShortId)
+        assertEquals("golden-vless", bean.name)
+
+        val exported = bean.toUriVMessVLESSTrojan(false)
+        assertTrue(exported.startsWith("vless://$uuid@example.com:443?"))
+        assertTrue(exported.contains("security=reality"))
+        val again = parseVless(exported)
+        assertEquals(bean.uuid, again.uuid)
+        assertEquals(bean.encryption, again.encryption)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.utlsFingerprint, again.utlsFingerprint)
+        assertEquals(bean.realityPubKey, again.realityPubKey)
+        assertEquals(bean.realityShortId, again.realityShortId)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun vlessWsTlsRoundTrip() {
+        val bean = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=tls" +
+                "&sni=cdn.example.com&type=ws&host=cdn.example.com" +
+                "&path=%2Fws-path&alpn=h2#golden-vless-ws"
+        )
+        assertEquals("ws", bean.type)
+        assertEquals("cdn.example.com", bean.host)
+        assertEquals("/ws-path", bean.path)
+        assertEquals("cdn.example.com", bean.sni)
+        assertEquals("h2", bean.alpn)
+
+        val again = parseVless(bean.toUriVMessVLESSTrojan(false))
+        assertEquals("ws", again.type)
+        assertEquals(bean.host, again.host)
+        assertEquals(bean.path, again.path)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.alpn, again.alpn)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun vmessDuckSoftParseGolden() {
+        // 导出走 Base64 的 v2rayN 形，JVM 不可测（见类注释），
+        // 这里只锁解析侧字段。
+        val bean = VMessBean().apply {
+            parseDuckSoft(
+                ("https://$uuid@example.com:443?type=ws&security=tls" +
+                    "&sni=example.com&host=example.com&path=%2Fvmess" +
+                    "&encryption=aes-128-gcm#golden-vmess").toHttpUrl()
+            )
+        }
+        assertFalse(bean.isVLESS)
+        assertEquals(0, bean.alterId)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("aes-128-gcm", bean.encryption)
+        assertEquals("ws", bean.type)
+        assertEquals("/vmess", bean.path)
+        assertEquals("tls", bean.security)
+        assertEquals("golden-vmess", bean.name)
+    }
+
+    @Test
+    fun trojanWsTlsRoundTrip() {
+        val bean = parseTrojan(
+            "trojan://fake-password@example.com:443?security=tls" +
+                "&sni=example.com&type=ws&host=example.com" +
+                "&path=%2Ftrojan#golden-trojan"
+        )
+        assertEquals("fake-password", bean.password)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(443, bean.serverPort)
+        assertEquals("tls", bean.security)
+        assertEquals("ws", bean.type)
+        assertEquals("/trojan", bean.path)
+
+        val exported = bean.toUriVMessVLESSTrojan(true)
+        assertTrue(exported.startsWith("trojan://fake-password@example.com:443?"))
+        val again = parseTrojan(exported)
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.host, again.host)
+        assertEquals(bean.path, again.path)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun shadowsocksPlainAndJsonParseGolden() {
+        // 明文 method:password 形不走 Base64；导出 toUri 走
+        // android.util.Base64，JVM 不可测（见类注释）。
+        val bean = parseShadowsocks(
+            "ss://aes-256-gcm:fake-password@example.com:8388" +
+                "?plugin=simple-obfs%3Bobfs%3Dhttp%3Bobfs-host%3Dexample.com" +
+                "#golden-ss"
+        )
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(8388, bean.serverPort)
+        assertEquals("aes-256-gcm", bean.method)
+        assertEquals("fake-password", bean.password)
+        // simple-obfs 入库统一改名 obfs-local。
+        assertEquals("obfs-local;obfs=http;obfs-host=example.com", bean.plugin)
+        assertEquals("golden-ss", bean.name)
+
+        val fromJson = JSONObject(
+            """{"server":"example.com","server_port":8388,""" +
+                """"method":"chacha20-ietf-poly1305","password":"fake-password",""" +
+                """"remarks":"golden-ss-json","plugin":"obfs-local",""" +
+                """"plugin_opts":"obfs=tls;obfs-host=example.com"}"""
+        ).parseShadowsocks()
+        assertEquals("example.com", fromJson.serverAddress)
+        assertEquals(8388, fromJson.serverPort)
+        assertEquals("chacha20-ietf-poly1305", fromJson.method)
+        assertEquals("fake-password", fromJson.password)
+        assertEquals("obfs-local;obfs=tls;obfs-host=example.com", fromJson.plugin)
+        assertEquals("golden-ss-json", fromJson.name)
+    }
+
+    @Test
+    fun hysteria2RoundTrip() {
+        val pin = "0123456789abcdef".repeat(4)
+        val bean = parseHysteria2(
+            "hysteria2://fake-auth@example.com:443?mport=24000-32000" +
+                "&sni=example.com&insecure=1&obfs=salamander" +
+                "&obfs-password=fake-obfs&pinSHA256=$pin#golden-hy2"
+        )
+        assertEquals(2, bean.protocolVersion)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals("443", bean.serverPorts)
+        assertEquals("24000-32000", bean.hopPorts)
+        assertEquals("fake-auth", bean.authPayload)
+        assertEquals("example.com", bean.sni)
+        assertTrue(bean.allowInsecure)
+        assertEquals("fake-obfs", bean.obfuscation)
+        assertEquals(pin, bean.certificateSha256)
+        assertEquals("golden-hy2", bean.name)
+
+        val exported = bean.hysteriaToUri()
+        assertTrue(exported.startsWith("hy2://"))
+        val again = parseHysteria2(exported)
+        assertEquals(bean.serverPorts, again.serverPorts)
+        assertEquals(bean.hopPorts, again.hopPorts)
+        assertEquals(bean.authPayload, again.authPayload)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.obfuscation, again.obfuscation)
+        assertEquals(bean.certificateSha256, again.certificateSha256)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun hysteria2HopRangeInAuthority() {
+        // 跳跃范围直接写在端口位（无 mport）的写法。
+        val bean = parseHysteria2(
+            "hy2://fake-auth@example.com:24000-32000?sni=example.com#golden-hy2-hop"
+        )
+        assertEquals("24000", bean.serverPorts)
+        assertEquals("24000-32000", bean.hopPorts)
+        assertEquals("golden-hy2-hop", bean.name)
+    }
+
+    @Test
+    fun tuicRoundTrip() {
+        val bean = parseTuic(
+            "tuic://$uuid:fake-token@example.com:443?sni=example.com" +
+                "&congestion_control=bbr&udp_relay_mode=quic&alpn=h3" +
+                "&allow_insecure=1&disable_sni=1#golden-tuic"
+        )
+        assertEquals(5, bean.protocolVersion)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("fake-token", bean.token)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(443, bean.serverPort)
+        assertEquals("bbr", bean.congestionController)
+        assertEquals("quic", bean.udpRelayMode)
+        assertEquals("h3", bean.alpn)
+        assertTrue(bean.allowInsecure)
+        assertTrue(bean.disableSNI)
+
+        val again = parseTuic(bean.tuicToUri())
+        assertEquals(bean.uuid, again.uuid)
+        assertEquals(bean.token, again.token)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.congestionController, again.congestionController)
+        assertEquals(bean.udpRelayMode, again.udpRelayMode)
+        assertEquals(bean.alpn, again.alpn)
+        assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.disableSNI, again.disableSNI)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun anytlsRoundTrip() {
+        val bean = parseAnytls(
+            "anytls://fake-password@example.com:443?sni=example.com" +
+                "&insecure=1&fp=chrome#golden-anytls"
+        )
+        assertEquals("fake-password", bean.password)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(443, bean.serverPort)
+        assertEquals("example.com", bean.sni)
+        assertTrue(bean.allowInsecure)
+        assertEquals("chrome", bean.utlsFingerprint)
+
+        val again = parseAnytls(bean.anytlsToUri())
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.utlsFingerprint, again.utlsFingerprint)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun socksRoundTrip() {
+        val bean = parseSOCKS(
+            "socks5://fake-user:fake-password@example.com:1080#golden-socks"
+        )
+        assertEquals(SOCKSBean.PROTOCOL_SOCKS5, bean.protocol)
+        assertEquals("fake-user", bean.username)
+        assertEquals("fake-password", bean.password)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(1080, bean.serverPort)
+
+        val exported = bean.socksToUri()
+        assertTrue(exported.startsWith("socks5://"))
+        val again = parseSOCKS(exported)
+        assertEquals(bean.protocol, again.protocol)
+        assertEquals(bean.username, again.username)
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.name, again.name)
+
+        val socks4 = parseSOCKS("socks4://example.com:1080#golden-socks4")
+        assertEquals(SOCKSBean.PROTOCOL_SOCKS4, socks4.protocol)
+        assertTrue(socks4.socksToUri().startsWith("socks4://"))
+        // socks4a 导出只写 socks4（protocolVersion 不带 a），
+        // 已知有损，只锁解析侧。
+        val socks4a = parseSOCKS("socks4a://example.com:1080#golden-socks4a")
+        assertEquals(SOCKSBean.PROTOCOL_SOCKS4A, socks4a.protocol)
+        assertEquals("4a", socks4a.protocolVersionName())
+    }
+
+    @Test
+    fun httpAndHttpsRoundTrip() {
+        val https = parseHttp(
+            "https://fake-user:fake-password@example.com:8443" +
+                "?sni=example.com#golden-https"
+        )
+        assertEquals("tls", https.security)
+        assertEquals("fake-user", https.username)
+        assertEquals("fake-password", https.password)
+        assertEquals(8443, https.serverPort)
+        assertEquals("example.com", https.sni)
+
+        val exported = https.httpToUri()
+        assertTrue(exported.startsWith("https://"))
+        val again = parseHttp(exported)
+        assertEquals(https.security, again.security)
+        assertEquals(https.username, again.username)
+        assertEquals(https.password, again.password)
+        assertEquals(https.sni, again.sni)
+        assertEquals(https.name, again.name)
+
+        val http = parseHttp("http://example.com:8080#golden-http")
+        assertEquals("", http.security)
+        assertEquals(8080, http.serverPort)
+        assertTrue(http.httpToUri().startsWith("http://"))
+    }
+
+    @Test
+    fun snellRoundTrip() {
+        val bean = parseSnell(
+            "snell://fake-psk@example.com:443?version=4&obfs-mode=http" +
+                "&obfs-host=example.com&reuse=true&network=tcp#golden-snell"
+        )
+        assertEquals("fake-psk", bean.psk)
+        assertEquals(4, bean.version)
+        assertEquals("http", bean.obfsMode)
+        assertEquals("example.com", bean.obfsHost)
+        assertTrue(bean.reuse)
+        assertEquals("tcp", bean.network)
+
+        val again = parseSnell(bean.snellToUri())
+        assertEquals(bean.psk, again.psk)
+        assertEquals(bean.version, again.version)
+        assertEquals(bean.obfsMode, again.obfsMode)
+        assertEquals(bean.obfsHost, again.obfsHost)
+        assertEquals(bean.reuse, again.reuse)
+        assertEquals(bean.network, again.network)
+        assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun masqueRoundTrip() {
+        val bean = parseMasque(
+            "masque://fake-user:fake-password@example.com:443" +
+                "?path=%2Fmasque&version=2&sni=example.com" +
+                "&allowInsecure=1#golden-masque"
+        )
+        assertEquals("fake-user", bean.username)
+        assertEquals("fake-password", bean.password)
+        assertEquals("/masque", bean.path)
+        assertEquals(2, bean.version)
+        assertEquals("example.com", bean.serverName)
+        assertTrue(bean.allowInsecure)
+
+        val again = parseMasque(bean.masqueToUri())
+        assertEquals(bean.username, again.username)
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.path, again.path)
+        assertEquals(bean.version, again.version)
+        assertEquals(bean.serverName, again.serverName)
+        assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.name, again.name)
+    }
+}

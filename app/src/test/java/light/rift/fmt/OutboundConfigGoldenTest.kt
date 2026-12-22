@@ -1,0 +1,289 @@
+package light.rift.fmt
+
+import com.google.gson.Gson
+import light.rift.core.SingBoxOptions
+import light.rift.fmt.http.HttpBean
+import light.rift.fmt.hysteria.hopPortsToSingboxList
+import light.rift.fmt.shadowsocks.ShadowsocksBean
+import light.rift.fmt.shadowsocks.buildSingBoxOutboundShadowsocksBean
+import light.rift.fmt.snell.SnellBean
+import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
+import light.rift.fmt.socks.SOCKSBean
+import light.rift.fmt.socks.buildSingBoxOutboundSocksBean
+import light.rift.fmt.v2ray.VMessBean
+import light.rift.fmt.v2ray.buildSingBoxOutboundStandardV2RayBean
+import light.rift.fmt.v2ray.buildSingBoxOutboundStreamSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 配置生成关键段黄金断言。ConfigBuilder.buildConfig 本体绑
+ * Room/DataStore/Android，JVM 里跑不了；这里测它实际调用的
+ * 可测入口 buildSingBoxOutbound* / buildSingBoxOutboundStreamSettings，
+ * 锁下发给 sing-box 的关键字段名与取值。
+ *
+ * 边界：hy2/tuic/anytls/masque 与带 TLS 的 v2ray 出站构建会读
+ * DataStore（全局 insecure、协议全局默认值），初始化即碰 Room，
+ * JVM 单测不可测——只测其中纯函数 hopPortsToSingboxList，
+ * 其余靠真机/预览包。样本全部脱敏假数据。
+ */
+class OutboundConfigGoldenTest {
+
+    private val uuid = "11111111-2222-3333-4444-555555555555"
+
+    @Test
+    fun shadowsocksOutboundFieldsAndJsonKeys() {
+        val outbound = buildSingBoxOutboundShadowsocksBean(
+            ShadowsocksBean().apply {
+                serverAddress = "example.com"
+                serverPort = 8388
+                method = "aes-256-gcm"
+                password = "fake-password"
+                plugin = "obfs-local;obfs=http;obfs-host=example.com"
+            }
+        )
+        assertEquals("shadowsocks", outbound.type)
+        assertEquals("example.com", outbound.server)
+        assertEquals(8388, outbound.server_port)
+        assertEquals("aes-256-gcm", outbound.method)
+        assertEquals("fake-password", outbound.password)
+        assertEquals("obfs-local", outbound.plugin)
+        assertEquals("obfs=http;obfs-host=example.com", outbound.plugin_opts)
+
+        // 下发 JSON 的键名就是字段名（snake_case），锁一遍防改名。
+        val json = Gson().toJson(outbound)
+        assertTrue(json.contains("\"type\":\"shadowsocks\""))
+        assertTrue(json.contains("\"server\":\"example.com\""))
+        assertTrue(json.contains("\"server_port\":8388"))
+        assertTrue(json.contains("\"method\":\"aes-256-gcm\""))
+
+        // plugin=none 视为没插件，不下发空插件给核心。
+        val none = buildSingBoxOutboundShadowsocksBean(
+            ShadowsocksBean().apply {
+                serverAddress = "example.com"
+                serverPort = 8388
+                method = "aes-256-gcm"
+                password = "fake-password"
+                plugin = "none;"
+            }
+        )
+        assertNull(none.plugin)
+        assertNull(none.plugin_opts)
+    }
+
+    @Test
+    fun socksOutboundVersionNames() {
+        val socks5 = buildSingBoxOutboundSocksBean(
+            SOCKSBean().apply {
+                serverAddress = "example.com"
+                serverPort = 1080
+                username = "fake-user"
+                password = "fake-password"
+            }
+        )
+        assertEquals("socks", socks5.type)
+        assertEquals("example.com", socks5.server)
+        assertEquals(1080, socks5.server_port)
+        assertEquals("5", socks5.version)
+        assertEquals("fake-user", socks5.username)
+        assertEquals("fake-password", socks5.password)
+
+        val socks4a = buildSingBoxOutboundSocksBean(
+            SOCKSBean().apply {
+                protocol = SOCKSBean.PROTOCOL_SOCKS4A
+                serverAddress = "example.com"
+                serverPort = 1080
+            }
+        )
+        assertEquals("4a", socks4a.version)
+    }
+
+    @Test
+    fun snellOutboundFields() {
+        val v3 = buildSingBoxOutboundSnellBean(
+            SnellBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                psk = "fake-psk"
+                version = 3
+                obfsMode = "http"
+                obfsHost = "example.com"
+                network = "tcp"
+                reuse = true
+            }
+        )
+        assertEquals("snell", v3.type)
+        assertEquals("example.com", v3.server)
+        assertEquals(443, v3.server_port)
+        assertEquals("fake-psk", v3.psk)
+        assertEquals(3, v3.version)
+        assertEquals("http", v3.obfs_mode)
+        assertEquals("example.com", v3.obfs_host)
+        assertEquals("tcp", v3.network)
+        assertEquals(true, v3.reuse)
+
+        // v4+ 的 tls obfs 不下发 obfs_mode/host（核心侧无此形态），
+        // 锁住现有口径，改口径时这里先红。
+        val v4tls = buildSingBoxOutboundSnellBean(
+            SnellBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                psk = "fake-psk"
+                version = 4
+                obfsMode = "tls"
+                obfsHost = "example.com"
+            }
+        )
+        assertEquals("", v4tls.obfs_mode)
+        assertNull(v4tls.obfs_host)
+    }
+
+    @Test
+    fun vlessPlainOutboundFields() {
+        // security=none 不进 TLS 构建（不读 DataStore），JVM 可测。
+        val outbound = buildSingBoxOutboundStandardV2RayBean(
+            VMessBean().apply {
+                alterId = -1
+                serverAddress = "example.com"
+                serverPort = 443
+                uuid = this@OutboundConfigGoldenTest.uuid
+                encryption = "xtls-rprx-vision"
+                type = "tcp"
+                security = "none"
+                packetEncoding = 2
+            }
+        ) as SingBoxOptions.Outbound_VLESSOptions
+        assertEquals("vless", outbound.type)
+        assertEquals("example.com", outbound.server)
+        assertEquals(443, outbound.server_port)
+        assertEquals(uuid, outbound.uuid)
+        assertEquals("xtls-rprx-vision", outbound.flow)
+        assertEquals("xudp", outbound.packet_encoding)
+        assertNull(outbound.tls)
+        assertNull(outbound.transport)
+    }
+
+    @Test
+    fun vmessPlainOutboundFields() {
+        val outbound = buildSingBoxOutboundStandardV2RayBean(
+            VMessBean().apply {
+                alterId = 0
+                serverAddress = "example.com"
+                serverPort = 443
+                uuid = this@OutboundConfigGoldenTest.uuid
+                encryption = ""
+                type = "tcp"
+                security = "none"
+                packetEncoding = 1
+            }
+        ) as SingBoxOptions.Outbound_VMessOptions
+        assertEquals("vmess", outbound.type)
+        assertEquals(uuid, outbound.uuid)
+        assertEquals(0, outbound.alter_id)
+        // encryption 空下发 auto，不发空串给核心。
+        assertEquals("auto", outbound.security)
+        assertEquals("packetaddr", outbound.packet_encoding)
+        assertNull(outbound.tls)
+    }
+
+    @Test
+    fun httpPlainOutboundFields() {
+        val outbound = buildSingBoxOutboundStandardV2RayBean(
+            HttpBean().apply {
+                serverAddress = "example.com"
+                serverPort = 8080
+                username = "fake-user"
+                password = "fake-password"
+                security = ""
+            }
+        ) as SingBoxOptions.Outbound_HTTPOptions
+        assertEquals("http", outbound.type)
+        assertEquals("example.com", outbound.server)
+        assertEquals(8080, outbound.server_port)
+        assertEquals("fake-user", outbound.username)
+        assertEquals("fake-password", outbound.password)
+        assertNull(outbound.tls)
+    }
+
+    @Test
+    fun streamSettingsWsGrpcXhttp() {
+        val ws = buildSingBoxOutboundStreamSettings(
+            VMessBean().apply {
+                alterId = -1
+                type = "ws"
+                host = "cdn.example.com"
+                path = "/ws-path"
+                wsMaxEarlyData = 2048
+                earlyDataHeaderName = "Sec-WebSocket-Protocol"
+            }
+        ) as SingBoxOptions.V2RayTransportOptions_WebsocketOptions
+        assertEquals("ws", ws.type)
+        assertEquals("cdn.example.com", ws.headers?.get("Host"))
+        assertEquals("/ws-path", ws.path)
+        assertEquals(2048, ws.max_early_data)
+        assertEquals("Sec-WebSocket-Protocol", ws.early_data_header_name)
+
+        val grpc = buildSingBoxOutboundStreamSettings(
+            VMessBean().apply {
+                alterId = -1
+                type = "grpc"
+                path = "fake-service"
+            }
+        ) as SingBoxOptions.V2RayTransportOptions_GRPCOptions
+        assertEquals("grpc", grpc.type)
+        assertEquals("fake-service", grpc.service_name)
+
+        val xhttp = buildSingBoxOutboundStreamSettings(
+            VMessBean().apply {
+                alterId = -1
+                type = "xhttp"
+                host = "example.com"
+                path = "/xhttp"
+                xhttpMode = "packet-up"
+            }
+        ) as SingBoxOptions.V2RayTransportOptions_XHTTPOptions
+        assertEquals("xhttp", xhttp.type)
+        assertEquals("packet-up", xhttp.mode)
+        assertEquals("example.com", xhttp.host)
+        assertEquals("/xhttp", xhttp.path)
+        assertEquals(true, xhttp.no_grpc_header?.asBoolean)
+
+        // H1：xhttp 只接 VLESS，VMess 带 xhttp 不下发 transport。
+        assertNull(
+            buildSingBoxOutboundStreamSettings(
+                VMessBean().apply {
+                    alterId = 0
+                    type = "xhttp"
+                    path = "/xhttp"
+                }
+            )
+        )
+        // tcp 无 transport 段。
+        assertNull(
+            buildSingBoxOutboundStreamSettings(
+                VMessBean().apply { alterId = -1; type = "tcp" }
+            )
+        )
+    }
+
+    @Test
+    fun hysteria2HopPortsListGolden() {
+        // hy2 出站本体读 DataStore 不可测；server_ports 的纯转换锁这里。
+        assertEquals(
+            listOf("24000:32000"),
+            hopPortsToSingboxList("24000-32000")
+        )
+        assertEquals(
+            listOf("443", "8443:8445"),
+            hopPortsToSingboxList("443, 8443-8445")
+        )
+        // 非数字段丢弃，不把脏输入发给核心。
+        assertEquals(
+            listOf("443"),
+            hopPortsToSingboxList("443,abc,1-2-3")
+        )
+        assertEquals(emptyList<String>(), hopPortsToSingboxList(""))
+    }
+}

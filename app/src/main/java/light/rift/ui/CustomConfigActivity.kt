@@ -2,11 +2,15 @@ package light.rift.ui
 
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.view.MotionEvent
+import android.view.WindowManager
 import android.widget.Toast
 import android.view.Gravity
 import android.view.Menu
@@ -14,6 +18,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,9 +27,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.addTextChangedListener
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.blacksquircle.ui.editorkit.insert
-import com.blacksquircle.ui.editorkit.model.ColorScheme
 import com.blacksquircle.ui.editorkit.plugin.autoindent.autoIndentation
 import com.blacksquircle.ui.editorkit.plugin.base.PluginSupplier
 import com.blacksquircle.ui.editorkit.plugin.delimiters.highlightDelimiters
@@ -75,6 +82,7 @@ class CustomConfigActivity : ThemedActivity() {
     private var suppressPasteCheck = false
 
     private var showingSource = false
+    private var inputSheetShowing = false
     private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,7 +185,11 @@ class CustomConfigActivity : ThemedActivity() {
             // 深底配色套在暖白底上，括号/逗号近乎隐身。白天
             // 暖白卡配深炭符号+焦糖键名+苔藓绿字符串，夜间
             // 黑卡配暖白字同色系，不再一律深色主题。
-            colorScheme = editorColorScheme()
+            colorScheme = jsonEditorColorScheme(
+                resources.configuration.uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK ==
+                    Configuration.UI_MODE_NIGHT_YES
+            )
             plugins(PluginSupplier.create {
                 // 行号改自绘栏（288，见 EditorGutterView）：插件
                 // 行号在 2.6.0 真机字号放大挤叠、被卡片裁半截；
@@ -224,7 +236,7 @@ class CustomConfigActivity : ThemedActivity() {
             addTextChangedListener(pasteWatcher)
         }
         // 自绘行号栏（288）：字号与编辑器同 px，颜色随昼夜
-        // 与 editorColorScheme 的 gutter 三色一致。
+        // 与 jsonEditorColorScheme 的 gutter 三色一致。
         val night = resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         binding.editorGutter.apply {
@@ -285,69 +297,6 @@ class CustomConfigActivity : ThemedActivity() {
             }
             WindowInsetsCompat.CONSUMED
         }
-    }
-
-    /** 编辑器配色：白天暖白高对比、夜间黑底暖色（287）。 */
-    private fun editorColorScheme(): ColorScheme {
-        val night = resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        return if (night) ColorScheme(
-            textColor = Color.parseColor("#F3EDE4"),
-            cursorColor = Color.parseColor("#E8A33D"),
-            backgroundColor = Color.parseColor("#1E1E1E"),
-            gutterColor = Color.parseColor("#1E1E1E"),
-            gutterDividerColor = Color.parseColor("#3A3A3A"),
-            gutterCurrentLineNumberColor = Color.parseColor("#E8A33D"),
-            gutterTextColor = Color.parseColor("#8A9BA8"),
-            selectedLineColor = Color.parseColor("#2A2113"),
-            selectionColor = Color.parseColor("#4A3820"),
-            suggestionQueryColor = Color.parseColor("#E8A33D"),
-            findResultBackgroundColor = Color.parseColor("#4A3820"),
-            delimiterBackgroundColor = Color.parseColor("#4A3820"),
-            numberColor = Color.parseColor("#8FB4E8"),
-            operatorColor = Color.parseColor("#D8CDBB"),
-            keywordColor = Color.parseColor("#E8A33D"),
-            typeColor = Color.parseColor("#E8B877"),
-            langConstColor = Color.parseColor("#8FB4E8"),
-            preprocessorColor = Color.parseColor("#E8A33D"),
-            variableColor = Color.parseColor("#E8B877"),
-            methodColor = Color.parseColor("#E8B877"),
-            stringColor = Color.parseColor("#93B07C"),
-            commentColor = Color.parseColor("#8A9BA8"),
-            tagColor = Color.parseColor("#D8CDBB"),
-            tagNameColor = Color.parseColor("#E8B877"),
-            attrNameColor = Color.parseColor("#E8B877"),
-            attrValueColor = Color.parseColor("#93B07C"),
-            entityRefColor = Color.parseColor("#8FB4E8"),
-        ) else ColorScheme(
-            textColor = Color.parseColor("#494039"),
-            cursorColor = Color.parseColor("#D97706"),
-            backgroundColor = Color.parseColor("#FFFFFF"),
-            gutterColor = Color.parseColor("#FFFFFF"),
-            gutterDividerColor = Color.parseColor("#E7E2DA"),
-            gutterCurrentLineNumberColor = Color.parseColor("#B45309"),
-            gutterTextColor = Color.parseColor("#A79E8F"),
-            selectedLineColor = Color.parseColor("#FFF8EE"),
-            selectionColor = Color.parseColor("#F6E0C2"),
-            suggestionQueryColor = Color.parseColor("#B45309"),
-            findResultBackgroundColor = Color.parseColor("#FDEBD6"),
-            delimiterBackgroundColor = Color.parseColor("#F6E0C2"),
-            numberColor = Color.parseColor("#2F5DA3"),
-            operatorColor = Color.parseColor("#494039"),
-            keywordColor = Color.parseColor("#B45309"),
-            typeColor = Color.parseColor("#C2703D"),
-            langConstColor = Color.parseColor("#2F5DA3"),
-            preprocessorColor = Color.parseColor("#B45309"),
-            variableColor = Color.parseColor("#C2703D"),
-            methodColor = Color.parseColor("#C2703D"),
-            stringColor = Color.parseColor("#55703F"),
-            commentColor = Color.parseColor("#8A9BA8"),
-            tagColor = Color.parseColor("#494039"),
-            tagNameColor = Color.parseColor("#C2703D"),
-            attrNameColor = Color.parseColor("#C2703D"),
-            attrValueColor = Color.parseColor("#55703F"),
-            entityRefColor = Color.parseColor("#2F5DA3"),
-        )
     }
 
     /**
@@ -759,33 +708,128 @@ class CustomConfigActivity : ThemedActivity() {
     // ---- 填空弹窗 ----
 
     /**
-     * 输入弹窗：字段列表 + 红字错误行；校验不过不关弹窗、
-     * 当场明示。onConfirm 返回错误文本，null 表示成功关闭。
+     * 填写弹窗（290 改底部弹出）：常用项填写从底部滑出、贴着
+     * 键盘上方，与键盘一起升降，不再居中弹窗被键盘顶来顶去。
+     * 字段列表 + 红字错误行；校验不过不关弹窗、当场明示。
+     * onConfirm 返回错误文本，null 表示成功关闭。
      */
     private fun inputDialog(
         titleRes: Int,
         fields: List<View>,
         onConfirm: () -> String?,
     ) {
+        if (inputSheetShowing) return
+        inputSheetShowing = true
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
+        val secondary = ColorUtils.setAlphaComponent(textColor, 0xB3)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            // 暖白真半透明顶圆角（同协议 sheet 92%），玻璃关实色。
+            val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
+            background = GradientDrawable().apply {
+                val r = dp(24).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(
+                    ColorUtils.setAlphaComponent(
+                        fillBase,
+                        if (DataStore.glassEffect &&
+                            !(getSystemService(ACTIVITY_SERVICE)
+                                as? android.app.ActivityManager)
+                                ?.isLowRamDevice == true
+                        ) 0xEB else 0xFF,
+                    )
+                )
+                setStroke(
+                    dp(1),
+                    if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+                    else ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73),
+                )
+            }
         }
-        fields.forEach { container.addView(it) }
+        container.addView(TextView(this).apply {
+            text = getString(titleRes)
+            textSize = 17f
+            setTextColor(textColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        })
+        // 字段区可滚、按钮行钉在滚动区外：多行字段打到十几行
+        // 或横屏/大字体时确定/取消仍够得着（审查高危）。
+        val fieldColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fields.forEach { field ->
+            when (field) {
+                is EditText -> styleSheetField(field, night, textColor)
+                is SwitchCompat -> {
+                    field.setTextColor(textColor)
+                    field.setPadding(0, dp(8), 0, dp(8))
+                }
+            }
+            fieldColumn.addView(field, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10) })
+        }
         val errorView = TextView(this).apply {
             textSize = 13f
             setTextColor(ContextCompat.getColor(this@CustomConfigActivity, R.color.color_rift_danger))
             visibility = View.GONE
+            setPadding(0, 0, 0, dp(10))
         }
-        container.addView(errorView)
-        val dialog = RiftAlertDialogBuilder(this)
-            .setTitle(titleRes)
-            .setView(container)
-            .setPositiveButton(android.R.string.ok, null)
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-            .setOnClickListener {
+        fieldColumn.addView(errorView)
+        container.addView(
+            androidx.core.widget.NestedScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(fieldColumn)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        val dialog = BottomSheetDialog(
+            this, R.style.Theme_Rift_TransparentBottomSheetDialog,
+        )
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        buttonRow.addView(Button(this).apply {
+            text = getString(android.R.string.cancel)
+            setTextColor(secondary)
+            val ripple = android.util.TypedValue()
+            theme.resolveAttribute(
+                android.R.attr.selectableItemBackground, ripple, true,
+            )
+            setBackgroundResource(ripple.resourceId)
+            stateListAnimator = null
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setOnClickListener { dialog.dismiss() }
+        })
+        buttonRow.addView(Button(this).apply {
+            text = getString(android.R.string.ok)
+            setTextColor(if (night) 0xFFE8B36A.toInt() else 0xFFA66A1F.toInt())
+            background = android.graphics.drawable.StateListDrawable().apply {
+                fun capsule(color: Int) = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(color)
+                }
+                addState(
+                    intArrayOf(android.R.attr.state_pressed),
+                    capsule(if (night) 0xFF3D2E1B.toInt() else 0xFFF6D29A.toInt()),
+                )
+                addState(
+                    intArrayOf(),
+                    capsule(if (night) 0xFF2A2113.toInt() else 0xFFFFEBD4.toInt()),
+                )
+            }
+            stateListAnimator = null
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+            setOnClickListener {
                 val error = onConfirm()
                 if (error == null) {
                     dialog.dismiss()
@@ -794,6 +838,127 @@ class CustomConfigActivity : ThemedActivity() {
                     errorView.visibility = View.VISIBLE
                 }
             }
+        })
+        container.addView(buttonRow)
+        dialog.setContentView(container)
+        dialog.behavior.apply {
+            state = BottomSheetBehavior.STATE_EXPANDED
+            skipCollapsed = true
+            isFitToContents = true
+            // 输入型 sheet 不拖拽：免抢多行字段滚动/选区手势误关丢输入。
+            isDraggable = false
+            maxHeight = resources.displayMetrics.heightPixels * 72 / 100
+        }
+        dialog.setOnDismissListener { inputSheetShowing = false }
+        // 显示前定遮罩/底色（同协议 sheet），滑入首帧不跳变；
+        // adjustResize 让 sheet 贴键盘上方一起升降。
+        dialog.window?.apply {
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            )
+            setDimAmount(if (night) 0.5f else 0.3f)
+            decorView.background = null
+            decorView.backgroundTintList = null
+            setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            )
+        }
+        val clearSheetChrome = {
+            dialog.findViewById<View>(
+                com.google.android.material.R.id.design_bottom_sheet,
+            )?.apply {
+                background = null
+                backgroundTintList = null
+                elevation = 0f
+            }
+            var ancestor = container.parent as? View
+            while (ancestor != null) {
+                ancestor.background = null
+                ancestor.backgroundTintList = null
+                ancestor = ancestor.parent as? View
+            }
+        }
+        clearSheetChrome()
+        dialog.setOnShowListener { clearSheetChrome() }
+        // 导航栏 inset 垫底，三键导航不压按钮；键盘升起时
+        // adjustResize 已缩窗，只垫导航栏不重复垫 IME。
+        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(dp(20), dp(18), dp(20), dp(16) + bars.bottom)
+            insets
+        }
+        dialog.show()
+        // 焦点进第一个输入框并带出键盘，sheet 随键盘一起上来。
+        fields.filterIsInstance<EditText>().firstOrNull()?.let { field ->
+            field.requestFocus()
+            field.post {
+                (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                    ?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
+    /** sheet 内输入框样式：半透明浅白底淡描边 + × 清空 + 英文键盘（同弹窗玻璃口径）。 */
+    private fun styleSheetField(field: EditText, night: Boolean, textColor: Int) {
+        field.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(
+                if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x14)
+                else ColorUtils.setAlphaComponent(Color.WHITE, 0x66)
+            )
+            setStroke(
+                dp(1),
+                if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+                else ColorUtils.setAlphaComponent(Color.WHITE, 0x99),
+            )
+        }
+        field.setPadding(dp(16), dp(12), dp(40), dp(12))
+        if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
+            // 多行字段限高内部滚，不把 sheet 顶出屏。
+            field.maxHeight = dp(180)
+            field.isVerticalScrollBarEnabled = true
+        }
+        field.setTextColor(textColor)
+        field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
+        // 英文字段默认英文键盘：普通文本换 URI + 无联想，数字不动。
+        val type = field.inputType
+        if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+            type and InputType.TYPE_MASK_VARIATION ==
+            InputType.TYPE_TEXT_VARIATION_NORMAL
+        ) {
+            val kept = type and InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            field.inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_URI or kept or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        // × 一键清空，有字才显示（同弹窗玻璃）。
+        val icon = ContextCompat.getDrawable(this, R.drawable.ic_navigation_close)
+            ?.mutate() ?: return
+        icon.setTint(ColorUtils.setAlphaComponent(textColor, 0x80))
+        icon.setBounds(0, 0, dp(18), dp(18))
+        fun refresh() {
+            field.setCompoundDrawablesRelative(
+                null, null,
+                if (field.text.isNullOrEmpty()) null else icon,
+                null,
+            )
+        }
+        field.addTextChangedListener { refresh() }
+        field.setOnTouchListener { v, event ->
+            val rtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val inClear = if (rtl) event.x < dp(40) else event.x > v.width - dp(40)
+            if (inClear && !field.text.isNullOrEmpty()) {
+                if (event.action == MotionEvent.ACTION_UP) {
+                    field.setText("")
+                    field.setSelection(0)
+                }
+                true
+            } else {
+                false
+            }
+        }
+        refresh()
     }
 
     private fun inputField(

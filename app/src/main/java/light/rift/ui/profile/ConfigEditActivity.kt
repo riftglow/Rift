@@ -2,6 +2,8 @@ package light.rift.ui.profile
 
 import android.annotation.SuppressLint
 import android.content.DialogInterface
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
@@ -13,8 +15,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.core.content.ContextCompat
 import androidx.core.widget.addTextChangedListener
 import com.blacksquircle.ui.editorkit.insert
+import com.blacksquircle.ui.editorkit.plugin.autoindent.autoIndentation
+import com.blacksquircle.ui.editorkit.plugin.base.PluginSupplier
+import com.blacksquircle.ui.editorkit.plugin.delimiters.highlightDelimiters
+import com.blacksquircle.ui.editorkit.plugin.linenumbers.lineNumbers
 import com.blacksquircle.ui.language.json.JsonLanguage
 import light.rift.core.ui.Empty
 import light.rift.core.ui.AlertDialogFragment
@@ -23,10 +30,10 @@ import light.rift.Key
 import light.rift.R
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutEditConfigBinding
-import light.rift.ktx.getColorAttr
 import light.rift.ktx.readableMessage
 import light.rift.ktx.toStringPretty
 import light.rift.ui.ThemedActivity
+import light.rift.ui.jsonEditorColorScheme
 import light.rift.widget.ListListener
 import light.rift.core.ui.ExtendedKeyboard
 import org.json.JSONObject
@@ -82,8 +89,25 @@ class ConfigEditActivity : ThemedActivity() {
     }
 
     private fun setupEditor() {
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         binding.editor.apply {
             language = JsonLanguage()
+            // 同步源码 JSON 新样式（290）：浅色高对比高亮、当前行
+            // 高亮、括号匹配、自动缩进/补括号引号；行号自绘栏。
+            colorScheme = jsonEditorColorScheme(night)
+            plugins(PluginSupplier.create {
+                lineNumbers {
+                    lineNumbers = false
+                    highlightCurrentLine = true
+                }
+                highlightDelimiters()
+                autoIndentation {
+                    autoIndentLines = true
+                    autoCloseBrackets = true
+                    autoCloseQuotes = true
+                }
+            })
             // 同自定义配置源码（289）：普通多行回车换行，
             // FORCE_ASCII + 英文 hint 尽量英文，不用密码
             // variation（触发小米安全键盘、回车不换行）。
@@ -97,6 +121,13 @@ class ConfigEditActivity : ThemedActivity() {
                     java.util.Locale.US
                 )
             }
+            setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) {
+                    (getSystemService(INPUT_METHOD_SERVICE)
+                        as? android.view.inputmethod.InputMethodManager)
+                        ?.restartInput(view)
+                }
+            }
             setHorizontallyScrolling(true)
             if (useConfigStore) {
                 setTextContent(DataStore.configurationStore.getString(key) ?: "")
@@ -109,6 +140,23 @@ class ConfigEditActivity : ThemedActivity() {
                     DataStore.dirty = true
                 }
             }
+        }
+        binding.editorGutter.apply {
+            setTextSizePx(binding.editor.textSize)
+            if (night) {
+                setColors(
+                    Color.parseColor("#8A9BA8"),
+                    Color.parseColor("#E8A33D"),
+                    Color.parseColor("#3A3A3A"),
+                )
+            } else {
+                setColors(
+                    Color.parseColor("#A79E8F"),
+                    Color.parseColor("#B45309"),
+                    Color.parseColor("#E7E2DA"),
+                )
+            }
+            bind(binding.editor)
         }
     }
 
@@ -134,9 +182,14 @@ class ConfigEditActivity : ThemedActivity() {
         extendedKeyboard.setKeyListener { char ->
             runQuietly { binding.editor.insert(char) }
         }
+        // 符号栏暖白深字（同源码页），不再深底。
+        extendedKeyboard.keyTextColor =
+            ContextCompat.getColor(this, R.color.color_rift_icon)
         extendedKeyboard.setHasFixedSize(true)
         extendedKeyboard.submitList("{},:_\"".map { it.toString() })
-        extendedKeyboard.setBackgroundColor(getColorAttr(R.attr.primaryOrTextPrimary))
+        extendedKeyboard.setBackgroundColor(
+            ContextCompat.getColor(this, R.color.color_rift_primary)
+        )
     }
 
     /**

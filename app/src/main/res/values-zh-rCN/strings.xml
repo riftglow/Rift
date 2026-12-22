@@ -9,7 +9,6 @@
     <string name="about_current_version">当前版本</string>
     <string name="about_check_update">检查更新</string>
     <string name="about_kernel_version">内核版本 (sing-box)</string>
-    <string name="about_builtin">内置：gVisor, WireGuard, UTLS, Clash API</string>
     <string name="about_view">查看</string>
     <string name="about_go">前往</string>
     <string name="about_go_settings">去设置</string>
@@ -366,7 +365,7 @@
     <string name="route_update_partial">部分规则集更新失败：%s</string>
     <string name="route_asset_no_update">已为最新</string>
     <string name="route_asset_status">本地版本: %s</string>
-    <string name="route_asset_service_map_group">服务地图规则包（%1$d 个）</string>
+    <string name="route_asset_service_map_group">服务分流规则包（%1$d 个）</string>
     <string name="route_asset_versions_differ">版本不一致</string>
     <string name="route_asset_service_map_partial">已下载 %1$d/%2$d · 缺失 %3$d 个</string>
     <string name="route_asset_skipped_custom">已跳过 %1$d 个自定义文件</string>
@@ -996,7 +995,7 @@
     <string name="route_group_pick">选择一个分组</string>
     <string name="route_group_none">还没有分组，请先创建一个分组。</string>
     <!-- 服务地图（2026-12-02）：分流页里的全家桶分流段。 -->
-    <string name="service_map_title">服务地图</string>
+    <string name="service_map_title">服务分流</string>
     <string name="service_map_summary_set">已设置 %1$d 个</string>
     <string name="service_map_summary_none">未设置</string>
     <string name="service_map_target_unset">未设置</string>

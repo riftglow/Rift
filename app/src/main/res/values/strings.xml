@@ -11,7 +11,6 @@
     <string name="about_current_version">Current version</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_kernel_version">Core version (sing-box)</string>
-    <string name="about_builtin">Built-in: gVisor, WireGuard, UTLS, Clash API</string>
     <string name="about_view">View</string>
     <string name="about_go">Open</string>
     <string name="about_go_settings">Settings</string>
@@ -193,7 +192,7 @@
     <string name="rules_provider_rift">Built by Rift</string>
     <string name="route_asset_status">Local version: %s</string>
     <string name="route_asset_no_update">No update</string>
-    <string name="route_asset_service_map_group">Service map pack (%1$d)</string>
+    <string name="route_asset_service_map_group">Service routing pack (%1$d)</string>
     <string name="route_asset_versions_differ">Versions differ</string>
     <string name="route_asset_service_map_partial">Downloaded %1$d/%2$d · missing %3$d</string>
     <string name="route_asset_skipped_custom">Skipped %1$d custom file(s)</string>
@@ -1040,7 +1039,7 @@
     <string name="route_group_pick">Pick a group</string>
     <string name="route_group_none">No groups yet. Create a group first.</string>
     <!-- 服务地图（2026-12-02）：分流页里的全家桶分流段。 -->
-    <string name="service_map_title">Service map</string>
+    <string name="service_map_title">Service routing</string>
     <string name="service_map_summary_set">%1$d set</string>
     <string name="service_map_summary_none">None set</string>
     <string name="service_map_target_unset">Not set</string>

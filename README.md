@@ -23,12 +23,12 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 * **一键预设**：首次打开选「应用推荐预设」，常用国外应用走代理、其余与局域网直连、WebRTC STUN 拦截一次配好；之后新装的国内应用会自动归入直连名单，不用自己维护。想自己配也可以跳过。
 * **分组自动选节点**：分组可设为自动选择最优（自动测速选最快）、自动故障切换（拨号失败自动换下一个节点重试一次）或负载均衡，主节点断了不用手动换。
-* **服务地图**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
+* **服务分流**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
 * **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻，连接开关就在状态卡右侧，随时点测速。
 
-| 首页 | 服务地图 |
+| 首页 | 服务分流 |
 | --- | --- |
-| ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务地图](docs/screenshots/service-map.png?v=2) |
+| ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流](docs/screenshots/service-map.png?v=2) |
 
 | 抽屉菜单 | 泄露检测 |
 | --- | --- |

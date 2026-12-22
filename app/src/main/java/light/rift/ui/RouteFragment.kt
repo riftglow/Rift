@@ -13,6 +13,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Spinner
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
@@ -439,6 +440,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             // 分类 id -> 当前 outbound（null = 未设置）。
             private val targets = HashMap<String, Long?>()
             private val rowSpinners = HashMap<String, Spinner>()
+            // 行根视图与分割线（285：已设置排前、末行藏分割线）。
+            private val rowViews = HashMap<String, View>()
+            private val rowDividers = HashMap<String, View>()
+            private var rowOrder: List<String> = emptyList()
             private var rowsBuilt = false
             // 程序化 setSelection / 换 adapter 时不触发选择逻辑。
             private var suppressSelection = false
@@ -470,12 +475,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             layoutInflater, rowsContainer, true
                         )
                         row.serviceMapName.text = cat.label
+                        rowViews[cat.id] = row.root
+                        rowDividers[cat.id] = row.serviceMapDivider
                         rowSpinners[cat.id] = row.serviceMapTarget
                         setupSpinner(cat, row.serviceMapTarget)
                     }
                 }
                 header.setOnClickListener {
                     DataStore.serviceMapExpanded = !DataStore.serviceMapExpanded
+                    // 展开瞬间排一次（已设置排前）；展开中操作不重排，
+                    // 行不从手指下跳走、焦点不丢（285 审查）。
+                    if (DataStore.serviceMapExpanded) reorderRows(force = true)
                     applyExpanded()
                 }
                 refresh()
@@ -526,6 +536,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         val now = SystemClock.uptimeMillis()
                         pendingSelection.entries.removeAll { now - it.value.second > 1000 }
                         refreshSummary()
+                        reorderRows()
                         for (cat in ServiceMap.CATEGORIES) {
                             rowSpinners[cat.id]?.let {
                                 refreshSpinner(cat, it, targets[cat.id])
@@ -558,6 +569,58 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 else -> null to false
             }
 
+            // 285：已设置的排前面（组内保持原顺序，stable sort），
+            // 扫一眼就知道改过哪几个；顺序没变不重排，免得闪。
+            // 末行分割线隐藏，其余显示。
+            private fun reorderRows(force: Boolean = false) {
+                // 展开中（且已排过一次）不重排：改目标/取消设置行不跳、
+                // 焦点不丢；下次收起再展开或重进页面才按新状态排。
+                if (!force && rowOrder.isNotEmpty() &&
+                    DataStore.serviceMapExpanded
+                ) {
+                    updateDividers(rowOrder)
+                    return
+                }
+                val order = ServiceMap.CATEGORIES
+                    .sortedByDescending { targets[it.id] != null }
+                    .map { it.id }
+                if (order != rowOrder) {
+                    rowOrder = order
+                    rowsContainer.removeAllViews()
+                    for (id in order) {
+                        rowViews[id]?.let { rowsContainer.addView(it) }
+                    }
+                }
+                updateDividers(order)
+            }
+
+            // 分割线：末行隐藏；已设置/未设置边界那条加深一档，
+            // 扫一眼知道排前区到哪结束。
+            private fun updateDividers(order: List<String>) {
+                val boundary = order.indexOfLast { targets[it] != null }
+                order.forEachIndexed { index, id ->
+                    val divider = rowDividers[id] ?: return@forEachIndexed
+                    divider.visibility =
+                        if (index == order.lastIndex) View.GONE else View.VISIBLE
+                    divider.setBackgroundColor(
+                        androidx.core.content.ContextCompat.getColor(
+                            divider.context,
+                            if (index == boundary && boundary != order.lastIndex) {
+                                R.color.color_rift_accent_dark
+                            } else {
+                                R.color.color_rift_card_stroke
+                            },
+                        )
+                    )
+                    divider.alpha =
+                        if (index == boundary && boundary != order.lastIndex) {
+                            0.45f
+                        } else {
+                            1f
+                        }
+                }
+            }
+
             private fun refreshSummary() {
                 val count = targets.values.count { it != null }
                 summary.text = if (count > 0) {
@@ -565,6 +628,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 } else {
                     getString(R.string.service_map_summary_none)
                 }
+                summary.setTextColor(
+                    androidx.core.content.ContextCompat.getColor(
+                        summary.context,
+                        if (count > 0) R.color.color_rift_accent_dark
+                        else R.color.color_rift_secondary_text,
+                    )
+                )
             }
 
             private fun spinnerPosition(current: Long?): Int = when {
@@ -628,10 +698,58 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 pendingSelection[cat.id] = spinnerPosition(current) to SystemClock.uptimeMillis()
                 suppressSelection = true
                 try {
-                    spinner.adapter = ArrayAdapter(
+                    // 285：已设置套浅暖杏胶囊+焦糖字，未设置压灰，
+                    // 与路由规则动作胶囊同语言；只染选中态 getView，
+                    // 下拉菜单走玻璃菜单不受影响。
+                    val setPosition = if (current != null) spinnerPosition(current) else -1
+                    // 失效目标（分组/节点已删、分组已空）不套焦糖高亮，
+                    // 换淡红，免得看着像设置好了（285 审查）。
+                    val targetInvalid = current != null && cat.id in targetNames &&
+                        (targetNames[cat.id] == null || cat.id in targetGroupEmpty)
+                    spinner.adapter = object : ArrayAdapter<String>(
                         activity, android.R.layout.simple_spinner_item,
                         spinnerItems(cat, current)
-                    ).apply {
+                    ) {
+                        override fun getView(
+                            position: Int, convertView: View?, parent: ViewGroup
+                        ): View {
+                            val view = super.getView(position, convertView, parent)
+                            (view as? TextView)?.let { text ->
+                                val density = text.resources.displayMetrics.density
+                                fun dp(value: Int) = (value * density).toInt()
+                                if (position == setPosition) {
+                                    text.setBackgroundResource(
+                                        if (targetInvalid) {
+                                            R.drawable.bg_state_pill_danger
+                                        } else {
+                                            R.drawable.bg_caramel_light_pill
+                                        }
+                                    )
+                                    text.setTextColor(
+                                        androidx.core.content.ContextCompat.getColor(
+                                            text.context,
+                                            if (targetInvalid) {
+                                                R.color.color_rift_danger
+                                            } else {
+                                                R.color.color_rift_button_light_text
+                                            },
+                                        )
+                                    )
+                                    text.setPadding(dp(10), dp(4), dp(10), dp(4))
+                                } else {
+                                    text.background = null
+                                    text.setTextColor(
+                                        androidx.core.content.ContextCompat.getColor(
+                                            text.context,
+                                            R.color.color_rift_secondary_text,
+                                        )
+                                    )
+                                    text.setPadding(dp(2), dp(4), dp(2), dp(4))
+                                }
+                            }
+                            return view
+                        }
+                    }.apply {
                         setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                     }
                     spinner.setSelection(spinnerPosition(current))

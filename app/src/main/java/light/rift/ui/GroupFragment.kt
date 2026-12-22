@@ -215,10 +215,14 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                                 null
                             }
                         }
-                        (requireActivity() as MainActivity).contentResolver.openOutputStream(
-                            data
-                        )!!.bufferedWriter().use {
-                            it.write(links.joinToString("\n"))
+                        // 整组全坏（links 空）不写空文件：不打开
+                        // 输出流截断用户选中的已有文件，只报导出
+                        // 失败（下方 links.isEmpty() 分支）。
+                        if (links.isNotEmpty()) {
+                            (requireActivity() as MainActivity).contentResolver
+                                .openOutputStream(data)!!.bufferedWriter().use {
+                                    it.write(links.joinToString("\n"))
+                                }
                         }
                         onMainDispatcher {
                             when {

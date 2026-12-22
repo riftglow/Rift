@@ -1159,12 +1159,20 @@ class ConfigurationFragment @JvmOverloads constructor(
         protocolDialog = null
         warpDialog?.dismiss()
         warpDialog = null
-        if (warpHostRef?.get() === this) warpHostRef = null
+        // 共享 WARP 操作只许宿主实例取消：select 实例（选节点/
+        // 切换页，独立 Activity）从不登记 warpHostRef，它的视图
+        // 销毁不能连带取消首页正在跑的生成/优选/绑定。宿主判定
+        // 须在清 warpHostRef 之前取；!select 兜底保留首页切页/
+        // 退出的旧取消口径（ref 已被新实例接管/清掉时也一样）。
+        val isWarpHost = warpHostRef?.get() === this
+        if (isWarpHost) warpHostRef = null
         // 生成旋转不取消：注册+扫描跨实例继续，新实例在
         // onViewCreated 接管进度弹窗与结果。切页/退出（非
         // 旋转）与优选/绑定仍取消，不留后台操作。
         val rotating = activity?.isChangingConfigurations == true
-        if (!(rotating && warpBusy && warpKind == WARP_OP_CREATE)) {
+        if ((isWarpHost || !select) &&
+            !(rotating && warpBusy && warpKind == WARP_OP_CREATE)
+        ) {
             warpCancelled = true
             Warp.cancelActiveScan()
             warpJob?.cancel()

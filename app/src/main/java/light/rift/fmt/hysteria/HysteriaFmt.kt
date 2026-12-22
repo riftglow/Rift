@@ -2,9 +2,12 @@ package light.rift.fmt.hysteria
 
 import android.util.Base64
 import light.rift.database.DataStore
-import light.rift.ktx.*
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
+import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // -114 A2：证书 SHA-256 指纹归一化。接受三种写法，统一存 64 位小写 hex：
 // ① 64 位 hex（可带 : / 空格 / - 分隔，如 openssl -fingerprint 输出）；
@@ -60,11 +63,13 @@ fun certificateSha256ToBase64(canonicalHex: String): String? {
 
 
 // hysteria2://[auth@]hostname[:port]/?[key=value]&[key=value]...
+// 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
+// 拆解器；端口缺省 443，auth 可含冒号（用户名:密码形）。
 fun parseHysteria2(url: String): HysteriaBean {
     // 2026-11-23 -68：端口跳跃还有另一种链接写法——范围直接写在 URL
-    // 的端口位上（如 host:24000-32000，没有 mport）。OkHttp 的 URL
-    // 解析不接受“24000-32000”这种端口，会返回 null 导致导入失败。
-    // 所以先手动把范围抠出来，用首端口做占位，再走正常解析。
+    // 的端口位上（如 host:24000-32000，没有 mport）。通用链接拆解不
+    // 接受“24000-32000”这种端口，所以先手动把范围抠出来，用首端口
+    // 做占位，再走正常解析。
     var hopPortsFromUrl = ""
     var normalizedUrl = url
     val authorityStart = url.indexOf("://").let { if (it >= 0) it + 3 else 0 }
@@ -84,10 +89,9 @@ fun parseHysteria2(url: String): HysteriaBean {
             normalizedUrl = url.substring(0, replaceStart) + firstPort + url.substring(authorityEnd)
         }
     }
-    val link = normalizedUrl
-        .replace("hysteria2://", "https://")
-        .replace("hy2://", "https://")
-        .toHttpUrlOrNull() ?: error("invalid hysteria link $url")
+    val link = ProxyLink.parse(normalizedUrl, defaultPort = 443)
+        ?.takeIf { it.scheme == "hysteria2" || it.scheme == "hy2" }
+        ?: error("invalid hysteria link $url")
     return HysteriaBean().apply {
         protocolVersion = 2
         serverAddress = link.host
@@ -107,12 +111,6 @@ fun parseHysteria2(url: String): HysteriaBean {
         link.queryParameter("insecure")?.also {
             allowInsecure = it == "1" || it == "true"
         }
-//        link.queryParameter("upmbps")?.also {
-//            uploadMbps = it.toIntOrNull() ?: uploadMbps
-//        }
-//        link.queryParameter("downmbps")?.also {
-//            downloadMbps = it.toIntOrNull() ?: downloadMbps
-//        }
         link.queryParameter("obfs-password")?.also {
             obfuscation = it
         }
@@ -136,38 +134,49 @@ fun HysteriaBean.toUri(): String {
     } else {
         un = authPayload
     }
-    //
-    val builder = linkBuilder()
-        .host(serverAddress)
-        .port(getFirstPort(serverPorts))
-        .username(un)
-        .password(pw)
+
+    // 参数顺序与旧版导出一致。
+    val params = mutableListOf<Pair<String, String>>()
     if (hopPorts.isNotBlank()) {
-        builder.addQueryParameter("mport", hopPorts)
+        params.add("mport" to hopPorts)
     } else if (isMultiPort(displayAddress())) {
         // 兼容：端口栏里直接写了范围的旧数据
-        builder.addQueryParameter("mport", serverPorts)
-    }
-    if (name.isNotBlank()) {
-        builder.encodedFragment(name.urlSafe())
+        params.add("mport" to serverPorts)
     }
     if (allowInsecure) {
-        builder.addQueryParameter("insecure", "1")
+        params.add("insecure" to "1")
     }
     if (sni.isNotBlank()) {
-        builder.addQueryParameter("sni", sni)
+        params.add("sni" to sni)
     }
     if (obfuscation.isNotBlank()) {
-        builder.addQueryParameter("obfs", "salamander")
-        builder.addQueryParameter("obfs-password", obfuscation)
+        params.add("obfs" to "salamander")
+        params.add("obfs-password" to obfuscation)
     }
     // -114 A2：指纹随链接一起分享，规范形 64 位小写 hex（官方 URI 方案）。
     // 只发归一化后的值——库里理论上只有规范形，非规范形一律不发，不把
     // 脏值扩散到分享出去的链接里。
     normalizeCertificateSha256(certificateSha256)?.let {
-        builder.addQueryParameter("pinSHA256", it)
+        params.add("pinSHA256" to it)
     }
-    return builder.toLink("hy2")
+
+    val out = StringBuilder("hy2://")
+    if (un.isNotBlank() || pw.isNotBlank()) {
+        out.append(encodeUserinfo(un))
+        if (pw.isNotBlank()) out.append(':').append(encodeUserinfo(pw))
+        out.append('@')
+    }
+    out.append(hostForLink(serverAddress))
+        .append(':').append(getFirstPort(serverPorts)).append('/')
+    if (params.isNotEmpty()) {
+        out.append(
+            params.joinToString("&", prefix = "?") {
+                "${it.first}=${encodeQueryValue(it.second)}"
+            }
+        )
+    }
+    if (name.isNotBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
 fun isMultiPort(hyAddr: String): Boolean {

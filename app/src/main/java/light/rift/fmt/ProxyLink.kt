@@ -23,7 +23,7 @@ internal class ProxyLink private constructor(
     val host: String,
     val port: Int,
     val path: String,
-    private val query: Map<String, String>,
+    private val query: Map<String, String?>,
     val fragment: String?,
 ) {
     fun queryParameter(name: String): String? = query[name]
@@ -48,7 +48,7 @@ internal class ProxyLink private constructor(
                 rest = rest.substring(0, hash)
             }
 
-            var query = emptyMap<String, String>()
+            var query = emptyMap<String, String?>()
             val question = rest.indexOf('?')
             if (question >= 0) {
                 query = parseQuery(rest.substring(question + 1))
@@ -123,19 +123,23 @@ internal class ProxyLink private constructor(
                 ?.takeIf { it.isNotEmpty() }
         }
 
-        private fun parseQuery(raw: String): Map<String, String> {
+        private fun parseQuery(raw: String): Map<String, String?> {
             if (raw.isEmpty()) return emptyMap()
-            val result = LinkedHashMap<String, String>()
+            val result = LinkedHashMap<String, String?>()
             for (pair in raw.split('&')) {
                 if (pair.isEmpty()) continue
                 val eq = pair.indexOf('=')
                 val key = if (eq >= 0) pair.substring(0, eq) else pair
-                val value = if (eq >= 0) pair.substring(eq + 1) else ""
+                // 无等号的裸参数值为 null，与 HttpUrl.queryParameter 一致
+                // （调用方按「没这个参数」处理，不拿空串覆盖已有值）。
+                val value = if (eq >= 0) {
+                    percentDecode(pair.substring(eq + 1).replace('+', ' '))
+                } else {
+                    null
+                }
                 // 同名参数取第一个，与 HttpUrl.queryParameter 一致。
-                result.putIfAbsent(
-                    percentDecode(key.replace('+', ' ')),
-                    percentDecode(value.replace('+', ' ')),
-                )
+                val decodedKey = percentDecode(key.replace('+', ' '))
+                if (decodedKey !in result) result[decodedKey] = value
             }
             return result
         }
@@ -164,8 +168,8 @@ internal fun percentDecode(value: String): String {
     return String(bytes.toByteArray(), Charsets.UTF_8)
 }
 
-private const val USERINFO_ENCODE = " \"#/:;<=>@[\\]^`{|}"
-private const val QUERY_ENCODE = " \"#&'()+,/:;<=>?@[\\]^`{|}~"
+private const val USERINFO_ENCODE = " \"#%/:;<=>@[\\]^`{|}"
+private const val QUERY_ENCODE = " \"#%&'()+,/:;<=>?@[\\]^`{|}~"
 
 /** userinfo 段编码：只转义会破坏链接结构的字符，其余原样。 */
 internal fun encodeUserinfo(value: String): String = percentEncode(value, USERINFO_ENCODE)

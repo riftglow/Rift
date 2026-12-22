@@ -15,6 +15,7 @@ import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.parseSOCKS
 import light.rift.fmt.socks.toUri as socksToUri
 import light.rift.fmt.trojan.parseTrojan
+import light.rift.fmt.trojan.toUri as trojanToUri
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.tuic.toUri as tuicToUri
 import light.rift.fmt.v2ray.VMessBean
@@ -145,8 +146,8 @@ class ProtocolLinkRoundTripTest {
         assertEquals("ws", bean.type)
         assertEquals("/trojan", bean.path)
 
-        val exported = bean.toUriVMessVLESSTrojan(true)
-        // 同 vless：导出带根路径斜杠（:443/?），照实锁。
+        val exported = bean.trojanToUri()
+        // 导出带根路径斜杠（:443/?），与旧版一致，照实锁。
         assertTrue(exported.startsWith("trojan://fake-password@example.com:443/?"))
         val again = parseTrojan(exported)
         assertEquals(bean.password, again.password)
@@ -154,6 +155,48 @@ class ProtocolLinkRoundTripTest {
         assertEquals(bean.host, again.host)
         assertEquals(bean.path, again.path)
         assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun trojanGrpcAndPeerGolden() {
+        // grpc 形：serviceName 入 path；peer 覆盖 sni（旧客户端别名）。
+        val bean = parseTrojan(
+            "trojan://p%40ss%3Aword@example.com?type=grpc" +
+                "&serviceName=fake-service&sni=old.example.com" +
+                "&peer=cdn.example.com&allowInsecure=true&fp=chrome" +
+                "#golden-trojan-grpc"
+        )
+        assertEquals("p@ss:word", bean.password)
+        // 端口与 security 缺省：443 / tls。
+        assertEquals(443, bean.serverPort)
+        assertEquals("tls", bean.security)
+        assertEquals("grpc", bean.type)
+        assertEquals("fake-service", bean.path)
+        assertEquals("cdn.example.com", bean.sni)
+        assertTrue(bean.allowInsecure)
+        assertEquals("chrome", bean.utlsFingerprint)
+
+        val again = parseTrojan(bean.trojanToUri())
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.type, again.type)
+        assertEquals(bean.path, again.path)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.name, again.name)
+
+        // 密码含字面 %41：导出须编码成 %2541，再导入不改义。
+        val pct = parseTrojan("trojan://a%2541b@example.com:443#golden-trojan-pct")
+        assertEquals("a%41b", pct.password)
+        assertEquals("a%41b", parseTrojan(pct.trojanToUri()).password)
+
+        // xhttp 只给 VLESS，trojan 带 xhttp 须拒绝。
+        var rejected = false
+        try {
+            parseTrojan("trojan://fake-password@example.com:443?type=xhttp#x")
+        } catch (_: IllegalStateException) {
+            rejected = true
+        }
+        assertTrue(rejected)
     }
 
     @Test
@@ -299,6 +342,42 @@ class ProtocolLinkRoundTripTest {
         assertEquals("24000", bean.serverPorts)
         assertEquals("24000-32000", bean.hopPorts)
         assertEquals("golden-hy2-hop", bean.name)
+    }
+
+    @Test
+    fun hysteria2EdgeCases() {
+        // auth 带冒号（用户名:密码形）、逗号分隔 mport、默认端口。
+        val bean = parseHysteria2(
+            "hy2://fake-user:fake-pass@example.com" +
+                "?mport=20000,21000-22000&obfs=salamander" +
+                "&obfs-password=fake-obfs#golden-hy2-edge"
+        )
+        assertEquals("fake-user:fake-pass", bean.authPayload)
+        assertEquals("443", bean.serverPorts)
+        assertEquals("20000,21000-22000", bean.hopPorts)
+        assertEquals("fake-obfs", bean.obfuscation)
+        assertFalse(bean.allowInsecure)
+
+        val again = parseHysteria2(bean.hysteriaToUri())
+        assertEquals(bean.authPayload, again.authPayload)
+        assertEquals(bean.hopPorts, again.hopPorts)
+        assertEquals(bean.obfuscation, again.obfuscation)
+        assertEquals(bean.name, again.name)
+
+        // auth 含字面 %41 同理，导出编码后往返不改义。
+        val pct = parseHysteria2("hy2://a%2541b@example.com:443#golden-hy2-pct")
+        assertEquals("a%41b", pct.authPayload)
+        assertEquals("a%41b", parseHysteria2(pct.hysteriaToUri()).authPayload)
+
+        // IPv6 服务器去方括号入库，导出加回方括号往返。
+        val v6 = parseHysteria2(
+            "hy2://fake-auth@[2001:db8::3]:8443?sni=example.com#golden-hy2-v6"
+        )
+        assertEquals("2001:db8::3", v6.serverAddress)
+        assertEquals("8443", v6.serverPorts)
+        val v6Again = parseHysteria2(v6.hysteriaToUri())
+        assertEquals(v6.serverAddress, v6Again.serverAddress)
+        assertEquals(v6.serverPorts, v6Again.serverPorts)
     }
 
     @Test

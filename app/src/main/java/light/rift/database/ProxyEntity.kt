@@ -21,6 +21,7 @@ import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.toUri
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
+import light.rift.fmt.trojan.toUri
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.toUri
 import light.rift.fmt.v2ray.*
@@ -281,7 +282,7 @@ data class ProxyEntity(
             is HttpBean -> toUri()
             is ShadowsocksBean -> toUri()
             is VMessBean -> toUriVMessVLESSTrojan(false)
-            is TrojanBean -> toUriVMessVLESSTrojan(true)
+            is TrojanBean -> toUri()
             is HysteriaBean -> toUri()
             is TuicBean -> toUri()
             is AnyTLSBean -> toUri()

@@ -59,6 +59,28 @@ class WarpScanTest {
     }
 
     @Test
+    fun retestWinnerNeedsTwoSamples() {
+        // 单次极低 RTT 不许压过两次稳定回包的候选。
+        val winner = WarpScan.pickRetestWinner(
+            listOf(
+                "lucky" to 5L,
+                "steady" to 80L, "steady" to 90L,
+            )
+        )
+        assertEquals("steady" to 85L, winner)
+    }
+
+    @Test
+    fun retestWinnerRelaxesWhenAllSingle() {
+        // 全员只有一次样本时放宽，不判全不通。
+        val winner = WarpScan.pickRetestWinner(
+            listOf("a" to 50L, "b" to 30L)
+        )
+        assertEquals("b" to 30L, winner)
+        assertNull(WarpScan.pickRetestWinner(emptyList<Pair<String, Long>>()))
+    }
+
+    @Test
     fun medianRtt() {
         assertNull(WarpScan.medianRtt(emptyList()))
         assertEquals(20L, WarpScan.medianRtt(listOf(30L, 10L, 20L)))

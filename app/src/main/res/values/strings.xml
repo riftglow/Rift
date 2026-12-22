@@ -310,6 +310,8 @@
     <string name="custom_config_clear_confirm">Clear the whole custom config, including anything written in the source?</string>
     <string name="custom_config_invalid_json">The custom config is not valid JSON. Fix it in Source JSON first.</string>
     <string name="custom_config_core_rejected">The core rejected this config; not saved:\n%s</string>
+    <string name="custom_config_not_validated">This config could not be validated: the core also rejects the currently saved config, so the problem may be in the current profile rather than this edit. It has not been checked. Save anyway?\n%s</string>
+    <string name="custom_config_save_anyway">Save anyway</string>
     <string name="custom_config_hosts_hint">One per line: domain IP (more IPs after spaces)</string>
     <string name="custom_config_tun_exclude_hint">One CIDR per line, e.g. 192.168.0.0/16</string>
     <string name="custom_config_ecs_hint">IP or CIDR, empty = off</string>
@@ -359,6 +361,8 @@
     <string name="copy_share_links_ok">Copied %1$d share links</string>
     <string name="copy_share_links_failed">Failed to copy</string>
     <string name="action_export_err">Failed to export.</string>
+    <string name="export_link_invalid">Invalid server address or port, cannot export share link</string>
+    <string name="export_links_partial">Exported %1$d links, skipped %2$d with invalid address or port</string>
     <string name="action_import_msg">Successfully import!</string>
     <string name="action_import_err">Failed to import.</string>
     <string name="file_manager_missing">Your device lacks an Android standard file selector, please
@@ -953,6 +957,7 @@
     <string name="reset_connections">Reset</string>
     <string name="remove_duplicate">Remove duplicate servers</string>
     <string name="mtu_help">Long press the preference to set custom MTU.</string>
+    <string name="mtu_invalid_range">Invalid MTU: enter a number from %1$d to %2$d</string>
     <string name="tls_camouflage_settings">TLS Camouflage Settings</string>
     <string name="test_concurrency">Test concurrency</string>
     <string name="mux_type">Mux protocol</string>
@@ -1203,6 +1208,7 @@
     <string name="warp_license_bound_menu">Bind WARP+ license (bound)</string>
     <string name="warp_duplicate_confirm">A WARP profile already exists. Creating another registers another free account. Continue?</string>
     <string name="warp_cancelled">Cancelled</string>
+    <string name="warp_busy">A WARP operation is already running</string>
     <string name="warp_error_tls">Certificate verification for the Cloudflare API failed; check your network and system time</string>
     <string name="warp_error_license_invalid">License is invalid or its device limit is reached; check it and retry</string>
     <string name="warp_error_registration_invalid">This WARP profile registration is no longer valid; create a new WARP profile and bind again</string>

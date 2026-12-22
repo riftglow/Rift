@@ -2176,6 +2176,40 @@ object RawUpdater : GroupUpdater() {
     }
 
     /**
+     * sing-box JSON 字符串列表字段的两种写法：数组形
+     * （["a","b"]）与单字符串形（"a" 或逗号分隔 "a, b"，
+     * 手写/其它工具导出常见）。只认数组时单字符串的
+     * address 会整段丢、节点因空地址被拒，allowed_ips
+     * 字符串形则查不到、非全路由不报。
+     */
+    private fun JSONObject.stringListField(name: String): List<String> {
+        optJSONArray(name)?.let { arr ->
+            return (0 until arr.length())
+                .map { arr.optString(it).trim() }
+                .filter { it.isNotEmpty() }
+        }
+        return getStr(name)?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+    }
+
+    /**
+     * reserved 两种写法：整数数组 [1,2,3] 与字符串形
+     * （"1,2,3" 或 base64 三字节——Go []byte 的 JSON 形、
+     * WARP client_id 即此形）。字符串原样交 bean，
+     * parseWireGuardReserved 两种都认、validateBean 把关。
+     */
+    private fun JSONObject.wireGuardReservedField(): String {
+        optJSONArray("reserved")?.let { arr ->
+            return (0 until arr.length())
+                .joinToString(",") { arr.optInt(it).toString() }
+        }
+        return getStr("reserved")?.trim()
+            ?.removeSurrounding("[", "]")?.trim() ?: ""
+    }
+
+    /**
      * allowed-ips 非全路由明示（263 复核 M5）：Rift 的 WG 固定
      * 全隧道（0.0.0.0/0 + ::/0），原配置只走部分网段时导入后
      * 行为不同，必须记 skipped 说清。空/全路由不报。
@@ -2420,33 +2454,21 @@ object RawUpdater : GroupUpdater() {
                                 val bean = WireGuardBean().apply {
                                     serverAddress = entry.getStr("server") ?: ""
                                     serverPort = entry.getIntNya("server_port") ?: 0
-                                    localAddress = entry.optJSONArray("local_address")
-                                        ?.let { arr ->
-                                            (0 until arr.length())
-                                                .joinToString("\n") { arr.optString(it) }
-                                        } ?: entry.getStr("local_address") ?: ""
+                                    localAddress = entry
+                                        .stringListField("local_address")
+                                        .joinToString("\n")
                                     privateKey = entry.getStr("private_key") ?: ""
                                     peerPublicKey =
                                         entry.getStr("peer_public_key") ?: ""
                                     peerPreSharedKey =
                                         entry.getStr("pre_shared_key") ?: ""
-                                    reserved = entry.optJSONArray("reserved")
-                                        ?.let { arr ->
-                                            (0 until arr.length())
-                                                .joinToString(",") {
-                                                    arr.optInt(it).toString()
-                                                }
-                                        } ?: ""
+                                    reserved = entry.wireGuardReservedField()
                                     mtu = entry.getIntNya("mtu") ?: 1420
                                     name = tag
                                 }
                                 noteNonFullAllowedIps(
                                     tag.ifBlank { "?" }, "allowed_ips",
-                                    entry.optJSONArray("allowed_ips")?.let { arr ->
-                                        (0 until arr.length())
-                                            .map { arr.optString(it).trim() }
-                                            .filter { it.isNotEmpty() }
-                                    }.orEmpty(),
+                                    entry.stringListField("allowed_ips"),
                                     skipped,
                                 )
                                 beans.add(bean)
@@ -2491,11 +2513,8 @@ object RawUpdater : GroupUpdater() {
                             )
                             continue
                         }
-                        val localAddress = entry.optJSONArray("address")
-                            ?.let { arr ->
-                                (0 until arr.length())
-                                    .joinToString("\n") { arr.optString(it) }
-                            } ?: ""
+                        val localAddress = entry.stringListField("address")
+                            .joinToString("\n")
                         val detourTag = entry.getStr("detour")
                         for (i in 0 until peers.length()) {
                             val peer = peers.optJSONObject(i) ?: continue
@@ -2507,13 +2526,7 @@ object RawUpdater : GroupUpdater() {
                                 peerPublicKey = peer.getStr("public_key") ?: ""
                                 peerPreSharedKey =
                                     peer.getStr("pre_shared_key") ?: ""
-                                reserved = peer.optJSONArray("reserved")
-                                    ?.let { arr ->
-                                        (0 until arr.length())
-                                            .joinToString(",") {
-                                                arr.optInt(it).toString()
-                                            }
-                                    } ?: ""
+                                reserved = peer.wireGuardReservedField()
                                 mtu = entry.getIntNya("mtu") ?: 1420
                                 name = if (peers.length() > 1) {
                                     "$tag-${i + 1}"
@@ -2523,11 +2536,7 @@ object RawUpdater : GroupUpdater() {
                             }
                             noteNonFullAllowedIps(
                                 bean.name.ifBlank { "?" }, "allowed_ips",
-                                peer.optJSONArray("allowed_ips")?.let { arr ->
-                                    (0 until arr.length())
-                                        .map { arr.optString(it).trim() }
-                                        .filter { it.isNotEmpty() }
-                                }.orEmpty(),
+                                peer.stringListField("allowed_ips"),
                                 skipped,
                             )
                             beans.add(bean)

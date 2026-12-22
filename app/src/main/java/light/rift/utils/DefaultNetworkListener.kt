@@ -10,12 +10,10 @@ import android.os.Handler
 import android.os.Looper
 import light.rift.RiftApp
 import light.rift.ktx.Logs
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.channels.actor
 import kotlinx.coroutines.runBlocking
-import java.net.UnknownHostException
 
 /**
  * Pure state machine behind [DefaultNetworkListener] (de-NekoBox
@@ -27,9 +25,6 @@ import java.net.UnknownHostException
  * - first listener registers, last listener leaving unregisters and
  *   forgets the current network;
  * - a listener joining while a network is known is told immediately;
- * - [get] with no listeners fails that one request instead of
- *   throwing into the serial context;
- * - [get] while no network is known parks until the next [put];
  * - update/lost only count when they name the current network;
  * - a throwing listener is reported and skipped, never fatal.
  */
@@ -40,7 +35,6 @@ class DefaultNetworkTracker<T>(
 ) {
     private val listeners = mutableMapOf<Any, (T?) -> Unit>()
     private var current: T? = null
-    private val pendingGets = mutableListOf<CompletableDeferred<T>>()
 
     private fun notifyOne(listener: (T?) -> Unit, network: T?) {
         try {
@@ -58,16 +52,6 @@ class DefaultNetworkTracker<T>(
         current?.let { notifyOne(listener, it) }
     }
 
-    fun get(response: CompletableDeferred<T>) {
-        when {
-            listeners.isEmpty() -> response.completeExceptionally(
-                UnknownHostException("Getting network without any listeners is not supported")
-            )
-            current != null -> response.complete(current!!)
-            else -> pendingGets += response
-        }
-    }
-
     fun stop(key: Any) {
         if (listeners.remove(key) != null && listeners.isEmpty()) {
             current = null
@@ -77,8 +61,6 @@ class DefaultNetworkTracker<T>(
 
     fun put(network: T) {
         current = network
-        pendingGets.forEach { it.complete(network) }
-        pendingGets.clear()
         notifyAll(network)
     }
 
@@ -105,7 +87,6 @@ object DefaultNetworkListener {
 
     private sealed interface Message {
         class Start(val key: Any, val listener: (Network?) -> Unit) : Message
-        class Get(val response: CompletableDeferred<Network>) : Message
         class Stop(val key: Any) : Message
         class Put(val network: Network) : Message
         class Update(val network: Network) : Message
@@ -120,7 +101,6 @@ object DefaultNetworkListener {
         )
         for (message in channel) when (message) {
             is Message.Start -> tracker.start(message.key, message.listener)
-            is Message.Get -> tracker.get(message.response)
             is Message.Stop -> tracker.stop(message.key)
             is Message.Put -> tracker.put(message.network)
             is Message.Update -> tracker.update(message.network)
@@ -130,15 +110,6 @@ object DefaultNetworkListener {
 
     suspend fun start(key: Any, listener: (Network?) -> Unit) =
         actor.send(Message.Start(key, listener))
-
-    suspend fun get(): Network = if (fallback) @TargetApi(23) {
-        RiftApp.connectivity.activeNetwork
-            ?: throw UnknownHostException() // registration failed; best effort current network
-    } else {
-        val response = CompletableDeferred<Network>()
-        actor.send(Message.Get(response))
-        response.await()
-    }
 
     suspend fun stop(key: Any) = actor.send(Message.Stop(key))
 
@@ -155,8 +126,6 @@ object DefaultNetworkListener {
             runBlocking { actor.send(Message.Lost(network)) }
     }
 
-    private var fallback = false
-
     private val request = NetworkRequest.Builder().apply {
         addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
@@ -172,12 +141,10 @@ object DefaultNetworkListener {
      * registerDefaultNetworkCallback returns the VPN interface since
      * Android P, so the request-based registrations below are used
      * where available to track only the real default network.
-     * Any failure flips to [fallback]: get() then reads the active
-     * network directly and listeners simply never fire.
+     * Any failure is logged and listeners simply never fire.
      */
     private fun register() {
         try {
-            fallback = false
             when (Build.VERSION.SDK_INT) {
                 in 31..Int.MAX_VALUE -> @TargetApi(31) {
                     RiftApp.connectivity.registerBestMatchingNetworkCallback(
@@ -197,13 +164,12 @@ object DefaultNetworkListener {
             }
         } catch (e: Exception) {
             Logs.w(e)
-            fallback = true
         }
     }
 
     private fun unregister() {
-        // If register() failed into fallback the callback was never
-        // registered and this throws; log and move on either way.
+        // If register() failed the callback was never registered
+        // and this throws; log and move on either way.
         try {
             RiftApp.connectivity.unregisterNetworkCallback(Callback)
         } catch (e: Exception) {

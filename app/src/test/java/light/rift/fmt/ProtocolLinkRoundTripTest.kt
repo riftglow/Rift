@@ -1,31 +1,44 @@
 package light.rift.fmt
 
+import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.core.proxy.anytls.parseAnytls
+import light.rift.core.proxy.config.ConfigBean
+import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.proxy.anytls.toUri as anytlsToUri
+import light.rift.fmt.http.HttpBean
 import light.rift.fmt.http.parseHttp
 import light.rift.fmt.http.toUri as httpToUri
+import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.hysteria.toUri as hysteriaToUri
+import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.masque.toUri as masqueToUri
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
+import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.snell.toUri as snellToUri
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.parseSOCKS
+import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.socks.toUri as socksToUri
+import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.trojan.toUri as trojanToUri
+import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.tuic.toUri as tuicToUri
+import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.parseV2RayStd
 import light.rift.fmt.v2ray.toUri as vlessToUri
 import light.rift.ktx.buildShadowTlsSibling
 import light.rift.ktx.parseShadowTlsPluginOpts
+import light.rift.ktx.validateBean
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -283,8 +296,9 @@ class ProtocolLinkRoundTripTest {
 
     @Test
     fun vmessPasswordFormAndXhttpRejection() {
-        // userinfo 带密码形：protocol:uuid-aid@host，+tls 剥协议名
-        // 但 type 存原样 ws+tls（旧版口径，照实锁）。
+        // userinfo 带密码形：protocol:uuid-aid@host，+tls 剥进
+        // security，type 存归一传输名 ws（旧口径存 ws+tls 会被
+        // validateBean 传输白名单整条拒掉）。
         val bean = parseV2RayStd(
             "vmess://ws+tls:$uuid-2@example.com:443" +
                 "?host=cdn.example.com&path=%2Fws" +
@@ -293,7 +307,7 @@ class ProtocolLinkRoundTripTest {
         assertFalse(bean.isVLESS)
         assertEquals(2, bean.alterId)
         assertEquals(uuid, bean.uuid)
-        assertEquals("ws+tls", bean.type)
+        assertEquals("ws", bean.type)
         assertEquals("tls", bean.security)
         assertEquals("sni.example.com", bean.sni)
         assertEquals("cdn.example.com", bean.host)
@@ -1000,5 +1014,365 @@ class ProtocolLinkRoundTripTest {
             snellQuestion.psk,
             parseSnell(snellQuestion.snellToUri()).psk
         )
+    }
+
+    private fun assertParseRejected(block: () -> Unit) {
+        var rejected = false
+        try {
+            block()
+        } catch (_: IllegalStateException) {
+            rejected = true
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("expected parse rejection", rejected)
+    }
+
+    @Test
+    fun hostValidationNegatives() {
+        // 方括号里必须是合法 IPv6：域名/IPv4/坏组数/zone 一律拒。
+        for (host in listOf(
+            "[example.com]", "[999.1.1.1]", "[::ffff:999.1.1.1]",
+            "[1:2:3:4:5:6:7:8:9]", "[fe80::1%25eth0]", "[v1.fe]",
+            "[1:2:3]", "[::ffff:01.2.3.4]",
+        )) {
+            assertParseRejected { parseTrojan("trojan://pw@$host:443#x") }
+        }
+        // 合法 IPv6（含内嵌 v4）照常。
+        assertEquals(
+            "::ffff:1.2.3.4",
+            parseTrojan("trojan://pw@[::ffff:1.2.3.4]:443#x").serverAddress
+        )
+        assertEquals(
+            "::",
+            parseTrojan("trojan://pw@[::]:443#x").serverAddress
+        )
+        // 非方括号 host 解码含冒号拒（%3A 偷渡同理）。
+        assertParseRejected {
+            parseTrojan("trojan://pw@example%3A443.com#x")
+        }
+        assertParseRejected { parseTrojan("trojan://pw@host%3A443#x") }
+        // 域名 LDH：连字符打头/结尾、空标签、空格、坏 IPv4 拒。
+        for (host in listOf(
+            "-bad.example.com", "bad-.example.com", "a..example.com",
+            ".example.com", "example.com..", "999.1.1.1", "1.2.3",
+            "01.2.3.4", "0x7f.1", "host!.example.com", "exa mple.com",
+        )) {
+            assertParseRejected { parseTrojan("trojan://pw@$host:443#x") }
+        }
+        // 下划线、尾点、大写、国际化域名：接受并规范化。
+        assertEquals(
+            "my_host.example.com",
+            parseTrojan("trojan://pw@my_host.example.com:443#x").serverAddress
+        )
+        assertEquals(
+            "example.com",
+            parseTrojan("trojan://pw@EXAMPLE.COM.:443#x").serverAddress
+        )
+        assertEquals(
+            "xn--mnchen-3ya.example",
+            parseTrojan("trojan://pw@münchen.example:443#x").serverAddress
+        )
+        // 端口只认 ASCII 数字 1..65535；冒号后为空用默认端口。
+        for (port in listOf("0", "65536", "+443", "443x", "٤٤٣")) {
+            assertParseRejected {
+                parseTrojan("trojan://pw@example.com:$port#x")
+            }
+        }
+        assertEquals(
+            443,
+            parseTrojan("trojan://pw@example.com:#x").serverPort
+        )
+    }
+
+    @Test
+    fun socksBase64UsernameNotMangled() {
+        // 无密码用户名恰好是合法 base64 但解出无冒号：保持原样，
+        // 不改写成解码值（M2）。
+        val plain = parseSOCKS("socks5://YWxpY2U=@example.com:1080#x")
+        assertEquals("YWxpY2U=", plain.username)
+        assertEquals("", plain.password)
+        // 解出含控制字符同样保持原样。
+        val ctrl = parseSOCKS("socks5://YToBYg==@example.com:1080#x")
+        assertEquals("YToBYg==", ctrl.username)
+        assertEquals("", ctrl.password)
+        // 普通用户名不动；真 v2rayN 形（解出 user:pass）才拆。
+        assertEquals(
+            "fake-user",
+            parseSOCKS("socks5://fake-user@example.com:1080#x").username
+        )
+        val packed = parseSOCKS(
+            "socks5://YWxpY2U6c2VjcmV0@example.com:1080#x"
+        )
+        assertEquals("alice", packed.username)
+        assertEquals("secret", packed.password)
+    }
+
+    @Test
+    fun exportHostNormalizationAndIllegalThrows() {
+        val bean = parseTrojan("trojan://pw@example.com:443#x")
+        bean.serverAddress = "EXAMPLE.com."
+        assertTrue(bean.trojanToUri().contains("@example.com:443/"))
+        bean.serverAddress = "[2001:DB8::1]"
+        assertTrue(bean.trojanToUri().contains("@[2001:db8::1]:443/"))
+        bean.serverAddress = "münchen.example"
+        assertTrue(
+            bean.trojanToUri().contains("@xn--mnchen-3ya.example:443/")
+        )
+        // 非法 host 导出抛错，不生成坏链接。
+        for (host in listOf("bad host!", "999.1.1.1", "", "[example.com]")) {
+            bean.serverAddress = host
+            assertParseRejected { bean.trojanToUri() }
+        }
+        // HTTP 越界端口抛错，不静默省略成默认端口（M3）。
+        val http = parseHttp("http://example.com:8080#x")
+        http.serverPort = 0
+        assertParseRejected { http.httpToUri() }
+        http.serverPort = 70000
+        assertParseRejected { http.httpToUri() }
+        // Hy2 首端口非法抛错；范围形取首端口 + mport。
+        val hy2 = parseHysteria2("hy2://auth@example.com:443#x")
+        hy2.serverPorts = "abc"
+        assertParseRejected { hy2.hysteriaToUri() }
+        hy2.serverPorts = "24000-32000"
+        hy2.hopPorts = ""
+        val exported = hy2.hysteriaToUri()
+        assertTrue(exported.contains("@example.com:24000/"))
+        assertTrue(exported.contains("mport=24000-32000"))
+    }
+
+    @Test
+    fun caseNormalizationPreventsTlsDowngrade() {
+        // security=TLS/type=WS/fp=Chrome：归一后 TLS 字段读得进来。
+        val vless = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=TLS" +
+                "&sni=example.com&type=WS&host=example.com" +
+                "&path=%2Fws&fp=Chrome&packetEncoding=XUDP#x"
+        )
+        assertEquals("ws", vless.type)
+        assertEquals("tls", vless.security)
+        assertEquals("example.com", vless.sni)
+        assertEquals("chrome", vless.utlsFingerprint)
+        assertEquals(2, vless.packetEncoding)
+        val exported = vless.vlessToUri()
+        assertTrue(exported.contains("type=ws"))
+        assertTrue(exported.contains("security=tls"))
+
+        // headerType=HTTP + security=None。
+        val http = parseVless(
+            "vless://$uuid@example.com:8080?type=TCP&headerType=HTTP" +
+                "&security=None&host=example.com&path=%2Fh#x"
+        )
+        assertEquals("http", http.type)
+        assertEquals("none", http.security)
+
+        // security=Reality 归一 tls + pbk 保留。
+        val reality = parseVless(
+            "vless://$uuid@example.com:443?security=Reality" +
+                "&pbk=FAKE-PUBLIC-KEY&type=tcp#x"
+        )
+        assertEquals("tls", reality.security)
+        assertEquals("FAKE-PUBLIC-KEY", reality.realityPubKey)
+
+        // type=XHTTP/mode 大小写归一（VLESS 合法）。
+        val xhttp = parseVless(
+            "vless://$uuid@example.com:443?type=XHTTP&mode=Stream-One#x"
+        )
+        assertEquals("xhttp", xhttp.type)
+        assertEquals("stream-one", xhttp.xhttpMode)
+
+        // Trojan 同口径；大写 XHTTP 仍拒绝。
+        val trojan = parseTrojan(
+            "trojan://pw@example.com:443?security=TLS&sni=example.com" +
+                "&type=GRPC&serviceName=fake-service#x"
+        )
+        assertEquals("grpc", trojan.type)
+        assertEquals("tls", trojan.security)
+        assertEquals("example.com", trojan.sni)
+        assertParseRejected {
+            parseTrojan("trojan://pw@example.com:443?type=XHTTP#x")
+        }
+        // 密码形 WS+TLS 大小写归一。
+        val pwForm = parseV2RayStd(
+            "vmess://WS+TLS:$uuid-0@example.com:443?host=example.com#x"
+        )
+        assertEquals("ws", pwForm.type)
+        assertEquals("tls", pwForm.security)
+    }
+
+    @Test
+    fun tuicTokenPriorityAndHy2MportEmpty() {
+        // 显式密码段 token 优先于 username 内嵌的旧 token。
+        val both = parseTuic(
+            "tuic://$uuid%3Aold-token:new-token@example.com:443#x"
+        )
+        assertEquals(uuid, both.uuid)
+        assertEquals("new-token", both.token)
+        // query token= 兜底。
+        val query = parseTuic(
+            "tuic://$uuid@example.com:443?token=query-token#x"
+        )
+        assertEquals("query-token", query.token)
+        // mport 空值不覆盖 URL 端口位范围；显式 mport 仍优先。
+        val empty = parseHysteria2(
+            "hy2://auth@example.com:24000-32000?mport=#x"
+        )
+        assertEquals("24000-32000", empty.hopPorts)
+        val explicit = parseHysteria2(
+            "hy2://auth@example.com:24000-32000?mport=20000#x"
+        )
+        assertEquals("20000", explicit.hopPorts)
+    }
+
+    @Test
+    fun userinfoPlusAmpersandEqualsEncoded() {
+        val bean = parseTrojan("trojan://a%2Bb%26c%3Dd@example.com:443#x")
+        assertEquals("a+b&c=d", bean.password)
+        val exported = bean.trojanToUri()
+        assertTrue(exported.contains("a%2Bb%26c%3Dd@"))
+        assertEquals("a+b&c=d", parseTrojan(exported).password)
+    }
+
+    @Test
+    fun validateBeanRequiredCredentials() {
+        fun <T : AbstractBean> beanOf(bean: T, block: T.() -> Unit): T =
+            bean.apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                block()
+            }
+
+        // VMess/VLESS uuid、Trojan/AnyTLS 密码、SS method+密码、
+        // TUIC uuid、Snell psk 必填。
+        assertNotNull(validateBean(beanOf(VMessBean()) {}))
+        assertNull(validateBean(beanOf(VMessBean()) { uuid = "fake-uuid" }))
+        assertNotNull(validateBean(beanOf(TrojanBean()) {}))
+        assertNull(validateBean(beanOf(TrojanBean()) { password = "pw" }))
+        assertNotNull(validateBean(beanOf(AnyTLSBean()) {}))
+        assertNull(validateBean(beanOf(AnyTLSBean()) { password = "pw" }))
+        assertNotNull(
+            validateBean(beanOf(ShadowsocksBean()) { method = "" })
+        )
+        assertNotNull(
+            validateBean(beanOf(ShadowsocksBean()) {
+                method = "AES-256-GCM"
+            })
+        )
+        val ss = beanOf(ShadowsocksBean()) {
+            method = "AES-256-GCM"
+            password = "pw"
+        }
+        assertNull(validateBean(ss))
+        assertEquals("aes-256-gcm", ss.method)
+        // method=none 密码可空。
+        assertNull(
+            validateBean(beanOf(ShadowsocksBean()) { method = "none" })
+        )
+        assertNotNull(validateBean(beanOf(TuicBean()) {}))
+        // TUIC token 可空。
+        assertNull(validateBean(beanOf(TuicBean()) { uuid = "fake-uuid" }))
+        assertNotNull(validateBean(beanOf(SnellBean()) {}))
+        assertNull(validateBean(beanOf(SnellBean()) { psk = "fake-psk" }))
+
+        // 可空协议不误杀：SOCKS/HTTP/MASQUE 无认证、Hy2 无 auth。
+        assertNull(validateBean(beanOf(SOCKSBean()) {}))
+        assertNull(validateBean(beanOf(HttpBean()) {}))
+        assertNull(validateBean(beanOf(MasqueBean()) {}))
+        assertNull(
+            validateBean(HysteriaBean().apply {
+                serverAddress = "example.com"
+                serverPorts = "443"
+            })
+        )
+        // ShadowTLS v1 密码可空，v3 必填。
+        assertNull(
+            validateBean(beanOf(ShadowTLSBean()) { version = 1 })
+        )
+        assertNotNull(
+            validateBean(beanOf(ShadowTLSBean()) { version = 3 })
+        )
+        // SSH 按认证方式判。
+        assertNotNull(validateBean(beanOf(SSHBean()) {}))
+        assertNull(
+            validateBean(beanOf(SSHBean()) {
+                authType = SSHBean.AUTH_TYPE_NONE
+            })
+        )
+        assertNotNull(
+            validateBean(beanOf(SSHBean()) {
+                authType = SSHBean.AUTH_TYPE_PRIVATE_KEY
+            })
+        )
+        assertNull(
+            validateBean(beanOf(SSHBean()) {
+                authType = SSHBean.AUTH_TYPE_PRIVATE_KEY
+                privateKey = "fake-key"
+            })
+        )
+
+        // validateBean 归一落库：WS/TLS/Chrome + host 规范化。
+        val vless = beanOf(VMessBean()) {
+            uuid = "fake-uuid"
+            type = "WS"
+            security = "TLS"
+            utlsFingerprint = "Chrome"
+            serverAddress = "EXAMPLE.com."
+        }
+        assertNull(validateBean(vless))
+        assertEquals("ws", vless.type)
+        assertEquals("tls", vless.security)
+        assertEquals("chrome", vless.utlsFingerprint)
+        assertEquals("example.com", vless.serverAddress)
+        // 非法 host 点名拒绝。
+        assertNotNull(
+            validateBean(beanOf(SOCKSBean()) {
+                serverAddress = "bad host!"
+            })
+        )
+
+        // ConfigBean JSON 形同口径。
+        fun config(json: String) = ConfigBean().apply {
+            type = 1
+            config = json
+        }
+        assertNotNull(
+            validateBean(
+                config(
+                    """{"type":"vless","server":"example.com",""" +
+                        """"server_port":443}"""
+                )
+            )
+        )
+        assertNull(
+            validateBean(
+                config(
+                    """{"type":"vless","server":"example.com",""" +
+                        """"server_port":443,"uuid":"fake-uuid"}"""
+                )
+            )
+        )
+        assertNull(
+            validateBean(
+                config(
+                    """{"type":"shadowsocks","server":"example.com",""" +
+                        """"server_port":8388,"method":"none"}"""
+                )
+            )
+        )
+        assertNull(
+            validateBean(
+                config(
+                    """{"type":"socks","server":"example.com",""" +
+                        """"server_port":1080}"""
+                )
+            )
+        )
+        val upper = config(
+            """{"type":"VLESS","server":"EXAMPLE.com.",""" +
+                """"server_port":443,"uuid":"fake-uuid"}"""
+        )
+        assertNull(validateBean(upper))
+        assertTrue(upper.config.contains(""type":"vless""))
+        assertTrue(upper.config.contains(""server":"example.com""))
     }
 }

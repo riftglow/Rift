@@ -4,6 +4,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.fmt.v2ray.isTLS
 import light.rift.fmt.v2ray.setTLS
 import light.rift.ktx.urlSafe
@@ -42,9 +43,12 @@ fun HttpBean.toUri(): String {
     }
     out.append(hostForLink(serverAddress))
     // 默认端口不写进链接，与旧版导出一致；非常规端口才显式带上。
+    // 越界端口抛错明说（M3）：旧口径静默省略，再导入就变成
+    // 默认端口的另一个节点，凭据却照发过去。
+    val port = requireLinkPort(serverPort)
     val defaultPort = if (tls) 443 else 80
-    if (serverPort in 1..65535 && serverPort != defaultPort) {
-        out.append(':').append(serverPort)
+    if (port != defaultPort) {
+        out.append(':').append(port)
     }
     out.append('/')
     if (sni.isNotBlank()) out.append("?sni=").append(encodeQueryValue(sni))

@@ -10,11 +10,20 @@ import java.security.MessageDigest
  */
 object WarpMetaIdentity {
 
-    fun keyHash(privateKey: String): String {
+    private fun sha256Hex(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest(privateKey.trim().toByteArray(Charsets.UTF_8))
+            .digest(text.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    /**
+     * 身份哈希按归一后的密钥算：同一把钥匙的 url-safe/缺
+     * padding/带空白写法是同一身份，不能因为编辑时换了
+     * 写法就把 meta 判成别人的清掉。归一不了（不是 32
+     * 字节 base64）退回 trim 原文哈希，与旧口径一致。
+     */
+    fun keyHash(privateKey: String): String =
+        sha256Hex(normalizeWireGuardKey(privateKey) ?: privateKey.trim())
 
     private val KEY_HASH_REGEX = Regex(""""key_hash"\s*:\s*"([0-9a-fA-F]+)"""")
     private val LICENSE_BOUND_REGEX = Regex(""""license_bound"\s*:\s*true""")
@@ -33,6 +42,10 @@ object WarpMetaIdentity {
      */
     fun matches(metaJson: String?, privateKey: String): Boolean {
         val stored = storedKeyHash(metaJson) ?: return false
-        return stored == keyHash(privateKey)
+        // 存量兼容双算：旧 meta 的哈希是 trim 原文口径，
+        // 当前密钥是变体写法时旧哈希对的是变体原文、新
+        // 哈希对的是归一形，任一命中都算同一身份。
+        return stored == keyHash(privateKey) ||
+            stored == sha256Hex(privateKey.trim())
     }
 }

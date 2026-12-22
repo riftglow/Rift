@@ -44,9 +44,35 @@ import light.rift.ktx.*
 import kotlinx.coroutines.delay
 import light.rift.core.utils.Util
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.*
+
+/**
+ * 限量读备份文本：最多读 [maxBytes] + 1 字节，超限返回 null
+ * 不把整份大文件读进内存（大小预查查不到/提供方报假大小时
+ * readText 无上限会 OOM）。本地文件与 WebDAV 下载共用。
+ * 纯函数，单测覆盖。
+ */
+internal fun readBackupTextLimited(input: InputStream, maxBytes: Long): String? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        // 只读到上限 +1：多出的 1 字节就是超限证据，不必读完。
+        val want = minOf(buffer.size.toLong(), maxBytes + 1 - total)
+        if (want <= 0) return null
+        val read = input.read(buffer, 0, want.toInt())
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        if (total > maxBytes) return null
+        out.write(buffer, 0, read)
+    }
+    return String(out.toByteArray(), Charsets.UTF_8)
+}
 
 class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
@@ -79,6 +105,32 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
     @Volatile
     private var exportInFlight = false
+
+    // 导出代次：复位时递增，生成协程回来发现代次变了就丢弃
+    // ——旋转复位后立刻再导出，旧生成不许覆盖新一份的待写
+    // 内容/在途标记。
+    @Volatile
+    private var exportGeneration = 0
+
+    // 导出在途状态复位：detach/视图销毁、生成完发现已脱离、
+    // 文件选择器拉不起来时都走这里——不复位的话 exportInFlight
+    // 永久为 true（旋转保留实例时回来永远报忙）、待写明文也
+    // 一直留在内存字段里。
+    private fun resetExportState() {
+        exportGeneration++
+        pendingExportContent = null
+        exportInFlight = false
+    }
+
+    override fun onDestroyView() {
+        resetExportState()
+        super.onDestroyView()
+    }
+
+    override fun onDetach() {
+        resetExportState()
+        super.onDetach()
+    }
 
     private val exportSettings =
         registerForActivityResult(ActivityResultContracts.CreateDocument()) { data ->
@@ -236,12 +288,14 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 return@setOnClickListener
             }
             exportInFlight = true
+            val generation = exportGeneration
             val anonymous = exportAnonymous
             runOnDefaultDispatcher {
                 // 188：备份密码读不出来时 encryptIfNeeded 抛错防静默降级，
                 // 这里必须接住提示，不能崩（与手动 WebDAV 上传同等处理）。
-                try {
-                    pendingExportContent = doBackup(
+                // 内容先放本地变量，代次核对过才进 pending 字段。
+                val content = try {
+                    doBackup(
                         binding.backupConfigurations.isChecked,
                         binding.backupRules.isChecked,
                         binding.backupSettings.isChecked,
@@ -249,19 +303,34 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     )
                 } catch (e: Exception) {
                     Logs.w(e)
-                    exportInFlight = false
-                    pendingExportContent = null
                     onMainDispatcher {
+                        if (generation != exportGeneration) {
+                            return@onMainDispatcher
+                        }
+                        resetExportState()
                         if (isAdded) snackbar(e.readableMessage).show()
                     }
                     return@runOnDefaultDispatcher
                 }
                 onMainDispatcher {
-                    if (!isAdded) return@onMainDispatcher
-                    startFilesForResult(
+                    // 已被复位/新导出接管：旧生成直接丢弃。
+                    if (generation != exportGeneration) {
+                        return@onMainDispatcher
+                    }
+                    // 生成期间页面已脱离（旋转/切页）：复位在途
+                    // 状态，不把明文留给保留下来的实例顶下一次。
+                    if (!isAdded) {
+                        resetExportState()
+                        return@onMainDispatcher
+                    }
+                    pendingExportContent = content
+                    val launched = startFilesForResult(
                         exportSettings,
                         WebDavBackup.exportFileName(anonymous)
                     )
+                    // 选择器拉不起来（无文件管理器等）不会有回调，
+                    // 不复位就永久报忙。
+                    if (!launched) resetExportState()
                 }
             }
         }
@@ -799,6 +868,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             return
         }
         exportInFlight = true
+        val generation = exportGeneration
         runOnDefaultDispatcher {
             // 188：同导出，密码读不出来抛错要接住，不能崩。
             val text = try {
@@ -810,9 +880,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 )
             } catch (e: Exception) {
                 Logs.w(e)
-                exportInFlight = false
+                if (generation == exportGeneration) exportInFlight = false
                 onMainDispatcher {
-                    if (isAdded) snackbar(e.readableMessage).show()
+                    if (isAdded && generation == exportGeneration) {
+                        snackbar(e.readableMessage).show()
+                    }
                 }
                 return@runOnDefaultDispatcher
             }
@@ -829,16 +901,20 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 cacheFile.writeText(text)
             } catch (e: Exception) {
                 Logs.w(e)
-                exportInFlight = false
+                if (generation == exportGeneration) exportInFlight = false
                 cacheFile.delete()
                 onMainDispatcher {
-                    if (isAdded) snackbar(e.readableMessage).show()
+                    if (isAdded && generation == exportGeneration) {
+                        snackbar(e.readableMessage).show()
+                    }
                 }
                 return@runOnDefaultDispatcher
             }
-            exportInFlight = false
+            if (generation == exportGeneration) exportInFlight = false
             onMainDispatcher {
-                if (!isAdded) return@onMainDispatcher
+                if (!isAdded || generation != exportGeneration) {
+                    return@onMainDispatcher
+                }
                 startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND).setType("application/json")
@@ -908,7 +984,14 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
                 return
             }).use {
-                it.bufferedReader().readText()
+                // 大小预查查不到/提供方报假大小时也不能无上限
+                // readText：限量读 64MB+1，超限按无效文件处理。
+                readBackupTextLimited(it, MAX_BACKUP_BYTES)
+            } ?: run {
+                onMainDispatcher {
+                    if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
+                }
+                return
             }
         } catch (e: Exception) {
             Logs.w(e)

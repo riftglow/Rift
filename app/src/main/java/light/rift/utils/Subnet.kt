@@ -34,25 +34,6 @@ class Subnet(val address: InetAddress, val prefixSize: Int) : Comparable<Subnet>
 
     override fun hashCode(): Int = 31 * address.hashCode() + prefixSize
 
-    /**
-     * Immutable snapshot of an address + prefix, used where routes are
-     * compared/matched without holding [InetAddress] objects.
-     * Ordering is by raw signed bytes only (prefix ignored), matching
-     * the historical behaviour callers sort by.
-     */
-    class Immutable(private val bytes: ByteArray, private val prefixSize: Int = 0) {
-
-        fun matches(other: Immutable): Boolean = matches(other.bytes)
-
-        fun matches(candidate: ByteArray): Boolean =
-            SubnetMath.matches(bytes, prefixSize, candidate)
-
-        companion object : Comparator<Immutable> {
-            override fun compare(a: Immutable, b: Immutable): Int =
-                SubnetMath.compareSignedBytes(a.bytes, b.bytes)
-        }
-    }
-
     companion object {
         fun fromString(value: String, lengthCheck: Int = -1): Subnet? {
             val slash = value.indexOf('/')
@@ -108,18 +89,5 @@ object SubnetMath {
             if (diff != 0) return diff
         }
         return aPrefix.compareTo(bPrefix)
-    }
-
-    /**
-     * Raw signed-byte ordering for [Subnet.Immutable]; families must
-     * match, which callers guarantee by construction.
-     */
-    fun compareSignedBytes(a: ByteArray, b: ByteArray): Int {
-        check(a.size == b.size)
-        for (i in a.indices) {
-            val diff = a[i].compareTo(b[i])
-            if (diff != 0) return diff
-        }
-        return 0
     }
 }

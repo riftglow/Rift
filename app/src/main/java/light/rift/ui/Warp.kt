@@ -246,7 +246,12 @@ object Warp {
         }
         val bean = fresh.requireBean() as? WireGuardBean
             ?: throw IllegalStateException("warp_meta_mismatch: not wireguard")
-        val scan = scanEndpoint(bean, DEFAULT_PORTS, isCancelled)
+        // 当前节点端口必须在候选里：注册端口可能是默认四口
+        // 之外的（如 854/443，移动网只通高位/443 时正是它
+        // 能连），只扫默认口会把能连的端口扫没、甚至判全不通。
+        val scan = scanEndpoint(
+            bean, warpRescanPorts(bean.serverPort, DEFAULT_PORTS), isCancelled,
+        )
         if (scan.outcome != ScanOutcome.FOUND) return@withContext scan.outcome
         if (isCancelled()) throw CancellationException("warp rescan cancelled")
         // 写回前再重读：扫描期间用户可能改过节点，只动地址/端口。
@@ -301,11 +306,18 @@ object Warp {
         DataStore.setWarpMeta(fresh.id, meta.toString())
 
         var changed = false
-        var refreshFailed = !result.optBoolean("config_refreshed", false)
         val addressV4 = result.optString("address_v4")
         val addressV6 = result.optString("address_v6")
         val peerKey = result.optString("peer_public_key")
-        if (addressV4.isNotBlank() || peerKey.isNotBlank()) {
+        // 部分刷新报失败：config_refreshed 是「v4 或 peer
+        // 有一」口径，只回一样时另一项可能已随绑定换掉、
+        // 节点留着旧值连不上——回写拿到的那部分，但结果
+        // 明示刷新没成、让用户重绑，不假报全好。
+        var refreshFailed = !result.optBoolean("config_refreshed", false) ||
+            !warpRefreshComplete(addressV4, peerKey)
+        if (addressV4.isNotBlank() || addressV6.isNotBlank() ||
+            peerKey.isNotBlank()
+        ) {
             val latest = RiftDatabase.proxyDao.getById(profile.id)
             val latestBean = latest?.requireBean() as? WireGuardBean
             if (latest != null && latestBean != null &&
@@ -314,13 +326,19 @@ object Warp {
                 )
             ) {
                 var dirty = false
-                if (addressV4.isNotBlank()) {
-                    val existingV6 = latestBean.localAddress
+                if (addressV4.isNotBlank() || addressV6.isNotBlank()) {
+                    // 逐族合并：刷新只回一族时另一族留现有，
+                    // 不拿空盖掉（v6 单独回来以前直接被丢）。
+                    val existing = latestBean.localAddress
                         .split('\n', ',', ';').map { it.trim() }
-                        .filter { ':' in it }
-                    val newLocal = listOf(addressV4) +
-                        (if (addressV6.isNotBlank()) listOf(addressV6)
-                        else existingV6)
+                        .filter { it.isNotEmpty() }
+                    val existingV4 = existing.filter { ':' !in it }
+                    val existingV6 = existing.filter { ':' in it }
+                    val newLocal =
+                        (if (addressV4.isNotBlank()) listOf(addressV4)
+                        else existingV4) +
+                            (if (addressV6.isNotBlank()) listOf(addressV6)
+                            else existingV6)
                     val joined = newLocal.joinToString("\n")
                     if (joined != latestBean.localAddress) {
                         latestBean.localAddress = joined
@@ -433,11 +451,11 @@ object Warp {
         if (retestSamples.isEmpty() && retestBindFailed) {
             return ScanResult(ScanOutcome.NOT_MEASURED)
         }
-        val winner = retestSamples.groupBy { it.ip to it.port }.entries
-            .mapNotNull { (key, samples) ->
-                WarpScan.medianRtt(samples.map { it.rttMs })
-                    ?.let { ScanHit(key.first, key.second, it) }
-            }.minByOrNull { it.rttMs }
+        // 夺冠须复测样本 ≥2（全员 <2 才放宽），单次极低
+        // RTT 不许压过稳定回包的候选，见 WarpScan。
+        val winner = WarpScan.pickRetestWinner(
+            retestSamples.map { (it.ip to it.port) to it.rttMs }
+        )?.let { (key, median) -> ScanHit(key.first, key.second, median) }
             ?: return ScanResult(ScanOutcome.NONE)
         return ScanResult(ScanOutcome.FOUND, winner.ip, winner.port)
     }
@@ -501,3 +519,21 @@ object Warp {
         }
     }
 }
+
+/**
+ * 重新优选的候选端口：当前节点端口排第一（它至少曾经能连），
+ * 再跟默认口，去重并滤非法值。纯函数，单测覆盖。
+ */
+internal fun warpRescanPorts(currentPort: Int, defaults: List<Int>): List<Int> =
+    (listOf(currentPort) + defaults)
+        .filter { it in 1..65535 }
+        .distinct()
+
+/**
+ * 绑 license 后配置刷新是否完整：地址 v4 与 peer 公钥缺一
+ * 就是部分刷新（Go 侧 config_refreshed 是「或」口径，只回
+ * 一样也算刷新），报失败让用户重绑，不假报全好。v6 可缺
+ * （账户可能没 v6），不计。纯函数，单测覆盖。
+ */
+internal fun warpRefreshComplete(addressV4: String, peerPublicKey: String): Boolean =
+    addressV4.isNotBlank() && peerPublicKey.isNotBlank()

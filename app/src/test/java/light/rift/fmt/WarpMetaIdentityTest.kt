@@ -35,6 +35,39 @@ class WarpMetaIdentityTest {
     }
 
     @Test
+    fun keyHashNormalizesKeySpelling() {
+        // 同一把钥匙的 url-safe/缺 padding 写法同哈希。
+        val canonical = "+//+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        val urlSafeNoPad = "-__-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        assertEquals(
+            WarpMetaIdentity.keyHash(canonical),
+            WarpMetaIdentity.keyHash(urlSafeNoPad),
+        )
+        assertEquals(
+            WarpMetaIdentity.keyHash(canonical),
+            WarpMetaIdentity.keyHash(" $canonical "),
+        )
+    }
+
+    @Test
+    fun matchesLegacyRawHashAndNormalizedHash() {
+        val canonical = "+//+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        val urlSafeNoPad = "-__-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        // 存量 meta：旧口径对变体原文算的哈希（双算兼容）。
+        val legacyDigest = java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(urlSafeNoPad.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val legacyMeta = """{"key_hash":"$legacyDigest"}"""
+        assertTrue(WarpMetaIdentity.matches(legacyMeta, urlSafeNoPad))
+        // 新口径 meta（归一哈希）对变体写法也认。
+        val newMeta =
+            """{"key_hash":"${WarpMetaIdentity.keyHash(canonical)}"}"""
+        assertTrue(WarpMetaIdentity.matches(newMeta, urlSafeNoPad))
+        assertFalse(WarpMetaIdentity.matches(newMeta, key))
+    }
+
+    @Test
     fun licenseBoundDetection() {
         assertTrue(WarpMetaIdentity.licenseBound("""{"license_bound":true}"""))
         assertTrue(WarpMetaIdentity.licenseBound("""{"license_bound": true}"""))

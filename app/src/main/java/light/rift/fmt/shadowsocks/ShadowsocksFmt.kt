@@ -5,6 +5,7 @@ import light.rift.core.utils.Util
 import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.ktx.decodeBase64UrlSafe
 import light.rift.ktx.getIntNya
 import light.rift.ktx.getStr
@@ -65,7 +66,7 @@ private fun parseSip002(url: String): ShadowsocksBean {
     return ShadowsocksBean().apply {
         serverAddress = parsed.host
         serverPort = parsed.port
-        this.method = method
+        this.method = method.trim().lowercase()
         this.password = password
         plugin = parsed.queryParameter("plugin") ?: ""
         name = parsed.fragment ?: ""
@@ -82,7 +83,7 @@ private fun parseV2rayN(url: String): ShadowsocksBean {
     return ShadowsocksBean().apply {
         serverAddress = parsed.host
         serverPort = parsed.port
-        method = parsed.username
+        method = parsed.username.trim().lowercase()
         password = parsed.password
         plugin = ""
         // 无 "#" 时名称留空，不能把整条链接当节点名。
@@ -93,8 +94,10 @@ private fun parseV2rayN(url: String): ShadowsocksBean {
 
 fun ShadowsocksBean.toUri(): String {
     val out = StringBuilder("ss://")
-    out.append(Util.b64EncodeUrlSafe("$method:$password")).append('@')
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
+    out.append(Util.b64EncodeUrlSafe("${method.trim().lowercase()}:$password"))
+        .append('@')
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort))
     if (plugin.isNotBlank()) {
         out.append("?plugin=").append(encodeQueryValue(plugin))
     }
@@ -108,7 +111,7 @@ fun JSONObject.parseShadowsocks(): ShadowsocksBean {
     bean.serverAddress = getStr("server") ?: ""
     bean.serverPort = getIntNya("server_port") ?: 0
     bean.password = getStr("password") ?: ""
-    bean.method = getStr("method") ?: ""
+    bean.method = (getStr("method") ?: "").trim().lowercase()
     bean.name = optString("remarks", "")
 
     val pluginId = getStr("plugin")

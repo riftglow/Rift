@@ -1,7 +1,9 @@
 package light.rift.bg
 
 import light.rift.bg.proto.CoreValidationVerdict
+import light.rift.bg.proto.CustomConfigVerdict
 import light.rift.bg.proto.coreValidationVerdict
+import light.rift.bg.proto.customConfigVerdict
 import light.rift.bg.proto.isWholeGroupInUseMode
 import light.rift.bg.proto.needsGroupTier
 import org.junit.Assert.assertEquals
@@ -64,5 +66,22 @@ class CoreValidationVerdictTest {
         assertFalse(needsGroupTier("failover", inUseRejection = null))
         assertFalse(needsGroupTier("urltest", inUseRejection = null))
         assertFalse(needsGroupTier("balancer", inUseRejection = null))
+    }
+
+    @Test
+    fun `custom config verdicts`() {
+        // 候选过：接受。
+        assertEquals(
+            CustomConfigVerdict.ACCEPTED,
+            customConfigVerdict(null, null).verdict,
+        )
+        // 候选被拒、基线能过：坏的是这次编辑，拦保存。
+        val rejected = customConfigVerdict("bad candidate", null)
+        assertEquals(CustomConfigVerdict.REJECTED, rejected.verdict)
+        assertEquals("bad candidate", rejected.rejection)
+        // 基线也坏：未校验，交界面明示，不静默放行。
+        val unverified = customConfigVerdict("bad candidate", "bad baseline")
+        assertEquals(CustomConfigVerdict.UNVERIFIED, unverified.verdict)
+        assertEquals("bad candidate", unverified.rejection)
     }
 }

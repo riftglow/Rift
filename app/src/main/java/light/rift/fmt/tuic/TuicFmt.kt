@@ -5,6 +5,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
 import light.rift.core.utils.listByLineOrComma
@@ -25,24 +26,41 @@ fun parseTuic(url: String): TuicBean {
 
     // uuid:token 有两种写法：未编码冒号分隔（username=uuid、
     // password=token），或整段 %3A 编码塞在 username 位。后者
-    // 解码后 username 含冒号，在这里拆开。
+    // 解码后 username 含冒号，在这里拆开。两种写法同时出现时
+    // 显式密码段的 token 优先，username 里内嵌的旧 token 不
+    // 覆盖它；query 的 token= 只在 userinfo 没给 token 时兜底。
     val rawUser = link.username
     val rawPass = link.password
     if (rawUser.contains(":")) {
         val parts = rawUser.split(":", limit = 2)
         bean.uuid = parts[0]
-        bean.token = parts.getOrElse(1) { "" }
+        bean.token = rawPass.ifEmpty { parts.getOrElse(1) { "" } }
     } else {
         bean.uuid = rawUser
         bean.token = rawPass
     }
+    if (bean.token.isEmpty()) {
+        link.queryParameter("token")?.takeIf { it.isNotEmpty() }
+            ?.let { bean.token = it }
+    }
 
     link.queryParameter("sni")?.let { bean.sni = it }
-    link.queryParameter("congestion_control")?.let { bean.congestionController = it }
-    link.queryParameter("udp_relay_mode")?.let { bean.udpRelayMode = it }
+    // 枚举值大小写归一：BBR/QUIC 这类写法核心不认，入库统一小写。
+    link.queryParameter("congestion_control")?.let {
+        bean.congestionController = it.trim().lowercase()
+    }
+    link.queryParameter("udp_relay_mode")?.let {
+        bean.udpRelayMode = it.trim().lowercase()
+    }
     link.queryParameter("alpn")?.let { bean.alpn = it }
-    if (link.queryParameter("allow_insecure") == "1") bean.allowInsecure = true
-    if (link.queryParameter("disable_sni") == "1") bean.disableSNI = true
+    val allowInsecure = link.queryParameter("allow_insecure")
+    if (allowInsecure == "1" || allowInsecure.equals("true", ignoreCase = true)) {
+        bean.allowInsecure = true
+    }
+    val disableSni = link.queryParameter("disable_sni")
+    if (disableSni == "1" || disableSni.equals("true", ignoreCase = true)) {
+        bean.disableSNI = true
+    }
     return bean
 }
 
@@ -50,8 +68,8 @@ fun TuicBean.toUri(): String {
     // 参数顺序与旧版导出一致；congestion_control / udp_relay_mode
     // 恒加，哪怕是空值（旧版 addQueryParameter 照样写 key=）。
     val params = mutableListOf<Pair<String, String>>()
-    params.add("congestion_control" to congestionController)
-    params.add("udp_relay_mode" to udpRelayMode)
+    params.add("congestion_control" to congestionController.trim().lowercase())
+    params.add("udp_relay_mode" to udpRelayMode.trim().lowercase())
     if (sni.isNotBlank()) params.add("sni" to sni)
     if (alpn.isNotBlank()) params.add("alpn" to alpn)
     if (allowInsecure) params.add("allow_insecure" to "1")
@@ -63,7 +81,8 @@ fun TuicBean.toUri(): String {
         if (token.isNotEmpty()) out.append(':').append(encodeUserinfo(token))
         out.append('@')
     }
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort)).append('/')
     out.append(
         params.joinToString("&", prefix = "?") {
             "${it.first}=${encodeQueryValue(it.second)}"

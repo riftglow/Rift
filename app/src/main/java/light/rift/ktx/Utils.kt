@@ -44,10 +44,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import light.rift.core.utils.NGUtil
-import java.io.FileDescriptor
 import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.Socket
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -80,25 +78,11 @@ inline fun <T> Iterable<T>.forEachTry(action: (T) -> Unit) {
 val Throwable.readableMessage
     get() = localizedMessage.takeIf { !it.isNullOrBlank() } ?: javaClass.simpleName
 
-// Hidden-API reflection (socket descriptors, numeric addresses)
+// Hidden-API reflection (numeric addresses)
 
 /**
  * https://android.googlesource.com/platform/prebuilts/runtime/+/94fec32/appcompat/hiddenapi-light-greylist.txt#9466
  */
-
-// by lazy 与下面的 parseNumericAddress 同理：这两个隐藏 API 只在
-// Android libcore 里有，急切初始化会让 UtilsKt 的 <clinit> 在 JVM
-// 单元测试里抛 NoSuchMethodException，连带本文件所有函数
-// （urlSafe/unUrlSafe 等）全部不可用。真用到时才反射，行为不变。
-private val socketGetFileDescriptor by lazy {
-    Socket::class.java.getDeclaredMethod("getFileDescriptor\$")
-}
-val Socket.fileDescriptor get() = socketGetFileDescriptor.invoke(this) as FileDescriptor
-
-private val getInt by lazy {
-    FileDescriptor::class.java.getDeclaredMethod("getInt\$")
-}
-val FileDescriptor.int get() = getInt.invoke(this) as Int
 
 /**
  * A slightly more performant variant of parseNumericAddress.
@@ -106,6 +90,10 @@ val FileDescriptor.int get() = getInt.invoke(this) as Int
  * Bug in Android 9.0 and lower: https://issuetracker.google.com/issues/123456213
  */
 
+// by lazy：这个隐藏 API 只在 Android libcore 里有，急切初始化会让
+// UtilsKt 的 <clinit> 在 JVM 单元测试里抛 NoSuchMethodException，
+// 连带本文件所有函数（urlSafe/unUrlSafe 等）全部不可用。真用到时
+// 才反射，行为不变。
 private val parseNumericAddress by lazy {
     InetAddress::class.java.getDeclaredMethod("parseNumericAddress", String::class.java).apply {
         isAccessible = true
@@ -254,20 +242,26 @@ private fun tryLaunchFilePicker(launcher: ActivityResultLauncher<String>, input:
     }
 }
 
+/** 拉起文件选择器；返回 false 表示没拉起来、不会有结果回调，
+ *  调用方有在途状态的须自行复位。 */
 fun ThemedActivity.startFilesForResult(
     launcher: ActivityResultLauncher<String>, input: String
-) {
-    if (!tryLaunchFilePicker(launcher, input)) {
+): Boolean {
+    val launched = tryLaunchFilePicker(launcher, input)
+    if (!launched) {
         snackbar(getString(R.string.file_manager_missing)).show()
     }
+    return launched
 }
 
 fun Fragment.startFilesForResult(
     launcher: ActivityResultLauncher<String>, input: String
-) {
-    if (!tryLaunchFilePicker(launcher, input)) {
+): Boolean {
+    val launched = tryLaunchFilePicker(launcher, input)
+    if (!launched) {
         (requireActivity() as ThemedActivity).snackbar(getString(R.string.file_manager_missing)).show()
     }
+    return launched
 }
 
 // Reload, restart and app state

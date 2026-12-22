@@ -76,9 +76,28 @@ abstract class StandardV2RayBean : AbstractBean() {
         if (JavaUtil.isNullOrBlank(uuid)) uuid = ""
 
         if (JavaUtil.isNullOrBlank(type)) type = "tcp"
-        else if ("h2" == type) type = "http"
 
-        type = type!!.toLowerCase()
+        // type/security 大小写归一（M4）：序列化按 type/security
+        // 精确分支写 host/path/sni 等字段，大写值存进去再读出来
+        // 这些字段就丢了；security=TLS 还会被当无 TLS 明文连。
+        // h2/splithttp 是旧名，一并归一到现行名；ws+tls 形把
+        // +tls 剥进 security。
+        type = type!!.trim().lowercase()
+        if (type!!.endsWith("+tls")) {
+            type = type!!.removeSuffix("+tls")
+            if (JavaUtil.isNullOrBlank(security) ||
+                security!!.trim().equals("none", ignoreCase = true)
+            ) {
+                security = "tls"
+            }
+        }
+        when (type) {
+            "h2" -> type = "http"
+            "splithttp" -> type = "xhttp"
+        }
+        if (!JavaUtil.isNullOrBlank(security)) {
+            security = security!!.trim().lowercase()
+        }
 
         if (JavaUtil.isNullOrBlank(host)) host = ""
         if (JavaUtil.isNullOrBlank(path)) path = ""
@@ -113,6 +132,7 @@ abstract class StandardV2RayBean : AbstractBean() {
         if (muxConcurrency == null) muxConcurrency = 1
 
         if (JavaUtil.isNullOrBlank(xhttpMode)) xhttpMode = "auto"
+        else xhttpMode = xhttpMode!!.trim().lowercase()
         if (JavaUtil.isNullOrBlank(xhttpExtra)) xhttpExtra = ""
     }
 

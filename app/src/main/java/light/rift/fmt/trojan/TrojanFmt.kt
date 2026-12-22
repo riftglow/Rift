@@ -4,6 +4,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.fmt.percentDecode
 import light.rift.fmt.v2ray.XhttpExtraConverter
 import light.rift.ktx.urlSafe
@@ -37,20 +38,30 @@ fun parseTrojan(server: String): TrojanBean {
         bean.path = segments.joinToString("/") { percentDecode(it) }
     }
 
-    bean.type = link.queryParameter("type") ?: "tcp"
+    // type/security/headerType 大小写归一（M4）：WS/TLS/HTTP
+    // 这类写法若原样入库，传输与 TLS 分支全对不上，security=TLS
+    // 会被当无 TLS 明文连出去（降级）。
+    bean.type = (link.queryParameter("type") ?: "tcp").trim().lowercase()
+    val typeTls = bean.type.endsWith("+tls")
+    if (typeTls) bean.type = bean.type.removeSuffix("+tls")
     if (bean.type == "splithttp" || bean.type == "xhttp") {
         error("xhttp transport is only supported for VLESS")
-    } else if (bean.type == "h2" || link.queryParameter("headerType") == "http") {
+    } else if (bean.type == "h2" ||
+        link.queryParameter("headerType")?.trim()?.lowercase() == "http"
+    ) {
         bean.type = "http"
     }
 
-    bean.security = link.queryParameter("security") ?: ""
-    if (bean.security.isBlank()) bean.security = "tls"
+    bean.security = (link.queryParameter("security") ?: "").trim().lowercase()
+    if (bean.security.isBlank() || (typeTls && bean.security == "none")) {
+        bean.security = "tls"
+    }
 
     if (bean.security == "tls" || bean.security == "reality") {
         bean.security = "tls"
         link.queryParameter("allowInsecure")?.let {
-            bean.allowInsecure = it == "1" || it == "true"
+            bean.allowInsecure = it == "1" ||
+                it.equals("true", ignoreCase = true)
         }
         link.queryParameter("sni")?.let { bean.sni = it }
         link.queryParameter("host")?.let {
@@ -85,17 +96,21 @@ fun parseTrojan(server: String): TrojanBean {
     }
 
     link.queryParameter("packetEncoding")?.let {
-        when (it) {
+        when (it.trim().lowercase()) {
             "packet" -> bean.packetEncoding = 1
             "xudp" -> bean.packetEncoding = 2
         }
     }
-    link.queryParameter("fp")?.let { bean.utlsFingerprint = it }
+    link.queryParameter("fp")?.let {
+        bean.utlsFingerprint = it.trim().lowercase()
+    }
 
     // trojan 专属别名：allowInsecure 即使 security 非 tls 也认，
     // peer 覆盖 sni（旧版口径）。
     link.queryParameter("allowInsecure")?.let { flag ->
-        if (flag == "1" || flag == "true") bean.allowInsecure = true
+        if (flag == "1" || flag.equals("true", ignoreCase = true)) {
+            bean.allowInsecure = true
+        }
     }
     link.queryParameter("peer")?.let { peer ->
         if (peer.isNotBlank()) bean.sni = peer
@@ -114,19 +129,23 @@ fun TrojanBean.toUri(): String {
         params.add(name to value)
     }
 
-    add("type", type)
-    when (type) {
+    // 存量节点 type/security 可能是大写，导出按归一值走，
+    // 免得 host/path/sni 因分支对不上被丢掉。
+    val exportType = type.trim().lowercase().removeSuffix("+tls")
+    val exportSecurity = security.trim().lowercase()
+    add("type", exportType)
+    when (exportType) {
         "ws", "http", "httpupgrade" -> {
             if (host.isNotBlank()) add("host", host)
             if (path.isNotBlank()) add("path", path)
-            if (type == "ws") {
+            if (exportType == "ws") {
                 if (wsMaxEarlyData > 0) {
                     add("ed", "$wsMaxEarlyData")
                     if (earlyDataHeaderName.isNotBlank()) {
                         add("eh", earlyDataHeaderName)
                     }
                 }
-            } else if (type == "http" && security != "tls") {
+            } else if (exportType == "http" && exportSecurity != "tls") {
                 set("type", "tcp")
                 add("headerType", "http")
             }
@@ -147,14 +166,16 @@ fun TrojanBean.toUri(): String {
         }
     }
 
-    if (security.isNotBlank() && security != "none") {
-        add("security", security)
-        if (security == "tls") {
+    if (exportSecurity.isNotBlank() && exportSecurity != "none") {
+        add("security", exportSecurity)
+        if (exportSecurity == "tls") {
             if (sni.isNotBlank()) add("sni", sni)
             if (alpn.isNotBlank()) add("alpn", alpn.replace("\n", ","))
             if (certificates.isNotBlank()) add("cert", certificates)
             if (allowInsecure) add("allowInsecure", "1")
-            if (utlsFingerprint.isNotBlank()) add("fp", utlsFingerprint)
+            if (utlsFingerprint.isNotBlank()) {
+                add("fp", utlsFingerprint.trim().lowercase())
+            }
             if (realityPubKey.isNotBlank()) {
                 set("security", "reality")
                 add("pbk", realityPubKey)
@@ -171,7 +192,8 @@ fun TrojanBean.toUri(): String {
 
     val out = StringBuilder("trojan://")
     if (password.isNotBlank()) out.append(encodeUserinfo(password)).append('@')
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort)).append('/')
     out.append(
         params.joinToString("&", prefix = "?") {
             "${it.first}=${encodeQueryValue(it.second)}"

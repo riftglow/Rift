@@ -336,8 +336,15 @@ object WebDavBackup {
                 if (!response.isSuccessful) {
                     throw IllegalStateException("WebDAV download failed: HTTP ${response.code}")
                 }
-                return response.body?.string()
+                // 与本地导入同上限限量读：云端文件异常大时
+                // body.string() 无上限整读会 OOM。
+                val body = response.body
                     ?: throw IllegalStateException("WebDAV download returned an empty body")
+                return body.byteStream().use {
+                    readBackupTextLimited(it, BackupFragment.MAX_BACKUP_BYTES)
+                } ?: throw IllegalStateException(
+                    "WebDAV backup file is too large"
+                )
             }
         }
         throw IllegalStateException("No backup found on WebDAV server")

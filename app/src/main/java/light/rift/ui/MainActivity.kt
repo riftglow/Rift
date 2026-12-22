@@ -879,6 +879,10 @@ class MainActivity : ThemedActivity(),
         // 时收不到，回首页时 ConfigurationFragment 按 serviceState 同步。
         currentConfigurationFragment()?.onServiceStateChanged(state)
         if (state == BaseService.State.Connected) {
+            // 新会话出口缓存标过期（无条件，人不在首页也标）：
+            // 断开没被观测到时上一会话出口不许顶新会话，回
+            // 首页立即复核；在途旧查询代次作废。
+            ConfigurationFragment.markExitCacheStale()
             // -131 D2：重连后第一次速度回调就重算 failover 成员名。
             lastActiveOutboundTag = null
             // -145：同上，成员 id 也清掉，状态卡先回选中节点，等第一次
@@ -890,6 +894,12 @@ class MainActivity : ThemedActivity(),
             // 状态卡出口 IP 行（国旗 + IP + 国家 + 城市）：走现有出口
             // 自检通路（EgressIp 经 mixed 入站），不新增直连请求。
             // 静默失败：查不到就只显示节点名，不打扰用户。
+            // 发起时捕获实际出口节点（failover 成员）与代次，
+            // 结果传回时核对：查询期间切成员/断开重连，旧
+            // 结果丢弃，不按到达时成员冒名记账。
+            val displayIdAtStart = failoverDisplayNodeId(this)
+            val generationAtStart =
+                ConfigurationFragment.currentExitFetchGeneration()
             runOnDefaultDispatcher {
                 val nodeIdAtStart = DataStore.selectedProxy
                 val info = EgressIp.fetch()
@@ -899,12 +909,22 @@ class MainActivity : ThemedActivity(),
                         // 切节点后才回来的旧查询直接丢掉，不让它把旧 IP 写回界面。
                         // 快速连点时旧查询会比新查询晚到，没有这道关就一直顶旧 IP。
                         if (DataStore.selectedProxy != nodeIdAtStart) return@onMainDispatcher
-                        currentConfigurationFragment()?.onExitIpChanged(info?.ip, info?.countryCode, info?.city)
+                        if (!DataStore.serviceState.connected) {
+                            return@onMainDispatcher
+                        }
+                        currentConfigurationFragment()?.onExitIpChanged(
+                            info?.ip, info?.countryCode, info?.city,
+                            displayIdAtStart, generationAtStart,
+                        )
                     }
                 }
             }
         } else {
-            // 断开时清掉状态卡的出口 IP。
+            // 断开时清掉状态卡的出口 IP：缓存是 companion 的，
+            // 无条件清（人不在首页 fragment 不存在也要清，
+            // 否则同节点重连顶上一会话出口）；在首页再转发
+            // 一次刷界面。
+            ConfigurationFragment.clearExitCache()
             currentConfigurationFragment()?.onExitIpChanged(null, null, null)
             // -149：断开时成员 id 也清掉，否则状态卡断开后还显示旧成员
             // （refreshStatusCard 每秒跑，断开态也会按成员 id 取名）。

@@ -156,6 +156,50 @@ class RawUpdaterWireGuardImportTest {
     }
 
     @Test
+    fun jsonStringFormsParsed() {
+        // reserved 字符串形（base64 三字节 / "1,2,3"）、address
+        // 单字符串、allowed_ips 字符串形（非全路由须记账）。
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """
+                {"endpoints":[
+                  {"type":"wireguard","tag":"warp-str","mtu":1280,
+                   "address":"172.16.0.2/32",
+                   "private_key":"$key",
+                   "peers":[{"address":"162.159.192.1","port":2408,
+                             "public_key":"$key","reserved":"AQID",
+                             "allowed_ips":"10.0.0.0/8"}]}
+                ],
+                 "outbounds":[
+                  {"type":"wireguard","tag":"wg-str","server":"162.159.192.1",
+                   "server_port":2408,"local_address":"172.16.0.2/32",
+                   "private_key":"$key","peer_public_key":"$key",
+                   "reserved":"1,2,3","mtu":1280,
+                   "allowed_ips":"0.0.0.0/0, ::/0"}
+                ]}
+                """.trimIndent()
+            ),
+            skipped,
+        )
+        assertEquals(2, beans.size)
+        // parseJSON 先 outbounds 后 endpoints。
+        val outbound = beans[0] as WireGuardBean
+        val endpoint = beans[1] as WireGuardBean
+        assertEquals("172.16.0.2/32", endpoint.localAddress)
+        assertEquals("AQID", endpoint.reserved)
+        assertEquals("172.16.0.2/32", outbound.localAddress)
+        assertEquals("1,2,3", outbound.reserved)
+        // 字符串形 allowed_ips 非全路由记账、全路由不报。
+        assertTrue(
+            skipped.any {
+                it.contains("warp-str") && it.contains("allowed_ips")
+            }
+        )
+        assertTrue(skipped.none { it.contains("wg-str allowed_ips") })
+    }
+
+    @Test
     fun jsonWireGuardOutboundParsed() {
         val skipped = mutableListOf<String>()
         val beans = RawUpdater.parseJSON(

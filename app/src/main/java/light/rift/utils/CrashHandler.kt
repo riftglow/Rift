@@ -44,8 +44,17 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
     fun buildReportHeader(): String {
         val settings = runCatching {
             // Sensitive rows are never decoded, only counted by header().
-            PublicDatabase.kvPairDao.all().map {
-                it.key to if (CrashReport.isSensitiveSettingKey(it.key)) "" else it.toString()
+            // Per-row runCatching: one corrupt row (decode throws in
+            // toString) must not lose the whole settings section; it
+            // leaves an "<unreadable>" trace under its key instead.
+            PublicDatabase.kvPairDao.all().map { row ->
+                runCatching {
+                    row.key to
+                        if (CrashReport.isSensitiveSettingKey(row.key)) "" else row.toString()
+                }.getOrElse { e ->
+                    runCatching { row.key }.getOrDefault("<unknown>") to
+                        "<unreadable: ${e.javaClass.simpleName}>"
+                }
             }
         }
         return CrashReport.header(
@@ -122,8 +131,11 @@ object CrashReport {
         "routeQueryHistoryJson"
     )
 
+    // "passphrase" covers backupPassphraseEncrypted, "hwid" covers
+    // subscriptionHwidUuid (and the harmless hwid enabled flag).
     private val sensitiveSubstrings = listOf(
-        "webdav", "password", "token", "secret", "customconfig"
+        "webdav", "password", "passphrase", "token", "secret",
+        "customconfig", "hwid"
     )
 
     fun isSensitiveSettingKey(key: String): Boolean {

@@ -29,6 +29,17 @@ internal class RowAnchor {
 /** Pure selection decisions for the glass choice menu, unit-tested. */
 internal object GlassChoiceSelection {
 
+    /**
+     * The menu can only be shown when every label has a stored value
+     * behind it; mismatched entries/entryValues (broken XML) must go
+     * through the platform fallback instead of a menu whose tail
+     * picks silently do nothing.
+     */
+    fun canShow(
+        entries: Array<CharSequence>?,
+        entryValues: Array<CharSequence>?,
+    ): Boolean = !entries.isNullOrEmpty() && entries.size == entryValues?.size
+
     /** Stored value behind the tapped entry, null when out of range. */
     fun valueAt(entryValues: Array<CharSequence>?, index: Int): String? =
         entryValues?.getOrNull(index)?.toString()
@@ -47,8 +58,9 @@ internal object GlassChoiceSelection {
  * and only then [setValue], exactly like the platform widgets did.
  *
  * When there is nothing sensible to anchor to (row not bound yet, row
- * detached) or no entries to show, [fallback] runs the platform
- * behaviour instead of silently doing nothing.
+ * detached), no entries to show, or entries/entryValues lengths
+ * disagree, [fallback] runs the platform behaviour instead of
+ * silently doing nothing.
  */
 internal fun ListPreference.openGlassChoice(
     anchor: RowAnchor,
@@ -58,11 +70,12 @@ internal fun ListPreference.openGlassChoice(
     val row = anchor.attachedRow()
     val labels = entries
     val values = entryValues
-    if (row == null || labels.isNullOrEmpty() || values.isNullOrEmpty()) {
+    if (row == null || !GlassChoiceSelection.canShow(labels, values)) {
         fallback()
         return
     }
-    showGlassChoiceMenu(row, labels.toList(), findIndexOfValue(value), header) { index ->
+    // canShow above guarantees both are non-null and equal length.
+    showGlassChoiceMenu(row, labels!!.toList(), findIndexOfValue(value), header) { index ->
         val newValue = GlassChoiceSelection.valueAt(values, index)
             ?: return@showGlassChoiceMenu
         if (GlassChoiceSelection.shouldCommit(newValue, value) &&

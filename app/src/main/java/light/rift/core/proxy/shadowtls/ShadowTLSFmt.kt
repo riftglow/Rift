@@ -26,13 +26,15 @@ fun buildSingBoxOutboundShadowTLSBean(bean: ShadowTLSBean): SingBoxOptions.Outbo
 }
 
 private fun buildShadowTlsOutboundTLS(bean: ShadowTLSBean): SingBoxOptions.OutboundTLSOptions? {
-    if (bean.security != "tls") return null
+    if (!bean.security.trim().equals("tls", ignoreCase = true)) return null
     return SingBoxOptions.OutboundTLSOptions().apply {
         enabled = true
         insecure = bean.allowInsecure || DataStore.globalAllowInsecure
         if (bean.sni.isNotBlank()) server_name = bean.sni
         if (bean.alpn.isNotBlank()) alpn = bean.alpn.listByLineOrComma().toMutableList()
-        else if (bean.type == "xhttp") alpn = mutableListOf("h2", "http/1.1")
+        else if (bean.type.trim().lowercase() == "xhttp") {
+            alpn = mutableListOf("h2", "http/1.1")
+        }
         if (bean.certificates.isNotBlank()) certificate = bean.certificates
         var fp = bean.utlsFingerprint
         if (bean.realityPubKey.isNotBlank()) {

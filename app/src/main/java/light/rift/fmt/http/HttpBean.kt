@@ -14,7 +14,11 @@ class HttpBean : StandardV2RayBean() {
     // -115 A10：HTTP 代理本身是明文；security == "tls" 时是 HTTPS
     //（出站建 TLS，见 V2RayFmt 的 HttpBean 分支），不标。
     override fun insecureReason(): String? =
-        if (security == "tls") null else AbstractBean.REASON_PLAINTEXT
+        if (security.trim().equals("tls", ignoreCase = true)) {
+            null
+        } else {
+            AbstractBean.REASON_PLAINTEXT
+        }
 
     override fun initializeDefaultValues() {
         super.initializeDefaultValues()

@@ -6,6 +6,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.ktx.urlSafe
 
 // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（"masque-client"），
@@ -67,7 +68,8 @@ fun MasqueBean.toUri(): String {
         out.append(encodeUserinfo(username)).append(':')
             .append(encodeUserinfo(password)).append('@')
     }
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort))
     if (params.isNotEmpty()) {
         out.append(
             params.joinToString("&", prefix = "?") {

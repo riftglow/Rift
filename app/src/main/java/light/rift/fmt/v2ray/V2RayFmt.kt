@@ -7,6 +7,8 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.normalizeHostForExport
+import light.rift.fmt.requireLinkPort
 import light.rift.fmt.http.HttpBean
 import light.rift.fmt.percentDecode
 import light.rift.fmt.trojan.TrojanBean
@@ -30,7 +32,7 @@ import org.json.JSONObject
  */
 
 fun normalizeXhttpMode(mode: String?): String {
-    val normalized = mode?.trim()
+    val normalized = mode?.trim()?.lowercase()
     return when (normalized) {
         "packet-up", "stream-up", "stream-one" -> normalized
         else -> "auto"
@@ -56,7 +58,9 @@ data class VmessQRCode(
 )
 
 fun StandardV2RayBean.isTLS(): Boolean {
-    return security == "tls"
+    // 大小写不敏感：存量/外部导入的 security=TLS 不能被当
+    // 无 TLS 明文连出去（M4 防降级）。
+    return security.trim().equals("tls", ignoreCase = true)
 }
 
 fun StandardV2RayBean.setTLS(boolean: Boolean) {
@@ -102,10 +106,7 @@ internal fun parseV2RayStd(link: String): VMessBean {
         bean.serverPort = url.port
         bean.name = url.fragment ?: ""
 
-        var protocol = url.username
-        // 旧版口径：type 存未剥 +tls 的原样（如 ws+tls），只有
-        // splithttp/xhttp 支改写成 xhttp。照实保留，不在此顺手修。
-        bean.type = protocol
+        var protocol = url.username.trim().lowercase()
         bean.alterId = url.password.substringAfterLast('-').toIntOrNull() ?: bean.alterId
         bean.uuid = url.password.substringBeforeLast('-')
 
@@ -120,6 +121,10 @@ internal fun parseV2RayStd(link: String): VMessBean {
             }
         }
 
+        // type 存归一后的传输名（ws 而非 ws+tls）：旧口径存原样
+        // 会被 validateBean 的传输白名单整条拒掉，序列化也对不上
+        // 分支丢 host/path。splithttp 支下面再改写成 xhttp。
+        bean.type = if (protocol == "h2") "http" else protocol
         when (protocol) {
 //            "tcp" -> {
 //                url.queryParameter("type")?.let { type ->
@@ -210,23 +215,35 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
         path = segments.joinToString("/") { percentDecode(it) }
     }
 
-    type = url.queryParameter("type") ?: "tcp"
+    // type/security/headerType 大小写归一（M4）：WS/TLS/HTTP
+    // 原样入库会让传输与 TLS 分支全对不上，security=TLS 更会
+    // 被当无 TLS 明文连出去（降级），sni/pbk 也读不进来。
+    type = (url.queryParameter("type") ?: "tcp").trim().lowercase()
+    val typeTls = type.endsWith("+tls")
+    if (typeTls) type = type.removeSuffix("+tls")
     if (type == "splithttp" || type == "xhttp") {
         // H1: same VLESS-only rule as parseV2Ray above.
         if (!isVLESS) error("xhttp transport is only supported for VLESS")
         type = "xhttp"
-    } else if (type == "h2" || url.queryParameter("headerType") == "http") type = "http"
+    } else if (type == "h2" ||
+        url.queryParameter("headerType")?.trim()?.lowercase() == "http"
+    ) {
+        type = "http"
+    }
 
-    security = url.queryParameter("security") ?: ""
+    security = (url.queryParameter("security") ?: "").trim().lowercase()
     if (security.isBlank()) {
-        security = "none"
+        security = if (typeTls) "tls" else "none"
+    } else if (typeTls && security == "none") {
+        security = "tls"
     }
 
     when (security) {
         "tls", "reality" -> {
             security = "tls"
             url.queryParameter("allowInsecure")?.let {
-                allowInsecure = it == "1" || it == "true"
+                allowInsecure = it == "1" ||
+                    it.equals("true", ignoreCase = true)
             }
             url.queryParameter("sni")?.let {
                 sni = it
@@ -309,12 +326,12 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
     // Some other clients put the VMess encryption method in the link.
     if (!isVLESS) {
         url.queryParameter("encryption")?.let {
-            encryption = it
+            encryption = it.trim().lowercase()
         }
     }
 
     url.queryParameter("packetEncoding")?.let {
-        when (it) {
+        when (it.trim().lowercase()) {
             "packet" -> packetEncoding = 1
             "xudp" -> packetEncoding = 2
         }
@@ -322,12 +339,12 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
 
     url.queryParameter("flow")?.let {
         if (isVLESS) {
-            encryption = it.removeSuffix("-udp443")
+            encryption = it.trim().lowercase().removeSuffix("-udp443")
         }
     }
 
     url.queryParameter("fp")?.let {
-        utlsFingerprint = it
+        utlsFingerprint = it.trim().lowercase()
     }
 }
 
@@ -370,9 +387,14 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
         url.queryParameter("path")?.apply { path = this }
         url.queryParameter("tls")?.apply { security = "tls" }
         url.queryParameter("allowInsecure")
-            ?.apply { if (this == "1" || this == "true") allowInsecure = true }
+            ?.apply {
+                if (this == "1" || equals("true", ignoreCase = true)) {
+                    allowInsecure = true
+                }
+            }
         url.queryParameter("obfs")?.apply {
-            type = this.replace("websocket", "ws").replace("none", "tcp")
+            type = trim().lowercase()
+                .replace("websocket", "ws").replace("none", "tcp")
             if (type == "ws") {
                 url.queryParameter("obfsParam")?.apply {
                     if (this.startsWith("{")) {
@@ -408,13 +430,18 @@ fun parseV2RayN(link: String): VMessBean {
     bean.name = vmessQRCode.ps ?: ""
     bean.serverAddress = vmessQRCode.add
     bean.serverPort = vmessQRCode.port.toIntOrNull() ?: 0
-    bean.encryption = vmessQRCode.scy
+    bean.encryption = vmessQRCode.scy?.trim()?.lowercase() ?: ""
     bean.uuid = vmessQRCode.id
     bean.alterId = vmessQRCode.aid.toIntOrNull() ?: 0
-    bean.type = vmessQRCode.net
+    // net/type/tls 大小写归一（M4），tls=TLS 不能降级成明文。
+    bean.type = vmessQRCode.net.trim().lowercase()
+    if (bean.type == "h2") bean.type = "http"
+    if (bean.type == "splithttp") bean.type = "xhttp"
+    // H1 同 ducksoft 口径：VMess 带 xhttp 拒绝，不整组拖垮。
+    if (bean.type == "xhttp") error("xhttp transport is only supported for VLESS")
     bean.host = vmessQRCode.host
     bean.path = vmessQRCode.path
-    val headerType = vmessQRCode.type
+    val headerType = vmessQRCode.type?.trim()?.lowercase() ?: ""
 
     when (bean.type) {
         "tcp" -> {
@@ -423,13 +450,13 @@ fun parseV2RayN(link: String): VMessBean {
             }
         }
     }
-    when (vmessQRCode.tls) {
+    when (vmessQRCode.tls?.trim()?.lowercase()) {
         "tls", "reality" -> {
             bean.security = "tls"
             bean.sni = vmessQRCode.sni
             if (bean.sni.isNullOrBlank()) bean.sni = bean.host
             bean.alpn = vmessQRCode.alpn
-            bean.utlsFingerprint = vmessQRCode.fp
+            bean.utlsFingerprint = vmessQRCode.fp?.trim()?.lowercase() ?: ""
         }
     }
 
@@ -447,15 +474,17 @@ private fun parseCsvVMess(csv: String): VMessBean {
 
     bean.serverAddress = args[1]
     bean.serverPort = args[2].toIntOrNull() ?: error("invalid csv vmess port: ${args[2]}")
-    bean.encryption = args[3]
+    bean.encryption = args[3].trim().lowercase()
     bean.uuid = args[4].replace("\"", "")
 
     args.subList(5, args.size).forEach {
 
         when {
-            it == "over-tls=true" -> bean.security = "tls"
+            it.equals("over-tls=true", ignoreCase = true) ->
+                bean.security = "tls"
             it.startsWith("tls-host=") -> bean.host = it.substringAfter("=")
-            it.startsWith("obfs=") -> bean.type = it.substringAfter("=")
+            it.startsWith("obfs=") ->
+                bean.type = it.substringAfter("=").trim().lowercase()
             it.startsWith("obfs-path=") || it.contains("Host:") -> {
                 runCatching {
                     bean.path = it.substringAfter("obfs-path=\"").substringBefore("\"obfs")
@@ -479,11 +508,12 @@ fun VMessBean.toV2rayN(): String {
     return "vmess://" + VmessQRCode().apply {
         v = "2"
         ps = bean.name
-        add = bean.serverAddress
-        port = bean.serverPort.toString()
+        add = normalizeHostForExport(bean.serverAddress)
+            ?: throw IllegalArgumentException("invalid server host")
+        port = requireLinkPort(bean.serverPort).toString()
         id = bean.uuid
         aid = bean.alterId.toString()
-        net = bean.type
+        net = bean.type.trim().lowercase().removeSuffix("+tls")
         host = bean.host
         path = bean.path
 
@@ -503,10 +533,10 @@ fun VMessBean.toV2rayN(): String {
             }
         }
 
-        scy = bean.encryption
+        scy = bean.encryption.trim().lowercase()
         sni = bean.sni
         alpn = bean.alpn.replace("\n", ",")
-        fp = bean.utlsFingerprint
+        fp = bean.utlsFingerprint.trim().lowercase()
     }.let {
         NGUtil.encode(Gson().toJson(it))
     }
@@ -535,24 +565,29 @@ fun VMessBean.toUri(): String {
         params.add(name to value)
     }
 
-    add("type", type)
+    // 存量大写 type/security 按归一值导出，免得分支对不上丢字段。
+    val exportType = type.trim().lowercase().removeSuffix("+tls")
+    val exportSecurity = security.trim().lowercase()
+    add("type", exportType)
     add("encryption", "none")
     // encryption 字段存 flow；为空也写 flow=（旧版口径，照实保留）。
-    if (encryption != "auto") add("flow", encryption)
+    if (encryption.trim().lowercase() != "auto") {
+        add("flow", encryption.trim().lowercase())
+    }
 
-    when (type) {
+    when (exportType) {
         "tcp" -> {}
         "ws", "http", "httpupgrade" -> {
             if (host.isNotBlank()) add("host", host)
             if (path.isNotBlank()) add("path", path)
-            if (type == "ws") {
+            if (exportType == "ws") {
                 if (wsMaxEarlyData > 0) {
                     add("ed", "$wsMaxEarlyData")
                     if (earlyDataHeaderName.isNotBlank()) {
                         add("eh", earlyDataHeaderName)
                     }
                 }
-            } else if (type == "http" && !isTLS()) {
+            } else if (exportType == "http" && !isTLS()) {
                 set("type", "tcp")
                 add("headerType", "http")
             }
@@ -572,14 +607,16 @@ fun VMessBean.toUri(): String {
         }
     }
 
-    if (security.isNotBlank() && security != "none") {
-        add("security", security)
-        if (security == "tls") {
+    if (exportSecurity.isNotBlank() && exportSecurity != "none") {
+        add("security", exportSecurity)
+        if (exportSecurity == "tls") {
             if (sni.isNotBlank()) add("sni", sni)
             if (alpn.isNotBlank()) add("alpn", alpn.replace("\n", ","))
             if (certificates.isNotBlank()) add("cert", certificates)
             if (allowInsecure) add("allowInsecure", "1")
-            if (utlsFingerprint.isNotBlank()) add("fp", utlsFingerprint)
+            if (utlsFingerprint.isNotBlank()) {
+                add("fp", utlsFingerprint.trim().lowercase())
+            }
             if (realityPubKey.isNotBlank()) {
                 set("security", "reality")
                 add("pbk", realityPubKey)
@@ -597,7 +634,8 @@ fun VMessBean.toUri(): String {
     val out = StringBuilder("vless://")
     if (uuid.isNotBlank()) out.append(encodeUserinfo(uuid)).append('@')
     // 端口恒显式写（含 443）并带根路径斜杠，与旧版一致。
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort)).append('/')
     out.append(
         params.joinToString("&", prefix = "?") {
             "${it.first}=${encodeQueryValue(it.second)}"
@@ -608,7 +646,7 @@ fun VMessBean.toUri(): String {
 }
 
 fun buildSingBoxOutboundStreamSettings(bean: StandardV2RayBean): V2RayTransportOptions? {
-    when (bean.type) {
+    when (bean.type.trim().lowercase().removeSuffix("+tls")) {
         "tcp" -> {
             return null
         }
@@ -771,13 +809,15 @@ fun buildSingBoxOutboundStreamSettings(bean: StandardV2RayBean): V2RayTransportO
 }
 
 fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
-    if (bean.security != "tls") return null
+    if (!bean.isTLS()) return null
     return OutboundTLSOptions().apply {
         enabled = true
         insecure = bean.allowInsecure || DataStore.globalAllowInsecure
         if (bean.sni.isNotBlank()) server_name = bean.sni
         if (bean.alpn.isNotBlank()) alpn = bean.alpn.listByLineOrComma().toMutableList()
-        else if (bean.type == "xhttp") alpn = mutableListOf("h2", "http/1.1")
+        else if (bean.type.trim().lowercase() == "xhttp") {
+            alpn = mutableListOf("h2", "http/1.1")
+        }
         if (bean.certificates.isNotBlank()) certificate = bean.certificates
         var fp = bean.utlsFingerprint
         if (bean.realityPubKey.isNotBlank()) {

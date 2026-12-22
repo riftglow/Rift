@@ -50,7 +50,14 @@ object BindingCodec {
 internal fun findField(clazz: Class<*>, name: String): Field? {
     var current: Class<*>? = clazz
     while (current != null) {
-        val field = runCatching { current.getDeclaredField(name) }.getOrNull()
+        // Only "not on this class" is expected; anything else
+        // (SecurityException and friends) must fail loud, not be
+        // mistaken for a missing field and silently skipped.
+        val field = try {
+            current.getDeclaredField(name)
+        } catch (_: NoSuchFieldException) {
+            null
+        }
         if (field != null) return field.apply { isAccessible = true }
         current = current.superclass
     }
@@ -83,7 +90,11 @@ class PreferenceBinding(
     fun readStringToIntFromCache(): Int = store.getString(cacheName)?.toIntOrNull() ?: 0
 
     private fun beanField(): Field? {
-        val field = findField(bean!!.javaClass, fieldName)
+        val target = bean ?: run {
+            Logs.d("binding no bean: $fieldName")
+            return null
+        }
+        val field = findField(target.javaClass, fieldName)
         if (field == null) Logs.d("binding no field: $fieldName")
         return field
     }

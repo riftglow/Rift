@@ -5,6 +5,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.ktx.blankAsNull
 import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
@@ -75,12 +76,13 @@ fun AnyTLSBean.toUri(): String {
         params.add("sni" to sni)
     }
     if (!utlsFingerprint.isNullOrBlank()) {
-        params.add("fp" to utlsFingerprint)
+        params.add("fp" to utlsFingerprint.trim().lowercase())
     }
 
     val out = StringBuilder("anytls://")
     if (password.isNotEmpty()) out.append(encodeUserinfo(password)).append('@')
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort)).append('/')
     if (params.isNotEmpty()) {
         out.append(
             params.joinToString("&", prefix = "?") {
@@ -106,10 +108,11 @@ fun parseAnytls(url: String): AnyTLSBean {
         password = link.username
         sni = link.queryParameter("sni") ?: ""
         link.queryParameter("insecure")?.also {
-            allowInsecure = it == "1" || it == "true"
+            allowInsecure = it == "1" || it.equals("true", ignoreCase = true)
         }
         link.queryParameter("fp")?.let {
-            utlsFingerprint = it
+            // uTLS 指纹名规范形全小写，Chrome 这类写法归一后入库。
+            utlsFingerprint = it.trim().lowercase()
         }
     }
 }

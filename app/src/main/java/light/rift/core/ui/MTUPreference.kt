@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.Toast
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceViewHolder
 import light.rift.R
@@ -11,9 +12,11 @@ import light.rift.ktx.RiftAlertDialogBuilder
 
 /**
  * Parsing for a hand-typed MTU, as a pure decision: values inside
- * [MIN_MTU]..[MAX_MTU] are accepted, values outside are rejected
- * (null, silently ignored by the caller), and non-numeric input throws
- * [NumberFormatException] exactly as the original row did.
+ * [MIN_MTU]..[MAX_MTU] are accepted; everything else — empty,
+ * non-numeric, overlong (past Int range) or out of range — is
+ * rejected as null so the caller can prompt instead of crashing
+ * (the original row let [NumberFormatException] propagate and
+ * silently dropped out-of-range values).
  */
 internal object CustomMtuInput {
 
@@ -23,10 +26,8 @@ internal object CustomMtuInput {
     /** Largest accepted custom MTU. */
     const val MAX_MTU = 10000
 
-    fun parse(text: String): Int? {
-        val typed = text.toInt()
-        return typed.takeIf { it in MIN_MTU..MAX_MTU }
-    }
+    fun parse(text: String): Int? =
+        text.trim().toIntOrNull()?.takeIf { it in MIN_MTU..MAX_MTU }
 }
 
 /**
@@ -76,8 +77,24 @@ constructor(
             .setView(field)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val accepted = CustomMtuInput.parse(field.text.toString())
-                    ?: return@setPositiveButton
-                value = accepted.toString()
+                if (accepted == null) {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.mtu_invalid_range,
+                            CustomMtuInput.MIN_MTU, CustomMtuInput.MAX_MTU,
+                        ),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@setPositiveButton
+                }
+                // Same path as a preset pick (see openGlassChoice):
+                // callChangeListener first so the reload prompt fires,
+                // and re-typing the current value is not a change.
+                val newValue = accepted.toString()
+                if (newValue != value && callChangeListener(newValue)) {
+                    setValue(newValue)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

@@ -201,16 +201,41 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         registerForActivityResult(ActivityResultContracts.CreateDocument()) { data ->
             if (data != null) {
                 runOnDefaultDispatcher {
-                    val profiles = RiftDatabase.proxyDao.getByGroup(selectedGroup.id)
-                    val links = profiles.joinToString("\n") { it.toStdLink(compact = true) }
                     try {
+                        val profiles = RiftDatabase.proxyDao.getByGroup(selectedGroup.id)
+                        // 非法 host/端口导出抛 IllegalArgumentException：
+                        // 单个坏节点只跳过它自己，不拖垮整组，并计数明示。
+                        var skipped = 0
+                        val links = profiles.mapNotNull { profile ->
+                            try {
+                                profile.toStdLink(compact = true)
+                            } catch (e: Exception) {
+                                Logs.w(e)
+                                skipped++
+                                null
+                            }
+                        }
                         (requireActivity() as MainActivity).contentResolver.openOutputStream(
                             data
                         )!!.bufferedWriter().use {
-                            it.write(links)
+                            it.write(links.joinToString("\n"))
                         }
                         onMainDispatcher {
-                            snackbar(getString(R.string.action_export_msg)).show()
+                            when {
+                                links.isEmpty() && skipped > 0 -> snackbar(
+                                    getString(R.string.export_link_invalid)
+                                ).show()
+
+                                skipped > 0 -> snackbar(
+                                    getString(
+                                        R.string.export_links_partial, links.size, skipped
+                                    )
+                                ).show()
+
+                                else -> snackbar(
+                                    getString(R.string.action_export_msg)
+                                ).show()
+                            }
                         }
                     } catch (e: Exception) {
                         Logs.w(e)
@@ -456,10 +481,37 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                 R.id.action_export_clipboard -> {
                     runOnDefaultDispatcher {
                         val profiles = RiftDatabase.proxyDao.getByGroup(selectedGroup.id)
-                        val links = profiles.joinToString("\n") { it.toStdLink(compact = true) }
+                        // 非法 host/端口导出抛 IllegalArgumentException：
+                        // 单个坏节点只跳过它自己，不拖垮整组，并计数明示。
+                        var skipped = 0
+                        val links = profiles.mapNotNull { profile ->
+                            try {
+                                profile.toStdLink(compact = true)
+                            } catch (e: Exception) {
+                                Logs.w(e)
+                                skipped++
+                                null
+                            }
+                        }
                         onMainDispatcher {
-                            RiftApp.trySetPrimaryClip(links)
-                            snackbar(getString(R.string.copy_toast_msg)).show()
+                            when {
+                                links.isEmpty() && skipped > 0 -> snackbar(
+                                    getString(R.string.export_link_invalid)
+                                ).show()
+
+                                !RiftApp.trySetPrimaryClip(links.joinToString("\n")) ->
+                                    snackbar(getString(R.string.action_export_err)).show()
+
+                                skipped > 0 -> snackbar(
+                                    getString(
+                                        R.string.export_links_partial, links.size, skipped
+                                    )
+                                ).show()
+
+                                else -> snackbar(
+                                    getString(R.string.copy_toast_msg)
+                                ).show()
+                            }
                         }
                     }
                 }

@@ -8,19 +8,25 @@ import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.normalizeCertificateSha256
 import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.internal.InternalBean
+import light.rift.fmt.normalizeHostForExport
 import light.rift.fmt.parseUniversal
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.parseSOCKS
+import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
+import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.masque.parseMasque
+import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
+import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.wireguard.WireGuardBean
 import light.rift.fmt.wireguard.normalizeWireGuardKey
 import light.rift.fmt.wireguard.parseWireGuardReserved
 import light.rift.fmt.wireguard.wireGuardLocalAddressesValid
 import light.rift.fmt.v2ray.StandardV2RayBean
+import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.parseV2Ray
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.core.proxy.anytls.parseAnytls
@@ -202,21 +208,70 @@ fun validateBean(bean: AbstractBean): String? {
         // type=0 是整份 sing-box 配置（手动编辑入口），只验 JSON
         // 本身可解析；字段级校验交给核心启动报错，不在此误杀。
         if (bean.type == 0) return null
-        val type = json.optString("type")
+        val rawType = json.optString("type")
+        val type = rawType.trim().lowercase()
         if (type !in VALID_CONFIG_OUTBOUND_TYPES) {
-            return "unsupported sing-box outbound type: ${type.ifBlank { "(missing)" }}"
+            return "unsupported sing-box outbound type: ${rawType.ifBlank { "(missing)" }}"
+        }
+        if (type != rawType) {
+            // type 大小写归一写回（核心按小写精确匹配），
+            // 只在需要改时才重序列化，不动其余字段语义。
+            json.put("type", type)
+            bean.config = json.toString()
         }
         // tor 出站没有 server/server_port，其余节点型出站都必须有。
         if (type != "tor") {
-            if (json.optString("server").isBlank()) return "empty server"
+            val server = json.optString("server")
+            if (server.isBlank()) return "empty server"
+            val normalizedServer = normalizeHostForExport(server)
+                ?: return "invalid server"
+            if (normalizedServer != server) {
+                json.put("server", normalizedServer)
+                bean.config = json.toString()
+            }
             val port = json.optInt("server_port", 0)
             if (port !in 1..65535) return "invalid port"
+        }
+        // 必填凭据（M5）：缺了核心要么起不来要么连上即被拒，
+        // 导入期点名跳过。socks/http/hysteria(2)/tor 凭据可空，
+        // 不在此误杀。
+        fun blank(field: String) = json.optString(field).isBlank()
+        when (type) {
+            "vmess", "vless", "tuic" ->
+                if (blank("uuid")) return "uuid required"
+            "trojan", "anytls" ->
+                if (blank("password")) return "password required"
+            "shadowsocks" -> {
+                if (blank("method")) return "shadowsocks method required"
+                if (blank("password") &&
+                    json.optString("method").trim().lowercase() != "none"
+                ) return "password required"
+            }
+            "snell" -> if (blank("psk")) return "snell psk required"
+            "shadowtls" -> {
+                val version = json.optInt("version", 3)
+                if (version !in 1..3) {
+                    return "unsupported shadowtls version: $version"
+                }
+                if (version in 2..3 && blank("password")) {
+                    return "shadowtls password required"
+                }
+            }
+            "ssh" -> if (blank("password") && blank("private_key")) {
+                return "ssh password or private key required"
+            }
         }
         return null
     }
     // Chain nodes carry no server/port.
     if (bean is InternalBean) return null
     if (bean.serverAddress.isBlank()) return "empty server"
+    // host 与 ProxyLink 同一把尺子：链接导入已规范化，Clash/
+    // JSON/通用链接导入在这里兜住，非法 host 点名跳过，合法的
+    // 归一（小写/去尾点/punycode/IPv6 去方括号）后落库。
+    bean.serverAddress = normalizeHostForExport(bean.serverAddress)
+        ?: return "invalid server"
+    // Hysteria2 auth 可空（服务端可不设认证），不在此要求。
     if (bean is HysteriaBean) {
         // Hysteria2 uses serverPorts (single port, range or list), not serverPort.
         val firstPort = bean.serverPorts.substringBefore('-').substringBefore(',').trim().toIntOrNull()
@@ -230,21 +285,103 @@ fun validateBean(bean: AbstractBean): String? {
     }
     if (bean.serverPort !in 1..65535) return "invalid port"
     if (bean is StandardV2RayBean) {
-        val type = bean.type.lowercase()
-        if (type.isNotBlank() && type !in VALID_TRANSPORTS) return "unsupported transport: ${bean.type}"
-        val security = bean.security.lowercase()
-        if (security !in VALID_SECURITY) return "unsupported security: ${bean.security}"
-        if (security == "reality" && bean.realityPubKey.isNullOrBlank()) return "reality public key required"
-        if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
+        // type/security/fp 大小写归一并落库（M4）：Clash/JSON
+        // 导入不走链接解析器，WS/TLS/Chrome 在这里收口，免得
+        // 序列化分支对不上丢字段、security=TLS 降级成明文。
+        var type = bean.type.trim().lowercase()
+        if (type.endsWith("+tls")) {
+            type = type.removeSuffix("+tls")
+            if (bean.security.isBlank() ||
+                bean.security.trim().equals("none", ignoreCase = true)
+            ) {
+                bean.security = "tls"
+            }
+        }
+        type = when (type) {
+            "h2" -> "http"
+            "splithttp" -> "xhttp"
+            else -> type
+        }
+        if (type.isNotBlank() && type !in VALID_TRANSPORTS) {
+            return "unsupported transport: ${bean.type}"
+        }
+        bean.type = type
+        var security = bean.security.trim().lowercase()
+        if (security !in VALID_SECURITY) {
+            return "unsupported security: ${bean.security}"
+        }
+        if (security == "reality") {
+            if (bean.realityPubKey.isNullOrBlank()) {
+                return "reality public key required"
+            }
+            // 库里 reality 存 security=tls + realityPubKey（与链接
+            // 解析口径一致）；原样存 reality 出站 isTLS 对不上，
+            // REALITY 会被当明文连。
+            security = "tls"
+        }
+        bean.security = security
+        bean.utlsFingerprint = bean.utlsFingerprint.trim().lowercase()
+        if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) {
+            return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
+        }
         if (type == "xhttp") {
             val mode = bean.xhttpMode.trim().lowercase()
-            if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) return "unsupported xhttp mode: ${bean.xhttpMode}"
+            if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) {
+                return "unsupported xhttp mode: ${bean.xhttpMode}"
+            }
+            bean.xhttpMode = mode
+        }
+        // 必填凭据（M5）：VMess/VLESS 的 uuid、Trojan 的密码。
+        // HttpBean 用户名/密码可空（无认证 HTTP 代理合法），
+        // ShadowTLS 密码按版本在下面单独判。
+        if (bean is VMessBean && bean.uuid.isBlank()) {
+            return "uuid required"
+        }
+        if (bean is TrojanBean && bean.password.isBlank()) {
+            return "password required"
         }
     }
     // AnyTLS 与 StandardV2RayBean 同字段、同核心入口（utls 指纹），同白名单。
     if (bean is AnyTLSBean) {
+        bean.utlsFingerprint = bean.utlsFingerprint.trim().lowercase()
         if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
+        if (bean.password.isBlank()) return "password required"
     }
+    if (bean is ShadowsocksBean) {
+        bean.method = bean.method.trim().lowercase()
+        if (bean.method.isBlank()) return "shadowsocks method required"
+        // method=none 是无加密形，密码可空；其余方法密码必填。
+        if (bean.method != "none" && bean.password.isBlank()) {
+            return "password required"
+        }
+    }
+    if (bean is TuicBean) {
+        if (bean.uuid.isBlank()) return "uuid required"
+        // token 可空（服务端可不设密码）；枚举值归一小写落库。
+        bean.congestionController =
+            bean.congestionController.trim().lowercase()
+        bean.udpRelayMode = bean.udpRelayMode.trim().lowercase()
+    }
+    if (bean is SnellBean) {
+        if (bean.psk.isNullOrBlank()) return "snell psk required"
+        bean.obfsMode = bean.obfsMode?.trim()?.lowercase() ?: ""
+        bean.network = bean.network?.trim()?.lowercase() ?: ""
+        bean.mode = bean.mode?.trim()?.lowercase() ?: ""
+    }
+    if (bean is SSHBean) {
+        if (bean.username.isBlank()) return "ssh username required"
+        when (bean.authType) {
+            SSHBean.AUTH_TYPE_NONE -> Unit
+            SSHBean.AUTH_TYPE_PASSWORD ->
+                if (bean.password.isBlank()) return "password required"
+            SSHBean.AUTH_TYPE_PRIVATE_KEY ->
+                if (bean.privateKey.isBlank()) {
+                    return "ssh private key required"
+                }
+            else -> return "unsupported ssh auth type: ${bean.authType}"
+        }
+    }
+    // SOCKS / HTTP / MASQUE 用户名密码可空（无认证合法），不要求。
     if (bean is WireGuardBean) {
         // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、
         // localAddress 非空；坏条目进 skipped 点名，不进库让

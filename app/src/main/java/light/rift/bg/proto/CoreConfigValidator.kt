@@ -71,6 +71,40 @@ internal fun coreValidationVerdict(
     else -> CoreValidationVerdict.ACCEPTED
 }
 
+/** 自定义配置保存前校验结论。 */
+enum class CustomConfigVerdict {
+    /** 核心收下（或无从校验：无选中节点/选中是整份自定义配置）。 */
+    ACCEPTED,
+
+    /** 候选被拒、已存基线能过：坏的是这次编辑，拦保存。 */
+    REJECTED,
+
+    /**
+     * 候选被拒且基线同样被拒：坏的可能是节点本身，分不清
+     * 这次编辑有没有问题——未校验。界面必须明示并让用户
+     * 决定，不许静默放行当已校验保存。
+     */
+    UNVERIFIED,
+}
+
+/** verdict + 核心拒绝原因原文（ACCEPTED 时 rejection 为 null）。 */
+data class CustomConfigValidation(
+    val verdict: CustomConfigVerdict,
+    val rejection: String?,
+)
+
+internal fun customConfigVerdict(
+    candidateRejection: String?,
+    baselineRejection: String?,
+): CustomConfigValidation = when {
+    candidateRejection == null ->
+        CustomConfigValidation(CustomConfigVerdict.ACCEPTED, null)
+    baselineRejection != null ->
+        CustomConfigValidation(CustomConfigVerdict.UNVERIFIED, candidateRejection)
+    else ->
+        CustomConfigValidation(CustomConfigVerdict.REJECTED, candidateRejection)
+}
+
 /**
  * 235：订阅更新后校验当前组配置核心收不收（LxBox 模式）。
  * 以前更新带来核心不接受的节点，要等下次连接失败才知道，
@@ -113,31 +147,36 @@ object CoreConfigValidator {
 
     /**
      * 自定义配置保存前校验（2026-12-21 夜批①）：把候选文本合并
-     * 进当前选中节点的 forTest 构建，交给核心 box.New 验，拒绝
-     * 原因原文返回、收下返回 null。没有选中节点、选中是整份
-     * 自定义配置节点（全局自定义根本不参与它的构建）时无从验，
-     * 返回 null 只靠 JSON 解析校验。候选被拒时再验一遍已存文本
-     * 作基线：基线同样被拒说明坏的是节点本身、不是这次编辑，
-     * 不拦保存（否则节点坏了连自定义配置都改不了）。
+     * 进当前选中节点的 forTest 构建，交给核心 box.New 验。没有
+     * 选中节点、选中是整份自定义配置节点（全局自定义根本不
+     * 参与它的构建）时无从验，判 ACCEPTED 只靠 JSON 解析校验。
+     * 候选被拒时再验一遍已存文本作基线：基线能过说明坏的是
+     * 这次编辑，REJECTED 拦保存；基线同样被拒说明坏的可能
+     * 是节点本身，分不清这次编辑有没有问题，判 UNVERIFIED
+     * 交界面明示未校验、由用户决定存不存（不静默放行，也不
+     * 因节点坏了就把自定义配置锁死改不了）。
      */
-    fun validateCustomConfig(candidate: String): String? {
+    fun validateCustomConfig(candidate: String): CustomConfigValidation {
+        val accepted = CustomConfigValidation(CustomConfigVerdict.ACCEPTED, null)
         val profile = try {
             light.rift.database.RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
         } catch (e: Exception) {
             Logs.w("Custom config validation: no selected profile: ${e.readableMessage}")
             null
-        } ?: return null
-        if (profile.type == light.rift.database.ProxyEntity.TYPE_CONFIG) return null
-        val rejection = validateCustomConfigOnce(profile, candidate) ?: return null
+        } ?: return accepted
+        if (profile.type == light.rift.database.ProxyEntity.TYPE_CONFIG) {
+            return accepted
+        }
+        val rejection = validateCustomConfigOnce(profile, candidate)
+            ?: return accepted
         val baseline = validateCustomConfigOnce(profile, DataStore.globalCustomConfig)
         if (baseline != null) {
             Logs.w(
                 "Custom config validation: baseline also rejected, " +
-                    "not blocking save: $baseline"
+                    "candidate unverified: $baseline"
             )
-            return null
         }
-        return rejection
+        return customConfigVerdict(rejection, baseline)
     }
 
     private fun validateCustomConfigOnce(profile: ProxyEntity, candidate: String): String? {

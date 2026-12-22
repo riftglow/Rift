@@ -1,15 +1,11 @@
 package light.rift.utils
 
 import light.rift.bg.NotificationLogic
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
-import java.net.UnknownHostException
 import java.util.Properties
 
 /**
@@ -74,18 +70,6 @@ class ServiceLeavesLogicTest {
         assertEquals(0, SubnetMath.compare(bytes(10, 0, 0, 0), 8, bytes(10, 0, 0, 0), 8))
     }
 
-    @Test
-    fun subnet_immutable_signedByteOrder() {
-        // Immutable ordering is signed-byte (historical), unlike Subnet's.
-        assertTrue(SubnetMath.compareSignedBytes(bytes(200, 0), bytes(100, 0)) < 0)
-        assertEquals(0, SubnetMath.compareSignedBytes(bytes(1, 2), bytes(1, 2)))
-        try {
-            SubnetMath.compareSignedBytes(bytes(1), bytes(1, 2))
-            fail("family mismatch must throw")
-        } catch (_: IllegalStateException) {
-        }
-    }
-
     // ---- CrashReport ----
 
     @Test
@@ -96,6 +80,8 @@ class ServiceLeavesLogicTest {
         assertTrue(CrashReport.isSensitiveSettingKey("routeQueryHistoryJson"))
         assertTrue(CrashReport.isSensitiveSettingKey("webdavPasswordEncrypted"))
         assertTrue(CrashReport.isSensitiveSettingKey("someTokenValue"))
+        assertTrue(CrashReport.isSensitiveSettingKey("backupPassphraseEncrypted"))
+        assertTrue(CrashReport.isSensitiveSettingKey("subscriptionHwidUuid"))
         assertFalse(CrashReport.isSensitiveSettingKey("routeMode"))
         assertFalse(CrashReport.isSensitiveSettingKey("mixedInboundPort"))
     }
@@ -202,34 +188,6 @@ class ServiceLeavesLogicTest {
     }
 
     @Test
-    fun tracker_get_parkedUntilPut_thenImmediate() {
-        val h = Harness()
-        h.tracker.start("a") {}
-        val parked = CompletableDeferred<String>()
-        h.tracker.get(parked)
-        assertFalse(parked.isCompleted)
-        h.tracker.put("cell")
-        assertEquals("cell", parkedValue(parked))
-        val immediate = CompletableDeferred<String>()
-        h.tracker.get(immediate)
-        assertEquals("cell", parkedValue(immediate))
-    }
-
-    @Test
-    fun tracker_get_withoutListeners_failsOnlyThatRequest() {
-        val h = Harness()
-        val request = CompletableDeferred<String>()
-        h.tracker.get(request)
-        assertTrue(request.getCompletionExceptionOrNull() is UnknownHostException)
-        // Tracker still usable afterwards.
-        h.tracker.start("a") {}
-        h.tracker.put("wifi")
-        val ok = CompletableDeferred<String>()
-        h.tracker.get(ok)
-        assertEquals("wifi", parkedValue(ok))
-    }
-
-    @Test
     fun tracker_updateAndLost_onlyForCurrent() {
         val h = Harness()
         val seen = mutableListOf<String?>()
@@ -242,9 +200,6 @@ class ServiceLeavesLogicTest {
         assertEquals(listOf("wifi", "wifi"), seen)
         h.tracker.lost("wifi")
         assertEquals(listOf("wifi", "wifi", null), seen)
-        val parked = CompletableDeferred<String>()
-        h.tracker.get(parked)
-        assertFalse(parked.isCompleted)
     }
 
     @Test
@@ -267,11 +222,6 @@ class ServiceLeavesLogicTest {
         val seen = mutableListOf<String?>()
         h.tracker.start("b") { seen += it }
         assertTrue(seen.isEmpty()) // stale network not replayed
-    }
-
-    private fun parkedValue(deferred: CompletableDeferred<String>): String {
-        check(deferred.isCompleted && deferred.getCompletionExceptionOrNull() == null)
-        return runBlocking { deferred.await() }
     }
 
     // ---- NotificationLogic ----

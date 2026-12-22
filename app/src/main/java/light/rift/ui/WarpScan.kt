@@ -45,6 +45,22 @@ object WarpScan {
         return true
     }
 
+    /**
+     * 复测夺冠：样本 ≥2 的候选才有资格（单次侥幸/伪造回包
+     * 中位就是那一次，不许凭一次极低 RTT 夺冠）；全员都
+     * <2 时放宽到全员（网络差时复测普遍只回一次，不因此
+     * 判全不通）。返回 (候选, 中位 RTT)，无样本 null。
+     */
+    fun <K> pickRetestWinner(samples: List<Pair<K, Long>>): Pair<K, Long>? {
+        if (samples.isEmpty()) return null
+        val grouped = samples.groupBy({ it.first }, { it.second })
+        val eligible = grouped.filterValues { it.size >= 2 }
+            .ifEmpty { grouped }
+        return eligible.mapNotNull { (key, rtts) ->
+            medianRtt(rtts)?.let { key to it }
+        }.minByOrNull { it.second }
+    }
+
     /** 复测 RTT 中位；空返回 null。 */
     fun medianRtt(samples: List<Long>): Long? {
         if (samples.isEmpty()) return null

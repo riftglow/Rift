@@ -191,16 +191,26 @@ class ConfigurationFragment @JvmOverloads constructor(
     private var glassPopup: PopupWindow? = null
     private var protocolDialog: BottomSheetDialog? = null
 
-    // WARP 操作（生成/优选/绑 license）登记：弹窗与 Job 都记
-    // 字段，onDestroyView dismiss + 取消，旋转不崩不悬空
-    // （263 审核 H-C1）；warpBusy 防连点，warpCancelled 供
-    // 扫描批次间/落盘前查取消标志。
+    // WARP 操作（生成/优选/绑 license）登记：弹窗记实例字段
+    // （窗口绑 activity），Job/取消标志/操作种类放 companion
+    // 跨实例共享——生成旋转不取消：旧实例销毁、新实例接管
+    // 进度弹窗与结果投递（warpHostRef 指当前实例），busy
+    // 守卫在新实例上也成立，不会重复生成。优选/绑定旋转仍
+    // 按旧口径取消。warpCancelled 供扫描批次间/落盘前查。
     private var warpDialog: androidx.appcompat.app.AlertDialog? = null
-    private var warpJob: Job? = null
-    @Volatile
-    private var warpCancelled = false
     private val warpBusy: Boolean
         get() = warpJob?.isActive == true
+
+    /** WARP 结果投递目标：当前活着的实例（旋转后是新实例）。 */
+    private fun warpHost(): ConfigurationFragment? =
+        warpHostRef?.get()?.takeIf { it.isAdded }
+
+    /** busy 时给反馈不静默吞点击；返回 true 表示已拦截。 */
+    private fun warpBusyFeedback(): Boolean {
+        if (!warpBusy) return false
+        if (isAdded) snackbar(R.string.warp_busy).show()
+        return true
+    }
 
     // 节点 ⋮/分享菜单在 GroupFragment（静态嵌套类，拿不到
     // 外层字段）里弹出，经这里登记到 glassPopup，旋转/切页
@@ -251,6 +261,51 @@ class ConfigurationFragment @JvmOverloads constructor(
         private var cachedExitCheckedAt = 0L
         private var fetchingExitIp = false
         private var lastExitIpAttemptAt = 0L
+        // 出口查询代次：断开/重连/换节点时递增，在途查询
+        // 回来发现代次变了就丢弃——上一会话/上一节点的
+        // 结果不许写进新会话缓存顶出口。
+        private var exitFetchGeneration = 0
+
+        /**
+         * 断开观测到就清出口缓存（MainActivity 转发与状态卡
+         * 刷新都调，人不在首页时也清）：不清的话同节点重连
+         * 会把上一会话的出口顶出来、5 分钟内不复核。
+         */
+        internal fun clearExitCache() {
+            cachedExitIp = null
+            cachedExitCountry = null
+            cachedExitCity = null
+            cachedExitNodeId = -1L
+            cachedExitCheckedAt = 0L
+            lastExitIpAttemptAt = 0L
+            exitFetchGeneration++
+        }
+
+        /**
+         * 新连接后出口缓存标过期：旧值可先显示，但下次状态卡
+         * 刷新立即后台复核（不等 5 分钟），在途旧查询作废。
+         * 断开没被观测到（人不在首页断开又重连）靠这条兜。
+         */
+        internal fun markExitCacheStale() {
+            cachedExitCheckedAt = 0L
+            lastExitIpAttemptAt = 0L
+            exitFetchGeneration++
+        }
+
+        internal fun currentExitFetchGeneration(): Int = exitFetchGeneration
+
+        // WARP 操作共享状态（见实例字段处说明）。
+        private var warpJob: Job? = null
+        @Volatile
+        private var warpCancelled = false
+        private var warpKind = 0
+        private var warpProgressRes = 0
+        private var warpProgressCancellable = false
+        private var warpHostRef:
+            java.lang.ref.WeakReference<ConfigurationFragment>? = null
+        private const val WARP_OP_CREATE = 1
+        private const val WARP_OP_RESCAN = 2
+        private const val WARP_OP_BIND = 3
     }
 
     // 列表旗（2026-11-17，PRE -23；-25 改用 selectedProxy）：当前连接节点的
@@ -260,7 +315,9 @@ class ConfigurationFragment @JvmOverloads constructor(
     internal fun exitCountryForCurrentNode(nodeId: Long): String? =
         // 268：缓存跨实例保留后要认节点标识，别页换了节点时旧
         // 国家不能画到新节点行上（状态卡刷新也会清，这里先挡住）。
-        if (nodeId == DataStore.selectedProxy &&
+        // 断开未被观测到时缓存可能还在，断开态不画旧出口旗。
+        if (DataStore.serviceState.connected &&
+            nodeId == DataStore.selectedProxy &&
             cachedExitNodeId == failoverDisplayNodeId(activity)
         ) {
             cachedExitCountry
@@ -352,6 +409,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val selectedIds = adapter.selectedIds.toSet()
         runOnDefaultDispatcher {
             val group = DataStore.currentGroup()
+            var skipped = 0
             val links = RiftDatabase.proxyDao.getByGroup(group.id)
                 .filter { it.id in selectedIds }
                 .mapNotNull { entity ->
@@ -362,17 +420,30 @@ class ConfigurationFragment @JvmOverloads constructor(
                             else -> null
                         }
                     } catch (e: Exception) {
+                        // 非法 host/端口导出抛 IllegalArgumentException：
+                        // 单个坏节点只跳过它自己，不拖垮整批，并计数明示。
                         Logs.w(e)
+                        skipped++
                         null
                     }
                 }
             onMainDispatcher {
-                if (links.isEmpty()) {
-                    snackbar(getString(R.string.copy_share_links_failed)).show()
-                } else if (RiftApp.trySetPrimaryClip(links.joinToString("\n"))) {
-                    snackbar(getString(R.string.copy_share_links_ok, links.size)).show()
-                } else {
-                    snackbar(getString(R.string.copy_share_links_failed)).show()
+                when {
+                    links.isEmpty() && skipped > 0 ->
+                        snackbar(getString(R.string.export_link_invalid)).show()
+
+                    links.isEmpty() ->
+                        snackbar(getString(R.string.copy_share_links_failed)).show()
+
+                    !RiftApp.trySetPrimaryClip(links.joinToString("\n")) ->
+                        snackbar(getString(R.string.copy_share_links_failed)).show()
+
+                    skipped > 0 -> snackbar(
+                        getString(R.string.export_links_partial, links.size, skipped)
+                    ).show()
+
+                    else ->
+                        snackbar(getString(R.string.copy_share_links_ok, links.size)).show()
                 }
             }
         }
@@ -618,6 +689,16 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
 
         DataStore.profileCacheStore.registerChangeListener(this)
+
+        // WARP 生成旋转接管：登记当前实例为结果投递目标；
+        // 生成还在跑就把进度弹窗在新实例上重新挂出来
+        // （取消按钮照常可用），不让它无声在后台跑。
+        if (!select) {
+            warpHostRef = java.lang.ref.WeakReference(this)
+            if (warpBusy && warpKind == WARP_OP_CREATE && warpProgressRes != 0) {
+                showWarpProgress(warpProgressRes, warpProgressCancellable)
+            }
+        }
     }
 
     // 列表顶状态卡。MainActivity 转发速度（每秒，含本次连接累计）、
@@ -650,6 +731,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             lastRxRate = 0L
             lastTxTotal = 0L
             lastRxTotal = 0L
+            // 断开观测到就清出口缓存：同节点重连不许把上一
+            // 会话出口顶出来（MainActivity 那路也清，双保险）。
+            clearExitCache()
         }
         refreshStatusCard()
     }
@@ -688,24 +772,67 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 只比较 id：连接成功时回调的也是当前节点，id 不变就不清，避免重复查。
         if (id != lastNodeId) {
             lastNodeId = id
-            cachedExitIp = null
-            cachedExitCountry = null
-            cachedExitCity = null
-            cachedExitNodeId = -1L
-            // 2026-11-22 -58: 节点换了就必须立刻重查出口，不能等 30 秒节流——
-            // 旧 IP 对新节点一定是错的；节流只防重复刷新，不防换节点。
-            lastExitIpAttemptAt = 0L
+            // 清缓存并作废在途查询（代次递增）：2026-11-22 -58
+            // 节点换了就必须立刻重查出口，不能等 30 秒节流——
+            // 旧 IP 对新节点一定是错的；节流只防重复刷新，
+            // 不防换节点。clearExitCache 一并重置节流时间。
+            clearExitCache()
         }
         refreshStatusCard()
     }
 
-    fun onExitIpChanged(ip: String?, countryCode: String?, city: String?) {
+    /**
+     * MainActivity 出口查询结果投递。[displayIdAtStart] 是查询
+     * 发起时捕获的实际出口节点（failover 成员），[generationAtStart]
+     * 是发起时代次：查询期间断开/重连/换成员，代次已变或
+     * displayId 对不上当前成员，这份结果就是上一会话/上一
+     * 成员的，丢弃并触发状态卡复核，不按到达时成员冒名记账
+     * （旧写法到达时现算 displayId，成员切了会把旧出口记到
+     * 新成员头上）。ip 为空是断开清缓存信号，不受代次拦。
+     */
+    fun onExitIpChanged(
+        ip: String?,
+        countryCode: String?,
+        city: String?,
+        displayIdAtStart: Long? = null,
+        generationAtStart: Int? = null,
+    ) {
+        if (ip.isNullOrBlank()) {
+            if (generationAtStart == null) {
+                // 断开清缓存信号。
+                clearExitCache()
+            } else if (generationAtStart == currentExitFetchGeneration()) {
+                // 查询失败：清旧值不冒充，但记尝试时间节流，
+                // 状态卡不立刻重查打转。
+                cachedExitIp = null
+                cachedExitCountry = null
+                cachedExitCity = null
+                cachedExitNodeId = -1L
+                cachedExitCheckedAt = SystemClock.elapsedRealtime()
+                lastExitIpAttemptAt = SystemClock.elapsedRealtime()
+            }
+            onExitCacheChanged()
+            return
+        }
+        if (generationAtStart != null &&
+            generationAtStart != currentExitFetchGeneration()
+        ) {
+            refreshStatusCard()
+            return
+        }
+        val displayId = displayIdAtStart ?: failoverDisplayNodeId(activity)
+        if (displayId != failoverDisplayNodeId(activity)) {
+            // 成员已切：这份出口不是当前成员的，丢弃；状态卡
+            // 刷新会按过期/空缓存立刻复核当前成员出口。
+            refreshStatusCard()
+            return
+        }
         cachedExitIp = ip
         cachedExitCountry = countryCode
         cachedExitCity = city
-        // 268：记下这份出口属于哪个实际出口节点；断开清掉时标识
-        // 一并清，回首页不会把上一连接的出口顶出来。
-        cachedExitNodeId = if (ip.isNullOrBlank()) -1L else failoverDisplayNodeId(activity)
+        // 268：记下这份出口属于哪个实际出口节点（查询发起时
+        // 捕获的 displayId）；断开清掉时标识一并清。
+        cachedExitNodeId = displayId
         cachedExitCheckedAt = SystemClock.elapsedRealtime()
         // 记住出口（PRE -24；-25 改用 selectedProxy）：出口到货时按当前节点记下，
         // 重连/切节点时刷新；断开时 countryCode 为 null，不记。selectedProxy
@@ -780,6 +907,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             lastRxRate = 0L
             lastTxTotal = 0L
             lastRxTotal = 0L
+            // 出口缓存同口径：观测到断开就清，同节点重连不顶
+            // 上一会话出口。只在有缓存时清，避免每秒刷新反复
+            // 递增代次。
+            if (!cachedExitIp.isNullOrBlank() || cachedExitNodeId != -1L) {
+                clearExitCache()
+            }
         }
         val name = ProfileManager.getProfile(displayId)?.displayName()
         val nodeText = name ?: getString(R.string.home_status_node_none)
@@ -808,11 +941,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 但节点标识对不上（别页换了节点/failover 成员变了）就是
         // 旧节点的出口，清掉并绕过节流立刻重查，不冒充。
         if (connected && !cachedExitIp.isNullOrBlank() && cachedExitNodeId != displayId) {
-            cachedExitIp = null
-            cachedExitCountry = null
-            cachedExitCity = null
-            cachedExitNodeId = -1L
-            lastExitIpAttemptAt = 0L
+            clearExitCache()
         }
         if (connected && cachedExitIp.isNullOrBlank()) {
             fetchExitIpIfNeeded()
@@ -956,6 +1085,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 查询期间切页（fragment 已销毁）结果照常进 companion
         // 缓存，回首页直接显示，不再重查一遍。
         val displayIdAtStart = failoverDisplayNodeId(activity)
+        val generationAtStart = currentExitFetchGeneration()
         runOnDefaultDispatcher {
             val nodeIdAtStart = DataStore.selectedProxy
             val info = EgressIp.fetch()
@@ -964,7 +1094,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // 2026-11-22 -57: 节点已换就丢掉这次结果，不写缓存；
                 // 快速连点时旧查询会比新查询晚到，没有这道关就一直顶旧 IP。
                 // 268：查询期间断开也丢掉，缓存跨实例保留后不能把
-                // 断开瞬间的直连 IP 存下来下次顶出口。
+                // 断开瞬间的直连 IP 存下来下次顶出口。代次守卫再
+                // 挡一层：断开又重连同节点（selectedProxy 没变、
+                // 状态又是已连接）时，上一会话的结果照样作废。
+                if (generationAtStart != currentExitFetchGeneration()) {
+                    return@onMainDispatcher
+                }
                 if (DataStore.selectedProxy != nodeIdAtStart) return@onMainDispatcher
                 if (!DataStore.serviceState.connected) return@onMainDispatcher
                 if (info != null) {
@@ -1024,10 +1159,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         protocolDialog = null
         warpDialog?.dismiss()
         warpDialog = null
-        warpCancelled = true
-        Warp.cancelActiveScan()
-        warpJob?.cancel()
-        warpJob = null
+        if (warpHostRef?.get() === this) warpHostRef = null
+        // 生成旋转不取消：注册+扫描跨实例继续，新实例在
+        // onViewCreated 接管进度弹窗与结果。切页/退出（非
+        // 旋转）与优选/绑定仍取消，不留后台操作。
+        val rotating = activity?.isChangingConfigurations == true
+        if (!(rotating && warpBusy && warpKind == WARP_OP_CREATE)) {
+            warpCancelled = true
+            Warp.cancelActiveScan()
+            warpJob?.cancel()
+            warpJob = null
+            warpKind = 0
+            warpProgressRes = 0
+        }
         super.onDestroyView()
     }
 
@@ -1336,6 +1480,9 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 字段、回调 isAdded 守卫，旋转 detach 不崩（H-C1）。
     private fun showWarpProgress(messageRes: Int, cancellable: Boolean) {
         if (!isAdded) return
+        // 记下进度形态：生成旋转后新实例靠它重挂弹窗。
+        warpProgressRes = messageRes
+        warpProgressCancellable = cancellable
         val ctx = requireContext()
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1365,6 +1512,9 @@ class ConfigurationFragment @JvmOverloads constructor(
     private fun dismissWarpDialog() {
         warpDialog?.dismiss()
         warpDialog = null
+        // 操作收尾：清共享种类/进度，旋转接管不再重挂。
+        warpKind = 0
+        warpProgressRes = 0
     }
 
     /** 长指导 snackbar：不定时，点「知道了」才关。 */
@@ -1388,27 +1538,31 @@ class ConfigurationFragment @JvmOverloads constructor(
                 DataStore.selectedProxy == profile.id)
 
     private fun createWarpProfile() {
-        if (warpBusy || !isAdded) return
+        if (!isAdded || warpBusyFeedback()) return
         // 274：落组在点击时定死（当前组，订阅组按导入口径
         // 退到第一个普通组），生成/扫描期间切标签不串组。
         val targetGroupId = DataStore.selectedGroupForImport()
+        warpKind = WARP_OP_CREATE
         warpJob = runOnDefaultDispatcher {
             val existing = Warp.existingWarpProfile()
             onMainDispatcher {
-                if (!isAdded) return@onMainDispatcher
+                // 旋转后投递给新实例，不丢在旧实例上。
+                val host = warpHost() ?: return@onMainDispatcher
                 if (existing == null) {
-                    startCreateWarpProfile(targetGroupId)
+                    host.startCreateWarpProfile(targetGroupId)
                 } else {
                     // 重复生成先确认：再生成多一个免费账户。
-                    val dialog = RiftAlertDialogBuilder(requireContext())
+                    val dialog = RiftAlertDialogBuilder(host.requireContext())
                         .setMessage(R.string.warp_duplicate_confirm)
                         .setPositiveButton(R.string.confirm) { _, _ ->
-                            startCreateWarpProfile(targetGroupId)
+                            host.startCreateWarpProfile(targetGroupId)
                         }
-                        .setNegativeButton(android.R.string.cancel, null)
+                        .setNegativeButton(android.R.string.cancel) { _, _ ->
+                            warpKind = 0
+                        }
                         .create()
-                    warpDialog?.dismiss()
-                    warpDialog = dialog
+                    host.warpDialog?.dismiss()
+                    host.warpDialog = dialog
                     dialog.show()
                 }
             }
@@ -1417,16 +1571,17 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     private fun startCreateWarpProfile(targetGroupId: Long) {
         if (!isAdded) return
+        warpKind = WARP_OP_CREATE
         warpCancelled = false
         showWarpProgress(R.string.warp_creating, cancellable = true)
         warpJob = runOnDefaultDispatcher {
             try {
                 val result = Warp.createProfile(targetGroupId) { warpCancelled }
                 onMainDispatcher {
-                    if (!isAdded) return@onMainDispatcher
-                    dismissWarpDialog()
-                    showWarpLongSnackbar(
-                        getString(
+                    val host = warpHost() ?: return@onMainDispatcher
+                    host.dismissWarpDialog()
+                    host.showWarpLongSnackbar(
+                        host.getString(
                             when (result.scan) {
                                 Warp.ScanOutcome.FOUND ->
                                     R.string.warp_created_in_group
@@ -1441,23 +1596,31 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             } catch (e: CancellationException) {
                 onMainDispatcher {
-                    if (!isAdded) return@onMainDispatcher
-                    dismissWarpDialog()
-                    snackbar(R.string.warp_cancelled).show()
+                    val host = warpHost() ?: return@onMainDispatcher
+                    host.dismissWarpDialog()
+                    host.snackbar(R.string.warp_cancelled).show()
                 }
             } catch (e: Exception) {
                 Logs.w(e)
                 onMainDispatcher {
-                    if (!isAdded) return@onMainDispatcher
-                    dismissWarpDialog()
-                    showWarpLongSnackbar(warpErrorText(e))
+                    val host = warpHost() ?: return@onMainDispatcher
+                    host.dismissWarpDialog()
+                    // 用户已取消时抑制错误：注册阶段取消不走
+                    // CancellationException、可能抛网络错，只报
+                    // 已取消，不拿错误吓用户。
+                    if (warpCancelled) {
+                        host.snackbar(R.string.warp_cancelled).show()
+                    } else {
+                        host.showWarpLongSnackbar(host.warpErrorText(e))
+                    }
                 }
             }
         }
     }
 
     fun rescanWarpProfile(profile: ProxyEntity) {
-        if (warpBusy || !isAdded) return
+        if (!isAdded || warpBusyFeedback()) return
+        warpKind = WARP_OP_RESCAN
         warpCancelled = false
         showWarpProgress(R.string.warp_rescanning, cancellable = true)
         warpJob = runOnDefaultDispatcher {
@@ -1494,14 +1657,19 @@ class ConfigurationFragment @JvmOverloads constructor(
                 onMainDispatcher {
                     if (!isAdded) return@onMainDispatcher
                     dismissWarpDialog()
-                    showWarpLongSnackbar(warpErrorText(e))
+                    // 取消抑制错误（同生成）：只报已取消。
+                    if (warpCancelled) {
+                        snackbar(R.string.warp_cancelled).show()
+                    } else {
+                        showWarpLongSnackbar(warpErrorText(e))
+                    }
                 }
             }
         }
     }
 
     fun bindWarpLicense(profile: ProxyEntity) {
-        if (warpBusy || !isAdded) return
+        if (!isAdded || warpBusyFeedback()) return
         val input = EditText(requireContext()).apply {
             hint = getString(R.string.warp_license_hint)
             // license 是凭据，密码型输入不回显。
@@ -1519,7 +1687,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         dialog.show()
         // 空输入不静默关框：接管确定按钮，校验过才关并绑定。
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-            if (warpBusy) return@setOnClickListener
+            if (warpBusyFeedback()) return@setOnClickListener
             val license = input.text.toString().trim()
             if (license.isEmpty()) {
                 Toast.makeText(
@@ -1529,6 +1697,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 return@setOnClickListener
             }
             dialog.dismiss()
+            warpKind = WARP_OP_BIND
             warpCancelled = false
             showWarpProgress(R.string.warp_license_binding, cancellable = false)
             warpJob = runOnDefaultDispatcher {
@@ -5100,6 +5269,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                         proxyEntity.haveStandardLink() -> showCode(proxyEntity.toStdLink())
                         proxyEntity.haveLink() -> showCode(proxyEntity.requireBean().toUniversalLink())
                     }
+                } catch (e: IllegalArgumentException) {
+                    // 非法 host/端口导出抛错：给本地化提示，不甩英文原文。
+                    Logs.w(e)
+                    (activity as MainActivity)
+                        .snackbar(getString(R.string.export_link_invalid)).show()
                 } catch (e: Exception) {
                     Logs.w(e)
                     (activity as MainActivity).snackbar(e.readableMessage).show()
@@ -5137,6 +5311,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                             )
                         }
                     }
+                } catch (e: IllegalArgumentException) {
+                    // 非法 host/端口导出抛错：给本地化提示，不甩英文原文。
+                    Logs.w(e)
+                    (activity as MainActivity)
+                        .snackbar(getString(R.string.export_link_invalid)).show()
+                    return true
                 } catch (e: Exception) {
                     Logs.w(e)
                     (activity as MainActivity).snackbar(e.readableMessage).show()

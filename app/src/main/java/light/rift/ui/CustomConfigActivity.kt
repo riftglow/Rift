@@ -21,6 +21,7 @@ import com.blacksquircle.ui.editorkit.insert
 import com.blacksquircle.ui.language.json.JsonLanguage
 import light.rift.R
 import light.rift.bg.proto.CoreConfigValidator
+import light.rift.bg.proto.CustomConfigVerdict
 import light.rift.core.ui.ExtendedKeyboard
 import light.rift.database.DataStore
 import light.rift.databinding.LayoutCustomConfigBinding
@@ -804,25 +805,52 @@ class CustomConfigActivity : ThemedActivity() {
             return
         }
         // 核心校验不过不保存：后台验，拒绝原文当场明示。
+        // 基线也坏判未校验：明示没验成、由用户决定存不存，
+        // 不静默放行当已校验。
         saving = true
         runOnDefaultDispatcher {
-            val rejection = CoreConfigValidator.validateCustomConfig(formatted)
+            val validation = CoreConfigValidator.validateCustomConfig(formatted)
             onMainDispatcher {
                 saving = false
                 if (isFinishing || isDestroyed) return@onMainDispatcher
                 // 校验期间又改了或清了（270 审核）：以新状态为准，
                 // 不拿旧候选覆盖清空/新编辑，也不误报旧拒绝原因。
                 if (candidateText() != candidate) return@onMainDispatcher
-                if (rejection != null) {
-                    RiftAlertDialogBuilder(this@CustomConfigActivity)
-                        .setTitle(R.string.error_title)
-                        .setMessage(
-                            getString(R.string.custom_config_core_rejected, rejection)
-                        )
-                        .show()
-                } else {
-                    DataStore.globalCustomConfig = formatted
-                    finish()
+                when (validation.verdict) {
+                    CustomConfigVerdict.REJECTED ->
+                        RiftAlertDialogBuilder(this@CustomConfigActivity)
+                            .setTitle(R.string.error_title)
+                            .setMessage(
+                                getString(
+                                    R.string.custom_config_core_rejected,
+                                    validation.rejection.orEmpty(),
+                                )
+                            )
+                            .show()
+                    CustomConfigVerdict.UNVERIFIED ->
+                        RiftAlertDialogBuilder(this@CustomConfigActivity)
+                            .setTitle(R.string.error_title)
+                            .setMessage(
+                                getString(
+                                    R.string.custom_config_not_validated,
+                                    validation.rejection.orEmpty(),
+                                )
+                            )
+                            .setPositiveButton(
+                                R.string.custom_config_save_anyway
+                            ) { _, _ ->
+                                // 弹窗期间又改了就不存旧候选。
+                                if (candidateText() == candidate) {
+                                    DataStore.globalCustomConfig = formatted
+                                    finish()
+                                }
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    CustomConfigVerdict.ACCEPTED -> {
+                        DataStore.globalCustomConfig = formatted
+                        finish()
+                    }
                 }
             }
         }

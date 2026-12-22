@@ -4,6 +4,7 @@ import light.rift.fmt.ProxyLink
 import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
+import light.rift.fmt.requireLinkPort
 import light.rift.ktx.urlSafe
 
 // URI 格式: snell://psk@server:port?version=6&userkey=...&mode=default&reuse=true&network=tcp#name
@@ -28,14 +29,14 @@ fun parseSnell(url: String): SnellBean {
             ?.toIntOrNull()?.let { version = it.coerceIn(1, 6) }
         link.queryParameter("userkey")?.let { userKey = it }
         (link.queryParameter("obfs-mode") ?: link.queryParameter("obfs"))
-            ?.let { obfsMode = it }
+            ?.let { obfsMode = it.trim().lowercase() }
         (link.queryParameter("obfs-host") ?: link.queryParameter("host"))
             ?.let { obfsHost = it }
         link.queryParameter("reuse")?.let {
             reuse = it == "1" || it.equals("true", ignoreCase = true)
         }
-        link.queryParameter("network")?.let { network = it }
-        link.queryParameter("mode")?.let { mode = it }
+        link.queryParameter("network")?.let { network = it.trim().lowercase() }
+        link.queryParameter("mode")?.let { mode = it.trim().lowercase() }
     }
 }
 
@@ -46,17 +47,24 @@ fun SnellBean.toUri(): String {
     params.add("version" to (version ?: 4).toString())
     if (!userKey.isNullOrBlank()) params.add("userkey" to userKey)
     if (version == 6) {
-        if (!mode.isNullOrBlank() && mode != "default") params.add("mode" to mode)
+        if (!mode.isNullOrBlank() && mode.trim().lowercase() != "default") {
+            params.add("mode" to mode.trim().lowercase())
+        }
     } else {
-        if (!obfsMode.isNullOrBlank()) params.add("obfs-mode" to obfsMode)
+        if (!obfsMode.isNullOrBlank()) {
+            params.add("obfs-mode" to obfsMode.trim().lowercase())
+        }
         if (!obfsHost.isNullOrBlank()) params.add("obfs-host" to obfsHost)
     }
     if (reuse == true) params.add("reuse" to "true")
-    if (!network.isNullOrBlank()) params.add("network" to network)
+    if (!network.isNullOrBlank()) {
+        params.add("network" to network.trim().lowercase())
+    }
 
     val out = StringBuilder("snell://")
     out.append(encodeUserinfo(psk ?: "")).append('@')
-    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort))
     out.append(
         params.joinToString("&", prefix = "?") {
             "${it.first}=${encodeQueryValue(it.second)}"

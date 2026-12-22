@@ -102,7 +102,12 @@ fun showGlassMenu(
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
     // 否则 showAtLocation 拿不到有效 window token 会抛 BadToken。
-    if (!anchor.isAttachedToWindow) return
+    // 早退也要回调 onPopup(null)：持有方靠它清引用，不回调会
+    // 留着上一层的过期弹窗引用。
+    if (!anchor.isAttachedToWindow) {
+        onPopup?.invoke(null)
+        return
+    }
     activeGlassPopup?.let { old ->
         if (old.isShowing) old.dismiss() else activeGlassPopup = null
     }
@@ -330,7 +335,10 @@ fun showGlassMenu(
         y = loc[1] - context.dp(6f) - heightUp
     }
     val remainingH = windowH - y - context.dp(8f)
-    if (remainingH <= 0) return
+    if (remainingH <= 0) {
+        onPopup?.invoke(null)
+        return
+    }
     val height = minOf(wantedH, remainingH).coerceAtLeast(1)
 
     // 真半透明：填充直接透出底下真实界面，不截快照垫底（快照是
@@ -393,12 +401,24 @@ fun showGlassMenu(
         },
         context.dp(4f),
     )
-    // 清理只跑一次：还原锚点底块并清全局单例引用。
-    // dismiss 与 show 异常共用这一条路。
+    // anchor detach 自清理（覆盖全部调用方）：旋转/切页/列表行
+    // 回收时锚点脱离窗口，PopupWindow 是独立窗口不会自己关，
+    // 不主动 dismiss 会悬空留在旧窗口上、锚点底块也无人还原。
+    // 此前只有首页靠 onDestroyView 登记 dismiss，其余调用方
+    // （溢出/下拉/分组菜单）全漏。dismiss 走既有清理路。
+    val detachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            popup?.dismiss()
+        }
+    }
+    // 清理只跑一次：还原锚点底块、摘 detach 监听并清全局
+    // 单例引用。dismiss 与 show 异常共用这一条路。
     var cleaned = false
     fun cleanup() {
         if (cleaned) return
         cleaned = true
+        anchor.removeOnAttachStateChangeListener(detachListener)
         anchor.background = anchorBg
         if (activeGlassPopup === popup) activeGlassPopup = null
     }
@@ -406,6 +426,7 @@ fun showGlassMenu(
         cleanup()
         onPopup?.invoke(null)
     }
+    anchor.addOnAttachStateChangeListener(detachListener)
 
     activeGlassPopup = popup
     try {

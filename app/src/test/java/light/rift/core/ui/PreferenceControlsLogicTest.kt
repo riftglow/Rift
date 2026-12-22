@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -30,6 +29,18 @@ class PreferenceControlsLogicTest {
         assertNull(GlassChoiceSelection.valueAt(values, 3))
         assertNull(GlassChoiceSelection.valueAt(values, -1))
         assertNull(GlassChoiceSelection.valueAt(null, 0))
+    }
+
+    @Test
+    fun glassChoice_canShow_requiresMatchingLengths() {
+        val labels = arrayOf<CharSequence>("a", "b")
+        assertTrue(GlassChoiceSelection.canShow(labels, arrayOf<CharSequence>("0", "1")))
+        // Mismatched lengths go through the platform fallback.
+        assertFalse(GlassChoiceSelection.canShow(labels, arrayOf<CharSequence>("0")))
+        assertFalse(GlassChoiceSelection.canShow(labels, arrayOf<CharSequence>("0", "1", "2")))
+        assertFalse(GlassChoiceSelection.canShow(labels, null))
+        assertFalse(GlassChoiceSelection.canShow(null, arrayOf<CharSequence>("0")))
+        assertFalse(GlassChoiceSelection.canShow(emptyArray<CharSequence>(), emptyArray<CharSequence>()))
     }
 
     @Test
@@ -188,14 +199,13 @@ class PreferenceControlsLogicTest {
     }
 
     @Test
-    fun customMtu_nonNumericThrowsAsBefore() {
-        for (text in listOf("", "abc", "15x0")) {
-            try {
-                CustomMtuInput.parse(text)
-                fail("expected NumberFormatException for '$text'")
-            } catch (expected: NumberFormatException) {
-                // The original row let this propagate; keep it pinned.
-            }
+    fun customMtu_emptyNonNumericOverlong_rejectedNotCrash() {
+        // Clearing the field or typing past Int range used to crash
+        // via NumberFormatException; now all reject as null and the
+        // dialog prompts with the accepted range.
+        for (text in listOf("", "   ", "abc", "15x0", "99999999999999999999")) {
+            assertNull("expected null for '$text'", CustomMtuInput.parse(text))
         }
+        assertEquals(1500, CustomMtuInput.parse(" 1500 "))
     }
 }

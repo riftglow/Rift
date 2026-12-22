@@ -103,13 +103,15 @@ fun parseHysteria2(url: String): HysteriaBean {
         }
         name = link.fragment ?: ""
 
-        // mport 显式参数优先，没有 mport 时用 URL 端口位上的范围。
-        hopPorts = link.queryParameter("mport") ?: hopPortsFromUrl
+        // mport 显式参数优先，没有 mport 时用 URL 端口位上的范围；
+        // mport 写了空值（mport=）不覆盖 URL 范围，空值等于没写。
+        hopPorts = link.queryParameter("mport")?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: hopPortsFromUrl
         link.queryParameter("sni")?.also {
             sni = it
         }
         link.queryParameter("insecure")?.also {
-            allowInsecure = it == "1" || it == "true"
+            allowInsecure = it == "1" || it.equals("true", ignoreCase = true)
         }
         link.queryParameter("obfs-password")?.also {
             obfuscation = it
@@ -186,8 +188,19 @@ fun isMultiPort(hyAddr: String): Boolean {
     return false
 }
 
+/**
+ * 导出用的首端口：serverPorts 可能是单端口或跳跃范围，取首段。
+ * 非法/越界抛错明说（M3），不再静默回落 443 生成错节点链接。
+ */
 fun getFirstPort(portStr: String): Int {
-    return portStr.substringBefore(":").substringBefore(",").toIntOrNull() ?: 443
+    val first = portStr.substringBefore("-").substringBefore(",")
+        .substringBefore(":").trim()
+    val port = first.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
+        ?.toIntOrNull()
+    if (port == null || port !in 1..65535) {
+        throw IllegalArgumentException("invalid server port: $portStr")
+    }
+    return port
 }
 
 fun buildSingBoxOutboundHysteriaBean(bean: HysteriaBean): SingBoxOptions.SingBoxOption {

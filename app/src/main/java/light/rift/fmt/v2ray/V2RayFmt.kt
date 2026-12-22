@@ -3,15 +3,31 @@ package light.rift.fmt.v2ray
 import android.text.TextUtils
 import com.google.gson.Gson
 import light.rift.database.DataStore
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
 import light.rift.fmt.http.HttpBean
+import light.rift.fmt.percentDecode
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.ktx.*
 import light.rift.core.SingBoxOptions.*
 import light.rift.core.utils.NGUtil
 import light.rift.core.utils.listByLineOrComma
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
+
+/**
+ * VLESS/VMess 分享链接的解析与导出（Rift 自有实现，去 NekoBox 化
+ * 阶段 2 最后一批；此前借道 okhttp HttpUrl 拆链接、拼导出）。
+ *
+ * 入口 parseV2Ray 按旧顺序试三种形：无 "?" 先试 v2rayN
+ * （base64 JSON / CSV），再试 Kitsunebi（base64 user:uuid@host:port
+ * + 查询参数），最后 std 形（parseV2RayStd：userinfo 带密码的
+ * protocol:uuid-aid 形，或 ducksoft 查询参数形）。端口缺省 443，
+ * 导出恒显式写端口并带根路径斜杠。VMess 非 VLESS 导出走 v2rayN
+ * base64 JSON 形。xhttp 只给 VLESS，VMess 链接带 xhttp 直接拒绝。
+ * 出站构建（buildSingBoxOutbound*）不在本批范围，保持原样。
+ */
 
 fun normalizeXhttpMode(mode: String?): String {
     val normalized = mode?.trim()
@@ -65,9 +81,20 @@ fun parseV2Ray(link: String): StandardV2RayBean {
     }
 
     // "std" format
+    return parseV2RayStd(link)
+}
 
-    val bean = VMessBean().apply { if (link.startsWith("vless://")) alterId = -1 }
-    val url = link.replace("vmess://", "https://").replace("vless://", "https://").toHttpUrl()
+/**
+ * std 形解析本体（userinfo 带密码形 + ducksoft 形）。
+ * 单独抽出是因为 parseV2Ray 的前两试走 Base64/Logs（android 与
+ * libcore），JVM 单测跑不了；本函数纯字段解析，可直接测。
+ * 失败回落语义在 parseV2Ray，不在此处。
+ */
+internal fun parseV2RayStd(link: String): VMessBean {
+    val url = ProxyLink.parse(link, defaultPort = 443)
+        ?.takeIf { it.scheme == "vmess" || it.scheme == "vless" }
+        ?: error("invalid v2ray link $link")
+    val bean = VMessBean().apply { if (url.scheme == "vless") alterId = -1 }
 
     if (url.password.isNotBlank()) {
         // https://github.com/v2fly/v2fly-github-io/issues/26 (rarely use)
@@ -76,6 +103,8 @@ fun parseV2Ray(link: String): StandardV2RayBean {
         bean.name = url.fragment ?: ""
 
         var protocol = url.username
+        // 旧版口径：type 存未剥 +tls 的原样（如 ws+tls），只有
+        // splithttp/xhttp 支改写成 xhttp。照实保留，不在此顺手修。
         bean.type = protocol
         bean.alterId = url.password.substringAfterLast('-').toIntOrNull() ?: bean.alterId
         bean.uuid = url.password.substringBeforeLast('-')
@@ -166,20 +195,19 @@ fun parseV2Ray(link: String): StandardV2RayBean {
 }
 
 // https://github.com/XTLS/Xray-core/issues/91
-fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
+// Trojan 已走 TrojanFmt 自有实现，不再进这里，故无 TrojanBean 分支
+// （security 缺省 none、uuid 在 userinfo 位，都是 VMess/VLESS 口径）。
+internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
     serverAddress = url.host
     serverPort = url.port
     name = url.fragment ?: ""
+    uuid = url.username
 
-    if (this is TrojanBean) {
-        password = url.username
-    } else {
-        uuid = url.username
-    }
-
-    // not ducksoft fmt path
-    if (url.pathSegments.size > 1 || url.pathSegments[0].isNotBlank()) {
-        path = url.pathSegments.joinToString("/")
+    // not ducksoft fmt path；ProxyLink.path 是原始未解码串，
+    // 逐段 percentDecode 与旧版 HttpUrl.pathSegments 口径一致。
+    val segments = url.path.removePrefix("/").split('/')
+    if (segments.size > 1 || segments[0].isNotBlank()) {
+        path = segments.joinToString("/") { percentDecode(it) }
     }
 
     type = url.queryParameter("type") ?: "tcp"
@@ -190,8 +218,8 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
     } else if (type == "h2" || url.queryParameter("headerType") == "http") type = "http"
 
     security = url.queryParameter("security") ?: ""
-    if (security.isNullOrBlank()) {
-        security = if (this is TrojanBean) "tls" else "none"
+    if (security.isBlank()) {
+        security = "none"
     }
 
     when (security) {
@@ -204,7 +232,7 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
                 sni = it
             }
             url.queryParameter("host")?.let {
-                if (sni.isNullOrBlank()) sni = it
+                if (sni.isBlank()) sni = it
             }
             url.queryParameter("alpn")?.let {
                 alpn = it
@@ -279,7 +307,7 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
     }
 
     // Some other clients put the VMess encryption method in the link.
-    if (this is VMessBean && !isVLESS) {
+    if (!isVLESS) {
         url.queryParameter("encryption")?.let {
             encryption = it
         }
@@ -331,7 +359,12 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
         encryption = arr21[0]
         if (indexSplit < 0) return@apply
 
-        val url = ("https://localhost/path?" + server.substringAfter("?")).toHttpUrl()
+        // 查询段借 ProxyLink 拆（旧版借 HttpUrl 拼 localhost 假链接，
+        // 口径相同：query 值 + 当空格、无等号裸参数值为 null）。
+        val url = ProxyLink.parse(
+            "https://localhost/path?" + server.substringAfter("?"),
+            defaultPort = 443,
+        ) ?: throw IllegalStateException("invalid kitsunebi format")
         url.queryParameter("remarks")?.apply { name = this }
         url.queryParameter("alterId")?.apply { toIntOrNull()?.let { alterId = it } }
         url.queryParameter("path")?.apply { path = this }
@@ -479,111 +512,99 @@ fun VMessBean.toV2rayN(): String {
     }
 }
 
-fun StandardV2RayBean.toUriVMessVLESSTrojan(isTrojan: Boolean): String {
+/**
+ * 分享链接导出：VMess 非 VLESS 走 v2rayN base64 JSON 形，
+ * VLESS 走 ducksoft 查询参数形。Trojan 已有自有 toUri
+ * （TrojanFmt），故旧 toUriVMessVLESSTrojan 的 isTrojan 参数
+ * 一并去掉，签名收成 VMessBean.toUri()。
+ */
+fun VMessBean.toUri(): String {
     // VMess
-    if (this is VMessBean && !isVLESS) {
+    if (!isVLESS) {
         return toV2rayN()
     }
 
-    // VLESS & Trojan (ducksoft fmt)
-    val builder = linkBuilder()
-        .username(if (this is TrojanBean) password else uuid)
-        .host(serverAddress)
-        .port(serverPort)
-        .addQueryParameter("type", type)
-
-    if (isVLESS) {
-        builder.addQueryParameter("encryption", "none")
-        if (encryption != "auto") builder.addQueryParameter("flow", encryption)
+    // VLESS (ducksoft fmt)；参数顺序与 set 语义（同名先删后加、
+    // 落到队尾）与旧版借 HttpUrl.Builder 导出一致。
+    val params = mutableListOf<Pair<String, String>>()
+    fun add(name: String, value: String) {
+        params.add(name to value)
     }
+    fun set(name: String, value: String) {
+        params.removeAll { it.first == name }
+        params.add(name to value)
+    }
+
+    add("type", type)
+    add("encryption", "none")
+    // encryption 字段存 flow；为空也写 flow=（旧版口径，照实保留）。
+    if (encryption != "auto") add("flow", encryption)
 
     when (type) {
         "tcp" -> {}
         "ws", "http", "httpupgrade" -> {
-            if (host.isNotBlank()) {
-                builder.addQueryParameter("host", host)
-            }
-            if (path.isNotBlank()) {
-                builder.addQueryParameter("path", path)
-            }
+            if (host.isNotBlank()) add("host", host)
+            if (path.isNotBlank()) add("path", path)
             if (type == "ws") {
                 if (wsMaxEarlyData > 0) {
-                    builder.addQueryParameter("ed", "$wsMaxEarlyData")
+                    add("ed", "$wsMaxEarlyData")
                     if (earlyDataHeaderName.isNotBlank()) {
-                        builder.addQueryParameter("eh", earlyDataHeaderName)
+                        add("eh", earlyDataHeaderName)
                     }
                 }
             } else if (type == "http" && !isTLS()) {
-                builder.setQueryParameter("type", "tcp")
-                builder.addQueryParameter("headerType", "http")
+                set("type", "tcp")
+                add("headerType", "http")
             }
         }
 
         "grpc" -> {
-            if (path.isNotBlank()) {
-                builder.setQueryParameter("serviceName", path)
-            }
+            if (path.isNotBlank()) set("serviceName", path)
         }
 
         "xhttp" -> {
-            if (host.isNotBlank()) {
-                builder.addQueryParameter("host", host)
-            }
-            if (path.isNotBlank()) {
-                builder.addQueryParameter("path", path)
-            }
-            if (xhttpMode.isNotBlank()) {
-                builder.addQueryParameter("mode", xhttpMode)
-            }
+            if (host.isNotBlank()) add("host", host)
+            if (path.isNotBlank()) add("path", path)
+            if (xhttpMode.isNotBlank()) add("mode", xhttpMode)
             if (xhttpExtra.isNotBlank()) {
-                builder.addQueryParameter("extra", XhttpExtraConverter.singBoxToXray(xhttpExtra))
+                add("extra", XhttpExtraConverter.singBoxToXray(xhttpExtra))
             }
         }
     }
 
     if (security.isNotBlank() && security != "none") {
-        builder.addQueryParameter("security", security)
-        when (security) {
-            "tls" -> {
-                if (sni.isNotBlank()) {
-                    builder.addQueryParameter("sni", sni)
-                }
-                if (alpn.isNotBlank()) {
-                    builder.addQueryParameter("alpn", alpn.replace("\n", ","))
-                }
-                if (certificates.isNotBlank()) {
-                    builder.addQueryParameter("cert", certificates)
-                }
-                if (allowInsecure) {
-                    builder.addQueryParameter("allowInsecure", "1")
-                }
-                if (utlsFingerprint.isNotBlank()) {
-                    builder.addQueryParameter("fp", utlsFingerprint)
-                }
-                if (realityPubKey.isNotBlank()) {
-                    builder.setQueryParameter("security", "reality")
-                    builder.addQueryParameter("pbk", realityPubKey)
-                    builder.addQueryParameter("sid", realityShortId)
-                }
+        add("security", security)
+        if (security == "tls") {
+            if (sni.isNotBlank()) add("sni", sni)
+            if (alpn.isNotBlank()) add("alpn", alpn.replace("\n", ","))
+            if (certificates.isNotBlank()) add("cert", certificates)
+            if (allowInsecure) add("allowInsecure", "1")
+            if (utlsFingerprint.isNotBlank()) add("fp", utlsFingerprint)
+            if (realityPubKey.isNotBlank()) {
+                set("security", "reality")
+                add("pbk", realityPubKey)
+                add("sid", realityShortId)
             }
         }
     }
 
     when (packetEncoding) {
-        1 -> {
-            builder.addQueryParameter("packetEncoding", "packetaddr")
-        }
-
-        2 -> {
-            builder.addQueryParameter("packetEncoding", "xudp")
-        }
+        // 旧版导出写 packetaddr、解析只认 packet，往返有损，照实保留。
+        1 -> add("packetEncoding", "packetaddr")
+        2 -> add("packetEncoding", "xudp")
     }
 
-    if (name.isNotBlank()) {
-        builder.encodedFragment(name.urlSafe())
-    }
-
-    return builder.toLink(if (isTrojan) "trojan" else "vless")
+    val out = StringBuilder("vless://")
+    if (uuid.isNotBlank()) out.append(encodeUserinfo(uuid)).append('@')
+    // 端口恒显式写（含 443）并带根路径斜杠，与旧版一致。
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(
+        params.joinToString("&", prefix = "?") {
+            "${it.first}=${encodeQueryValue(it.second)}"
+        }
+    )
+    if (name.isNotBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
 fun buildSingBoxOutboundStreamSettings(bean: StandardV2RayBean): V2RayTransportOptions? {

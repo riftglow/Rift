@@ -19,12 +19,10 @@ import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.trojan.toUri as trojanToUri
 import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.tuic.toUri as tuicToUri
-import light.rift.fmt.v2ray.VMessBean
-import light.rift.fmt.v2ray.parseDuckSoft
-import light.rift.fmt.v2ray.toUriVMessVLESSTrojan
+import light.rift.fmt.v2ray.parseV2RayStd
+import light.rift.fmt.v2ray.toUri as vlessToUri
 import light.rift.ktx.buildShadowTlsSibling
 import light.rift.ktx.parseShadowTlsPluginOpts
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,12 +36,13 @@ import org.junit.Test
  * 不得换成真实节点。
  *
  * JVM 单测边界（无 returnDefaultValues、android stub 方法全抛）：
- * - parseV2Ray 先试 Kitsunebi 格式，失败走 Logs.i → libcore native，
- *   JVM 里必炸；VLESS/VMess 的 ducksoft 解析本体是 parseDuckSoft，
- *   这里直接测它，导出走 toUriVMessVLESSTrojan（与 ProxyEntity
- *   分享链接同一入口）。
- * - VMess 导出 toV2rayN、SS 导出 toUri 都走 android.util.Base64，
- *   JVM 里不可测，只断言解析侧黄金字段；导出往返靠真机/预览包。
+ * - parseV2Ray 先试 v2rayN/Kitsunebi 两形，走 Base64 与
+ *   Logs.i → libcore native，JVM 里必炸；std 形本体是
+ *   parseV2RayStd，这里直接测它，导出走 VMessBean.toUri
+ *   （与 ProxyEntity 分享链接同一入口）。
+ * - VMess 的 v2rayN base64 JSON 形解析与导出 toV2rayN、SS 导出
+ *   toUri 都走 android.util.Base64，JVM 里不可测，只断言
+ *   ducksoft 解析侧黄金字段；base64 形往返靠真机导入验。
  * - SS 的 base64 userinfo 形同理只测明文 method:password 形与
  *   JSONObject 形。
  */
@@ -51,10 +50,7 @@ class ProtocolLinkRoundTripTest {
 
     private val uuid = "11111111-2222-3333-4444-555555555555"
 
-    private fun parseVless(link: String): VMessBean =
-        VMessBean().apply { alterId = -1 }.apply {
-            parseDuckSoft(link.replace("vless://", "https://").toHttpUrl())
-        }
+    private fun parseVless(link: String) = parseV2RayStd(link)
 
     @Test
     fun vlessRealityTcpRoundTrip() {
@@ -77,9 +73,9 @@ class ProtocolLinkRoundTripTest {
         assertEquals("abcd1234", bean.realityShortId)
         assertEquals("golden-vless", bean.name)
 
-        val exported = bean.toUriVMessVLESSTrojan(false)
-        // linkBuilder 导出的链接带根路径斜杠（:443/?），与 SS 导出
-        // 专门 strip 掉的那个斜杠同源；再解析不受影响，照实锁。
+        val exported = bean.vlessToUri()
+        // 导出链接带根路径斜杠（:443/?），与旧版一致；
+        // 再解析不受影响，照实锁。
         assertTrue(exported.startsWith("vless://$uuid@example.com:443/?"))
         assertTrue(exported.contains("security=reality"))
         val again = parseVless(exported)
@@ -105,7 +101,7 @@ class ProtocolLinkRoundTripTest {
         assertEquals("cdn.example.com", bean.sni)
         assertEquals("h2", bean.alpn)
 
-        val again = parseVless(bean.toUriVMessVLESSTrojan(false))
+        val again = parseVless(bean.vlessToUri())
         assertEquals("ws", again.type)
         assertEquals(bean.host, again.host)
         assertEquals(bean.path, again.path)
@@ -118,14 +114,11 @@ class ProtocolLinkRoundTripTest {
     fun vmessDuckSoftParseGolden() {
         // 导出走 Base64 的 v2rayN 形，JVM 不可测（见类注释），
         // 这里只锁解析侧字段。
-        // 链接必须在 apply 外拼：apply 里 $uuid 会被 bean.uuid（空串）
-        // 遮蔽，拼出 https://@example.com，解析出的 uuid 恒为空。
-        val link = "https://$uuid@example.com:443?type=ws&security=tls" +
-            "&sni=example.com&host=example.com&path=%2Fvmess" +
-            "&encryption=aes-128-gcm#golden-vmess"
-        val bean = VMessBean().apply {
-            parseDuckSoft(link.toHttpUrl())
-        }
+        val bean = parseV2RayStd(
+            "vmess://$uuid@example.com:443?type=ws&security=tls" +
+                "&sni=example.com&host=example.com&path=%2Fvmess" +
+                "&encryption=aes-128-gcm#golden-vmess"
+        )
         assertFalse(bean.isVLESS)
         assertEquals(0, bean.alterId)
         assertEquals(uuid, bean.uuid)
@@ -134,6 +127,202 @@ class ProtocolLinkRoundTripTest {
         assertEquals("/vmess", bean.path)
         assertEquals("tls", bean.security)
         assertEquals("golden-vmess", bean.name)
+    }
+
+    @Test
+    fun vlessGrpcHttpUpgradeAndWsEarlyDataRoundTrip() {
+        // grpc：serviceName 入 path，导出 set 回 serviceName。
+        val grpc = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=tls" +
+                "&sni=example.com&type=grpc&serviceName=fake-service" +
+                "#golden-vless-grpc"
+        )
+        assertEquals("grpc", grpc.type)
+        assertEquals("fake-service", grpc.path)
+        val grpcAgain = parseVless(grpc.vlessToUri())
+        assertEquals(grpc.type, grpcAgain.type)
+        assertEquals(grpc.path, grpcAgain.path)
+        assertEquals(grpc.sni, grpcAgain.sni)
+        assertEquals(grpc.name, grpcAgain.name)
+
+        // httpupgrade：host/path 直通往返。
+        val upgrade = parseVless(
+            "vless://$uuid@example.com:8443?encryption=none&security=tls" +
+                "&sni=example.com&type=httpupgrade&host=cdn.example.com" +
+                "&path=%2Fupgrade#golden-vless-httpupgrade"
+        )
+        assertEquals("httpupgrade", upgrade.type)
+        assertEquals("cdn.example.com", upgrade.host)
+        assertEquals("/upgrade", upgrade.path)
+        val upgradeAgain = parseVless(upgrade.vlessToUri())
+        assertEquals(upgrade.host, upgradeAgain.host)
+        assertEquals(upgrade.path, upgradeAgain.path)
+        assertEquals(upgrade.serverPort, upgradeAgain.serverPort)
+
+        // ws ed/eh：ed 入 wsMaxEarlyData，eh 须跟在 ed 后才认。
+        val ws = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=tls" +
+                "&sni=example.com&type=ws&host=example.com&path=%2Fws" +
+                "&ed=2048&eh=Sec-WebSocket-Protocol#golden-vless-ws-ed"
+        )
+        assertEquals(2048, ws.wsMaxEarlyData)
+        assertEquals("Sec-WebSocket-Protocol", ws.earlyDataHeaderName)
+        val wsAgain = parseVless(ws.vlessToUri())
+        assertEquals(ws.wsMaxEarlyData, wsAgain.wsMaxEarlyData)
+        assertEquals(ws.earlyDataHeaderName, wsAgain.earlyDataHeaderName)
+    }
+
+    @Test
+    fun vlessXhttpRoundTrip() {
+        // extra 是 Xray 写法 JSON，入库换 sing-box 键名，导出换回。
+        val extra = "%7B%22xPaddingBytes%22%3A%22100-1000%22%2C" +
+            "%22xmux%22%3A%7B%22maxConcurrency%22%3A4%7D%7D"
+        val bean = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=tls" +
+                "&sni=example.com&type=xhttp&host=cdn.example.com" +
+                "&path=%2Fxhttp&mode=stream-one&extra=$extra" +
+                "#golden-vless-xhttp"
+        )
+        assertEquals("xhttp", bean.type)
+        assertEquals("cdn.example.com", bean.host)
+        assertEquals("/xhttp", bean.path)
+        assertEquals("stream-one", bean.xhttpMode)
+        assertTrue(bean.xhttpExtra.contains("x_padding_bytes"))
+        assertTrue(bean.xhttpExtra.contains("max_concurrency"))
+
+        val again = parseVless(bean.vlessToUri())
+        assertEquals(bean.type, again.type)
+        assertEquals(bean.host, again.host)
+        assertEquals(bean.path, again.path)
+        assertEquals(bean.xhttpMode, again.xhttpMode)
+        assertEquals(bean.xhttpExtra, again.xhttpExtra)
+        assertEquals(bean.name, again.name)
+
+        // splithttp 是 xhttp 旧名，入库统一 xhttp；mode 非法归 auto。
+        val split = parseVless(
+            "vless://$uuid@example.com:443?type=splithttp&mode=bogus#x"
+        )
+        assertEquals("xhttp", split.type)
+        assertEquals("auto", split.xhttpMode)
+    }
+
+    @Test
+    fun vlessDefaultsFlowAndPacketEncoding() {
+        // 端口/type/security 全缺省：443 / tcp / none，
+        // 导出恒显式写端口。
+        val bean = parseVless(
+            "vless://$uuid@example.com?encryption=none" +
+                "&flow=xtls-rprx-vision-udp443&packetEncoding=xudp" +
+                "#golden-vless-default"
+        )
+        assertEquals(443, bean.serverPort)
+        assertEquals("tcp", bean.type)
+        assertEquals("none", bean.security)
+        // flow 的 -udp443 后缀入库剥掉。
+        assertEquals("xtls-rprx-vision", bean.encryption)
+        assertEquals(2, bean.packetEncoding)
+
+        val exported = bean.vlessToUri()
+        assertTrue(exported.startsWith("vless://$uuid@example.com:443/?"))
+        assertTrue(exported.contains("packetEncoding=xudp"))
+        val again = parseVless(exported)
+        assertEquals(bean.encryption, again.encryption)
+        assertEquals(2, again.packetEncoding)
+        assertEquals(bean.name, again.name)
+
+        // packet 入库 1，导出写 packetaddr、解析不认，往返有损照旧。
+        val packet = parseVless(
+            "vless://$uuid@example.com:443?packetEncoding=packet#x"
+        )
+        assertEquals(1, packet.packetEncoding)
+        assertTrue(packet.vlessToUri().contains("packetEncoding=packetaddr"))
+        assertEquals(0, parseVless(packet.vlessToUri()).packetEncoding)
+    }
+
+    @Test
+    fun vlessHttpPlainExportAndIpv6LiteralPercent() {
+        // http 非 TLS 导出改 type=tcp + headerType=http（set 语义
+        // 把 type 挪到 host/path 之后），再导入还原 http。
+        val http = parseVless(
+            "vless://$uuid@example.com:8080?encryption=none&security=none" +
+                "&type=http&host=example.com&path=%2Fhttp" +
+                "#golden-vless-http"
+        )
+        assertEquals("http", http.type)
+        val exported = http.vlessToUri()
+        assertTrue(exported.contains("&type=tcp&headerType=http"))
+        val httpAgain = parseVless(exported)
+        assertEquals("http", httpAgain.type)
+        assertEquals(http.host, httpAgain.host)
+        assertEquals(http.path, httpAgain.path)
+
+        // IPv6 去方括号入库，导出加回方括号往返。
+        val v6 = parseVless(
+            "vless://$uuid@[2001:db8::6]:8443?encryption=none" +
+                "&security=tls&sni=example.com#golden-vless-v6"
+        )
+        assertEquals("2001:db8::6", v6.serverAddress)
+        assertEquals(8443, v6.serverPort)
+        assertTrue(v6.vlessToUri().contains("@[2001:db8::6]:8443/"))
+        assertEquals(
+            v6.serverAddress,
+            parseVless(v6.vlessToUri()).serverAddress
+        )
+
+        // uuid/名称含字面 %41：导出编码成 %2541，再导入不改义。
+        val pct = parseVless(
+            "vless://a%2541b@example.com:443?encryption=none" +
+                "#golden%2541vless"
+        )
+        assertEquals("a%41b", pct.uuid)
+        assertEquals("golden%41vless", pct.name)
+        val pctAgain = parseVless(pct.vlessToUri())
+        assertEquals(pct.uuid, pctAgain.uuid)
+        assertEquals(pct.name, pctAgain.name)
+    }
+
+    @Test
+    fun vmessPasswordFormAndXhttpRejection() {
+        // userinfo 带密码形：protocol:uuid-aid@host，+tls 剥协议名
+        // 但 type 存原样 ws+tls（旧版口径，照实锁）。
+        val bean = parseV2RayStd(
+            "vmess://ws+tls:$uuid-2@example.com:443" +
+                "?host=cdn.example.com&path=%2Fws" +
+                "&tlsServerName=sni.example.com#golden-vmess-pwform"
+        )
+        assertFalse(bean.isVLESS)
+        assertEquals(2, bean.alterId)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("ws+tls", bean.type)
+        assertEquals("tls", bean.security)
+        assertEquals("sni.example.com", bean.sni)
+        assertEquals("cdn.example.com", bean.host)
+        assertEquals("/ws", bean.path)
+        assertEquals("golden-vmess-pwform", bean.name)
+
+        // http 支 host 以 | 分隔，入库转逗号；无 +tls 时 security 空。
+        val http = parseV2RayStd(
+            "vmess://http:$uuid-0@example.com" +
+                "?host=a.example.com|b.example.com&path=%2Fhttp#x"
+        )
+        assertEquals("http", http.type)
+        assertEquals("a.example.com,b.example.com", http.host)
+        assertEquals("", http.security)
+        assertEquals(443, http.serverPort)
+
+        // xhttp 只给 VLESS：ducksoft 形与密码形 VMess 都拒绝。
+        var rejected = 0
+        try {
+            parseV2RayStd("vmess://$uuid@example.com:443?type=xhttp#x")
+        } catch (_: IllegalStateException) {
+            rejected++
+        }
+        try {
+            parseV2RayStd("vmess://xhttp:$uuid-0@example.com:443#x")
+        } catch (_: IllegalStateException) {
+            rejected++
+        }
+        assertEquals(2, rejected)
     }
 
     @Test

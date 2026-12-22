@@ -281,7 +281,7 @@ data class ProxyEntity(
             is SOCKSBean -> toUri()
             is HttpBean -> toUri()
             is ShadowsocksBean -> toUri()
-            is VMessBean -> toUriVMessVLESSTrojan(false)
+            is VMessBean -> toUri()
             is TrojanBean -> toUri()
             is HysteriaBean -> toUri()
             is TuicBean -> toUri()

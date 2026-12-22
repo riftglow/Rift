@@ -2,7 +2,6 @@ package light.rift.database.preference
 
 import android.os.Parcel
 import android.os.Parcelable
-import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Ignore
 import androidx.room.Insert
@@ -137,7 +136,9 @@ class KeyValuePair() : Parcelable {
         }
     }
 
-    @Dao
+    // Fully qualified on purpose: an imported @Dao would be shadowed
+    // by this nested interface's own name and Room would not see it.
+    @androidx.room.Dao
     interface Dao {
 
         @Query("SELECT * FROM `KeyValuePair`")

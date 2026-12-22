@@ -86,10 +86,18 @@ val Throwable.readableMessage
  * https://android.googlesource.com/platform/prebuilts/runtime/+/94fec32/appcompat/hiddenapi-light-greylist.txt#9466
  */
 
-private val socketGetFileDescriptor = Socket::class.java.getDeclaredMethod("getFileDescriptor\$")
+// by lazy 与下面的 parseNumericAddress 同理：这两个隐藏 API 只在
+// Android libcore 里有，急切初始化会让 UtilsKt 的 <clinit> 在 JVM
+// 单元测试里抛 NoSuchMethodException，连带本文件所有函数
+// （urlSafe/unUrlSafe 等）全部不可用。真用到时才反射，行为不变。
+private val socketGetFileDescriptor by lazy {
+    Socket::class.java.getDeclaredMethod("getFileDescriptor\$")
+}
 val Socket.fileDescriptor get() = socketGetFileDescriptor.invoke(this) as FileDescriptor
 
-private val getInt = FileDescriptor::class.java.getDeclaredMethod("getInt$")
+private val getInt by lazy {
+    FileDescriptor::class.java.getDeclaredMethod("getInt\$")
+}
 val FileDescriptor.int get() = getInt.invoke(this) as Int
 
 /**

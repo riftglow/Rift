@@ -73,7 +73,9 @@ class ProtocolLinkRoundTripTest {
         assertEquals("golden-vless", bean.name)
 
         val exported = bean.toUriVMessVLESSTrojan(false)
-        assertTrue(exported.startsWith("vless://$uuid@example.com:443?"))
+        // linkBuilder 导出的链接带根路径斜杠（:443/?），与 SS 导出
+        // 专门 strip 掉的那个斜杠同源；再解析不受影响，照实锁。
+        assertTrue(exported.startsWith("vless://$uuid@example.com:443/?"))
         assertTrue(exported.contains("security=reality"))
         val again = parseVless(exported)
         assertEquals(bean.uuid, again.uuid)
@@ -111,12 +113,13 @@ class ProtocolLinkRoundTripTest {
     fun vmessDuckSoftParseGolden() {
         // 导出走 Base64 的 v2rayN 形，JVM 不可测（见类注释），
         // 这里只锁解析侧字段。
+        // 链接必须在 apply 外拼：apply 里 $uuid 会被 bean.uuid（空串）
+        // 遮蔽，拼出 https://@example.com，解析出的 uuid 恒为空。
+        val link = "https://$uuid@example.com:443?type=ws&security=tls" +
+            "&sni=example.com&host=example.com&path=%2Fvmess" +
+            "&encryption=aes-128-gcm#golden-vmess"
         val bean = VMessBean().apply {
-            parseDuckSoft(
-                ("https://$uuid@example.com:443?type=ws&security=tls" +
-                    "&sni=example.com&host=example.com&path=%2Fvmess" +
-                    "&encryption=aes-128-gcm#golden-vmess").toHttpUrl()
-            )
+            parseDuckSoft(link.toHttpUrl())
         }
         assertFalse(bean.isVLESS)
         assertEquals(0, bean.alterId)
@@ -143,7 +146,8 @@ class ProtocolLinkRoundTripTest {
         assertEquals("/trojan", bean.path)
 
         val exported = bean.toUriVMessVLESSTrojan(true)
-        assertTrue(exported.startsWith("trojan://fake-password@example.com:443?"))
+        // 同 vless：导出带根路径斜杠（:443/?），照实锁。
+        assertTrue(exported.startsWith("trojan://fake-password@example.com:443/?"))
         val again = parseTrojan(exported)
         assertEquals(bean.password, again.password)
         assertEquals(bean.sni, again.sni)

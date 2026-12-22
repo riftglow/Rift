@@ -51,32 +51,51 @@ object PerAppPreset {
      * 直连名单（180）。[installed] 应已剔除 Rift 自身包名，与手动
      * 套用的 installedAppMap 一致。
      *
-     * M1 口径拆分：补集只认旧口径（INTERNET 权限 + android 特判，
-     * PackageCache.isNetworkApp）。250 扩围的启动器应用只为分应用
-     * 列表可见可选（如 Gemini，不声明 INTERNET、流量走 GMS），
-     * 不进补集——既不被划直连，也不靠补集决定去留；Gemini 在
-     * 预设名单里，手动套用时按预设走代理侧（GMS 同 uid 兜底）。
+     * 296 口径统一：补集按列表口径算（[installed] 本就是
+     * PackageCache 按 isListable 过滤后的表：INTERNET 权限应用 +
+     * 带启动器入口的应用）。此前补集只认 INTERNET 旧口径，入口壳
+     * 应用（手机管家/超级小爱等，不声明 INTERNET、本体是另一个包）
+     * 在列表里看得见却永远进不了直连名单，绕过模式下未勾看着像
+     * 走代理，与「不在代理名单就直连」对不上。守 Gemini 的关键在
+     * proxyUids 取全部预设包的 uid、不再只取联网的：Gemini 在预设
+     * 名单里但不声明 INTERNET，它的 uid 并入代理侧，不会被划直连。
      */
     fun bypassDirectPackages(
         installed: Map<String, PackageInfo>,
         presetPackages: Collection<String>,
         systemTrafficProtection: Boolean = DataStore.systemTrafficProtection,
+    ): Set<String> = bypassDirectPackagesCore(
+        installedUids = installed.mapValues { it.value.applicationInfo?.uid },
+        presetPackages = presetPackages,
+        systemTrafficProtection = systemTrafficProtection,
+    )
+
+    /**
+     * 补集纯逻辑（296 抽出供单测）：[installedUids] 为列表口径
+     * 已装表（包名 → uid，uid 缺失为 null）；预设包的 uid 全部并入
+     * 代理侧（含不声明 INTERNET 的启动器预设应用，如 Gemini），
+     * 与其共享 uid 的包一并留代理侧；系统流量保护开启时 android
+     * 的 uid 并入代理侧。其余包名即直连名单。
+     */
+    fun bypassDirectPackagesCore(
+        installedUids: Map<String, Int?>,
+        presetPackages: Collection<String>,
+        systemTrafficProtection: Boolean,
     ): Set<String> {
         val preset = presetPackages.toSet()
-        val network = installed.values.filter { PackageCache.isNetworkApp(it) }
-        val proxyUids = network
-            .filter { it.packageName in preset }
-            .mapNotNull { it.applicationInfo?.uid }
+        val proxyUids = installedUids.entries
+            .filter { it.key in preset }
+            .mapNotNull { it.value }
             .toMutableSet()
         if (systemTrafficProtection) {
-            installed["android"]?.applicationInfo?.uid?.let { proxyUids.add(it) }
+            installedUids["android"]?.let { proxyUids.add(it) }
+            // 表不完整、android 缺席时（首启未授权的可见名单）也不能
+            // 让 uid1000 同胞包进直连：系统 uid 恒为 1000，直接并入。
+            proxyUids.add(1000)
         }
-        return network
-            .filter { info ->
-                val uid = info.applicationInfo?.uid ?: return@filter false
-                uid !in proxyUids
-            }
-            .map { it.packageName }
+        return installedUids.entries
+            .filter { (_, uid) -> uid != null && uid !in proxyUids }
+            .map { it.key }
             .toSet()
     }
 }
@@ -145,8 +164,9 @@ object FirstLaunchPreset {
      * [installed] 应已剔除 Rift 自身包名。
      */
     private fun isInstalledComplete(installed: Map<String, PackageInfo>): Boolean =
-        // M1：完整性按旧口径数可联网应用，250 扩围的启动器应用
-        // 不充数，否则未授权时少量启动器应用也能凑过下限。
+        // 完整性仍按联网口径数可联网应用（296 补集改列表口径，
+        // 此处不动）：扩围的启动器应用不充数，否则未授权时少量
+        // 启动器应用也能凑过下限。
         "android" in installed &&
             installed.values.count { PackageCache.isNetworkApp(it) } >=
             MIN_INSTALLED_FOR_COMPLETE

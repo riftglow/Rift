@@ -1,0 +1,123 @@
+package light.rift.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * 296：绕过补集统一列表口径。输入即列表口径已装表（包名 → uid），
+ * 不声明 INTERNET 的入口壳应用也在表里；预设包 uid 全部并入代理侧，
+ * Gemini 类启动器预设应用不被划直连。
+ */
+class PerAppPresetTest {
+
+    @Test
+    fun shellAppsNotInPresetGoDirect() {
+        // 手机管家/超级小爱类入口壳：不在预设名单 → 直连；
+        // 预设内的联网应用留代理侧。
+        assertEquals(
+            setOf("com.miui.securitymanager", "com.miui.voiceassistProxy"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.miui.securitymanager" to 10271,
+                    "com.miui.voiceassistProxy" to 10363,
+                    "com.google.android.apps.photos" to 10326,
+                ),
+                presetPackages = listOf("com.google.android.apps.photos"),
+                systemTrafficProtection = true,
+            )
+        )
+    }
+
+    @Test
+    fun presetLauncherAppStaysOnProxy() {
+        // Gemini 在预设名单、不声明 INTERNET：uid 并入代理侧，
+        // 不进直连；与它共享 uid 的包一并留代理侧。
+        assertEquals(
+            setOf("com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.google.android.apps.bard" to 10127,
+                    "com.google.android.gms" to 10127,
+                    "com.example.domestic" to 10400,
+                ),
+                presetPackages = listOf("com.google.android.apps.bard"),
+                systemTrafficProtection = true,
+            )
+        )
+    }
+
+    @Test
+    fun systemTrafficProtectionKeepsUid1000OnProxy() {
+        val installed = mapOf(
+            "android" to 1000,
+            "com.example.system" to 1000,
+            "com.example.domestic" to 10400,
+        )
+        assertEquals(
+            setOf("com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = installed,
+                presetPackages = emptyList(),
+                systemTrafficProtection = true,
+            )
+        )
+        // 保护关闭：android 与同 uid 系统包按普通补集进直连。
+        assertEquals(
+            setOf("android", "com.example.system", "com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = installed,
+                presetPackages = emptyList(),
+                systemTrafficProtection = false,
+            )
+        )
+    }
+
+    @Test
+    fun subsetPresetComplementIsRelativeToSubset() {
+        // 分类 chip/分组多选子集套用：补集相对子集算，子集外的
+        // 预设应用（含 Gemini）一并进直连——既有 -91 语义，钉住。
+        assertEquals(
+            setOf("com.google.android.apps.bard", "com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.google.android.apps.bard" to 10300,
+                    "com.example.social" to 10301,
+                    "com.example.domestic" to 10400,
+                ),
+                presetPackages = listOf("com.example.social"),
+                systemTrafficProtection = true,
+            )
+        )
+    }
+
+    @Test
+    fun systemTrafficProtectionWithoutAndroidRowStillGuardsUid1000() {
+        // 表不完整、android 缺席时 uid1000 同胞包也不进直连。
+        assertEquals(
+            setOf("com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.example.system" to 1000,
+                    "com.example.domestic" to 10400,
+                ),
+                presetPackages = emptyList(),
+                systemTrafficProtection = true,
+            )
+        )
+    }
+
+    @Test
+    fun missingUidExcludedAndUninstalledPresetIgnored() {
+        assertEquals(
+            setOf("com.example.domestic"),
+            PerAppPreset.bypassDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.example.nouid" to null,
+                    "com.example.domestic" to 10400,
+                ),
+                presetPackages = listOf("com.example.notinstalled"),
+                systemTrafficProtection = true,
+            )
+        )
+    }
+}

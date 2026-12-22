@@ -717,20 +717,10 @@ class AppManagerActivity : ThemedActivity() {
             val directPackages =
                 PerAppPreset.bypassDirectPackages(installed, needProxyAppsList)
             for (app in installed) {
-                // M1：补集只认旧口径。扩围的启动器应用（如 Gemini）
-                // 不在补集里，也不能被 else 分支顺手取消勾选——
-                // 它的去留归预设/手动，不归补集。预设内的启动器
-                // 应用（Gemini 在名单）在此明确翻到代理侧。
-                if (!PackageCache.isNetworkApp(app.value)) {
-                    if (app.key in needProxyAppsList) {
-                        val uid = normalizeUid(app.value.applicationInfo?.uid ?: continue)
-                        if (proxiedUids[uid]) {
-                            proxiedUids.delete(uid)
-                            changed++
-                        }
-                    }
-                    continue
-                }
+                // 296：补集与列表同一口径，启动器应用一并按
+                // directPackages 翻勾选态——不在预设的入口壳应用
+                // 勾进直连，预设内的 Gemini 不在 directPackages 里、
+                // 翻到代理侧（补集核心已把它的 uid 并入代理侧）。
                 val uid = normalizeUid(app.value.applicationInfo?.uid ?: continue)
                 if (app.key in directPackages) {
                     if (!proxiedUids[uid]) {

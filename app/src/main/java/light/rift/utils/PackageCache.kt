@@ -67,10 +67,9 @@ object PackageCache {
     }
 
     /**
-     * 旧口径：能联网的应用（INTERNET 权限 + android 特判）。
-     * 预设补集/应用表完整性只认这个口径——250 扩围的启动器
-     * 应用只用于分应用列表展示，不进补集，否则一堆不联网的
-     * 启动器应用被划进直连名单（M1）。
+     * 联网口径：能联网的应用（INTERNET 权限 + android 特判）。
+     * 只剩应用表完整性计数认这个口径；296 起预设补集与列表
+     * 统一走 isListable 口径，不联网的入口壳应用也进直连名单。
      */
     fun isNetworkApp(info: PackageInfo): Boolean {
         return info.packageName == "android" ||
@@ -78,10 +77,10 @@ object PackageCache {
     }
 
     /**
-     * 展示口径：旧口径 + 带启动器入口的应用。250：Gemini 类
+     * 列表口径：联网口径 + 带启动器入口的应用。250：Gemini 类
      * 应用不声明 INTERNET（流量走 GMS），此前在分应用列表里
-     * 找不到、选不了，等于漏在隧道外；扩围只为可见可选，
-     * 补集仍走 isNetworkApp 旧口径。
+     * 找不到、选不了，等于漏在隧道外。296：预设补集统一此
+     * 口径，列表里看得见的应用不在预设名单就进直连名单。
      */
     private fun isListable(info: PackageInfo, launcherPackages: Set<String>): Boolean {
         return isNetworkApp(info) || info.packageName in launcherPackages

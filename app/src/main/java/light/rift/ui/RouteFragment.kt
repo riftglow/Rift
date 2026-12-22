@@ -835,10 +835,33 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             private fun showTargetMenu(cat: ServiceMap.Category, spinner: Spinner) {
                 if (!isAdded) return
                 val current = targets[cat.id]
+                // 292：Spinner minWidth 120dp 比胶囊宽，锚点高亮盖满
+                // 整个 Spinner 会伸到箭头区贴边成长色块。按选中胶囊
+                // 子视图实际边界算内收，高亮收短到胶囊同宽口径；
+                // 每边外扩 3dp 成光晕——同 bounds 会被实色胶囊全盖
+                // 住、打开态等于没标示（292 审查）。子视图还没布局
+                // 时传 null 回默认四周 4dp。
+                val capsule = spinner.selectedView
+                val highlightInsets = capsule?.takeIf {
+                    spinner.width > 0 && spinner.height > 0 &&
+                        it.width > 0 && it.height > 0
+                }?.let {
+                    val halo = (3 * spinner.resources.displayMetrics.density)
+                        .toInt()
+                    // 长名字胶囊被 Spinner 裁边/外扩越界时内收钳到 0，
+                    // 不传负值让高亮回退成长色块。
+                    intArrayOf(
+                        (it.left - halo).coerceAtLeast(0),
+                        (it.top - halo).coerceAtLeast(0),
+                        (spinner.width - it.right - halo).coerceAtLeast(0),
+                        (spinner.height - it.bottom - halo).coerceAtLeast(0),
+                    )
+                }
                 showGlassChoiceMenu(
                     spinner,
                     spinnerItems(cat, current),
                     spinnerPosition(current),
+                    anchorHighlightInsets = highlightInsets,
                 ) { position ->
                     // 分组…/节点…两档每次都要弹选择器（同原
                     // onItemSelected 口径）：同位也放行换组/换节点。

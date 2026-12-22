@@ -98,6 +98,11 @@ fun showGlassMenu(
     // 下拉类（编辑页/设置页 SimpleMenuPreference 等）：菜单右缘对齐
     // 锚点行右缘，而不是贴窗口右上角；仍夹在窗口内、向上翻转不变。
     alignToAnchorEnd: Boolean = false,
+    // 锚点高亮内收（左/上/右/下，px）：默认四周 4dp 盖满锚点。
+    // 锚点比可见控件宽时（如服务分流 Spinner minWidth 撑宽、胶囊
+    // 只占左侧）传贴胶囊边界的内收，高亮收短到胶囊同宽口径，
+    // 不再伸到箭头区贴边（292 真机圈出长色块）。
+    anchorHighlightInsets: IntArray? = null,
     onItem: (Int) -> Unit,
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
@@ -212,7 +217,8 @@ fun showGlassMenu(
                                 if (activeGlassPopup == null) {
                                     showGlassMenu(
                                         anchor, sub(), onPopup,
-                                        fillAlpha, alignToAnchorEnd, onItem,
+                                        fillAlpha, alignToAnchorEnd,
+                                        anchorHighlightInsets, onItem,
                                     )
                                 }
                             }
@@ -410,13 +416,56 @@ fun showGlassMenu(
             anchorPadding[2], anchorPadding[3],
         )
     }
-    anchor.background = android.graphics.drawable.InsetDrawable(
-        GradientDrawable().apply {
-            cornerRadius = context.dp(9f).toFloat()
-            setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
-        },
-        context.dp(4f),
-    )
+    // 自定义内收须四元且不把高亮挤没，形状不对回默认 4dp。
+    val highlightInsets = anchorHighlightInsets
+        ?.takeIf {
+            it.size == 4 && it.all { inset -> inset >= 0 } &&
+                it[0] + it[2] < anchor.width &&
+                it[1] + it[3] < anchor.height
+        }
+    val highlightShape = GradientDrawable().apply {
+        // 自定义内收时高亮与胶囊同 bounds：圆角取高亮高的一半
+        // 跟胶囊全圆，不在胶囊圆角外露出色块尖角（292）。
+        cornerRadius = if (highlightInsets != null) {
+            ((anchor.height - highlightInsets[1] - highlightInsets[3]) / 2f)
+                .coerceAtLeast(context.dp(9f).toFloat())
+        } else {
+            context.dp(9f).toFloat()
+        }
+        setColor(ColorUtils.setAlphaComponent(0xFFD99B4E.toInt(), 0x33)) // 20%
+    }
+    anchor.background = if (highlightInsets == null) {
+        android.graphics.drawable.InsetDrawable(highlightShape, context.dp(4f))
+    } else {
+        // 四边不同内收的 InsetDrawable 构造器要 API 26、minSdk 21
+        // 用不了，自绘包装按内收缩 bounds 再画形状。getPadding
+        // 默认不报 padding，锚点原 padding 不被顶（同 287 口径）。
+        object : android.graphics.drawable.Drawable() {
+            override fun draw(canvas: android.graphics.Canvas) {
+                highlightShape.setBounds(
+                    bounds.left + highlightInsets[0],
+                    bounds.top + highlightInsets[1],
+                    bounds.right - highlightInsets[2],
+                    bounds.bottom - highlightInsets[3],
+                )
+                highlightShape.draw(canvas)
+            }
+
+            override fun setAlpha(alpha: Int) {
+                highlightShape.alpha = alpha
+            }
+
+            override fun setColorFilter(
+                colorFilter: android.graphics.ColorFilter?
+            ) {
+                highlightShape.colorFilter = colorFilter
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int =
+                android.graphics.PixelFormat.TRANSLUCENT
+        }
+    }
     restoreAnchorPadding()
     // anchor detach 自清理（覆盖全部调用方）：旋转/切页/列表行
     // 回收时锚点脱离窗口，PopupWindow 是独立窗口不会自己关，
@@ -512,6 +561,8 @@ fun showGlassChoiceMenu(
     entries: List<CharSequence>,
     selectedIndex: Int,
     header: String? = null,
+    // 同 showGlassMenu：锚点比可见控件宽时传控件边界内收（292）。
+    anchorHighlightInsets: IntArray? = null,
     onSelect: (Int) -> Unit,
 ) {
     if (entries.isEmpty()) return
@@ -530,6 +581,7 @@ fun showGlassChoiceMenu(
             )
         ),
         alignToAnchorEnd = true,
+        anchorHighlightInsets = anchorHighlightInsets,
     ) { index -> onSelect(index) }
 }
 

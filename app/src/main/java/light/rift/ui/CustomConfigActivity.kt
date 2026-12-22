@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
@@ -708,10 +709,13 @@ class CustomConfigActivity : ThemedActivity() {
     // ---- 填空弹窗 ----
 
     /**
-     * 填写弹窗（290 改底部弹出）：常用项填写从底部滑出、贴着
-     * 键盘上方，与键盘一起升降，不再居中弹窗被键盘顶来顶去。
-     * 字段列表 + 红字错误行；校验不过不关弹窗、当场明示。
-     * onConfirm 返回错误文本，null 表示成功关闭。
+     * 填写弹窗（290 改底部弹出，291 改浮卡）：常用项填写从
+     * 底部滑出、随键盘一起升降，不再居中弹窗被键盘顶来顶去；
+     * 形态与其它编辑弹窗同一套逻辑——84% 屏宽（上限 380dp）
+     * 左右留边距、18dp 全圆角暖白玻璃卡、与键盘留 24dp 间距
+     * 不贴键盘，点卡外关闭。字段列表 + 红字错误行；校验不过
+     * 不关弹窗、当场明示。onConfirm 返回错误文本，null 表示
+     * 成功关闭。
      */
     private fun inputDialog(
         titleRes: Int,
@@ -724,38 +728,51 @@ class CustomConfigActivity : ThemedActivity() {
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
         val secondary = ColorUtils.setAlphaComponent(textColor, 0xB3)
+        // 玻璃判定与填充/描边口径同 DialogGlass：约 90% 真
+        // 半透明 + 白高光内描边，玻璃关/低内存实色暖灰描边。
+        val glass = DataStore.glassEffect &&
+            (getSystemService(ACTIVITY_SERVICE)
+                as? android.app.ActivityManager)?.isLowRamDevice != true
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(16))
-            // 暖白真半透明顶圆角（同协议 sheet 92%），玻璃关实色。
+            // 点卡内空白不穿透到外层关闭区（同其它弹窗点卡内不关）；
+            // 只吞点击不抢焦点/无障碍（子控件照常可达）。
+            isClickable = true
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            elevation = dp(8).toFloat()
             val fillBase = if (night) 0xFF171410.toInt() else 0xFFF7F3EC.toInt()
             background = GradientDrawable().apply {
-                val r = dp(24).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                cornerRadius = dp(18).toFloat()
                 setColor(
                     ColorUtils.setAlphaComponent(
-                        fillBase,
-                        if (DataStore.glassEffect &&
-                            (getSystemService(ACTIVITY_SERVICE)
-                                as? android.app.ActivityManager)
-                                ?.isLowRamDevice != true
-                        ) 0xEB else 0xFF,
+                        fillBase, if (glass) 0xE6 else 0xFF,
                     )
                 )
                 setStroke(
                     dp(1),
-                    if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
-                    else ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73),
+                    when {
+                        glass && night ->
+                            ColorUtils.setAlphaComponent(Color.WHITE, 0x33)
+                        glass ->
+                            ColorUtils.setAlphaComponent(Color.WHITE, 0xD9)
+                        night ->
+                            ColorUtils.setAlphaComponent(Color.WHITE, 0x2E)
+                        else ->
+                            ColorUtils.setAlphaComponent(0xFFCBB99F.toInt(), 0x73)
+                    },
                 )
             }
         }
-        container.addView(TextView(this).apply {
+        val titleView = TextView(this).apply {
             text = getString(titleRes)
             textSize = 17f
             setTextColor(textColor)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, 0, 0, dp(14))
-        })
+        }
+        container.addView(titleView)
         // 字段区可滚、按钮行钉在滚动区外：多行字段打到十几行
         // 或横屏/大字体时确定/取消仍够得着（审查高危）。
         val fieldColumn = LinearLayout(this).apply {
@@ -781,11 +798,16 @@ class CustomConfigActivity : ThemedActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         fieldColumn.addView(errorView)
+        // 字段区限高可收缩（291 审查中高）：高度被键盘上方
+        // 空间/maxHeight cap 住时，滚动区先让位，标题与按钮
+        // 行不被挤出卡外；上限随 wrapper 实际高动态算（见下
+        // layout 监听），内容矮时不撑高。
+        val fieldScroll = CappedNestedScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(fieldColumn)
+        }
         container.addView(
-            androidx.core.widget.NestedScrollView(this).apply {
-                isVerticalScrollBarEnabled = false
-                addView(fieldColumn)
-            },
+            fieldScroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -840,7 +862,55 @@ class CustomConfigActivity : ThemedActivity() {
             }
         })
         container.addView(buttonRow)
-        dialog.setContentView(container)
+        // 浮卡外层：卡宽同其它编辑弹窗（84% 屏宽、上限
+        // 380dp、下限口径同 DialogGlass.narrowDialog），居中
+        // 左右留边距；底部垫 24dp 与键盘留间距（键盘收起时
+        // 浮在导航栏上方同一间距）。点卡外关闭，同其它弹窗。
+        val screenW = resources.displayMetrics.widthPixels
+        val cardWidth = minOf((screenW * 0.84f).toInt(), dp(380))
+            .coerceAtLeast(minOf(dp(300), screenW - dp(32)))
+        val wrapper = FrameLayout(this).apply {
+            // 顶部 12dp 给卡阴影/高度 cap 时留安全距，不贴顶边。
+            setPadding(0, dp(12), 0, dp(24))
+            setOnClickListener { dialog.dismiss() }
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(
+                container,
+                FrameLayout.LayoutParams(
+                    cardWidth,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+                ),
+            )
+        }
+        // 窗口宽≠屏宽（分屏/折叠屏）时卡宽钳到 wrapper 内
+        // 左右各留 16dp，不被两侧裁；wrapper 高变化（键盘
+        // 升降/高度 cap）时重算字段区限高，按钮行始终在卡内。
+        wrapper.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.width > 0) {
+                val clamped = minOf(cardWidth, v.width - dp(32))
+                    .coerceAtLeast(dp(200))
+                val lp = container.layoutParams as FrameLayout.LayoutParams
+                if (lp.width != clamped) {
+                    lp.width = clamped
+                    container.layoutParams = lp
+                }
+            }
+            if (v.height > 0 && titleView.height > 0 &&
+                buttonRow.height > 0
+            ) {
+                val budget = v.height - v.paddingTop - v.paddingBottom -
+                    container.paddingTop - container.paddingBottom -
+                    titleView.height - buttonRow.height
+                val cap = budget.coerceAtLeast(dp(72))
+                if (fieldScroll.capPx != cap) {
+                    fieldScroll.capPx = cap
+                    fieldScroll.requestLayout()
+                }
+            }
+        }
+        dialog.setContentView(wrapper)
         dialog.behavior.apply {
             state = BottomSheetBehavior.STATE_EXPANDED
             skipCollapsed = true
@@ -851,7 +921,7 @@ class CustomConfigActivity : ThemedActivity() {
         }
         dialog.setOnDismissListener { inputSheetShowing = false }
         // 显示前定遮罩/底色（同协议 sheet），滑入首帧不跳变；
-        // adjustResize 让 sheet 贴键盘上方一起升降。
+        // adjustResize 让浮卡随键盘一起升降、间距不变。
         dialog.window?.apply {
             setBackgroundDrawable(
                 android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -881,11 +951,17 @@ class CustomConfigActivity : ThemedActivity() {
         }
         clearSheetChrome()
         dialog.setOnShowListener { clearSheetChrome() }
-        // 导航栏 inset 垫底，三键导航不压按钮；键盘升起时
-        // adjustResize 已缩窗，只垫导航栏不重复垫 IME。
-        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
+        // 浮卡底部间距：键盘升起时 adjustResize 已把窗口底
+        // 缩到键盘顶（键盘在导航栏上方），只垫 24dp 即卡与
+        // 键盘的间距，再叠导航栏会变成 24+导航栏高；键盘
+        // 收起时垫 24+导航栏，浮在三键导航上方同一间距。
+        ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(dp(20), dp(18), dp(20), dp(16) + bars.bottom)
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            v.setPadding(
+                0, dp(12), 0,
+                dp(24) + if (imeVisible) 0 else bars.bottom,
+            )
             insets
         }
         dialog.show()
@@ -1316,5 +1392,31 @@ class CustomConfigActivity : ThemedActivity() {
         const val KEY_ORIGINAL = "original"
         const val KEY_SOURCE_EDITED = "sourceEdited"
         const val KEY_SHOWING_SOURCE = "showingSource"
+    }
+}
+
+/**
+ * 限高 NestedScrollView（291）：测量高不超过 [capPx]，内容
+ * 矮时按内容高。常用项浮卡字段区用，高度受限时滚动区让位
+ * 给标题/按钮行，不把按钮挤出卡外。
+ */
+private class CappedNestedScrollView(
+    context: android.content.Context,
+) : androidx.core.widget.NestedScrollView(context) {
+
+    var capPx: Int = Int.MAX_VALUE
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val mode = MeasureSpec.getMode(heightMeasureSpec)
+        val size = MeasureSpec.getSize(heightMeasureSpec)
+        val capped = when {
+            mode == MeasureSpec.UNSPECIFIED -> capPx
+            size > capPx -> capPx
+            else -> size
+        }
+        super.onMeasure(
+            widthMeasureSpec,
+            MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST),
+        )
     }
 }

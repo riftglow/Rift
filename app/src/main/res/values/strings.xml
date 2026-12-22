@@ -214,7 +214,7 @@
     <string name="route_import_overwrite">Importing %1$s will replace the bundled rule set. Replace it?</string>
     <string name="route_delete_blocked">Cannot delete %1$s: it is referenced by stored rules.</string>
     <string name="backup_import_partial">Import partially applied: please check profiles, rules and settings.</string>
-    <string name="backup_import_webdav_kept">The imported WebDAV password could not be decrypted on this device, so your current WebDAV configuration was kept.</string>
+    <string name="backup_import_webdav_kept">Import finished. The WebDAV password could not be decrypted on this device, so your current WebDAV configuration was kept.</string>
     <string name="route_update_partial">Some rule sets failed to update: %s</string>
     <string name="route_opt_bypass_lan">Bypass LAN</string>
     <string name="route_opt_block_ads">Block ADs</string>

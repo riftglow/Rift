@@ -268,17 +268,17 @@
 
                 <ImageView
                     android:id="@+id/action_tab"
-                    android:layout_width="36dp"
+                    android:layout_width="32dp"
                     android:layout_height="36dp"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
-                    android:padding="8dp"
+                    android:padding="6dp"
                     android:src="@drawable/baseline_keyboard_tab_24"
                     app:tint="@color/color_rift_icon" />
 
                 <light.rift.core.ui.ExtendedKeyboard
                     android:id="@+id/extended_keyboard"
-                    android:layout_width="216dp"
+                    android:layout_width="192dp"
                     android:layout_height="wrap_content"
                     android:background="@color/color_rift_primary"
                     android:orientation="horizontal"
@@ -286,31 +286,31 @@
 
                 <ImageView
                     android:id="@+id/action_undo"
-                    android:layout_width="36dp"
+                    android:layout_width="32dp"
                     android:layout_height="36dp"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
-                    android:padding="8dp"
+                    android:padding="6dp"
                     android:src="@drawable/baseline_undo_24"
                     app:tint="@color/color_rift_icon" />
 
                 <ImageView
                     android:id="@+id/action_redo"
-                    android:layout_width="36dp"
+                    android:layout_width="32dp"
                     android:layout_height="36dp"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
-                    android:padding="8dp"
+                    android:padding="6dp"
                     android:src="@drawable/baseline_redo_24"
                     app:tint="@color/color_rift_icon" />
 
                 <ImageView
                     android:id="@+id/action_format"
-                    android:layout_width="36dp"
+                    android:layout_width="32dp"
                     android:layout_height="36dp"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@null"
-                    android:padding="8dp"
+                    android:padding="6dp"
                     android:src="@drawable/ic_baseline_format_align_left_24"
                     app:tint="@color/color_rift_icon" />
             </LinearLayout>

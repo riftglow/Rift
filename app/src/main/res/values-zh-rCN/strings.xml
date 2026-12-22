@@ -367,7 +367,7 @@
     <string name="route_import_overwrite">导入 %1$s 将替换内置规则集，是否替换？</string>
     <string name="route_delete_blocked">无法删除 %1$s：它正被已保存的规则引用。</string>
     <string name="backup_import_partial">导入仅部分应用，请检查节点、规则与设置。</string>
-    <string name="backup_import_webdav_kept">导入的 WebDAV 密码在本机无法解密，已保留当前 WebDAV 配置。</string>
+    <string name="backup_import_webdav_kept">导入已完成。WebDAV 密码在本机无法解密，已保留当前 WebDAV 配置。</string>
     <string name="route_update_partial">部分规则集更新失败：%s</string>
     <string name="route_asset_no_update">已为最新</string>
     <string name="route_asset_status">本地版本: %s</string>

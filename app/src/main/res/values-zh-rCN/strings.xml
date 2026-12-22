@@ -773,7 +773,6 @@
     <string name="backup_groups_and_configurations">分组和配置</string>
     <string name="backup_import">导入</string>
     <string name="backup_summary">如果路由规则不与配置一起备份，自定义出站将丢失。</string>
-    <string name="backup_not_file">不是一个备份文件，预期 .json，但 %s</string>
     <string name="backup_rules">路由规则</string>
     <string name="share_full_backup_message">完整备份包含全部节点密钥（密码/UUID/私钥）、订阅链接与设置，只发给信得过的人。</string>
     <string name="nat_result_hint">NAT 测试结果</string>

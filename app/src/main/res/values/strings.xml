@@ -822,7 +822,6 @@
     <string name="share_full_backup_message">The full backup contains all node credentials (passwords/UUIDs/private keys), subscription links and settings. Only share it with people you trust.</string>
     <string name="backup_summary">If the routing settings are not backed up with configurations,
         then custom outbounds will be lost.</string>
-    <string name="backup_not_file">Not a backup file: expected .json, but %s</string>
     <string name="invalid_backup_file">Invalid backup file</string>
     <string name="backup_import">Import</string>
     <string name="backup_anonymous_warning">This is an anonymous backup: node credentials, subscription links and app lists have been stripped. Restoring overwrites your current configuration with blank values and the nodes will not connect as-is.</string>

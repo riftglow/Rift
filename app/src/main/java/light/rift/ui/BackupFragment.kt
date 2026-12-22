@@ -53,6 +53,10 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
     companion object {
         // 分享缓存文件名前缀（审核 #24），清理时按此前缀扫 cacheDir。
         const val SHARE_CACHE_PREFIX = "share_backup_"
+
+        // 本地备份文件读入上限（字节），与 importFromText 的
+        // 64M 字符上限同档；真实备份远小于此。
+        const val MAX_BACKUP_BYTES = 64L * 1024 * 1024
     }
 
     override fun name0() = app.getString(R.string.backup)
@@ -873,25 +877,26 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
 
     suspend fun startImport(file: Uri) {
         val resolver = context?.contentResolver ?: return
-        val fileName = try {
+        // 不按文件名把关：浏览器/系统下载重名会加「 (1)」后缀
+        // （rift_backup.json (1)），微信等转发也会改扩展名，
+        // 名字对不对不说明内容是不是备份。是否备份由内容校验
+        // 定（importFromText 的 JSON 解析＋版本＋结构识别，
+        // 与 WebDAV 下载路同一口径）。只在读入前按大小拦一道，
+        // 防误选大文件整读进内存；大小查不到时靠读后长度上限。
+        val fileSize = try {
             resolver.query(file, null, null, null, null)
                 ?.use { cursor ->
                     if (!cursor.moveToFirst()) return@use null
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx < 0) null else cursor.getString(idx)
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx < 0 || cursor.isNull(idx)) null else cursor.getLong(idx)
                 }
-                ?.takeIf { it.isNotBlank() }
         } catch (e: Exception) {
             Logs.w(e)
             null
-        } ?: file.pathSegments.lastOrNull()
-            ?.substringAfterLast('/')
-            ?.substringAfter(':')
-            .orEmpty()
-
-        if (!fileName.endsWith(".json")) {
+        }
+        if (fileSize != null && fileSize > MAX_BACKUP_BYTES) {
             onMainDispatcher {
-                snackbar(getString(R.string.backup_not_file, fileName)).show()
+                if (isAdded) snackbar(getString(R.string.invalid_backup_file)).show()
             }
             return
         }
@@ -915,7 +920,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         importFromText(text)
     }
 
-    /** WebDAV download path: same import as a local file, minus the .json name check. */
+    /** WebDAV download path: same content-checked import as a local file. */
     suspend fun importFromJsonText(text: String) {
         importFromText(text)
     }

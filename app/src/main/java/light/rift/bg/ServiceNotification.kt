@@ -107,7 +107,7 @@ class ServiceNotification(
         .setTicker(context.getString(R.string.forward_success))
         .setContentTitle(title)
         .setOnlyAlertOnce(true)
-        .setContentIntent(RiftApp.configureIntent(service))
+        .setContentIntent(RiftApp.configureIntent(context))
         .setSmallIcon(R.drawable.ic_service_active)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setPriority(if (visible) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)

@@ -710,10 +710,9 @@ class CustomConfigActivity : ThemedActivity() {
     /**
      * 填写弹窗（290 底部弹出、291 浮卡、292/293 手动键盘
      * 联动两版实机都不回中间，294 彻底换普通居中弹窗）：
-     * 浮动居中窗口 + 系统默认 adjustPan，与其它编辑弹窗
-     * 完全同一套逻辑：开键盘系统把卡上推到键盘上方、关键
-     * 盘回屏幕中间，不再手动测高度/平移（全屏 adjustResize
-     * 在 targetSdk 35/HyperOS 上不缩窗，审查否掉）。形态同其它
+     * 普通 Dialog 居中 + adjustResize（Gemini 方案三）：
+     * 系统自动贴键盘上方、关键盘回屏幕中间，与其它编辑
+     * 弹窗同一套逻辑，不再手动测高度/平移。形态同其它
      * 同一套逻辑——84% 屏宽（上限 380dp）左右留边距、18dp
      * 全圆角暖白玻璃卡，点卡外关闭。字段列表 + 红字错误行；
      * 校验不过不关弹窗、当场明示。onConfirm 返回错误文本，
@@ -919,11 +918,10 @@ class CustomConfigActivity : ThemedActivity() {
         )
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnDismissListener { inputSheetShowing = false }
-        // 显示前定遮罩/底色，首帧不跳变；浮动居中窗口 +
-        // 默认 adjustPan 同其它编辑弹窗：开键盘系统上推、
-        // 关键盘回中间（294：BottomSheet 手动平移两版实机
-        // 都失效，全屏 adjustResize 在 targetSdk 35 上不
-        // 缩窗，换浮动窗口走已验证的系统逻辑）。
+        // 显示前定遮罩/底色，首帧不跳变；普通 Dialog 居中
+        // + adjustResize（Gemini 方案三）：系统自动贴键盘
+        // 上方、关键盘回中间（294：BottomSheet 手动平移
+        // 两版实机都失效，换普通弹窗走系统逻辑）。
         dialog.window?.apply {
             setLayout(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -936,7 +934,7 @@ class CustomConfigActivity : ThemedActivity() {
             setDimAmount(if (night) 0.5f else 0.3f)
             setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN,
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
             )
         }
         dialog.show()

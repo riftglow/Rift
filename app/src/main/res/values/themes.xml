@@ -114,7 +114,7 @@
     </style>
 
     <!-- 常用项填写弹窗（294）：普通浮动居中弹窗，窗口透明，
-         adjustPan 随键盘升降，同其它编辑弹窗。 -->
+         adjustResize 随键盘升降，同其它编辑弹窗。 -->
     <style name="Theme.Rift.TransparentDialog"
         parent="Theme.MaterialComponents.DayNight.Dialog">
         <item name="android:windowIsFloating">true</item>

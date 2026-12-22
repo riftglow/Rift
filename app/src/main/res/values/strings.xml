@@ -1060,6 +1060,7 @@
     <string name="service_map_target_profile">Profile…</string>
     <string name="service_map_target_group_name">Group: %1$s</string>
     <string name="service_map_profile_pick">Pick a profile</string>
+    <string name="glass_picker_back">Back</string>
     <string name="service_map_profile_none">No profiles available</string>
     <string name="service_map_download_failed">Rule set download failed. Check the network and retry.</string>
     <string name="group_skipped">Skipped (unsupported):\n%1$s</string>

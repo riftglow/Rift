@@ -771,6 +771,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun revertSpinner(cat: ServiceMap.Category, spinner: Spinner) {
+                // 弹窗取消回调可能在 fragment detach 后到（锚点
+                // detach 触发 dismiss），此时刷新会碰已毁页面。
+                if (!isAdded) return
                 refreshSpinner(cat, spinner, targets[cat.id])
             }
 
@@ -846,17 +849,15 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 }
             }
 
-            private fun showTargetMenu(cat: ServiceMap.Category, spinner: Spinner) {
-                if (!isAdded) return
-                val current = targets[cat.id]
-                // 292：锚点高亮按选中胶囊子视图实际边界算内收，
-                // 收短到胶囊同宽口径不伸长色块；每边外扩 3dp 成
-                // 光晕（Spinner 左右 padding 正好留这 3dp）——
-                // 同 bounds 会被实色胶囊全盖住、打开态等于没标示
-                // （292 审查）。子视图还没布局时传 null 回默认
-                // 四周 4dp。
+            // 292：锚点高亮按选中胶囊子视图实际边界算内收，
+            // 收短到胶囊同宽口径不伸长色块；每边外扩 3dp 成
+            // 光晕（Spinner 左右 padding 正好留这 3dp）——
+            // 同 bounds 会被实色胶囊全盖住、打开态等于没标示
+            // （292 审查）。子视图还没布局时传 null 回默认
+            // 四周 4dp。目标菜单与分组/节点选择器共用。
+            private fun capsuleHighlightInsets(spinner: Spinner): IntArray? {
                 val capsule = spinner.selectedView
-                val highlightInsets = capsule?.takeIf {
+                return capsule?.takeIf {
                     spinner.width > 0 && spinner.height > 0 &&
                         it.width > 0 && it.height > 0
                 }?.let {
@@ -871,6 +872,12 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         (spinner.height - it.bottom - halo).coerceAtLeast(0),
                     )
                 }
+            }
+
+            private fun showTargetMenu(cat: ServiceMap.Category, spinner: Spinner) {
+                if (!isAdded) return
+                val current = targets[cat.id]
+                val highlightInsets = capsuleHighlightInsets(spinner)
                 showGlassChoiceMenu(
                     spinner,
                     spinnerItems(cat, current),
@@ -962,11 +969,15 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 }
             }
 
+            // 295：选分组/选节点都走磨砂弹窗，不再平铺对话框；
+            // 选节点先按分组归拢（组名 · 个数 ›），点分组再看
+            // 组内节点。取消把胶囊拨回原目标。
             private fun pickGroup(cat: ServiceMap.Category) {
                 val spinner = rowSpinners[cat.id] ?: return
                 runOnDefaultDispatcher {
                     val groups = RiftDatabase.groupDao.allGroups()
                     onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
                         if (groups.isEmpty()) {
                             Toast.makeText(
                                 activity, R.string.route_group_none, Toast.LENGTH_SHORT
@@ -974,18 +985,19 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             revertSpinner(cat, spinner)
                             return@onMainDispatcher
                         }
-                        val names = groups.map { it.displayName() }.toTypedArray()
-                        val dialog = RiftAlertDialogBuilder(activity)
-                            .setTitle(R.string.route_group_pick)
-                            .setItems(names) { _, which ->
-                                applyTarget(cat, groupOutboundId(groups[which].id))
-                            }
-                            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                                revertSpinner(cat, spinner)
-                            }
-                            .create()
-                        dialog.setOnCancelListener { revertSpinner(cat, spinner) }
-                        dialog.tryToShow()
+                        val currentGroupId = targets[cat.id]
+                            ?.let { outboundGroupId(it) }
+                        showGlassChoiceMenu(
+                            spinner,
+                            groups.map { it.displayName() },
+                            groups.indexOfFirst { it.id == currentGroupId },
+                            header = getString(R.string.route_group_pick),
+                            anchorHighlightInsets =
+                                capsuleHighlightInsets(spinner),
+                            onDismiss = { revertSpinner(cat, spinner) },
+                        ) { which ->
+                            applyTarget(cat, groupOutboundId(groups[which].id))
+                        }
                     }
                 }
             }
@@ -994,9 +1006,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 val spinner = rowSpinners[cat.id] ?: return
                 runOnDefaultDispatcher {
                     val profiles = ServiceMap.eligibleProfiles()
-                    val groupNames = RiftDatabase.groupDao.allGroups()
-                        .associate { it.id to it.displayName() }
+                        .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+                    val groups = RiftDatabase.groupDao.allGroups()
                     onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
                         if (profiles.isEmpty()) {
                             Toast.makeText(
                                 activity, R.string.service_map_profile_none, Toast.LENGTH_SHORT
@@ -1004,24 +1017,26 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             revertSpinner(cat, spinner)
                             return@onMainDispatcher
                         }
-                        // 节点名后挂分组：同名节点分属不同分组时才能分清，
-                        // 也一眼看出它是不是链式分组下面的。
-                        val names = profiles.map { profile ->
-                            val group = groupNames[profile.groupId]
-                            if (group.isNullOrBlank()) profile.displayName()
-                            else "${profile.displayName()}（$group）"
-                        }.toTypedArray()
-                        val dialog = RiftAlertDialogBuilder(activity)
-                            .setTitle(R.string.service_map_profile_pick)
-                            .setItems(names) { _, which ->
-                                applyTarget(cat, profiles[which].id)
-                            }
-                            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                                revertSpinner(cat, spinner)
-                            }
-                            .create()
-                        dialog.setOnCancelListener { revertSpinner(cat, spinner) }
-                        dialog.tryToShow()
+                        val grouped = groupProfilesForPicker(
+                            groups.map { it.id to it.displayName() },
+                            profiles.map {
+                                Triple(it.id, it.groupId, it.displayName())
+                            },
+                            getString(R.string.group_default),
+                        )
+                        val current = targets[cat.id]
+                        val selectedId = current?.takeIf {
+                            it > 0 && outboundGroupId(it) == null
+                        }
+                        showGlassGroupedProfileMenu(
+                            spinner,
+                            getString(R.string.service_map_profile_pick),
+                            grouped,
+                            selectedId,
+                            anchorHighlightInsets =
+                                capsuleHighlightInsets(spinner),
+                            onDismiss = { revertSpinner(cat, spinner) },
+                        ) { id -> applyTarget(cat, id) }
                     }
                 }
             }

@@ -166,17 +166,92 @@ class GroupSettingsActivity(
 
     // front/landing proxy picker: choosing "custom" opens the profile picker instead of
     // committing a value; the picked profile fills the value in afterwards
-    private fun OutboundPreference.bindProxyPicker(onPickCustom: () -> Unit) {
+    private fun OutboundPreference.bindProxyPicker(
+        onPickCustom: (View?) -> Unit,
+    ) {
         setEntries(R.array.front_proxy_entry)
         setEntryValues(R.array.front_proxy_value)
         setOnPreferenceChangeListener { _, newValue ->
             if (newValue.toString() == "3") {
-                onPickCustom()
+                onPickCustom(anchorRow())
                 false
             } else {
                 true
             }
         }
+        // 已选了节点（当前值就是「选择配置」）再点这一档也要能
+        // 打开选择器换节点，同值不走 change listener（295）。
+        sameValuePickListener = { value ->
+            if (value == "3") onPickCustom(anchorRow())
+        }
+    }
+
+    // 295：前置/落地选节点改分组磨砂弹窗（先分组、再组内节点），
+    // 不再跳整页节点列表；锚点行拿不到（回收/切页）才回退整页
+    // 选择，功能不丢。选完写 id 再标「选择配置」档，摘要随之刷新。
+    private fun pickProxyProfile(front: Boolean, anchor: View?) {
+        if (anchor == null || !anchor.isAttachedToWindow) {
+            launchProfilePicker(front)
+            return
+        }
+        runOnDefaultDispatcher {
+            val groups = RiftDatabase.groupDao.allGroups()
+            val profiles = RiftDatabase.proxyDao.getAll()
+                .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+            onMainDispatcher {
+                if (isFinishing || isDestroyed) return@onMainDispatcher
+                if (profiles.isEmpty()) {
+                    Toast.makeText(
+                        this@GroupSettingsActivity,
+                        R.string.service_map_profile_none, Toast.LENGTH_SHORT
+                    ).show()
+                    return@onMainDispatcher
+                }
+                if (!anchor.isAttachedToWindow) {
+                    launchProfilePicker(front)
+                    return@onMainDispatcher
+                }
+                val grouped = groupProfilesForPicker(
+                    groups.map { it.id to it.displayName() },
+                    profiles.map {
+                        Triple(it.id, it.groupId, it.displayName())
+                    },
+                    getString(R.string.group_default),
+                )
+                val selectedId = if (front) {
+                    DataStore.frontProxy.takeIf {
+                        DataStore.frontProxyTmp == 3 && it > 0
+                    }
+                } else {
+                    DataStore.landingProxy.takeIf {
+                        DataStore.landingProxyTmp == 3 && it > 0
+                    }
+                }
+                showGlassGroupedProfileMenu(
+                    anchor,
+                    getString(
+                        if (front) R.string.front_proxy
+                        else R.string.landing_proxy
+                    ),
+                    grouped,
+                    selectedId,
+                ) { id ->
+                    if (front) {
+                        DataStore.frontProxy = id
+                        frontProxyPreference.value = "3"
+                    } else {
+                        DataStore.landingProxy = id
+                        landingProxyPreference.value = "3"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchProfilePicker(front: Boolean) {
+        val intent = Intent(this, ProfileSelectActivity::class.java)
+        if (front) selectProfileForAddFront.launch(intent)
+        else selectProfileForAddLanding.launch(intent)
     }
 
     fun PreferenceFragmentCompat.createPreferences(
@@ -200,16 +275,12 @@ class GroupSettingsActivity(
         refreshDeleteVisibility()
 
         frontProxyPreference = findPreference(Key.GROUP_FRONT_PROXY)!!
-        frontProxyPreference.bindProxyPicker {
-            selectProfileForAddFront.launch(
-                Intent(this@GroupSettingsActivity, ProfileSelectActivity::class.java)
-            )
+        frontProxyPreference.bindProxyPicker { anchor ->
+            pickProxyProfile(front = true, anchor)
         }
         landingProxyPreference = findPreference(Key.GROUP_LANDING_PROXY)!!
-        landingProxyPreference.bindProxyPicker {
-            selectProfileForAddLanding.launch(
-                Intent(this@GroupSettingsActivity, ProfileSelectActivity::class.java)
-            )
+        landingProxyPreference.bindProxyPicker { anchor ->
+            pickProxyProfile(front = false, anchor)
         }
 
         val groupType = findPreference<SimpleMenuPreference>(Key.GROUP_TYPE)!!

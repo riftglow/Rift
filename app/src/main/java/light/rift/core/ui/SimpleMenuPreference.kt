@@ -34,6 +34,9 @@ open class SimpleMenuPreference
     private var menuAdapter: HighlightAdapter? = null
     private val anchor = RowAnchor()
 
+    /** 点中当前值时的回调（动作型档位再点开选择器用，295）。 */
+    var sameValuePickListener: ((String) -> Unit)? = null
+
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         anchor.bind(holder.itemView)
@@ -50,8 +53,13 @@ open class SimpleMenuPreference
     }
 
     override fun onClick() {
-        openGlassChoice(anchor) { super.onClick() }
+        openGlassChoice(anchor, onSameValuePick = sameValuePickListener) {
+            super.onClick()
+        }
     }
+
+    /** 当前绑定的行视图（还挂在窗口上才给），供二级选择器锚定。 */
+    fun anchorRow(): View? = anchor.attachedRow()
 
     override fun createAdapter(): ArrayAdapter<CharSequence?> =
         HighlightAdapter(context, R.layout.simple_menu_dropdown_item)

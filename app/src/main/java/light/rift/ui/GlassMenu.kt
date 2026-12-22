@@ -103,6 +103,12 @@ fun showGlassMenu(
     // 只占左侧）传贴胶囊边界的内收，高亮收短到胶囊同宽口径，
     // 不再伸到箭头区贴边（292 真机圈出长色块）。
     anchorHighlightInsets: IntArray? = null,
+    // 菜单最大宽（dp）：默认 320。节点名长的分组选择器传更宽，
+    // 仍夹在窗口内（两侧各留 16dp）。
+    menuMaxWidthDp: Int = 320,
+    // 点外/返回键取消时回调；点选一项、进子菜单换层不算取消。
+    // 调用方靠它把触发控件拨回原位（如服务分流 Spinner）。
+    onDismiss: (() -> Unit)? = null,
     onItem: (Int) -> Unit,
 ) {
     // anchor 未 attach（视图已销毁/子菜单 post 时页面已切走）不 show，
@@ -111,6 +117,7 @@ fun showGlassMenu(
     // 留着上一层的过期弹窗引用。
     if (!anchor.isAttachedToWindow) {
         onPopup?.invoke(null)
+        onDismiss?.invoke()
         return
     }
     activeGlassPopup?.let { old ->
@@ -135,6 +142,14 @@ fun showGlassMenu(
         setPadding(0, context.dp(2f), 0, context.dp(2f))
     }
     var popup: PopupWindow? = null
+    // 点选/进子菜单触发的 dismiss 不是取消，置位后不回调 onDismiss。
+    var dismissSuppressed = false
+    var dismissNotified = false
+    fun notifyDismiss() {
+        if (dismissSuppressed || dismissNotified) return
+        dismissNotified = true
+        onDismiss?.invoke()
+    }
     val dividers = mutableListOf<View>()
     // 带尾标（✓/›）行的标题：定宽后再给权重把尾标推到右缘，
     // 测量阶段带权重会把菜单撑到最大宽。
@@ -206,6 +221,7 @@ fun showGlassMenu(
                     isClickable = true
                     setOnClickListener {
                         val sub = item.submenu
+                        dismissSuppressed = true
                         if (item.onClick != null) {
                             popup?.dismiss()
                             item.onClick.invoke()
@@ -218,8 +234,15 @@ fun showGlassMenu(
                                     showGlassMenu(
                                         anchor, sub(), onPopup,
                                         fillAlpha, alignToAnchorEnd,
-                                        anchorHighlightInsets, onItem,
+                                        anchorHighlightInsets,
+                                        menuMaxWidthDp, onDismiss, onItem,
                                     )
+                                } else {
+                                    // 子菜单被新菜单顶掉没弹成：按取消
+                                    // 回调，触发控件该复位的复位。先解
+                                    // 抑制，否则 notifyDismiss 被挡住。
+                                    dismissSuppressed = false
+                                    notifyDismiss()
                                 }
                             }
                         } else {
@@ -253,6 +276,8 @@ fun showGlassMenu(
             }
             row.addView(titleView)
             if (item.checked || item.submenu != null) trailingTitles += titleView
+            // ✓ 与 › 可并存：分组选择器里已选节点所在分组既要标
+            // 已选、也要留展开箭头（295）。
             if (item.checked) {
                 row.addView(TextView(context).apply {
                     text = "✓"
@@ -260,7 +285,8 @@ fun showGlassMenu(
                     setTextColor(textColor)
                     setPadding(context.dp(12f), 0, 0, 0)
                 })
-            } else if (item.submenu != null) {
+            }
+            if (item.submenu != null) {
                 row.addView(TextView(context).apply {
                     text = "›"
                     textSize = 18f
@@ -282,7 +308,7 @@ fun showGlassMenu(
         ?: context.resources.displayMetrics.heightPixels
     // 宽度按内容收窄：先以最大宽量一遍，取实测宽贴右上角。
     // 两侧各留 16dp（右缘与卡片对齐，左缘同距不贴屏）。
-    val maxWidth = minOf(context.dp(320f), windowW - context.dp(32f))
+    val maxWidth = minOf(context.dp(menuMaxWidthDp.toFloat()), windowW - context.dp(32f))
         .coerceAtLeast(1)
     list.measure(
         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
@@ -345,6 +371,7 @@ fun showGlassMenu(
     val remainingH = windowH - y - context.dp(8f)
     if (remainingH <= 0) {
         onPopup?.invoke(null)
+        notifyDismiss()
         return
     }
     val height = minOf(wantedH, remainingH).coerceAtLeast(1)
@@ -492,6 +519,7 @@ fun showGlassMenu(
     popup.setOnDismissListener {
         cleanup()
         onPopup?.invoke(null)
+        notifyDismiss()
     }
     anchor.addOnAttachStateChangeListener(detachListener)
 
@@ -501,6 +529,7 @@ fun showGlassMenu(
         if (!anchor.isAttachedToWindow) {
             cleanup()
             onPopup?.invoke(null)
+            notifyDismiss()
             return
         }
         // 入场动画（290 自查同类）：原先无动画硬弹，半透明+阴影+
@@ -533,6 +562,7 @@ fun showGlassMenu(
         }
         cleanup()
         onPopup?.invoke(null)
+        notifyDismiss()
     }
 }
 
@@ -563,9 +593,13 @@ fun showGlassChoiceMenu(
     header: String? = null,
     // 同 showGlassMenu：锚点比可见控件宽时传控件边界内收（292）。
     anchorHighlightInsets: IntArray? = null,
+    onDismiss: (() -> Unit)? = null,
     onSelect: (Int) -> Unit,
 ) {
-    if (entries.isEmpty()) return
+    if (entries.isEmpty()) {
+        onDismiss?.invoke()
+        return
+    }
     showGlassMenu(
         anchor,
         listOf(
@@ -582,7 +616,109 @@ fun showGlassChoiceMenu(
         ),
         alignToAnchorEnd = true,
         anchorHighlightInsets = anchorHighlightInsets,
+        onDismiss = onDismiss,
     ) { index -> onSelect(index) }
+}
+
+/** 分组节点选择器的一组：分组名 + 组内节点（id to 显示名）。 */
+class GlassProfileGroup(
+    val name: String,
+    val profiles: List<Pair<Long, String>>,
+)
+
+/**
+ * 按分组归拢节点（295 纯逻辑，单测钉住）：分组按 [groups] 顺序、
+ * 组内按 [profiles] 顺序，空分组不出现；groupId 对不上任何分组
+ * 的孤儿节点收进末尾 [orphanName] 一组。调用方先按分组顺序/
+ * userOrder 排好再传进来，这里不重排。
+ */
+fun groupProfilesForPicker(
+    groups: List<Pair<Long, String>>,
+    profiles: List<Triple<Long, Long, String>>,
+    orphanName: String,
+): List<GlassProfileGroup> {
+    val byGroup = profiles.groupBy { it.second }
+    val result = ArrayList<GlassProfileGroup>()
+    for ((groupId, name) in groups) {
+        val members = byGroup[groupId].orEmpty()
+        if (members.isEmpty()) continue
+        result += GlassProfileGroup(name, members.map { it.first to it.third })
+    }
+    val known = groups.map { it.first }.toSet()
+    val orphans = profiles.filter { it.second !in known }
+    if (orphans.isNotEmpty()) {
+        result += GlassProfileGroup(
+            orphanName, orphans.map { it.first to it.third }
+        )
+    }
+    return result
+}
+
+/**
+ * 分组节点选择（295）：先弹分组列表（组名 · 个数 ›，已选节点
+ * 所在分组带 ✓），点分组换一层组内节点（标题为组名、首行
+ * 返回、已选 ✓+加粗），点节点回调 id。不再整页铺开全部节点
+ * （服务分流选节点、分组前置/落地共用）。取消（点外/返回键）
+ * 走 [onDismiss]，点选与进出层级不算取消。
+ */
+fun showGlassGroupedProfileMenu(
+    anchor: View,
+    header: String,
+    groups: List<GlassProfileGroup>,
+    selectedId: Long?,
+    anchorHighlightInsets: IntArray? = null,
+    onDismiss: (() -> Unit)? = null,
+    onSelect: (Long) -> Unit,
+) {
+    if (groups.isEmpty()) {
+        onDismiss?.invoke()
+        return
+    }
+    val context = anchor.context
+    fun groupSections(): List<GlassMenuSection> = listOf(
+        GlassMenuSection(
+            header,
+            groups.mapIndexed { index, group ->
+                GlassMenuItem(
+                    id = index,
+                    title = "${group.name} · ${group.profiles.size}",
+                    checked = group.profiles.any { it.first == selectedId },
+                    submenu = {
+                        listOf(
+                            GlassMenuSection(
+                                group.name,
+                                listOf(
+                                    GlassMenuItem(
+                                        id = -1,
+                                        title = "‹ " + context.getString(
+                                            R.string.glass_picker_back
+                                        ),
+                                        submenu = { groupSections() },
+                                    )
+                                ) + group.profiles.mapIndexed { i, profile ->
+                                    GlassMenuItem(
+                                        id = i,
+                                        title = profile.second,
+                                        checked = profile.first == selectedId,
+                                        onClick = { onSelect(profile.first) },
+                                    )
+                                }
+                            )
+                        )
+                    },
+                )
+            }
+        )
+    )
+    showGlassMenu(
+        anchor,
+        groupSections(),
+        alignToAnchorEnd = true,
+        anchorHighlightInsets = anchorHighlightInsets,
+        // 节点名长：比普通菜单宽一档，仍夹窗口内不贴边。
+        menuMaxWidthDp = 360,
+        onDismiss = onDismiss,
+    ) { }
 }
 
 /**

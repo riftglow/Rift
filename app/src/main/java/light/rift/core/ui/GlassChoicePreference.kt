@@ -65,6 +65,9 @@ internal object GlassChoiceSelection {
 internal fun ListPreference.openGlassChoice(
     anchor: RowAnchor,
     header: String? = null,
+    // 点中当前值时的回调（默认无动作）：「选择配置…」这类动作型
+    // 档位已是当前值时也要能再点开选择器换节点（295）。
+    onSameValuePick: ((String) -> Unit)? = null,
     fallback: () -> Unit,
 ) {
     val row = anchor.attachedRow()
@@ -78,9 +81,9 @@ internal fun ListPreference.openGlassChoice(
     showGlassChoiceMenu(row, labels!!.toList(), findIndexOfValue(value), header) { index ->
         val newValue = GlassChoiceSelection.valueAt(values, index)
             ?: return@showGlassChoiceMenu
-        if (GlassChoiceSelection.shouldCommit(newValue, value) &&
-            callChangeListener(newValue)
-        ) {
+        if (!GlassChoiceSelection.shouldCommit(newValue, value)) {
+            onSameValuePick?.invoke(newValue)
+        } else if (callChangeListener(newValue)) {
             setValue(newValue)
         }
     }

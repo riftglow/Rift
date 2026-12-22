@@ -86,18 +86,18 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             if (data != null && text != null) {
                 runOnDefaultDispatcher {
                     try {
-                        requireActivity().contentResolver.openOutputStream(
+                        app.contentResolver.openOutputStream(
                             data
                         )!!.bufferedWriter().use {
                             it.write(text)
                         }
                         onMainDispatcher {
-                            snackbar(getString(R.string.action_export_msg)).show()
+                            if (isAdded) snackbar(getString(R.string.action_export_msg)).show()
                         }
                     } catch (e: Exception) {
                         Logs.w(e)
                         onMainDispatcher {
-                            snackbar(e.readableMessage).show()
+                            if (isAdded) snackbar(e.readableMessage).show()
                         }
                     }
                 }
@@ -253,6 +253,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     return@runOnDefaultDispatcher
                 }
                 onMainDispatcher {
+                    if (!isAdded) return@onMainDispatcher
                     startFilesForResult(
                         exportSettings,
                         WebDavBackup.exportFileName(anonymous)
@@ -492,6 +493,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     DataStore.webdavLastUploadTime = System.currentTimeMillis()
                     DataStore.webdavLastUploadResult = "success"
                     onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
                         webdavProbeResult = true
                         binding.webdavDot.setTextColor(
                             requireContext().getColor(R.color.color_rift_success)
@@ -514,6 +516,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     DataStore.webdavLastUploadTime = System.currentTimeMillis()
                     DataStore.webdavLastUploadResult = "failed"
                     onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
                         updateWebdavLastBackup()
                         snackbar(e.readableMessage).show()
                     }
@@ -831,6 +834,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             }
             exportInFlight = false
             onMainDispatcher {
+                if (!isAdded) return@onMainDispatcher
                 startActivity(
                     Intent.createChooser(
                         Intent(Intent.ACTION_SEND).setType("application/json")

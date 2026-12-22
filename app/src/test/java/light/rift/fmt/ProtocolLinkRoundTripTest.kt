@@ -1372,7 +1372,7 @@ class ProtocolLinkRoundTripTest {
                 """"server_port":443,"uuid":"fake-uuid"}"""
         )
         assertNull(validateBean(upper))
-        assertTrue(upper.config.contains(""type":"vless""))
-        assertTrue(upper.config.contains(""server":"example.com""))
+        assertTrue(upper.config.contains("\"type\":\"vless\""))
+        assertTrue(upper.config.contains("\"server\":\"example.com\""))
     }
 }

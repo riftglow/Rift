@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 284 UI 打磨纯逻辑：端口胶囊状态 + 各节点流量同名区分。 */
@@ -59,5 +60,24 @@ class UiPolishLogicTest {
             listOf("Wepc" to " #1", "Wepc" to " #2"),
             disambiguateNodeNames(listOf("Wepc" to null, "Wepc" to "")),
         )
+    }
+    @Test
+    fun groupCategory_byNameAndType() {
+        assertEquals(GroupCategory.RELAY, groupCategory("Raksmart 中转", false))
+        assertEquals(GroupCategory.CHAIN, groupCategory("Raksmart 链式代理", false))
+        assertEquals(GroupCategory.SELF, groupCategory("自建节点", false))
+        assertEquals(GroupCategory.SELF, groupCategory("未分组", false))
+        assertEquals(GroupCategory.SUBSCRIPTION, groupCategory("花海云", true))
+        // 订阅优先于名字关键词；链式优先于中转。
+        assertEquals(GroupCategory.SUBSCRIPTION, groupCategory("中转订阅", true))
+        assertEquals(GroupCategory.CHAIN, groupCategory("中转链式", false))
+    }
+
+    @Test
+    fun trafficProgress_permille() {
+        assertEquals(4, trafficProgressPermille(4, 897))
+        assertEquals(500, trafficProgressPermille(50, 100))
+        assertEquals(1000, trafficProgressPermille(120, 100))
+        assertNull(trafficProgressPermille(10, 0))
     }
 }

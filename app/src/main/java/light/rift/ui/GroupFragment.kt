@@ -32,6 +32,27 @@ import light.rift.core.utils.toBytesString
 import java.lang.NumberFormatException
 import java.util.*
 
+
+/** 284 设计图分组分类图标：订阅云朵、链式链接、中转双向箭头、自建服务器。
+ * 分类按组类型与名字关键词（链式优先于中转），认不出归自建。 */
+internal enum class GroupCategory { RELAY, CHAIN, SELF, SUBSCRIPTION }
+
+internal fun groupCategory(name: String, isSubscription: Boolean): GroupCategory {
+    if (isSubscription) return GroupCategory.SUBSCRIPTION
+    val n = name.lowercase()
+    return when {
+        "链式" in n || "chain" in n -> GroupCategory.CHAIN
+        "中转" in n || "relay" in n || "transit" in n -> GroupCategory.RELAY
+        else -> GroupCategory.SELF
+    }
+}
+
+/** 284：订阅流量进度（千分比），总量未知返回 null 不画条。 */
+internal fun trafficProgressPermille(used: Long, total: Long): Int? {
+    if (total <= 0L || used < 0L) return null
+    return (used.coerceAtMost(total).toDouble() / total * 1000).toInt()
+}
+
 class GroupFragment : ToolbarFragment(R.layout.layout_group),
     Toolbar.OnMenuItemClickListener {
 
@@ -453,6 +474,8 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
         val groupName = binding.groupName
         val groupStatus = binding.groupStatus
         val groupTraffic = binding.groupTraffic
+        val groupTrafficProgress = binding.groupTrafficProgress
+        val groupCategoryIcon = binding.groupCategoryIcon
         val groupProvider = binding.groupProvider
         val groupPlanName = binding.groupPlanName
         val groupProviderWeb = binding.groupProviderWeb
@@ -548,8 +571,30 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
             // -30：未分组也可以改名（名字和未分组身份分开，改名只换显示）。
             editButton.isGone = false
-            updateButton.isInvisible = proxyGroup.type != GroupType.SUBSCRIPTION
+            updateButton.isGone = proxyGroup.type != GroupType.SUBSCRIPTION
             groupName.text = proxyGroup.displayName()
+            // 284 设计图分类图标；状态行普通组琥珀、订阅组灰。
+            groupCategoryIcon.setImageResource(
+                when (groupCategory(
+                    proxyGroup.displayName(),
+                    proxyGroup.type == GroupType.SUBSCRIPTION,
+                )) {
+                    GroupCategory.RELAY -> R.drawable.ic_baseline_swap_horiz_24
+                    GroupCategory.CHAIN -> R.drawable.ic_baseline_link_24
+                    GroupCategory.SELF -> R.drawable.ic_action_dns
+                    GroupCategory.SUBSCRIPTION -> R.drawable.ic_baseline_cloud_24
+                }
+            )
+            groupStatus.setTextColor(
+                androidx.core.content.ContextCompat.getColor(
+                    itemView.context,
+                    if (proxyGroup.type == GroupType.SUBSCRIPTION) {
+                        R.color.color_rift_secondary_text
+                    } else {
+                        R.color.color_rift_accent_dark
+                    },
+                )
+            )
 
             editButton.setOnClickListener {
                 startActivity(Intent(it.context, GroupSettingsActivity::class.java).apply {
@@ -644,7 +689,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                     }
                 }
 
-                updateButton.isInvisible = true
+                updateButton.isGone = true
                 editButton.isGone = true
             } else {
                 (groupName.parent as LinearLayout).apply {
@@ -652,12 +697,17 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                 }
 
                 subscriptionUpdateProgress.isVisible = false
-                updateButton.isInvisible = proxyGroup.type != GroupType.SUBSCRIPTION
+                updateButton.isGone = proxyGroup.type != GroupType.SUBSCRIPTION
                 editButton.isGone = false
             }
 
             val subscription = proxyGroup.subscription
+            var trafficPermille: Int? = null
             if (subscription != null && subscription.bytesUsed > 0L) { // SIP008 & Open Online Config
+                trafficPermille = trafficProgressPermille(
+                    subscription.bytesUsed,
+                    subscription.bytesUsed + subscription.bytesRemaining,
+                )
                 groupTraffic.isVisible = true
                 groupTraffic.text = if (subscription.bytesRemaining > 0L) {
                     app.getString(
@@ -693,6 +743,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         used += toLong()
                     }
                     val total = get("total=([0-9]+)")?.toLong() ?: 0
+                    trafficPermille = trafficProgressPermille(used, total)
                     val remain = total - used
                     if (used > 0 || total > 0) {
                         text += if (remain > 0) {
@@ -720,11 +771,19 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                     groupTraffic.isVisible = true
                     groupTraffic.text = text
                     groupStatus.setPadding(0)
+                } else {
+                    groupTraffic.isVisible = false
+                    trafficPermille = null
                 }
             } else {
                 groupTraffic.isVisible = false
                 groupStatus.setPadding(0, 0, 0, dp2px(4))
             }
+
+            // 284：细进度条只在总量已知时画；回收复用先藏再显。
+            groupTrafficProgress.isVisible = trafficPermille != null &&
+                groupTraffic.isVisible
+            trafficPermille?.let { groupTrafficProgress.progress = it }
 
             groupUser.text = subscription?.username ?: ""
 
@@ -735,7 +794,8 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             } else {
                 SubscriptionExtras.ProviderInfo()
             }
-            groupProvider.isVisible = !provider.isEmpty
+            groupProvider.isVisible = !provider.isEmpty ||
+                proxyGroup.type == GroupType.SUBSCRIPTION
             groupPlanName.isVisible = provider.planName != null
             groupPlanName.text = provider.planName ?: ""
             groupProviderWeb.isVisible = provider.webPageUrl != null

@@ -6,7 +6,16 @@
     <string name="project">Project</string>
     <string name="github">Source code</string>
     <string name="feedback_issue">Report an issue</string>
-    <string name="feedback_issue_sum">Bug reports and suggestions on GitHub Issues</string>
+    <string name="feedback_issue_sum">Submit bugs and suggestions on GitHub Issues</string>
+    <string name="about_software_kernel">Software &amp; core</string>
+    <string name="about_current_version">Current version</string>
+    <string name="about_check_update">Check for updates</string>
+    <string name="about_kernel_version">Core version (sing-box)</string>
+    <string name="about_builtin">Built-in: gVisor, WireGuard, UTLS, Clash API</string>
+    <string name="about_view">View</string>
+    <string name="about_go">Open</string>
+    <string name="about_go_settings">Settings</string>
+    <string name="about_source_sum">Open-source repository on GitHub</string>
     <string name="app_version">Version</string>
     <string name="version_x">Version (%s)</string>
     <string name="logcat">Export debug information</string>

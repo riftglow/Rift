@@ -10,7 +10,7 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/close"
-        android:title="@string/mal_close"
+        android:title="@string/connections_close"
         android:visible="false"
         app:showAsAction="never" />
     <item

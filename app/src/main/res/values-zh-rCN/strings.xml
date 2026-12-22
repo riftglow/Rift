@@ -4,7 +4,16 @@
     <string name="project">项目</string>
     <string name="github">源代码</string>
     <string name="feedback_issue">反馈问题</string>
-    <string name="feedback_issue_sum">在 GitHub Issues 提 bug 和建议</string>
+    <string name="feedback_issue_sum">在 GitHub Issues 提交 Bug 和建议</string>
+    <string name="about_software_kernel">软件与内核</string>
+    <string name="about_current_version">当前版本</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_kernel_version">内核版本 (sing-box)</string>
+    <string name="about_builtin">内置：gVisor, WireGuard, UTLS, Clash API</string>
+    <string name="about_view">查看</string>
+    <string name="about_go">前往</string>
+    <string name="about_go_settings">去设置</string>
+    <string name="about_source_sum">GitHub 开源仓库</string>
     <string name="app_version">版本</string>
     <string name="logcat">导出调试信息</string>
     <string name="export_logcat">导出日志到本地</string>

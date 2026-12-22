@@ -5,7 +5,11 @@
     android:id="@+id/content"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="4dp">
+    android:layout_marginStart="8dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="8dp"
+    android:layout_marginBottom="4dp"
+    app:cardCornerRadius="20dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -36,6 +40,16 @@
                 android:paddingEnd="8dp"
                 android:paddingBottom="12dp">
 
+                <!-- 284 设计图：分类图标（中转/链式/自建/订阅），绑定时按类换。 -->
+                <ImageView
+                    android:id="@+id/group_category_icon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginEnd="12dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_action_dns"
+                    android:tint="@color/color_rift_secondary_text" />
+
                 <TextView
                     android:id="@+id/group_name"
                     android:layout_width="wrap_content"
@@ -43,7 +57,6 @@
                     android:layout_marginEnd="8dp"
                     android:textColor="@color/color_rift_icon"
                     android:textSize="16sp"
-                    android:textStyle="bold"
                     tools:text="@string/group_name" />
 
                 <TextView
@@ -106,6 +119,19 @@
                     android:visibility="gone"
                     tools:text="@string/subscription_traffic" />
 
+                <!-- 284 设计图：订阅流量细进度条（已用占比）。 -->
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/group_traffic_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:max="1000"
+                    android:visibility="gone"
+                    app:indicatorColor="@color/color_rift_accent"
+                    app:trackColor="@color/color_rift_button_light_bg"
+                    app:trackCornerRadius="2dp"
+                    app:trackThickness="4dp" />
+
                 <LinearLayout
                     android:id="@+id/group_provider"
                     android:layout_width="match_parent"
@@ -161,36 +187,40 @@
                         android:textColor="@color/color_rift_button_light_text"
                         android:textSize="12sp"
                         android:visibility="gone" />
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                        <TextView
+                    android:id="@+id/group_update"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_caramel_light_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp"
+                    android:text="@string/group_update"
+                    android:textColor="@color/color_rift_button_light_text"
+                    android:textSize="14sp" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/group_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:textAppearance="?android:attr/textAppearanceSmall"
-                    android:textColor="?attr/accentOrTextSecondary"
+                    android:textColor="@color/color_rift_accent_dark"
                     tools:text="@string/group_status_empty" />
 
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/group_update"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="bottom"
-                android:layout_marginEnd="8dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_caramel_light_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="7dp"
-                android:paddingBottom="7dp"
-                android:text="@string/group_update"
-                android:textColor="@color/color_rift_button_light_text"
-                android:textSize="14sp" />
         </LinearLayout>
 
     </LinearLayout>

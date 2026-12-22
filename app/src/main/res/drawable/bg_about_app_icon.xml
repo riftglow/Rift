@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 关于页应用图标底（284 设计图）：圆角白底细描边，clipToOutline 裁图标。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="14dp" />
+    <solid android:color="@color/color_rift_card" />
+    <stroke
+        android:width="1dp"
+        android:color="@color/color_rift_card_stroke" />
+</shape>

@@ -30,8 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.graphics.ColorUtils
 import androidx.core.widget.addTextChangedListener
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import android.app.Dialog
 import com.blacksquircle.ui.editorkit.insert
 import com.blacksquircle.ui.editorkit.plugin.autoindent.autoIndentation
 import com.blacksquircle.ui.editorkit.plugin.base.PluginSupplier
@@ -709,10 +708,12 @@ class CustomConfigActivity : ThemedActivity() {
     // ---- 填空弹窗 ----
 
     /**
-     * 填写弹窗（290 改底部弹出，291 改浮卡，292 键盘联动）：
-     * 开键盘时浮卡贴键盘上方随键盘一起升降、留 24dp 间距
-     * 不贴键盘；关键盘后浮卡回屏幕中间（同其它编辑弹窗的
-     * 居中位置），再开键盘又贴回上方。形态与其它编辑弹窗
+     * 填写弹窗（290 底部弹出、291 浮卡、292/293 手动键盘
+     * 联动两版实机都不回中间，294 彻底换普通居中弹窗）：
+     * 浮动居中窗口 + 系统默认 adjustPan，与其它编辑弹窗
+     * 完全同一套逻辑：开键盘系统把卡上推到键盘上方、关键
+     * 盘回屏幕中间，不再手动测高度/平移（全屏 adjustResize
+     * 在 targetSdk 35/HyperOS 上不缩窗，审查否掉）。形态同其它
      * 同一套逻辑——84% 屏宽（上限 380dp）左右留边距、18dp
      * 全圆角暖白玻璃卡，点卡外关闭。字段列表 + 红字错误行；
      * 校验不过不关弹窗、当场明示。onConfirm 返回错误文本，
@@ -814,9 +815,7 @@ class CustomConfigActivity : ThemedActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
-        val dialog = BottomSheetDialog(
-            this, R.style.Theme_Rift_TransparentBottomSheetDialog,
-        )
+        val dialog = Dialog(this, R.style.Theme_Rift_TransparentDialog)
         val buttonRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -864,15 +863,14 @@ class CustomConfigActivity : ThemedActivity() {
         })
         container.addView(buttonRow)
         // 浮卡外层：卡宽同其它编辑弹窗（84% 屏宽、上限
-        // 380dp、下限口径同 DialogGlass.narrowDialog），居中
-        // 左右留边距；底部垫 24dp 与键盘留间距（键盘收起时
-        // 浮在导航栏上方同一间距）。点卡外关闭，同其它弹窗。
+        // 380dp、下限口径同 DialogGlass.narrowDialog），窗口
+        // 内居中、左右留边距。点卡外关闭，同其它弹窗。
         val screenW = resources.displayMetrics.widthPixels
         val cardWidth = minOf((screenW * 0.84f).toInt(), dp(380))
             .coerceAtLeast(minOf(dp(300), screenW - dp(32)))
         val wrapper = FrameLayout(this).apply {
-            // 顶部 12dp 给卡阴影/高度 cap 时留安全距，不贴顶边。
-            setPadding(0, dp(12), 0, dp(24))
+            // 上下 12dp 给卡阴影留安全距，不贴边。
+            setPadding(0, dp(12), 0, dp(12))
             setOnClickListener { dialog.dismiss() }
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -881,7 +879,7 @@ class CustomConfigActivity : ThemedActivity() {
                 FrameLayout.LayoutParams(
                     cardWidth,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+                    Gravity.CENTER,
                 ),
             )
         }
@@ -904,238 +902,45 @@ class CustomConfigActivity : ThemedActivity() {
                 val budget = v.height - v.paddingTop - v.paddingBottom -
                     container.paddingTop - container.paddingBottom -
                     titleView.height - buttonRow.height
-                val cap = budget.coerceAtLeast(dp(72))
+                val cap = minOf(budget, resources.displayMetrics.heightPixels * 72 / 100)
+                    .coerceAtLeast(dp(72))
                 if (fieldScroll.capPx != cap) {
                     fieldScroll.capPx = cap
                     fieldScroll.requestLayout()
                 }
             }
         }
-        dialog.setContentView(wrapper)
-        dialog.behavior.apply {
-            state = BottomSheetBehavior.STATE_EXPANDED
-            skipCollapsed = true
-            isFitToContents = true
-            // 输入型 sheet 不拖拽：免抢多行字段滚动/选区手势误关丢输入。
-            isDraggable = false
-            maxHeight = resources.displayMetrics.heightPixels * 72 / 100
-        }
+        dialog.setContentView(
+            wrapper,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        dialog.setCanceledOnTouchOutside(true)
         dialog.setOnDismissListener { inputSheetShowing = false }
-        // 显示前定遮罩/底色（同协议 sheet），滑入首帧不跳变；
-        // adjustResize 让浮卡随键盘一起升降、间距不变。
+        // 显示前定遮罩/底色，首帧不跳变；浮动居中窗口 +
+        // 默认 adjustPan 同其它编辑弹窗：开键盘系统上推、
+        // 关键盘回中间（294：BottomSheet 手动平移两版实机
+        // 都失效，全屏 adjustResize 在 targetSdk 35 上不
+        // 缩窗，换浮动窗口走已验证的系统逻辑）。
         dialog.window?.apply {
+            setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            setGravity(Gravity.CENTER)
             setBackgroundDrawable(
                 android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             )
             setDimAmount(if (night) 0.5f else 0.3f)
-            decorView.background = null
-            decorView.backgroundTintList = null
             setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN,
             )
-        }
-        val clearSheetChrome = {
-            dialog.findViewById<View>(
-                com.google.android.material.R.id.design_bottom_sheet,
-            )?.apply {
-                background = null
-                backgroundTintList = null
-                elevation = 0f
-            }
-            var ancestor = container.parent as? View
-            while (ancestor != null) {
-                ancestor.background = null
-                ancestor.backgroundTintList = null
-                ancestor = ancestor.parent as? View
-            }
-        }
-        clearSheetChrome()
-        dialog.setOnShowListener { clearSheetChrome() }
-        // 浮卡底部间距：键盘升起时 adjustResize 已把窗口底
-        // 缩到键盘顶（键盘在导航栏上方），只垫 24dp 即卡与
-        // 键盘的间距，再叠导航栏会变成 24+导航栏高；键盘
-        // 收起时垫 24+导航栏，浮在三键导航上方同一间距。
-        // 292 键盘联动、293 修触发：关键盘浮卡回屏幕中间、
-        // 开键盘贴回键盘上方。sheet 本身仍底部锚定，居中靠
-        // translationY 上移（改 gravity 居中不了——wrapper 高
-        // 是内容高）；平移加在 design_bottom_sheet 上不加
-        // container：container 上移出 wrapper 边界会被裁剪
-        // 且点不到（292 审查高危），sheet 在全屏
-        // CoordinatorLayout 内平移绘制/触摸都正常。
-        // 292 用 ime insets 判键盘显隐，实机永不触发：
-        // adjustResize + fitsSystemWindows 下窗口已被键盘
-        // 顶缩，ime inset 恒报 0、isVisible 恒 false。293
-        // 改测 decor 高度——键盘升起窗口变矮、收起变回
-        // 全高，高度差超阈值即键盘在场。首次打开键盘自动
-        // 升起，先见过键盘收起才居中，免得先闪中间再跳上方。
-        val sheetView = dialog.findViewById<View>(
-            com.google.android.material.R.id.design_bottom_sheet,
-        )
-        val decorView = dialog.window?.decorView
-        var imeWasVisible = false
-        var cardCentered = false
-        var cardAnimating = false
-        var animGen = 0
-        var fullDecorH = 0
-        var minDecorH = Int.MAX_VALUE
-        var firstDecorH = 0
-        var lastDecorH = 0
-        var pendingCenter: Runnable? = null
-        fun centerOffsetY(): Float {
-            val sheet = sheetView ?: return 0f
-            if (fullDecorH <= 0 || container.height <= 0) {
-                return sheet.translationY
-            }
-            val loc = IntArray(2)
-            container.getLocationInWindow(loc)
-            val cardCenter = loc[1] + container.height / 2f
-            // 窗口还在长回全高时 sheet 底锚会再下移剩余高度，
-            // 目标平移先扣掉这段，动画结束正好落屏幕中间。
-            val decorH = decorView?.height ?: fullDecorH
-            return sheet.translationY +
-                (fullDecorH / 2f - cardCenter) - (fullDecorH - decorH)
-        }
-        // 落定后贴正用当前 decor 高为中心：落定高度永久比
-        // 历史最高矮一截（导航栏模式切换等）时预测公式会
-        // 永久偏心，当前高度口径幂等贴正（293 审查 M2）。
-        fun centerOffsetExactY(): Float {
-            val sheet = sheetView ?: return 0f
-            val decorH = decorView?.height ?: 0
-            if (decorH <= 0 || container.height <= 0) {
-                return sheet.translationY
-            }
-            val loc = IntArray(2)
-            container.getLocationInWindow(loc)
-            val cardCenter = loc[1] + container.height / 2f
-            return sheet.translationY + (decorH / 2f - cardCenter)
-        }
-        fun animateCardTo(offsetY: Float) {
-            val sheet = sheetView ?: return
-            // 代际先递增再 cancel：cancel 同步触发旧动画
-            // endAction，顺序反了旧回调会误贴正瞬跳（M1）。
-            val gen = ++animGen
-            sheet.animate().cancel()
-            cardAnimating = true
-            sheet.animate()
-                .translationY(offsetY)
-                .setDuration(220)
-                .setInterpolator(
-                    android.view.animation.DecelerateInterpolator()
-                )
-                .withEndAction {
-                    if (gen == animGen) {
-                        cardAnimating = false
-                        // 窗口落定高度与预测有差时贴正中心。
-                        if (cardCentered) {
-                            sheet.translationY = centerOffsetExactY()
-                        }
-                    }
-                }
-                .start()
-        }
-        // 居中态走 behavior 隐藏滑动关闭时，translationY
-        // 不随滑动清零会露一截再跳没（293 审查 M4）：隐藏
-        // 滑动中按比例把平移收向 0，与滑出同步。
-        var dismissBaseY: Float? = null
-        dialog.behavior.addBottomSheetCallback(
-            object : BottomSheetBehavior.BottomSheetCallback() {
-                override fun onStateChanged(
-                    bottomSheet: View, newState: Int,
-                ) = Unit
-
-                override fun onSlide(
-                    bottomSheet: View, slideOffset: Float,
-                ) {
-                    val sheet = sheetView ?: return
-                    val state = dialog.behavior.state
-                    if (slideOffset < 0 &&
-                        (state == BottomSheetBehavior.STATE_SETTLING ||
-                            state == BottomSheetBehavior.STATE_HIDDEN)
-                    ) {
-                        val base = dismissBaseY
-                            ?: sheet.translationY.also { dismissBaseY = it }
-                        sheet.translationY = base * (1f + slideOffset)
-                    } else if (slideOffset >= 0) {
-                        dismissBaseY = null
-                    }
-                }
-            }
-        )
-        decorView?.addOnLayoutChangeListener {
-                _, _, top, _, bottom, _, _, _, _ ->
-            val decorH = bottom - top
-            if (decorH <= 0 || sheetView == null) {
-                return@addOnLayoutChangeListener
-            }
-            if (firstDecorH == 0) firstDecorH = decorH
-            val shrinking = lastDecorH > 0 &&
-                decorH < lastDecorH - dp(8)
-            lastDecorH = decorH
-            if (decorH > fullDecorH) fullDecorH = decorH
-            if (decorH < minDecorH) minDecorH = decorH
-            val threshold = maxOf(dp(100), fullDecorH * 12 / 100)
-            if (fullDecorH - decorH > threshold) {
-                // 键盘在场：取消待居中；已居中则贴回键盘上方
-                // （translation 归零，底锚随 adjustResize 升）。
-                imeWasVisible = true
-                pendingCenter?.let { container.removeCallbacks(it) }
-                pendingCenter = null
-                if (cardCentered) {
-                    cardCentered = false
-                    animateCardTo(0f)
-                }
-            } else if (!cardCentered && imeWasVisible) {
-                // 关键盘：高度差跌破阈值即动画回中间（目标
-                // 已扣窗口剩余生长，不等完全落定再动）。
-                cardCentered = true
-                animateCardTo(centerOffsetY())
-            } else if (!cardCentered && !shrinking &&
-                decorH > firstDecorH + threshold &&
-                fullDecorH - minDecorH > threshold
-            ) {
-                // 首帧窗口已是键盘顶缩高、没见过键盘在场：
-                // decor 长过首帧高+阈值才证明键盘已收（切
-                // IME 面板再切回不会误触发，293 审查 M3），
-                // 等高度稳定再居中，免得拿中间高度算错中心。
-                pendingCenter?.let { container.removeCallbacks(it) }
-                val scheduledH = decorH
-                val task = Runnable {
-                    pendingCenter = null
-                    val nowH = decorView?.height ?: 0
-                    if (!cardCentered && dialog.isShowing &&
-                        container.isAttachedToWindow &&
-                        nowH >= scheduledH - dp(16) &&
-                        fullDecorH - nowH <= threshold
-                    ) {
-                        imeWasVisible = true
-                        cardCentered = true
-                        animateCardTo(centerOffsetExactY())
-                    }
-                }
-                pendingCenter = task
-                container.postDelayed(task, 90)
-            } else if (cardCentered && !cardAnimating) {
-                // 已居中时窗口尺寸变了（分屏/导航栏显隐）贴正。
-                sheetView.translationY = centerOffsetExactY()
-            }
-            if (shrinking && pendingCenter != null) {
-                // 高度在收缩（键盘重开）取消待居中，不续排。
-                pendingCenter?.let { container.removeCallbacks(it) }
-                pendingCenter = null
-            }
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-            v.setPadding(
-                0, dp(12), 0,
-                dp(24) + if (imeVisible) 0 else bars.bottom,
-            )
-            insets
         }
         dialog.show()
-        // 焦点进第一个输入框并带出键盘，sheet 随键盘一起上来。
+        // 焦点进第一个输入框并带出键盘，卡随键盘一起上来。
         fields.filterIsInstance<EditText>().firstOrNull()?.let { field ->
             field.requestFocus()
             field.post {
@@ -1145,7 +950,7 @@ class CustomConfigActivity : ThemedActivity() {
         }
     }
 
-    /** sheet 内输入框样式：半透明浅白底淡描边 + × 清空 + 英文键盘（同弹窗玻璃口径）。 */
+    /** 弹窗内输入框样式：半透明浅白底淡描边 + × 清空 + 英文键盘（同弹窗玻璃口径）。 */
     private fun styleSheetField(field: EditText, night: Boolean, textColor: Int) {
         field.background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
@@ -1161,7 +966,7 @@ class CustomConfigActivity : ThemedActivity() {
         }
         field.setPadding(dp(16), dp(12), dp(40), dp(12))
         if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
-            // 多行字段限高内部滚，不把 sheet 顶出屏。
+            // 多行字段限高内部滚，不把卡顶出屏。
             field.maxHeight = dp(180)
             field.isVerticalScrollBarEnabled = true
         }

@@ -113,6 +113,17 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- 常用项填写弹窗（294）：普通浮动居中弹窗，窗口透明，
+         adjustPan 随键盘升降，同其它编辑弹窗。 -->
+    <style name="Theme.Rift.TransparentDialog"
+        parent="Theme.MaterialComponents.DayNight.Dialog">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <style name="Widget.Rift.TransparentBottomSheet"
         parent="Widget.MaterialComponents.BottomSheet.Modal">
         <item name="android:background">@android:color/transparent</item>

@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup.MarginLayoutParams
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
@@ -82,6 +84,19 @@ class ConfigEditActivity : ThemedActivity() {
     private fun setupEditor() {
         binding.editor.apply {
             language = JsonLanguage()
+            // 同自定义配置源码（289）：普通多行回车换行，
+            // FORCE_ASCII + 英文 hint 尽量英文，不用密码
+            // variation（触发小米安全键盘、回车不换行）。
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_FLAG_FORCE_ASCII or
+                EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                imeHintLocales = android.os.LocaleList(
+                    java.util.Locale.US
+                )
+            }
             setHorizontallyScrolling(true)
             if (useConfigStore) {
                 setTextContent(DataStore.configurationStore.getString(key) ?: "")

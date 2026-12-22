@@ -193,19 +193,22 @@ class CustomConfigActivity : ThemedActivity() {
                     autoCloseQuotes = true
                 }
             })
-            // 英文键盘（288 查因）：287 的 URI variation +
-            // FORCE_ASCII 在搜狗等输入法上仍弹中文九宫格
-            // （URI 只作提示、FORCE_ASCII 多数输入法不认）。
-            // 改 VISIBLE_PASSWORD variation——输入法普遍按
-            // 密码类切英文全键盘，文字照常可见；多行 flag
-            // 保留回车换行。聚焦时再 restartInput 兜底，
-            // 防切模式回来输入法沿用上一字段的中文布局。
+            // 英文键盘（289 查因）：288 的 VISIBLE_PASSWORD
+            // 虽切英文，却触发小米安全键盘且回车被当确认、
+            // 不换行。改普通多行文本（回车必换行）+
+            // FORCE_ASCII + 英文 hintLocales 尽量切英文，
+            // 不再用任何密码 variation。聚焦时 restartInput
+            // 兜底，防切模式回来沿用上一字段的中文布局。
             inputType = InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_FLAG_FORCE_ASCII or
                 EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                imeHintLocales = android.os.LocaleList(
+                    java.util.Locale.US
+                )
+            }
             setOnFocusChangeListener { view, hasFocus ->
                 if (hasFocus) {
                     (getSystemService(INPUT_METHOD_SERVICE)

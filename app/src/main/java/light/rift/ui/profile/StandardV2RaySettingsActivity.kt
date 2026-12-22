@@ -203,6 +203,10 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
 
         if (tmpBean is TrojanBean) {
             uuid.preference.title = resources.getString(R.string.password)
+            // Trojan 复用 uuid 行编辑真密码（289）：XML 已去
+            // 密码弹窗（UUID 普通英文），Trojan 运行时装回。
+            (uuid.preference as? EditTextPreference)
+                ?.dialogLayoutResource = R.layout.layout_password_dialog
         }
 
         encryption.preference.apply {

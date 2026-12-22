@@ -278,7 +278,7 @@ fun StandardV2RayBean.parseDuckSoft(url: HttpUrl) {
         }
     }
 
-    // maybe from matsuri vmess exoprt
+    // Some other clients put the VMess encryption method in the link.
     if (this is VMessBean && !isVLESS) {
         url.queryParameter("encryption")?.let {
             encryption = it

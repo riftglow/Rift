@@ -9,13 +9,13 @@ REPO_ROOT="$(pwd)"
 
 ####
 
-# nb4a.properties 是整个项目唯一的 sing-box 版本源。
-SINGBOX_VERSION_LINES=$(grep -c '^SINGBOX_VERSION=' nb4a.properties || true)
+# rift.properties 是整个项目唯一的 sing-box 版本源。
+SINGBOX_VERSION_LINES=$(grep -c '^SINGBOX_VERSION=' rift.properties || true)
 if [ "$SINGBOX_VERSION_LINES" -ne 1 ]; then
-  echo ">> ERROR: expected exactly one SINGBOX_VERSION in nb4a.properties, found $SINGBOX_VERSION_LINES" >&2
+  echo ">> ERROR: expected exactly one SINGBOX_VERSION in rift.properties, found $SINGBOX_VERSION_LINES" >&2
   exit 1
 fi
-SINGBOX_VERSION=$(grep '^SINGBOX_VERSION=' nb4a.properties | cut -d'=' -f2 | tr -d '\r[:space:]')
+SINGBOX_VERSION=$(grep '^SINGBOX_VERSION=' rift.properties | cut -d'=' -f2 | tr -d '\r[:space:]')
 if ! printf '%s' "$SINGBOX_VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
   echo ">> ERROR: invalid SINGBOX_VERSION tag: $SINGBOX_VERSION" >&2
   exit 1

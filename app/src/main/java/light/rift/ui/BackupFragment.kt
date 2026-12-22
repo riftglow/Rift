@@ -30,7 +30,6 @@ import light.rift.BuildConfig
 import light.rift.Key
 import light.rift.R
 import light.rift.RiftApp
-import light.rift.bg.Executable
 import light.rift.database.*
 import light.rift.database.preference.KeyValuePair
 import light.rift.database.preference.PublicDatabase

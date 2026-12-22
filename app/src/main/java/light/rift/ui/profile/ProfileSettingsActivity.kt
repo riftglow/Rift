@@ -29,8 +29,8 @@ import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreference
-import com.github.shadowsocks.plugin.Empty
-import com.github.shadowsocks.plugin.fragment.AlertDialogFragment
+import light.rift.core.ui.Empty
+import light.rift.core.ui.AlertDialogFragment
 import light.rift.*
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.database.DataStore

@@ -208,7 +208,7 @@ class VpnService : BaseVpnService(),
             val added = mutableListOf<String>()
 
             individual.apply {
-                // Allow Matsuri itself using VPN.
+                // Allow Rift itself using VPN.
                 remove(packageName)
                 if (!bypass) add(packageName)
                 // 180 系统流量保护：存量绕过名单里可能已有 android（旧预设补集

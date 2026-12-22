@@ -1,4 +1,4 @@
-package com.github.shadowsocks.plugin.fragment
+package light.rift.core.ui
 
 import android.app.Activity
 import android.content.DialogInterface
@@ -10,6 +10,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.setFragmentResult
 import androidx.fragment.app.setFragmentResultListener
 import light.rift.ktx.RiftAlertDialogBuilder
+import kotlinx.parcelize.Parcelize
 
 /**
  * A dialog fragment that reports which button was pressed back to its
@@ -104,3 +105,7 @@ abstract class AlertDialogFragment<Arg : Parcelable, Ret : Parcelable?> :
     }
 
 }
+
+/** Parcelable placeholder for dialog arguments/results that carry no data. */
+@Parcelize
+class Empty : Parcelable

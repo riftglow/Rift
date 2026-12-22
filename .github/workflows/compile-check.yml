@@ -33,7 +33,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang

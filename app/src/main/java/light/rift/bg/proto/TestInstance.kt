@@ -2,14 +2,12 @@ package light.rift.bg.proto
 
 import light.rift.BuildConfig
 import light.rift.RiftApp
-import light.rift.bg.GuardedProcessPool
 import light.rift.database.ProxyEntity
 import light.rift.fmt.buildConfig
 import light.rift.ktx.Logs
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ktx.tryResume
 import light.rift.ktx.tryResumeWithException
-import kotlinx.coroutines.delay
 import libcore.Libcore
 import light.rift.core.net.LocalResolverImpl
 import java.io.File
@@ -47,19 +45,11 @@ class TestInstance(
 
     private suspend fun <T> runProbe(probe: (libcore.BoxInstance) -> T): T =
         suspendCoroutine { continuation ->
-            processes = GuardedProcessPool { failure ->
-                Logs.w(failure)
-                continuation.tryResumeWithException(failure)
-            }
             runOnDefaultDispatcher {
                 use {
                     try {
                         init()
                         launch()
-                        if (processes.processCount > 0) {
-                            // Give plugin processes a moment to come up.
-                            delay(500)
-                        }
                         continuation.tryResume(probe(box))
                     } catch (e: Exception) {
                         continuation.tryResumeWithException(e)

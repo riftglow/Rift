@@ -14,8 +14,8 @@ import androidx.core.view.updateLayoutParams
 import androidx.core.widget.addTextChangedListener
 import com.blacksquircle.ui.editorkit.insert
 import com.blacksquircle.ui.language.json.JsonLanguage
-import com.github.shadowsocks.plugin.Empty
-import com.github.shadowsocks.plugin.fragment.AlertDialogFragment
+import light.rift.core.ui.Empty
+import light.rift.core.ui.AlertDialogFragment
 import light.rift.ktx.RiftAlertDialogBuilder
 import light.rift.Key
 import light.rift.R

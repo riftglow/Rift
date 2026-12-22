@@ -32,14 +32,14 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          # nb4a.properties 含 SINGBOX_VERSION：只改它也必须使缓存失效，
+          # rift.properties 含 SINGBOX_VERSION：只改它也必须使缓存失效，
           # 否则会命中缓存跳过 Native Build、发版静默带旧核心。
           # libcore 源码变动本身已由 libcore_status 覆盖
           #（git ls-files libcore 全量内容哈希）。
           # key 加 libcore- 前缀是为让下面的 restore-keys 能按前缀匹配。
           # 工作流 yaml 与根目录 run 脚本也进 key：改 Go 版本号等只动
           # 工作流的改动同样要使缓存失效。
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -91,9 +91,9 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag }}"
           if [ -z "$TAG" ]; then echo "release tag is empty" >&2; exit 1; fi
-          # tag 必须与 nb4a.properties 的 VERSION_NAME 一致（v 前缀 + 版号），
+          # tag 必须与 rift.properties 的 VERSION_NAME 一致（v 前缀 + 版号），
           # 否则 Release 名与 APK 版号脱节，应用内更新（子串比较）会反复提示同一构建。
-          VERSION_NAME=$(grep '^VERSION_NAME=' nb4a.properties | cut -d= -f2)
+          VERSION_NAME=$(grep '^VERSION_NAME=' rift.properties | cut -d= -f2)
           if [ "$TAG" != "v$VERSION_NAME" ]; then
             echo "tag $TAG does not match VERSION_NAME $VERSION_NAME (expected v$VERSION_NAME)" >&2
             exit 1
@@ -108,7 +108,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang

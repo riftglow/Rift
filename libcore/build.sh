@@ -19,10 +19,10 @@ if [ -z "$GOPATH" ]; then
 fi
 
 # 官方 sing-box 的 constant.Version 默认为 "unknown"，需经 ldflags -X 在链接期注入；
-# 版本号取自 nb4a.properties 的 SINGBOX_VERSION（与 get_source.sh 克隆的源码版本一致）
-SINGBOX_VERSION=$(grep '^SINGBOX_VERSION=' ../nb4a.properties | head -n1 | cut -d'=' -f2 | tr -d '\r[:space:]')
+# 版本号取自 rift.properties 的 SINGBOX_VERSION（与 get_source.sh 克隆的源码版本一致）
+SINGBOX_VERSION=$(grep '^SINGBOX_VERSION=' ../rift.properties | head -n1 | cut -d'=' -f2 | tr -d '\r[:space:]')
 if [ -z "$SINGBOX_VERSION" ]; then
-  echo ">> ERROR: SINGBOX_VERSION not found in nb4a.properties" >&2
+  echo ">> ERROR: SINGBOX_VERSION not found in rift.properties" >&2
   exit 1
 fi
 

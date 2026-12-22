@@ -670,15 +670,9 @@ class BaseService {
                 try {
                     data.notification = createNotification(ServiceNotification.genTitle(profile))
 
-                    Executable.killAll()    // clean up old processes
                     preInit()
                     proxy.init()
                     DataStore.currentProfile = profile.id
-
-                    proxy.processes = GuardedProcessPool {
-                        Logs.w(it)
-                        stopRunner(false, it.readableMessage)
-                    }
 
                     startProcesses()
                     data.changeState(State.Connected)

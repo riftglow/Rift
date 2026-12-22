@@ -8,7 +8,7 @@ require (
 	github.com/miekg/dns v1.1.72
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1
 	github.com/sagernet/sing v0.9.7-0.20261215065026-5380e42d66c5
-	// 版本唯一来源是 ../nb4a.properties 的 SINGBOX_VERSION；此处仅为 Go
+	// 版本唯一来源是 ../rift.properties 的 SINGBOX_VERSION；此处仅为 Go
 	// module graph 所需占位值，实际源码始终由下方 replace 指向 CI 检出的官方 tag。
 	github.com/sagernet/sing-box v0.0.0
 	github.com/sagernet/sing-quic v0.7.2-0.20261207120018-5d931954bd65
@@ -94,6 +94,6 @@ require (
 	lukechampine.com/blake3 v1.3.0 // indirect
 )
 
-// 官方内核：构建时由 buildScript/lib/core/get_source.sh 按 nb4a.properties 的
+// 官方内核：构建时由 buildScript/lib/core/get_source.sh 按 rift.properties 的
 // SINGBOX_VERSION 克隆并校验 SagerNet/sing-box 到仓库同级目录（../../sing-box）。
 replace github.com/sagernet/sing-box => ../../sing-box

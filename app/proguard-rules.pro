@@ -2,7 +2,6 @@
 -allowaccessmodification
 
 -keep class light.rift.** { *;}
--keep class com.github.shadowsocks.plugin.** { *;}
 
 
 # Clean Kotlin

@@ -19,14 +19,14 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          # nb4a.properties 含 SINGBOX_VERSION：只改它也必须使缓存失效，
+          # rift.properties 含 SINGBOX_VERSION：只改它也必须使缓存失效，
           # 否则会命中缓存跳过 Native Build、发版静默带旧核心。
           # libcore 源码变动本身已由 libcore_status 覆盖
           #（git ls-files libcore 全量内容哈希）。
           # key 加 libcore- 前缀是为让下面的 restore-keys 能按前缀匹配。
           # 工作流 yaml 与根目录 run 脚本也进 key：改 Go 版本号等只动
           # 工作流的改动同样要使缓存失效。
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -85,7 +85,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'nb4a.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -151,8 +151,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' nb4a.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
-          if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty or missing in nb4a.properties" >&2; exit 1; fi
+          TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' rift.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
+          if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty or missing in rift.properties" >&2; exit 1; fi
           # 同名 tag 不能并存：先把新包发到临时 tag 的预发布上，确认新包
           # 已落盘再删旧发布；最后建正式 tag 的预发布，成功后再清掉临时发布。
           STAGING_TAG="$TAG-tmp-$GITHUB_RUN_ID"
@@ -184,7 +184,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' nb4a.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
+          TAG=$(sed -nE 's/^PRE_VERSION_NAME=[[:space:]]*//p' rift.properties | head -n 1 | tr -d '\r' | sed -e 's/[[:space:]]*$//')
           if [ -z "$TAG" ]; then echo "PRE_VERSION_NAME is empty; skipping staging cleanup." >&2; exit 0; fi
           # 188：前缀放宽到所有含 -tmp- 的预发布，旧预览号的 staging 残留也清。
           STAGING_TAGS=$(gh release list --limit 200 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName' 2>/dev/null | grep -F -- '-tmp-' || true)

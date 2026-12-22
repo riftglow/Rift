@@ -1,7 +1,6 @@
 package light.rift.bg.proto
 
 import light.rift.bg.AbstractInstance
-import light.rift.bg.GuardedProcessPool
 import light.rift.database.ProxyEntity
 import light.rift.fmt.ConfigBuildResult
 import light.rift.fmt.buildConfig
@@ -19,7 +18,6 @@ abstract class BoxInstance(
     lateinit var box: BoxInstance
 
     val externalInstances = hashMapOf<Int, AbstractInstance>()
-    open lateinit var processes: GuardedProcessPool
 
     fun isInitialized(): Boolean {
         return ::config.isInitialized && ::box.isInitialized
@@ -57,8 +55,6 @@ abstract class BoxInstance(
                 instance.close()
             }
         }
-
-        if (::processes.isInitialized) processes.close(GlobalScope + Dispatchers.IO)
 
         if (::box.isInitialized) {
             box.close()

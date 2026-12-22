@@ -86,10 +86,11 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
     // API < 23 无此概念，同样隐藏。
     private fun refreshBatteryRow(binding: LayoutAboutBinding) {
         binding.aboutBatteryRow.isVisible =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && run {
-                val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-                !pm.isIgnoringBatteryOptimizations(app.packageName)
-            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                !run {
+                    val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    pm.isIgnoringBatteryOptimizations(app.packageName)
+                }
     }
 
     // 201 第 5 批：忽略电池优化入口改跳能落盘的系统页。

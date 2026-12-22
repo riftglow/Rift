@@ -8,7 +8,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_new_route"
-        android:icon="@drawable/ic_baseline_add_road_24"
+        android:icon="@drawable/ic_baseline_add_24"
         android:title="@string/route_add"
         app:showAsAction="always" />
     <item

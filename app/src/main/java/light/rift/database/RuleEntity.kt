@@ -36,25 +36,26 @@ data class RuleEntity(
     }
 
     fun mkSummary(): String {
-        var summary = ""
-        if (config.isNotBlank()) summary += "[config]\n"
-        if (domains.isNotBlank()) summary += "$domains\n"
-        if (ip.isNotBlank()) summary += "$ip\n"
-        if (source.isNotBlank()) summary += "src ip: $source\n"
-        if (sourcePort.isNotBlank()) summary += "src port: $sourcePort\n"
-        if (port.isNotBlank()) summary += "dst port: $port\n"
-        if (network.isNotBlank()) summary += "network: $network\n"
-        if (protocol.isNotBlank()) summary += "protocol: $protocol\n"
-        if (packages.isNotEmpty()) summary += app.getString(
+        // 284 设计图：条件合并一行（· 分隔），行内省略号截断，
+        // 不再多行堆叠。字段内换行（多域名）也并成 ·。
+        val parts = mutableListOf<String>()
+        if (config.isNotBlank()) parts += "[config]"
+        if (domains.isNotBlank()) parts += domains
+        if (ip.isNotBlank()) parts += ip
+        if (source.isNotBlank()) parts += "src ip: $source"
+        if (sourcePort.isNotBlank()) parts += "src port: $sourcePort"
+        if (port.isNotBlank()) parts += "dst port: $port"
+        if (network.isNotBlank()) parts += "network: $network"
+        if (protocol.isNotBlank()) parts += "protocol: $protocol"
+        if (packages.isNotEmpty()) parts += app.getString(
             R.string.apps_message, packages.size
-        ) + "\n"
-        val lines = summary.trim().split("\n")
-        return if (lines.size > 3) {
-            lines.subList(0, 3).joinToString("\n", postfix = "\n...")
-        } else {
-            summary.trim()
-        }
+        )
+        return parts.joinToString(" · ")
+            .replace("\n", " · ")
+            .replace(Regex("( · )+"), " · ")
+            .trim(' ', '·')
     }
+
 
     /**
      * 236：出口目标是否已失效（节点/分组已删，或分组已空）。与

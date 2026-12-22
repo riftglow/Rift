@@ -1,23 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-
+<!-- 路由提示条（284 设计图降级）：淡琥珀底 + info 图标 + 常规字，
+     不再是加粗白卡；只提醒不可点。 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="4dp">
+    android:layout_marginStart="8dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="8dp"
+    android:layout_marginBottom="4dp"
+    app:cardBackgroundColor="@color/color_rift_100"
+    app:cardCornerRadius="14dp"
+    app:strokeColor="@color/color_rift_button_light_bg"
+    app:strokeWidth="1dp">
 
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="16dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="11dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_baseline_info_24"
+            android:tint="@color/color_rift_accent_dark" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textStyle="bold"
-            android:text="@string/route_warn"/>
+            android:layout_marginStart="10dp"
+            android:text="@string/route_warn"
+            android:textColor="@color/color_rift_icon"
+            android:textSize="13sp" />
     </LinearLayout>
-
 </com.google.android.material.card.MaterialCardView>

@@ -260,7 +260,7 @@
     <string name="route_name">路由名称</string>
     <string name="empty_route">空路由</string>
     <string name="empty_route_notice">在保存前设置一些规则</string>
-    <string name="route_warn">自定义规则可能导致断网</string>
+    <string name="route_warn">自定义规则不当可能导致断网</string>
     <string name="route_bypass_domain">%s 域名规则</string>
     <string name="route_bypass_ip">%s IP 规则</string>
     <string name="no_proxies_found_in_file">未在此文件内找到服务器配置</string>

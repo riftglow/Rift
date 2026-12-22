@@ -896,14 +896,23 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 routeOutbound.text =
                     if (stale) "⚠ ${rule.displayOutbound()}"
                     else rule.displayOutbound()
+                // 284 设计图动作词胶囊三色：屏蔽淡红、绕过灰、代理/节点琥珀；
+                // 失效行红字红底。回收复用每绑必写全。
+                val (pillBg, pillText) = when {
+                    stale -> R.drawable.bg_state_pill_danger to R.color.color_rift_danger
+                    rule.outbound == -2L ->
+                        R.drawable.bg_state_pill_danger to R.color.color_rift_danger
+                    rule.outbound == -1L ->
+                        R.drawable.bg_grey_pill to R.color.color_rift_secondary_text
+                    else ->
+                        R.drawable.bg_caramel_light_pill to
+                            R.color.color_rift_button_light_text
+                }
+                routeOutbound.setBackgroundResource(pillBg)
                 routeOutbound.setTextColor(
-                    if (stale) {
-                        androidx.core.content.ContextCompat.getColor(
-                            itemView.context, R.color.color_rift_danger
-                        )
-                    } else {
-                        itemView.context.getColorAttr(R.attr.accentOrTextSecondary)
-                    }
+                    androidx.core.content.ContextCompat.getColor(
+                        itemView.context, pillText
+                    )
                 )
                 itemView.setOnClickListener {
                     enableSwitch.performClick()

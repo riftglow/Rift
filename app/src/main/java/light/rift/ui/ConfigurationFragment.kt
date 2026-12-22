@@ -1389,18 +1389,21 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     private fun createWarpProfile() {
         if (warpBusy || !isAdded) return
+        // 274：落组在点击时定死（当前组，订阅组按导入口径
+        // 退到第一个普通组），生成/扫描期间切标签不串组。
+        val targetGroupId = DataStore.selectedGroupForImport()
         warpJob = runOnDefaultDispatcher {
             val existing = Warp.existingWarpProfile()
             onMainDispatcher {
                 if (!isAdded) return@onMainDispatcher
                 if (existing == null) {
-                    startCreateWarpProfile()
+                    startCreateWarpProfile(targetGroupId)
                 } else {
                     // 重复生成先确认：再生成多一个免费账户。
                     val dialog = RiftAlertDialogBuilder(requireContext())
                         .setMessage(R.string.warp_duplicate_confirm)
                         .setPositiveButton(R.string.confirm) { _, _ ->
-                            startCreateWarpProfile()
+                            startCreateWarpProfile(targetGroupId)
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .create()
@@ -1412,13 +1415,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
-    private fun startCreateWarpProfile() {
+    private fun startCreateWarpProfile(targetGroupId: Long) {
         if (!isAdded) return
         warpCancelled = false
         showWarpProgress(R.string.warp_creating, cancellable = true)
         warpJob = runOnDefaultDispatcher {
             try {
-                val result = Warp.createProfile { warpCancelled }
+                val result = Warp.createProfile(targetGroupId) { warpCancelled }
                 onMainDispatcher {
                     if (!isAdded) return@onMainDispatcher
                     dismissWarpDialog()

@@ -156,13 +156,15 @@ object Warp {
 
     /**
      * 一键生成：注册 → 优选扫描（扫不到/没测成用注册给的
-     * endpoint/兜底，不让生成失败，但结果明示区分）→ 落未
-     * 分组 → 存注册元数据。落库前拼好 meta 并 validateBean，
-     * meta 写失败删节点清选中，不留半成品（原子补偿）。
-     * [isCancelled] 在扫描批次间与落盘前查，取消抛
-     * CancellationException 且不落盘。
+     * endpoint/兜底，不让生成失败，但结果明示区分）→ 落
+     * [groupId]（点击时捕获的当前组）→ 存注册元数据。组在
+     * 生成期间被删则回退未分组种子组。落库前拼好 meta 并
+     * validateBean，meta 写失败删节点清选中，不留半成品
+     * （原子补偿）。[isCancelled] 在扫描批次间与落盘前查，
+     * 取消抛 CancellationException 且不落盘。
      */
     suspend fun createProfile(
+        groupId: Long,
         isCancelled: () -> Boolean = { false },
     ): CreateResult = withContext(Dispatchers.IO) {
         val json = Libcore.warpRegister(
@@ -209,7 +211,9 @@ object Warp {
             bean.serverPort = scan.port
         }
         if (isCancelled()) throw CancellationException("warp create cancelled")
-        val group = GroupManager.ensureUngroupedGroup()
+        // 274：落点击时捕获的当前组；生成期间组被删回退种子组。
+        val group = RiftDatabase.groupDao.getById(groupId)
+            ?: GroupManager.ensureUngroupedGroup()
         val profile = ProfileManager.createProfile(group.id, bean)
         try {
             DataStore.setWarpMeta(profile.id, meta)

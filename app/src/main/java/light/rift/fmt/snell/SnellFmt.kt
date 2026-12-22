@@ -1,94 +1,69 @@
 package light.rift.fmt.snell
 
-import light.rift.ktx.unUrlSafe
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
 import light.rift.ktx.urlSafe
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-// URI 格式: snell://base64(psk)@server:port?version=6&userkey=base64(userkey)&mode=default&reuse=true&network=tcp#name
+// URI 格式: snell://psk@server:port?version=6&userkey=...&mode=default&reuse=true&network=tcp#name
+// 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
+// 拆解器；端口缺省 443，导出恒显式写端口。
+// 旧版借道 HttpUrl 后又 unUrlSafe 二次解码，psk 里的字面 + 会被
+// 读成空格、%2520 会被读成空格；现单次解码，字面值完整保留。
 fun parseSnell(url: String): SnellBean {
-    val link = url.replace("snell://", "https://").toHttpUrlOrNull()
-    if (link != null) {
-        return SnellBean().apply {
-            serverAddress = link.host
-            serverPort = link.port
-            psk = (link.username.takeIf { it.isNotBlank() } ?: link.queryParameter("psk") ?: "").unUrlSafe()
-            name = (link.fragment ?: "").unUrlSafe()
-
-            (link.queryParameter("version") ?: link.queryParameter("v"))?.toIntOrNull()?.let {
-                version = it.coerceIn(1, 6)
-            }
-            link.queryParameter("userkey")?.let { userKey = it.unUrlSafe() }
-            (link.queryParameter("obfs-mode") ?: link.queryParameter("obfs"))?.let { obfsMode = it }
-            (link.queryParameter("obfs-host") ?: link.queryParameter("host"))?.let { obfsHost = it }
-            link.queryParameter("reuse")?.let { reuse = it == "1" || it.equals("true", ignoreCase = true) }
-            link.queryParameter("network")?.let { network = it }
-            link.queryParameter("mode")?.let { mode = it }
-        }
-    }
-
-    // Fallback regex parsing for raw/non-standard snell:// links
-    val regex = Regex("""^snell://(?:(?<psk>[^@]+)@)?(?<host>[^:/?#]+)(?::(?<port>\d+))?(?:[/?#](?<rest>.*))?$""")
-    val match = regex.find(url) ?: error("Invalid snell URL: $url")
-    val pskStr = match.groups["psk"]?.value?.unUrlSafe() ?: ""
-    val hostStr = match.groups["host"]?.value ?: ""
-    val portStr = match.groups["port"]?.value?.toIntOrNull() ?: 443
-    val rest = match.groups["rest"]?.value ?: ""
-
-    val queryPart = rest.substringBefore('#')
-    val fragment = if (rest.contains('#')) rest.substringAfter('#') else ""
-
-    val queryParams = mutableMapOf<String, String>()
-    if (queryPart.isNotBlank()) {
-        queryPart.trimStart('?').split('&').forEach { param ->
-            val parts = param.split('=', limit = 2)
-            if (parts.isNotEmpty()) {
-                queryParams[parts[0]] = if (parts.size > 1) parts[1].unUrlSafe() else ""
-            }
-        }
-    }
-
+    val link = ProxyLink.parse(url, defaultPort = 443)
+        ?.takeIf { it.scheme == "snell" }
+        ?: error("Invalid snell URL: $url")
     return SnellBean().apply {
-        serverAddress = hostStr
-        serverPort = portStr
-        psk = (pskStr.takeIf { it.isNotBlank() } ?: queryParams["psk"] ?: "")
-        name = fragment.unUrlSafe()
+        serverAddress = link.host
+        serverPort = link.port
+        // psk 在 userinfo 位；个别订阅把 psk 放 query，userinfo 为空时取它。
+        // 未编码冒号后段（link.password）旧版丢弃，照实保留。
+        psk = link.username.takeIf { it.isNotBlank() }
+            ?: link.queryParameter("psk") ?: ""
+        name = link.fragment ?: ""
 
-        (queryParams["version"] ?: queryParams["v"])?.toIntOrNull()?.let {
-            version = it.coerceIn(1, 6)
+        (link.queryParameter("version") ?: link.queryParameter("v"))
+            ?.toIntOrNull()?.let { version = it.coerceIn(1, 6) }
+        link.queryParameter("userkey")?.let { userKey = it }
+        (link.queryParameter("obfs-mode") ?: link.queryParameter("obfs"))
+            ?.let { obfsMode = it }
+        (link.queryParameter("obfs-host") ?: link.queryParameter("host"))
+            ?.let { obfsHost = it }
+        link.queryParameter("reuse")?.let {
+            reuse = it == "1" || it.equals("true", ignoreCase = true)
         }
-        queryParams["userkey"]?.let { userKey = it }
-        (queryParams["obfs-mode"] ?: queryParams["obfs"])?.let { obfsMode = it }
-        (queryParams["obfs-host"] ?: queryParams["host"])?.let { obfsHost = it }
-        queryParams["reuse"]?.let { reuse = it == "1" || it.equals("true", ignoreCase = true) }
-        queryParams["network"]?.let { network = it }
-        queryParams["mode"]?.let { mode = it }
+        link.queryParameter("network")?.let { network = it }
+        link.queryParameter("mode")?.let { mode = it }
     }
 }
 
 fun SnellBean.toUri(): String {
-    val builder = StringBuilder("snell://")
-    builder.append((psk ?: "").urlSafe()).append("@")
-    builder.append(serverAddress).append(":").append(serverPort)
-
-    val params = mutableListOf<String>()
-    params.add("version=${version ?: 4}")
-    if (!userKey.isNullOrBlank()) params.add("userkey=${userKey.urlSafe()}")
+    // 参数顺序与旧版导出一致：version 恒写，v6 写 mode、
+    // 其余版本写 obfs 一对，reuse 只在开时写。
+    val params = mutableListOf<Pair<String, String>>()
+    params.add("version" to (version ?: 4).toString())
+    if (!userKey.isNullOrBlank()) params.add("userkey" to userKey)
     if (version == 6) {
-        if (!mode.isNullOrBlank() && mode != "default") params.add("mode=$mode")
+        if (!mode.isNullOrBlank() && mode != "default") params.add("mode" to mode)
     } else {
-        if (!obfsMode.isNullOrBlank()) params.add("obfs-mode=$obfsMode")
-        if (!obfsHost.isNullOrBlank()) params.add("obfs-host=$obfsHost")
+        if (!obfsMode.isNullOrBlank()) params.add("obfs-mode" to obfsMode)
+        if (!obfsHost.isNullOrBlank()) params.add("obfs-host" to obfsHost)
     }
-    if (reuse == true) params.add("reuse=true")
-    if (!network.isNullOrBlank()) params.add("network=$network")
+    if (reuse == true) params.add("reuse" to "true")
+    if (!network.isNullOrBlank()) params.add("network" to network)
 
-    builder.append("?").append(params.joinToString("&"))
-
-    if (!name.isNullOrBlank()) {
-        builder.append("#").append(name.urlSafe())
-    }
-
-    return builder.toString()
+    val out = StringBuilder("snell://")
+    out.append(encodeUserinfo(psk ?: "")).append('@')
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
+    out.append(
+        params.joinToString("&", prefix = "?") {
+            "${it.first}=${encodeQueryValue(it.second)}"
+        }
+    )
+    if (!name.isNullOrBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
 fun parseClashSnell(proxy: Map<String, Any?>): SnellBean {

@@ -2,9 +2,11 @@ package light.rift.fmt.masque
 
 import light.rift.core.SingBoxOptions
 import light.rift.database.DataStore
-import light.rift.ktx.unUrlSafe
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
 import light.rift.ktx.urlSafe
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（"masque-client"），
 // 配置走顶层 endpoints 数组。buildChain 里 MASQUE 节点不进 outbounds，
@@ -29,17 +31,22 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
 
 // URI 格式: masque://username:password@server:port?path=/xxx&version=3&sni=example.com&allowInsecure=1#name
 // 无统一标准链接格式（订阅一般不下发 MASQUE），此格式只用于 Rift 自身导出/剪贴板导入。
+// 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
+// 拆解器；端口缺省 443，导出恒显式写端口。旧版借道 HttpUrl 后
+// 又 unUrlSafe 二次解码，字面 + 会被读成空格；现单次解码。
 fun parseMasque(url: String): MasqueBean {
-    val link = url.replace("masque://", "https://").toHttpUrlOrNull()
+    val link = ProxyLink.parse(url, defaultPort = 443)
+        ?.takeIf { it.scheme == "masque" }
         ?: error("Invalid masque URL: $url")
     return MasqueBean().apply {
         serverAddress = link.host
         serverPort = link.port
-        username = link.username.unUrlSafe()
-        password = link.password.unUrlSafe()
-        name = (link.fragment ?: "").unUrlSafe()
+        username = link.username
+        password = link.password
+        name = link.fragment ?: ""
         link.queryParameter("path")?.let { path = it }
-        link.queryParameter("version")?.toIntOrNull()?.let { version = it.coerceIn(1, 3) }
+        link.queryParameter("version")?.toIntOrNull()
+            ?.let { version = it.coerceIn(1, 3) }
         link.queryParameter("sni")?.let { serverName = it }
         link.queryParameter("allowInsecure")?.let {
             allowInsecure = it == "1" || it.equals("true", ignoreCase = true)
@@ -48,24 +55,26 @@ fun parseMasque(url: String): MasqueBean {
 }
 
 fun MasqueBean.toUri(): String {
-    val builder = StringBuilder("masque://")
+    // 参数顺序与旧版导出一致；version=3 是缺省，不写。
+    val params = mutableListOf<Pair<String, String>>()
+    if (path.isNotBlank()) params.add("path" to path)
+    if (version != 3) params.add("version" to version.toString())
+    if (serverName.isNotBlank()) params.add("sni" to serverName)
+    if (allowInsecure) params.add("allowInsecure" to "1")
+
+    val out = StringBuilder("masque://")
     if (username.isNotBlank() || password.isNotBlank()) {
-        builder.append(username.urlSafe()).append(":").append(password.urlSafe()).append("@")
+        out.append(encodeUserinfo(username)).append(':')
+            .append(encodeUserinfo(password)).append('@')
     }
-    builder.append(serverAddress).append(":").append(serverPort)
-
-    val params = mutableListOf<String>()
-    if (path.isNotBlank()) params.add("path=${path.urlSafe()}")
-    if (version != 3) params.add("version=$version")
-    if (serverName.isNotBlank()) params.add("sni=${serverName.urlSafe()}")
-    if (allowInsecure) params.add("allowInsecure=1")
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort)
     if (params.isNotEmpty()) {
-        builder.append("?").append(params.joinToString("&"))
+        out.append(
+            params.joinToString("&", prefix = "?") {
+                "${it.first}=${encodeQueryValue(it.second)}"
+            }
+        )
     }
-
-    if (name.isNotBlank()) {
-        builder.append("#").append(name.urlSafe())
-    }
-
-    return builder.toString()
+    if (name.isNotBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }

@@ -168,7 +168,9 @@ internal fun percentDecode(value: String): String {
     return String(bytes.toByteArray(), Charsets.UTF_8)
 }
 
-private const val USERINFO_ENCODE = " \"#%/:;<=>@[\\]^`{|}"
+// ? 必须编码：userinfo 里的字面 ? 会被解析端当 query 起点，
+// 导出再导入静默串位（阶段 2 第四批审查抓的，全协议共用此集）。
+private const val USERINFO_ENCODE = " \"#%/:;<=>?@[\\]^`{|}"
 private const val QUERY_ENCODE = " \"#%&'()+,/:;<=>?@[\\]^`{|}~"
 
 /** userinfo 段编码：只转义会破坏链接结构的字符，其余原样。 */

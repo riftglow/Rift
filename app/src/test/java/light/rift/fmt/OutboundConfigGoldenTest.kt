@@ -10,6 +10,8 @@ import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.buildSingBoxOutboundSocksBean
+import light.rift.fmt.ssh.SSHBean
+import light.rift.fmt.ssh.buildSingBoxOutboundSSHBean
 import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.buildSingBoxOutboundStandardV2RayBean
 import light.rift.fmt.v2ray.buildSingBoxOutboundStreamSettings
@@ -285,5 +287,58 @@ class OutboundConfigGoldenTest {
             hopPortsToSingboxList("443,abc,1-2-3")
         )
         assertEquals(emptyList<String>(), hopPortsToSingboxList(""))
+    }
+
+    @Test
+    fun sshOutboundAuthBranches() {
+        // SSH 无标准链接，只锁出站构建：密码认证 + 主机公钥拆分。
+        val passwordAuth = buildSingBoxOutboundSSHBean(
+            SSHBean().apply {
+                serverAddress = "example.com"
+                serverPort = 22
+                username = "fake-user"
+                authType = SSHBean.AUTH_TYPE_PASSWORD
+                password = "fake-password"
+                publicKey = "ssh-ed25519 FAKEKEY1, ssh-rsa FAKEKEY2"
+            }
+        )
+        assertEquals("ssh", passwordAuth.type)
+        assertEquals("example.com", passwordAuth.server)
+        assertEquals(22, passwordAuth.server_port)
+        assertEquals("fake-user", passwordAuth.user)
+        assertEquals("fake-password", passwordAuth.password)
+        assertEquals(
+            listOf("ssh-ed25519 FAKEKEY1", "ssh-rsa FAKEKEY2"),
+            passwordAuth.host_key
+        )
+        assertNull(passwordAuth.private_key)
+
+        val keyAuth = buildSingBoxOutboundSSHBean(
+            SSHBean().apply {
+                serverAddress = "example.com"
+                serverPort = 2222
+                username = "fake-user"
+                authType = SSHBean.AUTH_TYPE_PRIVATE_KEY
+                privateKey = "FAKE-PRIVATE-KEY"
+                privateKeyPassphrase = "fake-passphrase"
+            }
+        )
+        assertEquals(2222, keyAuth.server_port)
+        assertEquals("FAKE-PRIVATE-KEY", keyAuth.private_key)
+        assertEquals("fake-passphrase", keyAuth.private_key_passphrase)
+        assertNull(keyAuth.password)
+        assertNull(keyAuth.host_key)
+
+        // 无认证走 else 分支，password 字段照写（旧版口径）。
+        val noAuth = buildSingBoxOutboundSSHBean(
+            SSHBean().apply {
+                serverAddress = "example.com"
+                serverPort = 22
+                username = "fake-user"
+                authType = SSHBean.AUTH_TYPE_NONE
+            }
+        )
+        assertEquals("", noAuth.password)
+        assertNull(noAuth.private_key)
     }
 }

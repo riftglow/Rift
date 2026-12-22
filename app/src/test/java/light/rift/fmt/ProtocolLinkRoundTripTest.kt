@@ -721,4 +721,95 @@ class ProtocolLinkRoundTripTest {
         assertEquals(bean.allowInsecure, again.allowInsecure)
         assertEquals(bean.name, again.name)
     }
+
+    @Test
+    fun snellV6DefaultPortAndLiteralPsk() {
+        // 缺省端口 443；v6 写 mode/userkey，不写 obfs。
+        val bean = parseSnell(
+            "snell://fake%2Bpsk%2541@example.com?version=6" +
+                "&userkey=fake-userkey&mode=unshaped&reuse=1#golden-snell6"
+        )
+        assertEquals(443, bean.serverPort)
+        // 单次解码：%2B 是字面 +，%2541 是字面 %41，不再二次解码。
+        assertEquals("fake+psk%41", bean.psk)
+        assertEquals(6, bean.version)
+        assertEquals("fake-userkey", bean.userKey)
+        assertEquals("unshaped", bean.mode)
+        assertTrue(bean.reuse)
+
+        val exported = bean.snellToUri()
+        assertTrue(exported.contains("version=6"))
+        assertTrue(exported.contains("mode=unshaped"))
+        assertFalse(exported.contains("obfs"))
+        val again = parseSnell(exported)
+        assertEquals(bean.psk, again.psk)
+        assertEquals(bean.userKey, again.userKey)
+        assertEquals(bean.mode, again.mode)
+        assertEquals(bean.name, again.name)
+
+        // psk 放 query 的订阅形；version 别名 v 与越界钳制。
+        val queryPsk = parseSnell(
+            "snell://example.com:8443?psk=fake-psk&v=9&obfs=tls&host=example.com"
+        )
+        assertEquals("fake-psk", queryPsk.psk)
+        assertEquals(8443, queryPsk.serverPort)
+        assertEquals(6, queryPsk.version)
+        assertEquals("tls", queryPsk.obfsMode)
+        assertEquals("example.com", queryPsk.obfsHost)
+
+        // IPv6 导出加方括号、再导入一致。
+        val v6 = parseSnell("snell://fake-psk@[2001:db8::1]:443?version=4")
+        assertEquals("2001:db8::1", v6.serverAddress)
+        assertTrue(v6.snellToUri().contains("@[2001:db8::1]:443"))
+        assertEquals(
+            v6.serverAddress,
+            parseSnell(v6.snellToUri()).serverAddress
+        )
+    }
+
+    @Test
+    fun masqueDefaultPortAndLiteralPassword() {
+        val bean = parseMasque(
+            "masque://fake-user:fake%2Bpass%2541@example.com" +
+                "?sni=example.com#golden-masque-default"
+        )
+        assertEquals(443, bean.serverPort)
+        assertEquals("fake+pass%41", bean.password)
+        assertEquals(3, bean.version)
+
+        val exported = bean.masqueToUri()
+        // version=3 缺省不写；端口恒显式。
+        assertFalse(exported.contains("version="))
+        assertTrue(exported.contains("@example.com:443"))
+        val again = parseMasque(exported)
+        assertEquals(bean.username, again.username)
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.serverName, again.serverName)
+        assertEquals(bean.name, again.name)
+
+        val v6 = parseMasque("masque://[2001:db8::2]:8443?version=9")
+        assertEquals("2001:db8::2", v6.serverAddress)
+        assertEquals(8443, v6.serverPort)
+        assertEquals(3, v6.version)
+        // 无凭据不写 userinfo 与 @，与旧版一致。
+        assertTrue(v6.masqueToUri().contains("://[2001:db8::2]:8443"))
+
+        // userinfo 含字面 ? 导出必须编码，否则再导入串位。
+        val question = parseMasque(
+            "masque://fake-user:fake%3Fpass@example.com:443"
+        )
+        assertEquals("fake?pass", question.password)
+        assertEquals(
+            question.password,
+            parseMasque(question.masqueToUri()).password
+        )
+        val snellQuestion = parseSnell(
+            "snell://fake%3Fpsk@example.com:443?version=4"
+        )
+        assertEquals("fake?psk", snellQuestion.psk)
+        assertEquals(
+            snellQuestion.psk,
+            parseSnell(snellQuestion.snellToUri()).psk
+        )
+    }
 }

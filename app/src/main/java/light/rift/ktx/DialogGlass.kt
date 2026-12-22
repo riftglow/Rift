@@ -59,6 +59,14 @@ private const val DIALOG_FILL_ALPHA = 0xE6 // 约 90%，同玻璃菜单档
 // padded 防留白重复叠加。WeakHashMap 随弹窗回收，不泄漏。
 private val dialogPadded: MutableSet<Dialog> =
     Collections.newSetFromMap(WeakHashMap())
+
+// 已完整上过玻璃的弹窗（decor 已有内容时才记）：重复调用
+// 直接返回，避免入场动画中途再改宽高/padding 造成跳位卡顿
+// （290 视频：弹窗先左上出现、再被收窄推到居中）。
+private val dialogGlassApplied: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
+private val dialogBlurRegistered: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
 private val clearIcons = WeakHashMap<EditText, Drawable>()
 
 private fun Context.dp(v: Float): Int =
@@ -68,8 +76,19 @@ private val Context.isNight: Boolean
     get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
         Configuration.UI_MODE_NIGHT_YES
 
-/** 给已显示的弹窗上暖白圆角磨砂。任何弹窗都可安全调用。 */
+/**
+ * 给弹窗上暖白圆角磨砂。任何弹窗都可安全调用；优先在
+ * show() 之前调用（builder create / DialogFragment created），
+ * 宽高与 padding 一次定死，入场动画不再中途跳位。
+ */
 fun Dialog.applyRiftGlass() {
+    if (this in dialogGlassApplied) {
+        // 样式已定死；blur listener 只在显示时注册（未显示的
+        // 弹窗不挂 WindowManager listener 泄漏），OnShow 兜底
+        // 走到这里补注册。
+        if (isShowing) ensureDialogBlur()
+        return
+    }
     val window = window ?: return
     // AppCompat 弹窗的 parentPanel 自带不透明白底（主题
     // windowBackground），只换窗口背景会被面板盖住、仍是纯白
@@ -107,11 +126,49 @@ fun Dialog.applyRiftGlass() {
     )
     styleDialogContent(window.decorView, englishInput = title !in nameTitles)
     if (this is AlertDialog) styleDialogButtons(this)
-    if (!glass || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    // 内容还没装进 decor（如 builder 未 create、DialogFragment
+    // 的 view 后挂）时不记完成，显示后再补一次。判据看真实
+    // 内容：AlertDialog 的 parentPanel、其余 android.R.id.content
+    // 的子 View——decor 本身恒有 content parent，不能拿它判。
+    val hasContent = if (this is AlertDialog) {
+        window.decorView.findViewById<View>(
+            androidx.appcompat.R.id.parentPanel
+        ) != null
+    } else {
+        (window.decorView.findViewById<View>(android.R.id.content)
+            as? ViewGroup)?.childCount?.let { it > 0 } == true
+    }
+    if (hasContent) dialogGlassApplied.add(this)
+    if (isShowing) {
+        ensureDialogBlur()
+    } else if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // 显示前先把 blur 半径定好，第一帧就是磨砂不跳变；
+        // listener 等显示时再注册，避免未显示弹窗泄漏。
+        val windowManager = context.getSystemService(WindowManager::class.java)
+        if (windowManager?.isCrossWindowBlurEnabled == true) {
+            window.setBackgroundBlurRadius(DIALOG_GLASS_BLUR_RADIUS)
+        }
+    }
+}
+
+/** cross-window blur：显示时注册，开关变化同步，detach 注销并清标记可重显。 */
+private fun Dialog.ensureDialogBlur() {
+    val window = window ?: return
+    val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE)
+        as? ActivityManager)?.isLowRamDevice == true
+    if (!DataStore.glassEffect || lowRam ||
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    ) {
+        // 显示前预设过半径、show 前玻璃被关：清掉残留光晕。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            window.setBackgroundBlurRadius(0)
+        }
+        return
+    }
     val windowManager = context.getSystemService(WindowManager::class.java)
         ?: return
-    if (!windowManager.isCrossWindowBlurEnabled) return
-    // blur 开关变化时同步半径；decor detach 时注销。
+    if (!dialogBlurRegistered.add(this)) return
+    // blur 当下关着也注册 listener，显示期间打开能同步半径。
     val listener = Consumer<Boolean> { enabled ->
         window.setBackgroundBlurRadius(
             if (enabled) DIALOG_GLASS_BLUR_RADIUS else 0
@@ -123,11 +180,16 @@ fun Dialog.applyRiftGlass() {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
                 windowManager.removeCrossWindowBlurEnabledListener(listener)
+                dialogBlurRegistered.remove(this@ensureDialogBlur)
                 v.removeOnAttachStateChangeListener(this)
             }
         }
     )
-    window.setBackgroundBlurRadius(DIALOG_GLASS_BLUR_RADIUS)
+    window.setBackgroundBlurRadius(
+        if (windowManager.isCrossWindowBlurEnabled) {
+            DIALOG_GLASS_BLUR_RADIUS
+        } else 0
+    )
 }
 
 /** 弹窗收窄：屏宽 84%、上限 380dp，不贴边（二维码等非 AlertDialog 不动）。 */
@@ -144,9 +206,10 @@ private fun Dialog.narrowDialog(window: Window) {
 
 /** 上下留白加大：parentPanel 顶部 +8dp、底部 +4dp，只加一次。 */
 private fun Dialog.padDialog(window: Window) {
-    if (!dialogPadded.add(this)) return
+    if (this in dialogPadded) return
     val panel = window.decorView
         .findViewById<View>(androidx.appcompat.R.id.parentPanel) ?: return
+    dialogPadded.add(this)
     panel.setPadding(
         panel.paddingLeft,
         panel.paddingTop + context.dp(8f),
@@ -405,6 +468,12 @@ class RiftAlertDialogBuilder : MaterialAlertDialogBuilder {
     override fun show(): AlertDialog = super.show()
 
     override fun create(): AlertDialog = super.create().also { dialog ->
+        // 显示前就上玻璃：先 create 装好内容（builder.create
+        // 本身不 installContent），宽高/padding 一次定死，入场
+        // 动画全程同一尺寸，不再先左上出现再跳到居中（290）。
+        // OnShow 只作兜底补 blur 注册。
+        runCatching { dialog.create() }.onFailure { Logs.w(it) }
+        dialog.applyRiftGlass()
         dialog.setOnShowListener { dialog.applyRiftGlass() }
     }
 }
@@ -443,16 +512,37 @@ fun androidx.fragment.app.FragmentManager.applyGlassToPreferenceDialog() {
 /**
  * 全局弹窗玻璃钩子（2026-12-21，263 漏网修复）：注册在
  * Activity 的 supportFragmentManager 上（recursive 覆盖所有子
- * FragmentManager），任何 DialogFragment 一 started 就给它的
- * Dialog 上玻璃——框架 Preference 弹窗、AlertDialogFragment、
- * 二维码弹窗全覆盖，不再靠各页面 onDisplayPreferenceDialog
- * 手动找 tag（时机太早 dialog 还没建好会静默漏掉）。
+ * FragmentManager），任何 DialogFragment 一 activityCreated（显示前）
+ * 就给它的 Dialog 上玻璃——框架 Preference 弹窗、
+ * AlertDialogFragment、二维码弹窗全覆盖，不再靠各页面
+ * onDisplayPreferenceDialog 手动找 tag（时机太早 dialog
+ * 还没建好会静默漏掉）。显示前定死宽高，入场不跳位（290）；
+ * started/OnShow 只作兜底，已完整应用时直返。
  * 直接 show() 的 RiftAlertDialogBuilder 弹窗不走 Fragment，
- * 由 builder 自己的 OnShowListener 覆盖。
+ * 由 builder 在 create 时上玻璃。
  */
 fun androidx.fragment.app.FragmentManager.registerRiftDialogGlass() {
     registerFragmentLifecycleCallbacks(
         object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+            // onFragmentCreated 时 DialogFragment 的 dialog 还没建
+            // （要到 prepareDialog/onCreateDialog），钩子会空转；
+            // activityCreated 时 dialog 已建、view 已挂、尚未 show。
+            override fun onFragmentActivityCreated(
+                fm: androidx.fragment.app.FragmentManager,
+                f: androidx.fragment.app.Fragment,
+                savedInstanceState: android.os.Bundle?,
+            ) {
+                val dialog = (f as? androidx.fragment.app.DialogFragment)
+                    ?.dialog ?: return
+                // 先 create 装好内容再上玻璃，全部在 show 前完成；
+                // create 幂等，show 时不会重复装。个别弹窗 create
+                // 异常记日志不挡显示，started 兜底再上。
+                runCatching { dialog.create() }
+                    .onFailure { Logs.w(it) }
+                dialog.setOnShowListener { dialog.applyRiftGlass() }
+                dialog.applyRiftGlass()
+            }
+
             override fun onFragmentStarted(
                 fm: androidx.fragment.app.FragmentManager,
                 f: androidx.fragment.app.Fragment,

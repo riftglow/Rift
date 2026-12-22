@@ -1976,10 +1976,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             )
         }
         dialog.setContentView(container)
-        // 挂载后兜底：design_bottom_sheet 及其祖先链、decor 的
-        // background 与 backgroundTintList 一并清掉（只 setBackgroundColor
-        // 透明会被残留 tint 刷回不透明矩形，顶角外露直角白块）。
-        dialog.setOnShowListener {
+        // 显示前就定遮罩与底色（290 自查同类）：原先 OnShow 才清
+        // design_bottom_sheet 及其祖先链、decor 的 background 与
+        // backgroundTintList 并改 dim，滑入动画首帧底色/遮罩跳变。
+        // setContentView 后 design_bottom_sheet 已挂载，提前清；
+        // OnShow 同一动作兜底（幂等）。
+        val clearSheetChrome = {
             dialog.window?.apply {
                 setBackgroundDrawable(
                     android.graphics.drawable.ColorDrawable(
@@ -2004,6 +2006,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                 ancestor = ancestor.parent as? View
             }
         }
+        clearSheetChrome()
+        dialog.setOnShowListener { clearSheetChrome() }
         protocolDialog = dialog
         dialog.setOnDismissListener {
             if (protocolDialog === dialog) protocolDialog = null

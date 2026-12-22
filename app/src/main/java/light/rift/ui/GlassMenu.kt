@@ -330,7 +330,9 @@ fun showGlassMenu(
     val wantedH = minOf(list.measuredHeight, windowH * 72 / 100)
     val belowH = windowH - y - context.dp(8f)
     val aboveH = loc[1] - context.dp(6f) - context.dp(8f)
+    var flippedUp = false
     if (belowH < wantedH && aboveH > belowH) {
+        flippedUp = true
         val heightUp = minOf(wantedH, aboveH).coerceAtLeast(1)
         y = loc[1] - context.dp(6f) - heightUp
     }
@@ -452,7 +454,24 @@ fun showGlassMenu(
             onPopup?.invoke(null)
             return
         }
+        // 入场动画（290 自查同类）：原先无动画硬弹，半透明+阴影+
+        // 裁剪首帧全量绘制看着卡。从锚点角落淡入微缩放，硬件层
+        // 承接动画帧，结束摘层。显示前先定初始态免闪一帧全尺寸。
+        container.pivotX = if (rtl) 0f else width.toFloat()
+        container.pivotY = if (flippedUp) height.toFloat() else 0f
+        container.alpha = 0f
+        container.scaleX = 0.96f
+        container.scaleY = 0.96f
+        container.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
+        container.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(140)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction {
+                container.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+            .start()
         onPopup?.invoke(popup)
     } catch (e: Exception) {
         // show 异常（如 activity 正在结束的 BadToken）：清理底块、

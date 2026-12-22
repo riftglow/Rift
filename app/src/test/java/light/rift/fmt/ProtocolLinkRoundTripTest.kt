@@ -8,6 +8,7 @@ import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.hysteria.toUri as hysteriaToUri
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.masque.toUri as masqueToUri
+import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.snell.toUri as snellToUri
@@ -21,10 +22,13 @@ import light.rift.fmt.tuic.toUri as tuicToUri
 import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.parseDuckSoft
 import light.rift.fmt.v2ray.toUriVMessVLESSTrojan
+import light.rift.ktx.buildShadowTlsSibling
+import light.rift.ktx.parseShadowTlsPluginOpts
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -429,6 +433,190 @@ class ProtocolLinkRoundTripTest {
         assertEquals(bean.allowInsecure, again.allowInsecure)
         assertEquals(bean.utlsFingerprint, again.utlsFingerprint)
         assertEquals(bean.name, again.name)
+    }
+
+    @Test
+    fun anytlsEdgeCases() {
+        // 端口缺省 443，导出恒显式写端口；insecure=true 也认。
+        val bean = parseAnytls(
+            "anytls://fake-password@example.com?sni=example.com" +
+                "&insecure=true#golden-anytls-default"
+        )
+        assertEquals(443, bean.serverPort)
+        assertTrue(bean.allowInsecure)
+        val exported = bean.anytlsToUri()
+        assertTrue(exported.startsWith("anytls://fake-password@example.com:443/?"))
+        // 参数顺序 insecure、sni、fp，与旧版导出一致。
+        assertTrue(exported.contains("?insecure=1&sni=example.com#"))
+
+        // insecure 非 1/true 不开。
+        assertFalse(
+            parseAnytls("anytls://fake-password@example.com:443?insecure=0#x")
+                .allowInsecure
+        )
+
+        // 密码含字面 %41：导出须编码成 %2541，再导入不改义。
+        val pct = parseAnytls("anytls://a%2541b@example.com:443#golden-anytls-pct")
+        assertEquals("a%41b", pct.password)
+        assertEquals("a%41b", parseAnytls(pct.anytlsToUri()).password)
+
+        // %3A 编码的冒号完整保留在密码里并往返；未编码冒号
+        // 后段旧版丢弃，照实锁。
+        val colon = parseAnytls("anytls://p%3Ass@example.com:443#golden-anytls-colon")
+        assertEquals("p:ss", colon.password)
+        assertEquals("p:ss", parseAnytls(colon.anytlsToUri()).password)
+        assertEquals(
+            "fake",
+            parseAnytls("anytls://fake:tail@example.com:443#x").password
+        )
+
+        // IPv6 服务器去方括号入库，导出加回方括号往返。
+        val v6 = parseAnytls(
+            "anytls://fake-password@[2001:db8::4]:8443?sni=example.com" +
+                "#golden-anytls-v6"
+        )
+        assertEquals("2001:db8::4", v6.serverAddress)
+        assertEquals(8443, v6.serverPort)
+        val v6Again = parseAnytls(v6.anytlsToUri())
+        assertEquals(v6.serverAddress, v6Again.serverAddress)
+        assertEquals(v6.serverPort, v6Again.serverPort)
+        assertEquals(v6.password, v6Again.password)
+    }
+
+    @Test
+    fun tuicEdgeCases() {
+        // %3A 形：uuid:token 整段编码在 username 位，拆开入字段；
+        // 端口缺省 443，导出恒显式写端口。
+        val bean = parseTuic(
+            "tuic://$uuid%3Afake-token@example.com?sni=example.com" +
+                "#golden-tuic-encoded"
+        )
+        assertEquals(5, bean.protocolVersion)
+        assertEquals(uuid, bean.uuid)
+        assertEquals("fake-token", bean.token)
+        assertEquals(443, bean.serverPort)
+        assertTrue(bean.tuicToUri().startsWith("tuic://$uuid:fake-token@example.com:443/?"))
+        val again = parseTuic(bean.tuicToUri())
+        assertEquals(bean.uuid, again.uuid)
+        assertEquals(bean.token, again.token)
+        assertEquals(bean.name, again.name)
+
+        // congestion_control / udp_relay_mode 空值也恒加导出。
+        val empty = parseTuic(
+            "tuic://$uuid:fake-token@example.com:443" +
+                "?congestion_control=&udp_relay_mode=#golden-tuic-empty"
+        )
+        assertEquals("", empty.congestionController)
+        assertEquals("", empty.udpRelayMode)
+        assertTrue(
+            empty.tuicToUri().contains("?congestion_control=&udp_relay_mode=#")
+        )
+        val emptyAgain = parseTuic(empty.tuicToUri())
+        assertEquals("", emptyAgain.congestionController)
+        assertEquals("", emptyAgain.udpRelayMode)
+
+        // token 含字面 %41 同理，导出编码后往返不改义。
+        val pct = parseTuic("tuic://$uuid:a%2541b@example.com:443#golden-tuic-pct")
+        assertEquals("a%41b", pct.token)
+        assertEquals("a%41b", parseTuic(pct.tuicToUri()).token)
+
+        // IPv6 服务器去方括号入库，导出加回方括号往返。
+        val v6 = parseTuic(
+            "tuic://$uuid:fake-token@[2001:db8::5]:8443?sni=example.com" +
+                "#golden-tuic-v6"
+        )
+        assertEquals("2001:db8::5", v6.serverAddress)
+        assertEquals(8443, v6.serverPort)
+        val v6Again = parseTuic(v6.tuicToUri())
+        assertEquals(v6.serverAddress, v6Again.serverAddress)
+        assertEquals(v6.serverPort, v6Again.serverPort)
+        assertEquals(v6.uuid, v6Again.uuid)
+        assertEquals(v6.token, v6Again.token)
+    }
+
+    @Test
+    fun shadowTlsPluginSiblingGolden() {
+        // 无 shadowtls:// 标准链接，只测 SS 插件串解析与兄弟
+        // 节点构建（validateBean 在 JVM 可跑，纯字段校验）。
+        val opts = parseShadowTlsPluginOpts(
+            "shadow-tls;host=cdn.example.com;password=Zm9v==;version=3" +
+                ";fingerprint=firefox"
+        )
+        assertEquals("cdn.example.com", opts?.get("host"))
+        // 值保留第一个 = 之后全部（base64 密码可带 =）。
+        assertEquals("Zm9v==", opts?.get("password"))
+        assertEquals("3", opts?.get("version"))
+        assertEquals("firefox", opts?.get("fingerprint"))
+        assertNull(parseShadowTlsPluginOpts("obfs-local;obfs=http"))
+
+        fun ssBean(plugin: String) = ShadowsocksBean().apply {
+            name = "golden-ss"
+            serverAddress = "example.com"
+            serverPort = 8388
+            this.plugin = plugin
+        }
+
+        // host→sni、version 缺省 2、fingerprint 缺省 chrome。
+        val skipped = mutableListOf<String>()
+        val sibling = buildShadowTlsSibling(
+            ssBean("shadow-tls;host=cdn.example.com;password=fake-password"),
+            emptySet(),
+            skipped
+        )
+        assertTrue(skipped.isEmpty())
+        assertEquals("example.com", sibling?.serverAddress)
+        assertEquals(8388, sibling?.serverPort)
+        assertEquals("fake-password", sibling?.password)
+        assertEquals(2, sibling?.version)
+        assertEquals("cdn.example.com", sibling?.sni)
+        assertEquals("tls", sibling?.security)
+        assertEquals("chrome", sibling?.utlsFingerprint)
+        assertEquals("golden-ss (ShadowTLS)", sibling?.name)
+
+        // version / fingerprint 显式值照单全收。
+        val explicit = buildShadowTlsSibling(
+            ssBean(
+                "shadow-tls;host=cdn.example.com;password=fake-password" +
+                    ";version=3;fingerprint=firefox"
+            ),
+            emptySet(),
+            mutableListOf()
+        )
+        assertEquals(3, explicit?.version)
+        assertEquals("firefox", explicit?.utlsFingerprint)
+
+        // version 非法（越界/非数字）拒绝并记 skipped，不静默改写。
+        val badSkipped = mutableListOf<String>()
+        assertNull(
+            buildShadowTlsSibling(
+                ssBean(
+                    "shadow-tls;host=cdn.example.com" +
+                        ";password=fake-password;version=9"
+                ),
+                emptySet(),
+                badSkipped
+            )
+        )
+        assertEquals(1, badSkipped.size)
+        assertNull(
+            buildShadowTlsSibling(
+                ssBean(
+                    "shadow-tls;host=cdn.example.com" +
+                        ";password=fake-password;version=abc"
+                ),
+                emptySet(),
+                mutableListOf()
+            )
+        )
+
+        // 缺 host 建不出兄弟节点（无伪装域名）。
+        assertNull(
+            buildShadowTlsSibling(
+                ssBean("shadow-tls;password=fake-password;version=3"),
+                emptySet(),
+                mutableListOf()
+            )
+        )
     }
 
     @Test

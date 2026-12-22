@@ -1,13 +1,14 @@
 package light.rift.core.proxy.anytls
 
 import light.rift.database.DataStore
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
 import light.rift.ktx.blankAsNull
-import light.rift.ktx.linkBuilder
-import light.rift.ktx.toLink
 import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
 import light.rift.core.utils.listByLineOrComma
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_AnyTLSOptions {
     return SingBoxOptions.Outbound_AnyTLSOptions().apply {
@@ -61,35 +62,47 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
     }
 }
 
+// anytls://[密码@]host[:port]/?[insecure=1&sni=..&fp=..][#名称]
+// 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
+// 拆解器；端口缺省 443，导出恒显式写端口。
 fun AnyTLSBean.toUri(): String {
-    val builder = linkBuilder()
-        .host(serverAddress)
-        .port(serverPort)
-        .username(password)
-    if (!name.isNullOrBlank()) {
-        builder.encodedFragment(name.urlSafe())
-    }
+    // 参数顺序与旧版导出一致：insecure、sni、fp，有才加。
+    val params = mutableListOf<Pair<String, String>>()
     if (allowInsecure) {
-        builder.addQueryParameter("insecure", "1")
+        params.add("insecure" to "1")
     }
     if (!sni.isNullOrBlank()) {
-        builder.addQueryParameter("sni", sni)
+        params.add("sni" to sni)
     }
     if (!utlsFingerprint.isNullOrBlank()) {
-        builder.addQueryParameter("fp", utlsFingerprint)
+        params.add("fp" to utlsFingerprint)
     }
-    return builder.toLink("anytls")
+
+    val out = StringBuilder("anytls://")
+    if (password.isNotEmpty()) out.append(encodeUserinfo(password)).append('@')
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    if (params.isNotEmpty()) {
+        out.append(
+            params.joinToString("&", prefix = "?") {
+                "${it.first}=${encodeQueryValue(it.second)}"
+            }
+        )
+    }
+    if (!name.isNullOrBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
 fun parseAnytls(url: String): AnyTLSBean {
     // https://github.com/anytls/anytls-go/blob/main/docs/uri_scheme.md
-    val link = url.replace("anytls://", "https://").toHttpUrlOrNull() ?: error(
-        "invalid anytls link $url"
-    )
+    val link = ProxyLink.parse(url, defaultPort = 443)
+        ?.takeIf { it.scheme == "anytls" }
+        ?: error("invalid anytls link $url")
     return AnyTLSBean().apply {
         serverAddress = link.host
         serverPort = link.port
         name = link.fragment ?: ""
+        // 密码在 userinfo 位；未编码的冒号后段旧版丢弃，照实保留
+        // （%3A 编码的冒号完整保留在密码里）。
         password = link.username
         sni = link.queryParameter("sni") ?: ""
         link.queryParameter("insecure")?.also {

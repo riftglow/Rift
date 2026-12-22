@@ -1,12 +1,18 @@
 package light.rift.core.proxy.shadowtls
 
-import light.rift.fmt.v2ray.buildSingBoxOutboundTLS
 import light.rift.core.SingBoxOptions
+import light.rift.core.utils.listByLineOrComma
+import light.rift.database.DataStore
 
 /**
- * Translate a ShadowTLS profile bean into the sing-box outbound options the
- * core understands. Every field is copied verbatim; TLS settings come from
- * the shared TLS builder.
+ * ShadowTLS 出站构建（Rift 自有实现，去 NekoBox 化阶段 2）。
+ *
+ * 生态里没有 shadowtls:// 标准分享链接（haveStandardLink=false），
+ * 节点只经 Clash / sing-box JSON / SS shadow-tls 插件串导入，
+ * 那几条路径在 ktx/Formats.kt 与 RawUpdater，本就是 Rift 自有。
+ * 这里只负责把 bean 翻成 sing-box 出站选项，字段逐项照抄；
+ * TLS 部分原先借 fmt/v2ray 的共享构建，现收回本文件自有实现，
+ * 语义与原共享版逐项一致，不再耦合 v2ray 包。
  */
 fun buildSingBoxOutboundShadowTLSBean(bean: ShadowTLSBean): SingBoxOptions.Outbound_ShadowTLSOptions {
     val options = SingBoxOptions.Outbound_ShadowTLSOptions()
@@ -15,6 +21,46 @@ fun buildSingBoxOutboundShadowTLSBean(bean: ShadowTLSBean): SingBoxOptions.Outbo
     options.server_port = bean.serverPort
     options.version = bean.version
     options.password = bean.password
-    options.tls = buildSingBoxOutboundTLS(bean)
+    options.tls = buildShadowTlsOutboundTLS(bean)
     return options
+}
+
+private fun buildShadowTlsOutboundTLS(bean: ShadowTLSBean): SingBoxOptions.OutboundTLSOptions? {
+    if (bean.security != "tls") return null
+    return SingBoxOptions.OutboundTLSOptions().apply {
+        enabled = true
+        insecure = bean.allowInsecure || DataStore.globalAllowInsecure
+        if (bean.sni.isNotBlank()) server_name = bean.sni
+        if (bean.alpn.isNotBlank()) alpn = bean.alpn.listByLineOrComma().toMutableList()
+        else if (bean.type == "xhttp") alpn = mutableListOf("h2", "http/1.1")
+        if (bean.certificates.isNotBlank()) certificate = bean.certificates
+        var fp = bean.utlsFingerprint
+        if (bean.realityPubKey.isNotBlank()) {
+            reality = SingBoxOptions.OutboundRealityOptions().apply {
+                enabled = true
+                public_key = bean.realityPubKey
+                short_id = bean.realityShortId
+            }
+            if (fp.isNullOrBlank()) fp = "chrome"
+        }
+        if (fp.isNotBlank()) {
+            utls = SingBoxOptions.OutboundUTLSOptions().apply {
+                enabled = true
+                fingerprint = fp
+            }
+        }
+        if (bean.enableECH) {
+            // ECH 与 REALITY 冲突，核心直接拒配置；节点开了
+            // REALITY 时不发 ECH，REALITY 优先（与 v2ray 系
+            // 出站同一口径）。
+            if (bean.realityPubKey.isBlank()) {
+                ech = SingBoxOptions.OutboundECHOptions().apply {
+                    enabled = true
+                    if (bean.echConfig.isNotBlank()) {
+                        config = bean.echConfig.lines().toMutableList()
+                    }
+                }
+            }
+        }
+    }
 }

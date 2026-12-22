@@ -1,24 +1,31 @@
 package light.rift.fmt.tuic
 
 import light.rift.database.DataStore
-import light.rift.ktx.linkBuilder
-import light.rift.ktx.toLink
+import light.rift.fmt.ProxyLink
+import light.rift.fmt.encodeQueryValue
+import light.rift.fmt.encodeUserinfo
+import light.rift.fmt.hostForLink
 import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
 import light.rift.core.utils.listByLineOrComma
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+// tuic://uuid[:token]@host[:port]/?[参数][#名称]
+// 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
+// 拆解器；端口缺省 443，导出恒显式写端口。
 fun parseTuic(url: String): TuicBean {
     // https://github.com/daeuniverse/dae/discussions/182
-    val link = url.replace("tuic://", "https://").toHttpUrlOrNull() ?: error(
-        "invalid tuic link $url"
-    )
+    val link = ProxyLink.parse(url, defaultPort = 443)
+        ?.takeIf { it.scheme == "tuic" }
+        ?: error("invalid tuic link $url")
     val bean = TuicBean()
     bean.protocolVersion = 5
     bean.name = link.fragment ?: ""
     bean.serverAddress = link.host
     bean.serverPort = link.port
 
+    // uuid:token 有两种写法：未编码冒号分隔（username=uuid、
+    // password=token），或整段 %3A 编码塞在 username 位。后者
+    // 解码后 username 含冒号，在这里拆开。
     val rawUser = link.username
     val rawPass = link.password
     if (rawUser.contains(":")) {
@@ -40,18 +47,30 @@ fun parseTuic(url: String): TuicBean {
 }
 
 fun TuicBean.toUri(): String {
-    val builder = linkBuilder().username(uuid).password(token).host(serverAddress).port(serverPort)
+    // 参数顺序与旧版导出一致；congestion_control / udp_relay_mode
+    // 恒加，哪怕是空值（旧版 addQueryParameter 照样写 key=）。
+    val params = mutableListOf<Pair<String, String>>()
+    params.add("congestion_control" to congestionController)
+    params.add("udp_relay_mode" to udpRelayMode)
+    if (sni.isNotBlank()) params.add("sni" to sni)
+    if (alpn.isNotBlank()) params.add("alpn" to alpn)
+    if (allowInsecure) params.add("allow_insecure" to "1")
+    if (disableSNI) params.add("disable_sni" to "1")
 
-    builder.addQueryParameter("congestion_control", congestionController)
-    builder.addQueryParameter("udp_relay_mode", udpRelayMode)
-
-    if (sni.isNotBlank()) builder.addQueryParameter("sni", sni)
-    if (alpn.isNotBlank()) builder.addQueryParameter("alpn", alpn)
-    if (allowInsecure) builder.addQueryParameter("allow_insecure", "1")
-    if (disableSNI) builder.addQueryParameter("disable_sni", "1")
-    if (name.isNotBlank()) builder.encodedFragment(name.urlSafe())
-
-    return builder.toLink("tuic")
+    val out = StringBuilder("tuic://")
+    if (uuid.isNotEmpty() || token.isNotEmpty()) {
+        out.append(encodeUserinfo(uuid))
+        if (token.isNotEmpty()) out.append(':').append(encodeUserinfo(token))
+        out.append('@')
+    }
+    out.append(hostForLink(serverAddress)).append(':').append(serverPort).append('/')
+    out.append(
+        params.joinToString("&", prefix = "?") {
+            "${it.first}=${encodeQueryValue(it.second)}"
+        }
+    )
+    if (name.isNotBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
 }
 
 fun buildSingBoxOutboundTuicBean(bean: TuicBean): SingBoxOptions.Outbound_TUICOptions {

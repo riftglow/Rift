@@ -7,7 +7,7 @@ import java.net.IDN
  * Rift 自有的代理分享链接拆解器（去 NekoBox 化阶段 2）。
  *
  * 只处理 `scheme://[userinfo@]host[:port][/path][?query][#fragment]`
- * 这一类链接的公共骨架，供 socks / http / shadowsocks 三个解析器共用；
+ * 这一类链接的公共骨架，供各协议解析器共用；
  * 各协议的字段语义（默认端口、插件、TLS 标记等）仍由各自的 Fmt 决定。
  *
  * 行为口径与此前借道 okhttp HttpUrl 时保持一致：

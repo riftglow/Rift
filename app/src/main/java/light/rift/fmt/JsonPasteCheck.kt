@@ -35,8 +35,27 @@ object JsonPasteCheck {
      */
     fun check(inserted: String, fullText: String): Verdict {
         if (inserted.length < 20 && '\n' !in inserted) return Verdict.NOT_PASTE
-        if (inserted.any { it in fullWidth }) return Verdict.FULL_WIDTH
+        if (hasFullWidthOutsideString(inserted)) return Verdict.FULL_WIDTH
         return if (isJsonObject(fullText)) Verdict.VALID else Verdict.INVALID
+    }
+
+    /** 全角符号只查字符串外：字符串值里的中文标点是合法内容。 */
+    private fun hasFullWidthOutsideString(text: String): Boolean {
+        var inString = false
+        var escaped = false
+        for (ch in text) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                continue
+            }
+            if (ch == '"') inString = true
+            else if (ch in fullWidth) return true
+        }
+        return false
     }
 
     /**

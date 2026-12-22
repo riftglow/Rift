@@ -27,7 +27,7 @@ class JsonPasteCheckTest {
     }
 
     @Test
-    fun trailingCommaStillBalancedButQuotesUnclosedInvalid() {
+    fun unclosedQuoteInvalid() {
         val broken = "{\n  \"log\": { \"level\": \"warn }\n}"
         assertEquals(
             JsonPasteCheck.Verdict.INVALID,
@@ -40,6 +40,15 @@ class JsonPasteCheckTest {
         val pasted = "{\n  “log”: { “level”: “warn” }\n}"
         assertEquals(
             JsonPasteCheck.Verdict.FULL_WIDTH,
+            JsonPasteCheck.check(pasted, pasted),
+        )
+    }
+
+    @Test
+    fun fullWidthInsideStringIsValid() {
+        val pasted = "{\"remark\": \"说明，备注\" }"
+        assertEquals(
+            JsonPasteCheck.Verdict.VALID,
             JsonPasteCheck.check(pasted, pasted),
         )
     }

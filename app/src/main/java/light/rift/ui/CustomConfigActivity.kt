@@ -69,6 +69,9 @@ class CustomConfigActivity : ThemedActivity() {
     /** 程序同步编辑器文本时抑制 text watcher 误判手改。 */
     private var syncingEditor = false
 
+    /** 撤销/重做恢复大段文本不算粘贴，抑制粘贴校验。 */
+    private var suppressPasteCheck = false
+
     private var showingSource = false
     private var saving = false
 
@@ -202,8 +205,22 @@ class CustomConfigActivity : ThemedActivity() {
         binding.actionTab.setOnClickListener {
             runQuietly { binding.editor.insert(binding.editor.tab()) }
         }
-        binding.actionUndo.setOnClickListener { runQuietly { binding.editor.undo() } }
-        binding.actionRedo.setOnClickListener { runQuietly { binding.editor.redo() } }
+        binding.actionUndo.setOnClickListener {
+            suppressPasteCheck = true
+            try {
+                runQuietly { binding.editor.undo() }
+            } finally {
+                suppressPasteCheck = false
+            }
+        }
+        binding.actionRedo.setOnClickListener {
+            suppressPasteCheck = true
+            try {
+                runQuietly { binding.editor.redo() }
+            } finally {
+                suppressPasteCheck = false
+            }
+        }
         binding.actionFormat.setOnClickListener {
             formatSourceText()?.let { syncEditor(it) }
         }
@@ -300,21 +317,47 @@ class CustomConfigActivity : ThemedActivity() {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
         override fun afterTextChanged(s: Editable?) = Unit
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-            if (syncingEditor || s == null || count <= 0) return
+            if (syncingEditor || suppressPasteCheck || s == null || count <= 0) return
             val inserted = s.subSequence(start, start + count).toString()
-            val verdict = JsonPasteCheck.check(inserted, s.toString())
+            val fullText = s.toString()
+            val verdict = JsonPasteCheck.check(inserted, fullText)
             if (verdict == JsonPasteCheck.Verdict.NOT_PASTE) return
             // watcher 里不能改文本，post 到下一帧处理。
             binding.editor.post {
                 if (isFinishing || isDestroyed) return@post
+                // post 间隔内又改了文本：旧判定作废，不拿旧结论
+                // 处理新文本。
+                if (binding.editor.text.toString() != fullText) return@post
                 when (verdict) {
                     JsonPasteCheck.Verdict.VALID -> {
-                        val formatted = formatSourceText()
-                        if (formatted != null &&
-                            formatted != binding.editor.text.toString()
-                        ) {
-                            syncEditor(formatted)
-                            binding.editor.setSelection(formatted.length)
+                        // 静默格式化：轻量判定放行的尾随逗号等
+                        // JSONObject 仍会拒，降级 Toast 不弹窗。
+                        val formatted = try {
+                            JSONObject(fullText).toStringPretty()
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (formatted == null) {
+                            Toast.makeText(
+                                this@CustomConfigActivity,
+                                R.string.custom_config_paste_invalid,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else if (formatted != fullText) {
+                            // 整段替换走 Editable，不用
+                            // setTextContent 清撤销栈，粘贴可撤销。
+                            val cursor = binding.editor.selectionStart
+                            syncingEditor = true
+                            try {
+                                binding.editor.text.replace(
+                                    0, binding.editor.text.length, formatted,
+                                )
+                            } finally {
+                                syncingEditor = false
+                            }
+                            binding.editor.setSelection(
+                                cursor.coerceIn(0, formatted.length)
+                            )
                             sourceEdited = true
                         }
                     }

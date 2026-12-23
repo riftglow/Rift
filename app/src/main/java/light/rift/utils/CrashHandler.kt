@@ -128,7 +128,10 @@ object CrashReport {
      */
     private val namedSensitiveKeys = setOf(
         Key.MIXED_INBOUND_PASS, Key.CLASH_API_SECRET, Key.GLOBAL_CUSTOM_CONFIG,
-        "routeQueryHistoryJson"
+        "routeQueryHistoryJson",
+        // profileTagMapJson 的值是 selector 命名 tag 表，tag 里
+        // 带节点名（机场/地区信息），键名不含敏感子串，须点名。
+        "profileTagMapJson"
     )
 
     // "passphrase" covers backupPassphraseEncrypted, "hwid" covers

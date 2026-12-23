@@ -6,6 +6,7 @@ import light.rift.bg.ServiceNotification
 import light.rift.database.DataStore
 import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
+import light.rift.fmt.persistRuntimeState
 import light.rift.ktx.Logs
 import light.rift.ktx.runOnDefaultDispatcher
 import kotlinx.coroutines.runBlocking
@@ -55,7 +56,12 @@ class ProxyInstance(
         }
     }
 
-    /** Build the config without logging it — only for temporary instances. */
+    /**
+     * Build the config without logging it — only for temporary instances.
+     * 299 复核 M2：临时构建不落盘运行表（buildConfig 本身永不写
+     * profileTagMap/lastRouteWarning，只有 launch 成功才写），
+     * selector 快捷路径探测不会覆盖运行中核心的表。
+     */
     fun buildConfigTmp() {
         notTmp = false
         buildConfig()
@@ -68,6 +74,14 @@ class ProxyInstance(
     override fun launch() {
         box.setAsMain()
         super.launch() // start box
+        // 299 复核 M2：核心启动成功后才把本次构建的运行表
+        // （profileTagMap 给 UI 进程反查 selector 命名 tag、
+        // lastRouteWarning 失效规则警告）落盘。构建阶段不写：
+        // 临时构建与启动失败都不许覆盖运行中核心的表。
+        config.persistRuntimeState { tagMap, warning ->
+            DataStore.profileTagMap = tagMap
+            DataStore.lastRouteWarning = warning
+        }
         runOnDefaultDispatcher {
             looper = service?.let { TrafficLooper(it.data, this) }
             looper?.start()

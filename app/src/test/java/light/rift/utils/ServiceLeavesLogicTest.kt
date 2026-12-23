@@ -78,6 +78,8 @@ class ServiceLeavesLogicTest {
         assertTrue(CrashReport.isSensitiveSettingKey("clashApiSecret"))
         assertTrue(CrashReport.isSensitiveSettingKey("globalCustomConfig"))
         assertTrue(CrashReport.isSensitiveSettingKey("routeQueryHistoryJson"))
+        // selector tag 表的值带节点名，键名无敏感子串，须点名。
+        assertTrue(CrashReport.isSensitiveSettingKey("profileTagMapJson"))
         assertTrue(CrashReport.isSensitiveSettingKey("webdavPasswordEncrypted"))
         assertTrue(CrashReport.isSensitiveSettingKey("someTokenValue"))
         assertTrue(CrashReport.isSensitiveSettingKey("backupPassphraseEncrypted"))

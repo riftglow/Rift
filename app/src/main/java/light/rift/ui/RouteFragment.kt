@@ -37,6 +37,20 @@ import light.rift.ktx.*
 import light.rift.widget.ListListener
 import light.rift.widget.UndoSnackbarManager
 
+/**
+ * 服务分流 apply 跑完后，排队的最新选择是否还要接着应用
+ * （纯判定）：有排队且与刚应用的不同才跑，相同直接清掉
+ * 不重复应用。299 复核 L1：页面 detach 时同样按此判定
+ * 应用排队选择的数据侧——旧代码完成回调里先 remove 排队
+ * 再 `if (!isAdded) return`，用户连改两次又立刻切走页面，
+ * 第二次选择被静默丢弃、库里留的是第一次的值。
+ */
+internal fun shouldApplyPendingSelection(
+    hasPending: Boolean,
+    pending: Long?,
+    appliedTarget: Long?,
+): Boolean = hasPending && pending != appliedTarget
+
 class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItemClickListener {
 
     lateinit var activity: MainActivity
@@ -959,9 +973,23 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         // 就接着跑，相同直接清掉不重复应用。
                         val hasPending = applyPendingLatest.containsKey(cat.id)
                         val pending = applyPendingLatest.remove(cat.id)
-                        if (!isAdded) return@onMainDispatcher
+                        // 数据侧状态先记下（detach 时也记，页面回来
+                        // refresh 前 targets 不留旧值）。
+                        if (ok) targets[cat.id] = target
+                        if (!isAdded) {
+                            // L1：detach 只跳过 UI 刷新，排队选择
+                            // 的数据侧照常应用，不静默丢弃用户
+                            // 最后一次选择（needReload 提示随 UI
+                            // 一起跳过，下次连接自然生效）。
+                            if (shouldApplyPendingSelection(
+                                    hasPending, pending, target
+                                )
+                            ) {
+                                applyTarget(cat, pending)
+                            }
+                            return@onMainDispatcher
+                        }
                         if (ok) {
-                            targets[cat.id] = target
                             // 新目标是分组/节点时记下刚读到的名字（读不到就
                             // 不记，spinnerItems 会显示通用档位，不谎报已删除）。
                             when (target?.let { ServiceMap.targetOf(it) }) {
@@ -987,7 +1015,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             rowSpinners[cat.id]?.let { refreshSpinner(cat, it, target) }
                             refreshSummary()
                             needReload()
-                        } else if (!hasPending || pending == target) {
+                        } else if (!shouldApplyPendingSelection(
+                                hasPending, pending, target
+                            )
+                        ) {
                             // G3：失败提示用 application context，不拿已毁
                             // 页面的 activity 引用。已有排队的新选择时
                             // 不弹旧失败、不拨回，直接跑新选择。
@@ -998,7 +1029,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             ).show()
                             rowSpinners[cat.id]?.let { revertSpinner(cat, it) }
                         }
-                        if (hasPending && pending != target) {
+                        if (shouldApplyPendingSelection(
+                                hasPending, pending, target
+                            )
+                        ) {
                             applyTarget(cat, pending)
                         }
                     }

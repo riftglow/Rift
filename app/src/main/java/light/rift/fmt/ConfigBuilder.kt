@@ -129,8 +129,27 @@ class ConfigBuildResult(
     // 主流量，否则组模式下状态卡只剩直达成员的零星流量（2026-12-17
     // 实测：看视频上传>下载、速率 0，就是主流量漏了组 tag）。
     val groupTrafficTags: List<String> = emptyList(),
+    // 236 失效规则警告文案（空 = 无失效）：只随结果带出，
+    // 不在构建时落盘。299 复核 M2：构建成功不等于核心启动
+    // 成功，临时构建（canReloadSelector 的 buildConfigTmp、
+    // 测速/导出/校验）更不该覆盖运行中核心的 profileTagMap
+    // 与警告——旧表正是还在跑的那份。落盘只发生在核心真正
+    // 启动成功后（ProxyInstance.launch 调 persistRuntimeState）。
+    val routeWarning: String = "",
 ) {
     data class IndexEntity(var chain: LinkedHashMap<Int, ProxyEntity>)
+}
+
+/**
+ * 把本次构建的运行表（profileTagMap + 失效规则警告）交给
+ * [write] 落盘。唯一调用点是 ProxyInstance.launch 在核心
+ * 启动成功之后；构建本身（buildConfig）永不写这两项，
+ * 临时构建与启动失败都不会覆盖运行中核心的表。
+ */
+internal fun ConfigBuildResult.persistRuntimeState(
+    write: (profileTagMap: Map<Long, String>, routeWarning: String) -> Unit,
+) {
+    write(profileTagMap, routeWarning)
 }
 
 fun buildConfig(
@@ -153,14 +172,11 @@ fun buildConfig(
         if (bean.type == 0) {
             // 236 复核 M2：自定义配置原样下发、用户规则根本不参与，
             // 上次连接留下的失效规则警告必须清——不清会永久残留，
-            // 状态卡一直喊一条与当前连接无关的警告。测速/导出等
-            // 临时构建不碰真实连接的警告状态（与下方重写同口径）。
-            if (!forTest && !forExport) {
-                DataStore.lastRouteWarning = ""
-                // 中7：tag 表同口径整表重写，只剩主节点 proxy
-                // 一条，不留上次连接的 selector 名残表误认。
-                DataStore.profileTagMap = mapOf(proxy.id to TAG_PROXY)
-            }
+            // 状态卡一直喊一条与当前连接无关的警告。299 复核 M2：
+            // 这里不直接落盘，结果里 routeWarning 为空、tag 表
+            // 只剩主节点 proxy 一条（中7，不留上次连接的 selector
+            // 名残表误认），核心启动成功后由 launch 整表重写；
+            // 临时构建与启动失败不碰运行中核心的表。
             return ConfigBuildResult(
                 bean.config,
                 listOf(),
@@ -183,96 +199,6 @@ fun buildConfig(
     val selectorNames = ArrayList<String>()
     val group = RiftDatabase.groupDao.getById(proxy.groupId)
 
-    // 链式引用环检测：visited 只记当前递归路径上的链（菱形共用成员仍可展开两次），
-    // 深度上限防无环但极深的嵌套同样栈溢出。成环/超深的成员直接跳过并记日志，
-    // 不让一次手误把整个 VPN 启动拖垮。
-    // 注意：这里是 buildConfig 内的局部函数，不能加 private 修饰符；
-    // 局部函数只能调用之前已声明的同名函数，所以带参的 worker 必须写在前面。
-    fun ProxyEntity.resolveChainInternal(
-        visited: MutableSet<Long>,
-        depth: Int
-    ): MutableList<ProxyEntity> {
-        val bean = requireBean()
-        if (bean is ChainBean) {
-            if (depth > 64 || !visited.add(id)) {
-                Logs.w("Chain loop or too deep at profile $id, skipped")
-                return mutableListOf()
-            }
-            try {
-                val beans = RiftDatabase.proxyDao.getEntities(bean.proxies)
-                val beansMap = beans.associateBy { it.id }
-                val beanList = ArrayList<ProxyEntity>()
-                for (proxyId in bean.proxies) {
-                    val item = beansMap[proxyId] ?: continue
-                    beanList.addAll(item.resolveChainInternal(visited, depth + 1))
-                }
-                return beanList.asReversed()
-            } finally {
-                visited.remove(id)
-            }
-        }
-        return mutableListOf(this)
-    }
-
-    fun ProxyEntity.resolveChainInternal(): MutableList<ProxyEntity> {
-        return resolveChainInternal(HashSet<Long>(), 0)
-    }
-
-    // 节点级前置代理（ShadowTLS Tier 2）：把本节点的前置（及其链成员与更前
-    // 一跳）展开到链尾。最终 hop 顺序 [分组落地, 链出口 … 链入口, 节点前置…,
-    // 分组前置]（exit→entry；反过来读就是 [分组前置, 节点前置…, 链入口 …
-    // 链出口, 分组落地]，与鸿蒙 buildProfileGraph 一致）。前置不存在 /
-    // 自指 / 互指时直接抛错，不下发缺了前置的坏配置；前置自身是链式时，
-    // 链内成环仍按 resolveChainInternal 的老规矩跳过记日志。
-    fun ProxyEntity.expandNodeFront(
-        list: MutableList<ProxyEntity>,
-        visited: MutableSet<Long>,
-        insertAt: Int = list.size,
-        expanded: MutableSet<Long>? = null
-    ) {
-        // 环检测只看当前前置链（路径栈，与 resolveChainInternal 同语义）：
-        // 菱形复用合法——两名链成员共用同一前置、前置与分组 landing/front
-        // 重叠、前置链成员与本链成员重叠时，重复节点照常再插一份。位置
-        // 不同 tag 必须不同（审核 #23：buildChain 对同链重复 tag 加位置
-        // 后缀；旧代码两份同 tag，核心按 tag 索引会丢一跳或报重复），
-        // 链尾由 globalOutbounds 去重；只有在当前
-        // 前置链内走回已在路径上的节点才是真环。visited 只记已放置的 id，
-        // 不再用于判环/判重（-108 初版用全局 visited 判环，合法复用也会抛
-        // 错、整服务起不来）。insertAt 指明前置成员插到哪里（默认链尾，
-        // 链成员调用时传“该成员之后”，detour 链上该成员的下一跳正是其前置）。
-        val path = HashSet<Long>()
-        path.add(id)
-        var current = this
-        var at = insertAt
-        while (true) {
-            expanded?.add(current.id)
-            val frontId = current.frontProxyId
-            if (frontId == 0L) return
-            if (frontId == current.id) {
-                throw IllegalStateException("节点 ${current.displayName()} 的前置代理指向自身")
-            }
-            if (frontId in path) {
-                throw IllegalStateException("节点 ${displayName()} 的前置代理形成环路")
-            }
-            val front = RiftDatabase.proxyDao.getById(frontId)
-                ?: throw IllegalStateException("节点 ${current.displayName()} 的前置代理不存在")
-            val members = front.resolveChainInternal()
-            if (members.isEmpty()) {
-                // 前置是空链（成员全删/成环被跳过）：静默当没前置
-                // 会让流量直拨、绕过本该走的前置，明示抛错。
-                throw IllegalStateException(
-                    "节点 ${current.displayName()} 的前置代理 ${front.displayName()} 没有可用成员"
-                )
-            }
-            list.addAll(at, members)
-            at += members.size
-            visited.add(frontId)
-            visited.addAll(members.map { it.id })
-            path.add(frontId)
-            current = front
-        }
-    }
-
     fun selectorName(name_: String): String {
         var name = name_
         var count = 0
@@ -284,87 +210,17 @@ fun buildConfig(
         return name
     }
 
-    fun ProxyEntity.resolveChain(): MutableList<ProxyEntity> {
-        val thisGroup = RiftDatabase.groupDao.getById(groupId)
-        // 分组前置/落地存量指向已删节点：明示抛错（同节点前置
-        // 缺失口径），不静默当没设过、流量走错路还不知道。
-        // -1/0 = 未设；其余 id 查不到就是悬空指针。
-        fun groupProxy(proxyId: Long?, label: String): ProxyEntity? {
-            if (proxyId == null || proxyId <= 0L) return null
-            return RiftDatabase.proxyDao.getById(proxyId)
-                ?: throw IllegalStateException(
-                    "分组 ${thisGroup?.displayName()} 的${label}不存在（节点已删除）"
-                )
-        }
-        val frontProxy = groupProxy(thisGroup?.frontProxy, "前置代理")
-        val landingProxy = groupProxy(thisGroup?.landingProxy, "落地代理")
-        val list = resolveChainInternal()
-        // G16：visited 初始即含头节点、本链全部成员与分组 landing/front
-        // 的 id，只作已放置记录；前置链与其中任一 id 重叠是合法的菱形
-        // 复用（再插一份，见 expandNodeFront），不再判环/判重。
-        val visited = HashSet<Long>().apply {
-            add(id)
-            addAll(list.map { it.id })
-            frontProxy?.let { add(it.id) }
-            landingProxy?.let { add(it.id) }
-        }
-        val expanded = HashSet<Long>()
-        // 头节点本身是链式时它不在 list 里，它的前置追加到链尾
-        // （分组前置之前）；单节点时头节点在成员循环里展开。
-        if (list.none { it.id == id }) {
-            expandNodeFront(list, visited, expanded = expanded)
-        }
-        // 分组前置/落地存量选的是链节点时展开整条链（选择器
-        // 已过滤链、不再新选，存量不因升级直接起不来）：落地
-        // 链成员（exit→entry）整段排最前，前置链成员整段排
-        // 最后。此前原样把 ChainBean 塞进 list，buildChain
-        // 撞 else 直接抛「can't reach」，整服务起不来。
-        val landingMembers = landingProxy?.resolveChainInternal().orEmpty()
-        val frontMembers = frontProxy?.resolveChainInternal().orEmpty()
-        if (landingProxy != null && landingMembers.isEmpty()) {
-            throw IllegalStateException(
-                "分组 ${thisGroup?.displayName()} 的落地代理 ${landingProxy.displayName()} 没有可用成员"
-            )
-        }
-        if (frontProxy != null && frontMembers.isEmpty()) {
-            throw IllegalStateException(
-                "分组 ${thisGroup?.displayName()} 的前置代理 ${frontProxy.displayName()} 没有可用成员"
-            )
-        }
-        visited.addAll(landingMembers.map { it.id })
-        visited.addAll(frontMembers.map { it.id })
-        list.addAll(0, landingMembers)
-        list.addAll(frontMembers)
-        // 分组落地/前置实体自身的前置也要展开：落地实体的前置
-        // 插在落地段之后，前置实体的前置追加到最尾。实体是
-        // 普通节点时它本身就是段内成员，这一步即展开它自己的
-        // 前置并记 expanded，成员循环不再重复展开。
-        landingProxy?.let {
-            if (it.id !in expanded) {
-                it.expandNodeFront(
-                    list, visited, insertAt = landingMembers.size,
-                    expanded = expanded,
-                )
-            }
-        }
-        frontProxy?.let {
-            if (it.id !in expanded) {
-                it.expandNodeFront(list, visited, expanded = expanded)
-            }
-        }
-        // I5：链式成员各自的前置也要展开，不再静默忽略。逐个成员在其
-        // 后面紧接着插入前置成员，与头节点共用同一套 visited 环/重复
-        // 检测；新插入的前置成员随后也会被轮到，展开它们自己的前置。
-        var index = 0
-        while (index < list.size) {
-            val member = list[index]
-            if (member.id !in expanded) {
-                member.expandNodeFront(list, visited, insertAt = index + 1, expanded = expanded)
-            }
-            index++
-        }
-        return list
-    }
+    // 链展开抽到 ChainResolver（299 复核 M1 按位置记账展开前置、
+    // M3 空链主节点抛错），这里只注入数据库查找与主节点 id。
+    val chainResolver = ChainResolver(
+        lookupProxy = { RiftDatabase.proxyDao.getById(it) },
+        lookupProxies = { RiftDatabase.proxyDao.getEntities(it) },
+        lookupGroup = { RiftDatabase.groupDao.getById(it) },
+        mainProfileId = proxy.id,
+    )
+
+    fun ProxyEntity.resolveChain(): MutableList<ProxyEntity> =
+        chainResolver.resolveChain(this)
 
     val extraRules = if (forTest) listOf() else RiftDatabase.rulesDao.enabledRules()
     // 分流模式（2026-11-10）：全局/直连模式下用户规则不参与生成，
@@ -1851,40 +1707,34 @@ fun buildConfig(
             // selectorGroupId 给 -1，成员项不 ignore、组 tag 走
             // groupTrafficTags 单独记组，不全记选中节点。
             if (buildSelector && mainGroupMode == "selector") group.id else -1L,
-            groupTrafficTags
+            groupTrafficTags,
+            // 236 失效目标警告：不复用 lastServiceError——那条连上
+            // 即清、只在未连接时显示，失效规则是「已连接但部分
+            // 规则没生效」，塞进错误行会误导成连接失败。另走
+            // lastRouteWarning 持久化，首页状态卡警告行常驻
+            // （连接中也显示），点按可清；核心启动成功后按实际
+            // 失效清单重写（修好后重连自动消失）。routeMode 非
+            // 规则模式时 rulesToApply 为空、清单为空，警告随之
+            // 清掉——规则本就不参与，不该继续喊。测速/导出构建
+            // 不带警告（它们永不落盘，带了也只是误导）。
+            routeWarning = if (forTest || forExport || staleRuleNames.isEmpty()) "" else
+                light.rift.bg.ServiceErrorText.forDisplay(
+                    RiftApp.application.getString(
+                        R.string.route_stale_rules_warning,
+                        staleRuleNames.size,
+                        staleRuleNamesLabel(staleRuleNames),
+                    )
+                )
         )
     }
 
-    // 236 失效目标警告：不复用 lastServiceError——那条连上即清、
-    // 只在未连接时显示，失效规则是「已连接但部分规则没生效」，
-    // 塞进错误行会误导成连接失败。另走 lastRouteWarning 持久化，
-    // 首页状态卡警告行常驻（连接中也显示），点按可清；每次真实
-    // 构建成功后按实际失效清单重写（修好后重连自动消失）。
-    // 测速/导出/订阅校验的临时配置不写，免得覆盖真实连接的
-    // 警告状态。routeMode 非规则模式时 rulesToApply 为空、清单
-    // 为空，警告随之清掉——规则本就不参与，不该继续喊。
-    // M2 构建抛错路径：写在整份配置构建成功之后，构建中途抛错
-    // （前置不存在/成环等）根本走不到这里，旧警告原样保留——
-    // 失败时这批规则没有生效、失效与否没被重新验证，旧警告
-    // 可能仍然为真，清掉等于静默藏起已知问题；失败本身另有
-    // lastServiceError 明示，下次构建成功再按新清单重写。
-    // 自定义配置（TYPE_CONFIG）是例外：规则确定不参与，早退
-    // 处必清（见函数头）。
-    if (!forTest && !forExport) {
-        // 中7：本次构建的 profileTagMap 落盘给 UI 进程反查
-        // selector 命名 tag（见 DataStore.profileTagMap）。
-        // 与警告同口径：构建成功才写、临时构建不写；构建抛错
-        // 走不到这里，旧表保留——旧核心若还在跑，旧表正是
-        // 它那份。
-        DataStore.profileTagMap = result.profileTagMap
-        DataStore.lastRouteWarning = if (staleRuleNames.isEmpty()) "" else
-            light.rift.bg.ServiceErrorText.forDisplay(
-                RiftApp.application.getString(
-                    R.string.route_stale_rules_warning,
-                    staleRuleNames.size,
-                    staleRuleNamesLabel(staleRuleNames),
-                )
-            )
-    }
+    // 299 复核 M2：构建到此成功也只返回结果，不落盘
+    // profileTagMap / lastRouteWarning。临时构建（selector
+    // 快捷路径探测的 buildConfigTmp、测速/导出/校验）与
+    // 随后核心启动失败的真实构建，都不许覆盖运行中核心的
+    // 表——旧表正是还在跑的那份，旧警告也可能仍然为真，
+    // 清掉等于静默藏起已知问题（失败本身另有
+    // lastServiceError 明示）。落盘只在核心启动成功后：
+    // ProxyInstance.launch 调 persistRuntimeState。
     return result
 }

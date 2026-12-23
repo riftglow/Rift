@@ -20,6 +20,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioButton
+import android.widget.FrameLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -248,14 +249,28 @@ private fun styleDialogContent(
     val night = context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val secondaryColor = ColorUtils.setAlphaComponent(textColor, 0xB3)
-    fun walk(view: View, inTextInputLayout: Boolean) {
+    fun walk(view: View, inTextInputLayout: Boolean, parent: View? = null) {
         when (view) {
             // TextInputLayout 内的输入框自带框体（描边/底色由
             // TIL 画），再套一层圆角底就是双框——只统一字色。
-            is EditText -> styleDialogEditText(
-                view, night, textColor,
-                frame = !inTextInputLayout, englishInput = englishInput,
-            )
+            is EditText -> {
+                styleDialogEditText(
+                    view, night, textColor,
+                    frame = !inTextInputLayout, englishInput = englishInput,
+                )
+                // 直接 setView(EditText) 的弹窗（MTU/WARP license/
+                // 域名/面板 URL）自定义视图区无内边距，输入框两边
+                // 顶到弹窗边缘；带容器的（DNS 等）容器自带 24dp。
+                // 直接挂 FrameLayout 的补左右 24dp 统一。
+                if (parent is FrameLayout && !inTextInputLayout) {
+                    val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+                    if (lp != null && lp.leftMargin == 0 && lp.rightMargin == 0) {
+                        lp.leftMargin = context.dp(24f)
+                        lp.rightMargin = context.dp(24f)
+                        view.layoutParams = lp
+                    }
+                }
+            }
             // CheckBox/RadioButton 是 Button 子类，此前被按钮
             // 分支吞掉、文字留系统色；与正文同色。
             is CheckBox, is RadioButton -> view.setTextColor(secondaryColor)
@@ -285,7 +300,7 @@ private fun styleDialogContent(
         if (view is ViewGroup) {
             val childInTil = inTextInputLayout || view is TextInputLayout
             for (i in 0 until view.childCount) {
-                walk(view.getChildAt(i), childInTil)
+                walk(view.getChildAt(i), childInTil, view)
             }
         }
     }

@@ -15,15 +15,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 300 测速解析预算：超时落 TimedOut（调用方按域名不存在 +
- * 298 判据）、名额被僵尸占满落 PoolFull（调用方落未知）、
- * 健康解析与报错路径不变。阻塞 lookup 用闩模拟死域名静默
- * 丢包，不碰真实 DNS。
+ * 300 测速解析预算：解析报错/超时/名额被僵尸占满全落未知
+ * （底层直连解析失败的节点核心 DNS 可能仍能解析、实际可
+ * 用，不标红、清理跳过），只有连接阶段失败才不可用。阻塞
+ * lookup 用闩模拟死域名静默丢包，不碰真实 DNS。
  */
 class TestDnsResolverTest {
 
     private fun daemonPool() = Executors.newCachedThreadPool { r ->
         Thread(r).apply { isDaemon = true }
+    }
+
+    @Test
+    fun resolutionFailure_fallsToUnknownNotUnavailable() {
+        // 解析失败/超时/池满 → 未知（status=4，清理跳过、
+        // 只重测失败捞回）；解析成功 → 继续连接阶段判定。
+        assertTrue(
+            TestDnsResolver.fallsToUnknown(TestDnsResolver.Outcome.NotFound)
+        )
+        assertTrue(
+            TestDnsResolver.fallsToUnknown(TestDnsResolver.Outcome.TimedOut)
+        )
+        assertTrue(
+            TestDnsResolver.fallsToUnknown(TestDnsResolver.Outcome.PoolFull)
+        )
+        assertTrue(
+            !TestDnsResolver.fallsToUnknown(
+                TestDnsResolver.Outcome.Resolved("93.184.216.34")
+            )
+        )
     }
 
     @Test

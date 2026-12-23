@@ -2874,33 +2874,41 @@ class ConfigurationFragment @JvmOverloads constructor(
                         var address = profile.requireBean().serverAddress
                         if (!address.isIpAddress()) {
                             // 300：解析 3 秒预算隔离到独立池，死
-                            // 域名不再冻结进度；超时/报错落下方
-                            // 域名不存在（再走 298 判据），池满
-                            // 没解析过、直接落未知不标红。
-                            when (val outcome = TestDnsResolver.resolve {
+                            // 域名不再冻结进度；解析报错/超时/池
+                            // 满全落未知不标红（底层直连解析失败
+                            // 的节点核心 DNS 可能仍能解析、实际
+                            // 可用），只有连接阶段失败才不可用。
+                            val outcome = TestDnsResolver.resolve {
                                 RiftApp.underlyingNetwork?.getAllByName(address)
                                     ?: InetAddress.getAllByName(address)
-                            }) {
-                                is TestDnsResolver.Outcome.Resolved ->
-                                    address = outcome.address
-                                TestDnsResolver.Outcome.PoolFull -> {
-                                    if (!isActive) break
-                                    profile.status = NodeFilter.STATUS_UNKNOWN
-                                    profile.ping = 0
-                                    profile.error =
-                                        getString(R.string.connection_test_unknown)
-                                    writeTestResult(profile)
-                                    test.update(profile)
-                                    continue
-                                }
-                                else -> Unit
+                            }
+                            if (outcome is TestDnsResolver.Outcome.Resolved) {
+                                address = outcome.address
+                            } else if (TestDnsResolver.fallsToUnknown(outcome)) {
+                                if (!isActive) break
+                                profile.status = NodeFilter.STATUS_UNKNOWN
+                                profile.ping = 0
+                                profile.error = getString(
+                                    if (outcome is
+                                        TestDnsResolver.Outcome.PoolFull
+                                    ) {
+                                        R.string.connection_test_unknown
+                                    } else {
+                                        R.string.connection_test_domain_not_found
+                                    }
+                                )
+                                writeTestResult(profile)
+                                test.update(profile)
+                                continue
                             }
                         }
                         if (!isActive) break
                         if (!address.isIpAddress()) {
-                            profile.status = 2
+                            // 解析结果不是 IP（防御）：同属解析
+                            // 阶段失败，落未知不标红。
+                            profile.status = NodeFilter.STATUS_UNKNOWN
+                            profile.ping = 0
                             profile.error = app.getString(R.string.connection_test_domain_not_found)
-                            applyUnknownIfNetworkSuspect(profile, netStart)
                             writeTestResult(profile)
                             test.update(profile)
                             continue
@@ -3078,29 +3086,33 @@ class ConfigurationFragment @JvmOverloads constructor(
             writeTestResult(profile)
             var address = profile.requireBean().serverAddress
             if (!address.isIpAddress()) {
-                // 300：同批量，解析 3 秒预算；池满没解析过，
-                // 直接落未知不标红，超时/报错落下方域名不存在。
-                when (val outcome = TestDnsResolver.resolve {
+                // 300：同批量，解析 3 秒预算；解析报错/超时/
+                // 池满全落未知不标红，只有连接失败才不可用。
+                val outcome = TestDnsResolver.resolve {
                     RiftApp.underlyingNetwork?.getAllByName(address)
                         ?: InetAddress.getAllByName(address)
-                }) {
-                    is TestDnsResolver.Outcome.Resolved ->
-                        address = outcome.address
-                    TestDnsResolver.Outcome.PoolFull -> {
-                        profile.status = NodeFilter.STATUS_UNKNOWN
-                        profile.ping = 0
-                        profile.error =
-                            getString(R.string.connection_test_unknown)
-                        writeTestResult(profile)
-                        return@runOnDefaultDispatcher
-                    }
-                    else -> Unit
+                }
+                if (outcome is TestDnsResolver.Outcome.Resolved) {
+                    address = outcome.address
+                } else if (TestDnsResolver.fallsToUnknown(outcome)) {
+                    profile.status = NodeFilter.STATUS_UNKNOWN
+                    profile.ping = 0
+                    profile.error = getString(
+                        if (outcome is TestDnsResolver.Outcome.PoolFull) {
+                            R.string.connection_test_unknown
+                        } else {
+                            R.string.connection_test_domain_not_found
+                        }
+                    )
+                    writeTestResult(profile)
+                    return@runOnDefaultDispatcher
                 }
             }
             if (!address.isIpAddress()) {
-                profile.status = 2
+                // 解析结果不是 IP（防御）：落未知不标红。
+                profile.status = NodeFilter.STATUS_UNKNOWN
+                profile.ping = 0
                 profile.error = getString(R.string.connection_test_domain_not_found)
-                applyUnknownIfNetworkSuspect(profile, netStart)
                 writeTestResult(profile)
                 return@runOnDefaultDispatcher
             }

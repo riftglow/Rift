@@ -18,12 +18,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 上）。withTimeoutOrNull 只能让调用方不等，堵住的线程收不回
  * 来——若解析跑在测速共用的 Dispatchers.IO 上，僵尸解析会一
  * 个个吃掉 IO 线程，后面的节点连排队都排不上。所以解析隔离
- * 到独立池，并用信号量封顶同时在飞的解析数：
- * - 名额被僵尸占满时新解析立即失败、不排队，调用方落未知
- *   （灰）：根本没解析过，没有证据说节点死了，不许标红、
- *   清理跳过，「只重测失败」会把未知捞回来；
- * - 解析本身超 3 秒预算，调用方落域名不存在，再按 298 判据
- *   （TestNetworkGuard）决定是否改未知；
+ * 到独立池，并用信号量封顶同时在飞的解析数。解析阶段的任
+ * 何失败（报错/超时/名额被僵尸占满）一律落未知（灰，
+ * status=4）：真机证实底层网络直连解析失败的节点，核心 DNS
+ * 仍能解析、实际连接可用——解析失败证明不了节点死了，不许
+ * 标红、清理跳过，「只重测失败」会把未知捞回来。只有连接
+ * 阶段失败才标不可用（再按 298 判据决定是否改未知）。
  * - 名额由解析任务持有到系统解析器真正返回才释放，调用方
  *   超时/取消不提前放行，僵尸数因此封顶；线程是 daemon，
  *   空闲后由缓存池回收，不常驻。
@@ -46,15 +46,23 @@ object TestDnsResolver {
         /** 解析成功，取第一个地址（与旧逻辑一致）。 */
         data class Resolved(val address: String) : Outcome()
 
-        /** 解析报错/空结果：域名不存在。 */
+        /** 解析报错/空结果：落未知，文案可保留域名不存在。 */
         object NotFound : Outcome()
 
-        /** 超过预算还没回来：按域名不存在落，再走 298 判据。 */
+        /** 超过预算还没回来：落未知，文案可保留域名不存在。 */
         object TimedOut : Outcome()
 
-        /** 名额被僵尸占满、根本没解析：落未知，不标红。 */
+        /** 名额被僵尸占满、根本没解析：落未知。 */
         object PoolFull : Outcome()
     }
+
+    /**
+     * 解析结果是否落未知态（status=4）：除解析成功继续连接
+     * 阶段外，报错/超时/池满全未知——解析失败证明不了节点
+     * 死了（核心 DNS 可能仍能解析），不标红、不参与清理。
+     */
+    fun fallsToUnknown(outcome: Outcome): Boolean =
+        outcome !is Outcome.Resolved
 
     private val permits = Semaphore(MAX_IN_FLIGHT)
 
@@ -70,10 +78,8 @@ object TestDnsResolver {
 
     /**
      * 在独立池里跑一次阻塞解析，[timeoutMs] 内等结果。
-     * [lookup] 抛任何 Exception 都算域名不存在（旧手动路径本就
-     * catch Exception 落域名不存在；自动路径旧逻辑只接
-     * UnknownHostException、其余异常落超时/原始错误，现统一落
-     * 域名不存在——同为确凿失败、同样走 298 未知判据）。
+     * [lookup] 抛任何 Exception 都算解析失败（NotFound），
+     * 调用方按 [fallsToUnknown] 落未知，不标不可用。
      * 调用方协程取消时立即抛 CancellationException，不等预算；
      * 在飞的解析留在池里占名额，直到系统解析器自己返回。
      */

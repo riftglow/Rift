@@ -94,27 +94,41 @@ object AutoSpeedTest {
         }
     }
 
-    /** 解析名额被僵尸占满（300）：没解析过，落未知不标红。 */
-    private class DnsPoolFullException : Exception()
+    /**
+     * 解析阶段失败（300）：落未知不标红。[errorRes] 为卡片
+     * 文案——报错/超时保留域名不存在，池满没解析过用未知。
+     */
+    private class DnsUnknownException(val errorRes: Int) : Exception()
 
     /**
      * TCP dial, same logic as ConfigurationFragment.pingTest (kept as a
      * separate copy so the manual path is untouched). Returns ping in ms.
-     * 解析走 TestDnsResolver 的 3 秒预算：超时/报错落域名不存在
-     * （再走 298 未知判据），池满抛 DnsPoolFullException 落未知。
+     * 解析走 TestDnsResolver 的 3 秒预算：报错/超时/池满全落
+     * 未知（核心 DNS 可能仍能解析、节点实际可用），只有连接
+     * 阶段失败才标不可用。
      */
     private suspend fun tcpPing(profile: ProxyEntity): Int {
         var address = profile.requireBean().serverAddress
         if (!address.isIpAddress()) {
-            when (val outcome = TestDnsResolver.resolve {
+            val outcome = TestDnsResolver.resolve {
                 RiftApp.underlyingNetwork!!.getAllByName(address)
-            }) {
-                is TestDnsResolver.Outcome.Resolved -> address = outcome.address
-                TestDnsResolver.Outcome.PoolFull -> throw DnsPoolFullException()
-                else -> Unit // NotFound/TimedOut：address 保持域名，下方落域名不存在
+            }
+            if (outcome is TestDnsResolver.Outcome.Resolved) {
+                address = outcome.address
+            } else if (TestDnsResolver.fallsToUnknown(outcome)) {
+                throw DnsUnknownException(
+                    if (outcome is TestDnsResolver.Outcome.PoolFull) {
+                        R.string.connection_test_unknown
+                    } else {
+                        R.string.connection_test_domain_not_found
+                    }
+                )
             }
         }
-        if (!address.isIpAddress()) throw UnknownHostException(address)
+        // 解析结果不是 IP（防御）：同属解析阶段失败，落未知。
+        if (!address.isIpAddress()) {
+            throw DnsUnknownException(R.string.connection_test_domain_not_found)
+        }
         val socket = RiftApp.underlyingNetwork?.socketFactory?.createSocket() ?: Socket()
         try {
             socket.soTimeout = 3000
@@ -132,7 +146,9 @@ object AutoSpeedTest {
     /** Same error mapping as pingTest's catch block. */
     private fun mapTcpError(e: Exception): Pair<Int, String?> {
         if (e is UnknownHostException) {
-            return 2 to app.getString(R.string.connection_test_domain_not_found)
+            // 防御：解析失败一律未知（300），不标不可用。
+            // 正常路径解析失败已由 DnsUnknownException 先接住。
+            return 4 to app.getString(R.string.connection_test_domain_not_found)
         }
         val message = e.readableMessage
         return when {
@@ -208,13 +224,13 @@ object AutoSpeedTest {
                                 // catch (e: Exception) 吞掉、写成一
                                 // 条失败结果，把好的延迟清成 0。
                                 throw e
-                            } catch (e: DnsPoolFullException) {
-                                // 300：解析名额被僵尸占满，根本没
-                                // 解析过——落未知（4），不走网络
-                                // 判据也未知，prune/清理跳过。
+                            } catch (e: DnsUnknownException) {
+                                // 300：解析阶段失败落未知（4），
+                                // 不走网络判据也未知，prune/清理
+                                // 跳过，只重测失败捞回。
                                 writeResult(
                                     profile.id, 4, 0,
-                                    app.getString(R.string.connection_test_unknown)
+                                    app.getString(e.errorRes)
                                 )
                                 results[profile.id] = 4
                             } catch (e: Exception) {

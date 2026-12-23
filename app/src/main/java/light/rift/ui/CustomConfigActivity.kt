@@ -47,6 +47,7 @@ import light.rift.fmt.CustomConfigDocument
 import light.rift.fmt.CustomConfigItems
 import light.rift.fmt.JsonPasteCheck
 import light.rift.ktx.RiftAlertDialogBuilder
+import light.rift.ktx.enableFingerPanScroll
 import light.rift.ktx.getColorAttr
 import light.rift.ktx.onMainDispatcher
 import light.rift.ktx.runOnDefaultDispatcher
@@ -1025,6 +1026,8 @@ class CustomConfigActivity : ThemedActivity() {
             field.maxLines = 1
             field.inputType = field.inputType and
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+            // 长条手指横滑看全（同弹窗玻璃）。
+            field.enableFingerPanScroll()
         }
         if (field.minLines > 1) {
             // 多行字段限高内部滚，不把卡顶出屏。

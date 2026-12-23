@@ -13,6 +13,7 @@ import androidx.core.view.updatePadding
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.snackbar.Snackbar
 import light.rift.R
+import light.rift.ktx.installFingerPanOnSingleLineInputs
 import light.rift.ktx.registerRiftDialogGlass
 import light.rift.utils.Theme
 
@@ -47,9 +48,33 @@ abstract class ThemedActivity : AppCompatActivity {
         // 全软件 DialogFragment 弹窗统一暖白圆角磨砂（框架
         // Preference 编辑弹窗等），见 DialogGlass。
         supportFragmentManager.registerRiftDialogGlass()
+        // 长条单行输入框手指横滑全软件统一（2026-12-24）：
+        // Fragment 视图一建好就扫（搜索框等后挂的也覆盖），
+        // Activity 自身内容在 onResume 扫。弹窗走 DialogGlass。
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : androidx.fragment.app.FragmentManager
+                .FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(
+                    fm: androidx.fragment.app.FragmentManager,
+                    f: androidx.fragment.app.Fragment,
+                    v: android.view.View,
+                    savedInstanceState: Bundle?,
+                ) {
+                    v.post { v.installFingerPanOnSingleLineInputs() }
+                }
+            },
+            true,
+        )
         uiMode = resources.configuration.uiMode
         if (Build.VERSION.SDK_INT >= 35) {
             installAppBarInsets()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window?.decorView?.post {
+            window?.decorView?.installFingerPanOnSingleLineInputs()
         }
     }
 

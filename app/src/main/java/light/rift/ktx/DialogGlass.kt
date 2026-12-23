@@ -416,6 +416,8 @@ private fun styleDialogEditText(
         // 去多行 flag 防回车换行（同 302 名称口径）。
         field.inputType = field.inputType and
             InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+        // 长条手指横滑看全（2026-12-24），点按定位保留。
+        field.enableFingerPanScroll()
     }
 }
 

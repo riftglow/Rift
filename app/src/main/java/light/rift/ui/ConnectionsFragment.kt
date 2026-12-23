@@ -138,8 +138,8 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
         { getString(R.string.connections_direct) },
         { getString(R.string.connections_block) },
         { DataStore.currentProfile },
-        ::profileName,
         tagMap,
+        ::profileName,
     )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

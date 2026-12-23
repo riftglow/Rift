@@ -283,8 +283,8 @@ class RouteQueryFragment : NamedFragment(R.layout.layout_route_query) {
             { getString(R.string.connections_direct) },
             { getString(R.string.connections_block) },
             { DataStore.currentProfile },
-            { id -> ProfileManager.getProfile(id)?.displayName() },
             DataStore.profileTagMap,
+            { id -> ProfileManager.getProfile(id)?.displayName() },
         )
             .ifBlank { "-" }
         binding.routeQueryResolvedIpValue.text =

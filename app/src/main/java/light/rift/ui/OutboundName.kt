@@ -68,11 +68,11 @@ internal fun resolveOutboundName(
     directLabel: () -> String,
     blockLabel: () -> String,
     currentProfileId: () -> Long,
-    profileName: (Long) -> String?,
     // 本次构建的 profileTagMap（有就传）：selector 命名 tag
     // （显示名/重名 -1 后缀）正则解析不出，先反查实体 id
     // 再查名，链显示链名、重名节点不串。没有就走 g-/c- 解析。
     tagMap: Map<Long, String> = emptyMap(),
+    profileName: (Long) -> String?,
 ): String = when {
     leaf.isBlank() -> leaf
     leaf == "bypass" || leaf == "direct" -> directLabel()

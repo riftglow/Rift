@@ -60,6 +60,12 @@ internal fun isSingleLineField(
 fun EditText.enableFingerPanScroll() {
     if (panInstalled()) return
     setTag(R.id.edit_text_pan_installed, true)
+    // 点选统一（2026-12-24）：不自动全选，点哪光标落哪，
+    // 长按才选词。下载测速地址一碰全黄、链名只选一两个
+    // 字，是长按选词的词界差异（URL 是一个词、中文逐字
+    // 分词），不是两套逻辑；显式关 selectAllOnFocus 防主题/
+    // 框架弹窗默认带上全选，全软件单行框同一口径。
+    setSelectAllOnFocus(false)
     setSingleLine(true)
     setHorizontallyScrolling(true)
     maxLines = 1

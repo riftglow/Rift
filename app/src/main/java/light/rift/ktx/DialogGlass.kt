@@ -259,11 +259,15 @@ private fun styleDialogContent(
                 view.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
                 view.setBoxBackgroundColor(Color.TRANSPARENT)
                 view.setPadding(0, 0, 0, 0)
+                // 无 hint 还留标签区高度：标题与输入框之间空一大截、
+                // 文字被压到框下半（305 真机）。关掉标签区贴框。
+                if (view.hint.isNullOrEmpty()) view.isHintEnabled = false
             }
             is EditText -> {
                 styleDialogEditText(
                     view, night, textColor,
                     frame = true, englishInput = englishInput,
+                    forceFrame = inTextInputLayout,
                     endIcon = (parent as? TextInputLayout)?.endIconMode
                         ?.let { it != TextInputLayout.END_ICON_NONE } == true,
                 )
@@ -335,16 +339,19 @@ private fun styleDialogEditText(
     frame: Boolean = true,
     englishInput: Boolean = false,
     endIcon: Boolean = false,
+    forceFrame: Boolean = false,
 ) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
     // 默认下划线样式的换半透明浅白底 + 极淡白描边（去深色
     // 硬描边）。判据：背景为空或为系统 edit_text drawable。
+    // TextInputLayout 内的框背景是 Material 灰底直角 filled，
+    // 不在判据内、305 漏网仍灰框，强制换暖白圆角。
     val bgName = field.background?.javaClass?.simpleName
-    if (frame && (field.background == null || bgName == "InsetDrawable" ||
-        bgName == "StateListDrawable")
+    if (frame && (forceFrame || field.background == null ||
+        bgName == "InsetDrawable" || bgName == "StateListDrawable")
     ) {
-        field.background = GradientDrawable().apply {
+        val frameDrawable = GradientDrawable().apply {
             cornerRadius = context.dp(12f).toFloat()
             setColor(
                 if (night) ColorUtils.setAlphaComponent(Color.WHITE, 0x14)
@@ -356,14 +363,36 @@ private fun styleDialogEditText(
                 else ColorUtils.setAlphaComponent(Color.WHITE, 0x99)
             )
         }
+        field.background = frameDrawable
         // 无清除 ×（2026-12-23 定：键盘删除够、防误删），
         // 左右内边距对称 16dp；带尾图标（密码显隐）右留 48dp
         // 防文字钻到图标下。行距/minHeight 对齐其它弹窗，
-        // 不留自定义布局的高行距。
-        field.setPaddingRelative(
-            context.dp(16f), context.dp(12f),
-            context.dp(if (endIcon) 48f else 16f), context.dp(12f),
+        // 不留自定义布局的高行距。文字垂直居中（305 偏下）。
+        // 测试并发是小胶囊：内边距收紧、数字居中，不笨重。
+        val compact = field.id == R.id.edit_concurrent
+        val padStart = context.dp(if (compact) 8f else 16f)
+        val padEnd = context.dp(
+            when {
+                compact -> 8f
+                endIcon -> 48f
+                else -> 16f
+            }
         )
+        val padVertical = context.dp(if (compact) 6f else 12f)
+        fun applyFrame() {
+            field.background = frameDrawable
+            field.setPaddingRelative(
+                padStart, padVertical, padEnd, padVertical,
+            )
+            field.gravity = android.view.Gravity.CENTER_VERTICAL or
+                if (compact) android.view.Gravity.CENTER_HORIZONTAL
+                else android.view.Gravity.START
+            field.includeFontPadding = false
+        }
+        applyFrame()
+        // TextInputLayout 测量时会改框内输入框的背景/上内边距
+        // （标签区），post 到布局后重申一次，居中贴框才稳。
+        if (forceFrame) field.post { applyFrame() }
         field.minHeight = 0
         field.setLineSpacing(0f, 1f)
         // 等宽字体是自定义布局遗留，与其它弹窗不一致，去掉。

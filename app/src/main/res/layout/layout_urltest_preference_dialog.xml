@@ -33,7 +33,7 @@
             android:id="@+id/concurrent_layout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:gravity="center_vertical"
             android:visibility="gone">
 
@@ -44,7 +44,7 @@
 
             <EditText
                 android:id="@+id/edit_concurrent"
-                android:layout_width="80dp"
+                android:layout_width="56dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:inputType="number"

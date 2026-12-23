@@ -131,6 +131,13 @@ class BaseService {
         // ServiceNotification.buildLock 无嵌套，不会死锁。
         val reloadMutex = Mutex()
 
+        // 307 切网无感：默认网络变化判定 + 待触发的重建任务。
+        // tracker 跨 reload 存活（Data 不随 stopRunner 重建时基线
+        // 已是新网络；Data 重建时首个事件只记基线），两条路都
+        // 不会自触发循环。判定口径见 NetworkSwitchTracker。
+        val networkSwitchTracker = NetworkSwitchTracker()
+        var networkSwitchJob: Job? = null
+
         val binder = Binder(this)
         var connectingJob: Job? = null
 
@@ -544,6 +551,15 @@ class BaseService {
             // vpnService 置 null 再查是否已在停止，一次无操作停止会清掉引用，
             // 之后启动因“无 VpnService”失败。
             if (data.state == State.Stopping) return
+            // 307：待触发的切网重建随真停止一并取消（用户手动
+            // 断开后不能被它拉起来）。restart 路径不取消：切网
+            // 重建正是经 reload→stopRunner(true) 执行的，取消会
+            // 把正在跑的它自己掐掉；其它 reload 后它再触发也只
+            // 是多建一次、落在最新网络上，无害。
+            if (!restart) {
+                data.networkSwitchJob?.cancel()
+                data.networkSwitchJob = null
+            }
             DataStore.baseService = null
             DataStore.vpnService = null
 
@@ -596,21 +612,54 @@ class BaseService {
         var upstreamInterfaceName: String?
 
         suspend fun preInit() {
-            DefaultNetworkListener.start(this) {
-                RiftApp.connectivity.getLinkProperties(it)?.also { link ->
-                    RiftApp.underlyingNetwork = it
-                    DataStore.vpnService?.updateUnderlyingNetwork()
-                    //
-                    val oldName = upstreamInterfaceName
-                    if (oldName != link.interfaceName) {
-                        upstreamInterfaceName = link.interfaceName
+            DefaultNetworkListener.start(this) { network ->
+                if (network == null) {
+                    // 默认网络丢失：先记状态，等新网络回来再判定，
+                    // 不在无网时重建（建了也拨不出去）。
+                    data.networkSwitchTracker.onLost()
+                    return@start
+                }
+                val link = RiftApp.connectivity.getLinkProperties(network)
+                RiftApp.underlyingNetwork = network
+                DataStore.vpnService?.updateUnderlyingNetwork()
+                // link 属性偶尔 momentarily 为空：底层网络照更新，
+                // 但不喂判定——接口名 null→有值会被误判成切网，
+                // 等紧随的能力变化回调带齐属性再判。
+                val interfaceName = link?.interfaceName ?: return@start
+                val oldName = upstreamInterfaceName
+                upstreamInterfaceName = interfaceName
+                // 307 切网无感：旧逻辑只在接口名变化时 resetAllConnections，
+                // 只关连接救不回绑死旧接口的 Hy2/UDP 会话，WiFi↔移动
+                // 切换后须手动重启。改为判定默认网络真变化（句柄/接口名/
+                // 丢失后回来，见 NetworkSwitchTracker）后防抖全量重建，
+                // 与切节点/唤醒重建同一条 reload(force=true) 路，使用者
+                // 无感。开关仍是「网络切换时重置连接」，关掉则什么都不做。
+                val handle = if (Build.VERSION.SDK_INT >= 23) {
+                    network.networkHandle
+                } else {
+                    network.hashCode().toLong()
+                }
+                val delayMs = data.networkSwitchTracker.onNetwork(
+                    handle, interfaceName, SystemClock.elapsedRealtime()
+                ) ?: return@start
+                Logs.d("Network changed: $oldName -> $upstreamInterfaceName")
+                if (!DataStore.networkChangeResetConnections) return@start
+                // 防抖：取消上一笔待重建，只建最后一次落定的网络。
+                data.networkSwitchJob?.cancel()
+                data.networkSwitchJob = runOnMainDispatcher {
+                    delay(delayMs)
+                    // 触发时再核状态：等待期间用户已手动断开/正在停止
+                    // 就不重建，绝不把服务自己拉起来。canStop 只在
+                    // Connecting/Connected 为真。
+                    if (!data.state.canStop) return@runOnMainDispatcher
+                    if (!DataStore.networkChangeResetConnections) {
+                        return@runOnMainDispatcher
                     }
-                    if (oldName != null && upstreamInterfaceName != null && oldName != upstreamInterfaceName) {
-                        Logs.d("Network changed: $oldName -> $upstreamInterfaceName")
-                        if (DataStore.networkChangeResetConnections) {
-                            Libcore.resetAllConnections(true)
-                        }
-                    }
+                    data.networkSwitchTracker.markReloaded(
+                        SystemClock.elapsedRealtime()
+                    )
+                    Logs.d("Network switch: auto reload")
+                    reload(force = true)
                 }
             }
         }

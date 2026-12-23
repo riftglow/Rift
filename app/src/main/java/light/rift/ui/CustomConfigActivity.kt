@@ -1015,7 +1015,17 @@ class CustomConfigActivity : ThemedActivity() {
                 else ColorUtils.setAlphaComponent(Color.WHITE, 0x99),
             )
         }
-        field.setPadding(dp(16), dp(12), dp(40), dp(12))
+        // × 贴右缘 12dp（同弹窗玻璃）：paddingEnd 40 会把
+        // compound drawable 顶离右缘。非多行统一单行横滚。
+        field.setPaddingRelative(dp(16), dp(12), dp(12), dp(12))
+        field.compoundDrawablePadding = dp(8)
+        if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 &&
+            field.minLines <= 1
+        ) {
+            field.setSingleLine(true)
+            field.setHorizontallyScrolling(true)
+            field.maxLines = 1
+        }
         if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
             // 多行字段限高内部滚，不把卡顶出屏。
             field.maxHeight = dp(180)

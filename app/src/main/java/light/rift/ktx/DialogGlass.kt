@@ -127,7 +127,6 @@ fun Dialog.applyRiftGlass() {
     styleDialogContent(
         window.decorView,
         englishInput = title !in nameTitles,
-        nameInput = title in nameTitles,
     )
     if (this is AlertDialog) styleDialogButtons(this)
     // 内容还没装进 decor（如 builder 未 create、DialogFragment
@@ -249,7 +248,6 @@ private fun styleDialogWindow(window: Window, glass: Boolean) {
 private fun styleDialogContent(
     root: View,
     englishInput: Boolean,
-    nameInput: Boolean = false,
 ) {
     val context = root.context
     val night = context.isNight
@@ -262,7 +260,6 @@ private fun styleDialogContent(
             is EditText -> styleDialogEditText(
                 view, night, textColor,
                 frame = !inTextInputLayout, englishInput = englishInput,
-                nameInput = nameInput,
             )
             // CheckBox/RadioButton 是 Button 子类，此前被按钮
             // 分支吞掉、文字留系统色；与正文同色。
@@ -318,7 +315,6 @@ private fun styleDialogEditText(
     textColor: Int,
     frame: Boolean = true,
     englishInput: Boolean = false,
-    nameInput: Boolean = false,
 ) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
@@ -340,24 +336,30 @@ private fun styleDialogEditText(
                 else ColorUtils.setAlphaComponent(Color.WHITE, 0x99)
             )
         }
-        // 右侧留 × 清空位。
-        field.setPadding(
+        // × 贴右缘留 12dp（2026-12-23）：compound drawable
+        // 画在 padding 内侧，paddingEnd 给 40 会把 × 顶到离
+        // 右缘 40dp 处、右边空一大截。文字与 × 间距由
+        // compoundDrawablePadding 管，文本区自动让位。
+        field.setPaddingRelative(
             context.dp(16f), context.dp(12f),
-            context.dp(40f), context.dp(12f),
+            context.dp(12f), context.dp(12f),
         )
+        field.compoundDrawablePadding = context.dp(8f)
     }
     field.setTextColor(textColor)
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
     if (frame) installClearButton(field, night, textColor)
     if (englishInput) applyEnglishInput(field)
-    if (nameInput) {
-        // 名称单行横向滚动（2026-12-23）：长名字不折行撑高
-        // 弹窗，光标始终可见；去掉多行 flag 防回车换行。
+    // 弹窗输入统一单行横向滚动（2026-12-23）：名称、URL、
+    // DNS、服务器、UUID、密码等长文本不折行撑高弹窗，光标
+    // 始终可见。真多行字段（镜像链接等多行 flag / minLines>1）
+    // 不动。
+    val multiline = field.inputType and
+        InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 || field.minLines > 1
+    if (!multiline) {
         field.setSingleLine(true)
         field.setHorizontallyScrolling(true)
         field.maxLines = 1
-        field.inputType = field.inputType and
-            InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
     }
 }
 
@@ -397,12 +399,13 @@ private fun installClearButton(field: EditText, night: Boolean, textColor: Int) 
     val size = context.dp(18f)
     icon.setBounds(0, 0, size, size)
     clearIcons[field] = icon
-    if (field.paddingEnd < context.dp(40f)) {
-        field.setPadding(
-            field.paddingLeft, field.paddingTop,
-            context.dp(40f), field.paddingBottom,
-        )
-    }
+    // × 统一贴右缘 12dp（同 styleDialogEditText 口径）；
+    // 点按热区仍是右侧 40dp，不跟着缩小。
+    field.setPaddingRelative(
+        field.paddingStart, field.paddingTop,
+        context.dp(12f), field.paddingBottom,
+    )
+    field.compoundDrawablePadding = context.dp(8f)
     fun refresh() {
         val drawables = field.compoundDrawablesRelative
         field.setCompoundDrawablesRelative(

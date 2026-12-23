@@ -420,7 +420,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
         }
     }
 
-    /** 新建链选中落地后自动预填「链 · 落地名」，用户改过名不覆盖。 */
+    /** 新建链选中落地后自动预填「链·落地名」（中间点不带空格，链名紧凑），用户改过名不覆盖。 */
     private fun maybeAutoName(landingId: Long) {
         if (DataStore.editingId != 0L) return
         if (!ChainSelection.shouldAutoName(

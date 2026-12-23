@@ -239,7 +239,7 @@
     <string name="chain_multi_hop_note">这条链超过两跳，图形化编辑只支持前置+落地两段，成员只读显示，保存不会改动它。</string>
     <string name="chain_convert_two_segment">改为两段链</string>
     <string name="chain_convert_confirm_message">只保留第一跳（前置）和最后一跳（落地），中间 %1$d 跳将被丢弃。确定吗？</string>
-    <string name="chain_default_name">链 · %1$s</string>
+    <string name="chain_default_name">链·%1$s</string>
     <string name="chain_loading">加载节点中…</string>
     <string name="chain_loading_wait">节点加载中，请稍候</string>
     <string name="chain_load_failed">节点加载失败，点击重试</string>

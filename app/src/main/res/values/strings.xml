@@ -351,7 +351,7 @@
     <string name="chain_multi_hop_note">This chain has more than two hops. Graphical editing only supports front + landing, so members are shown read-only and saving keeps them unchanged.</string>
     <string name="chain_convert_two_segment">Convert to two-segment chain</string>
     <string name="chain_convert_confirm_message">Only the first hop (front) and the last hop (landing) will be kept; the %1$d middle hop(s) will be discarded. Continue?</string>
-    <string name="chain_default_name">Chain · %1$s</string>
+    <string name="chain_default_name">Chain·%1$s</string>
     <string name="chain_loading">Loading nodes…</string>
     <string name="chain_loading_wait">Nodes are still loading, please wait</string>
     <string name="chain_load_failed">Failed to load nodes. Tap to retry.</string>

@@ -1016,15 +1016,17 @@ class CustomConfigActivity : ThemedActivity() {
             )
         }
         // 无清除 ×（同弹窗玻璃），左右对称；非多行单行横滚。
+        // 真多行只认 minLines>1（同 DialogGlass：EditText 默认
+        // inputType 自带 MULTI_LINE flag，不能拿它判）。
         field.setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
-        if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 &&
-            field.minLines <= 1
-        ) {
+        if (field.minLines <= 1) {
             field.setSingleLine(true)
             field.setHorizontallyScrolling(true)
             field.maxLines = 1
+            field.inputType = field.inputType and
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
         }
-        if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
+        if (field.minLines > 1) {
             // 多行字段限高内部滚，不把卡顶出屏。
             field.maxHeight = dp(180)
             field.isVerticalScrollBarEnabled = true

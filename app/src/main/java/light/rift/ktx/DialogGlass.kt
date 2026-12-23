@@ -358,14 +358,17 @@ private fun styleDialogEditText(
     if (englishInput) applyEnglishInput(field)
     // 弹窗输入统一单行横向滚动（2026-12-23）：名称、URL、
     // DNS、服务器、UUID、密码等长文本不折行撑高弹窗，光标
-    // 始终可见。真多行字段（镜像链接等多行 flag / minLines>1）
-    // 不动。
-    val multiline = field.inputType and
-        InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 || field.minLines > 1
-    if (!multiline) {
+    // 始终可见。真多行只认 minLines>1（镜像链接/hosts 均
+    // 显式设 3）：EditText 默认 inputType 自带 MULTI_LINE
+    // flag，拿它判会把所有普通字段误判多行、单行永不生效
+    // （303 链名/下载测速地址仍折两行）。
+    if (field.minLines <= 1) {
         field.setSingleLine(true)
         field.setHorizontallyScrolling(true)
         field.maxLines = 1
+        // 去多行 flag 防回车换行（同 302 名称口径）。
+        field.inputType = field.inputType and
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
     }
 }
 

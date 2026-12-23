@@ -160,9 +160,9 @@ object SubscriptionPipeline {
      * the DB are not evidence.
      */
     private suspend fun pruneInvalid(group: ProxyGroup, results: Map<Long, Int>): Int {
-        // ConfigurationFragment:1109 同款判定：未测（0）与测通（1）之外
-        // 都是无效；本轮 URL 模式只会写出 1/3，2 是给以后留的口子。
-        val candidates = results.filter { (_, status) -> status != 0 && status != 1 }.keys
+        // 确凿失败才删：2/3。未知（4，298 断网/切网测的）与
+        // 未测（0）、测通（1）一律不删，不误杀。
+        val candidates = results.filter { (_, status) -> status == 2 || status == 3 }.keys
         if (candidates.isEmpty()) return 0
         val blockers = ProfileManager.pruneBlockers(group, candidates)
         var deleted = 0

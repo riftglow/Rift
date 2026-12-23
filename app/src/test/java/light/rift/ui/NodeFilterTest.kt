@@ -80,4 +80,20 @@ class NodeFilterTest {
             statuses.filter { NodeFilter.isFailed(it) }
         )
     }
+
+    @Test
+    fun unknown_isNotFailed() {
+        // 298 未知（4）：不进清理不可用（不误杀），但只重测失败捞回。
+        assertFalse(NodeFilter.isFailed(NodeFilter.STATUS_UNKNOWN))
+        assertTrue(NodeFilter.isUnknown(NodeFilter.STATUS_UNKNOWN))
+        assertFalse(NodeFilter.isUnknown(2))
+        assertEquals(
+            listOf(2, 3),
+            listOf(0, 1, 2, 3, 4).filter { NodeFilter.isFailed(it) }
+        )
+        assertEquals(
+            listOf(2, 3, 4),
+            listOf(0, 1, 2, 3, 4).filter { NodeFilter.isRetestable(it) }
+        )
+    }
 }

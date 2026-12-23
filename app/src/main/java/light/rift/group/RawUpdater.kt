@@ -774,15 +774,25 @@ object RawUpdater : GroupUpdater() {
         } else {
             emptySet()
         }
+        // 298 自动接续：选中/正在运行的旧节点没对上时，新列表
+        // 有同名+同类型唯一继任者就接续过去（入库后改选中并
+        // 重载），旧节点无其它引用保护时照常删除；无唯一继任
+        // 者保留旧节点并明示，绝不连错出口。
+        val successorByOldId = mutableMapOf<Long, ProxyEntity>()
+        val inUseCandidates = mutableListOf<Pair<Long, String>>()
         val protectedIds: Set<Long> = if (candidates.isEmpty()) {
             emptySet()
         } else {
             val candidateIds = candidates.map { it.id }.toSet()
-            val direct = HashSet<Long>()
-            direct.add(DataStore.selectedProxy)
+            // 298 审核 H1：选中/运行种子与其它保护理由分开记——
+            // 接续放行删除时只能去掉前者，主节点/规则/手设等
+            // 其它理由必须继续保护，不能一并抹掉。
+            val inUseSeeds = HashSet<Long>()
+            inUseSeeds.add(DataStore.selectedProxy)
             if (DataStore.serviceState.started) {
-                direct.add(DataStore.currentProfile)
+                inUseSeeds.add(DataStore.currentProfile)
             }
+            val direct = HashSet<Long>()
             direct.add(DataStore.groupPrimaryProfile(proxyGroup.id))
             direct.add(DataStore.groupFailoverPreferred(proxyGroup.id))
             RiftDatabase.rulesDao.allRules().forEach { direct.add(it.outbound) }
@@ -830,7 +840,37 @@ object RawUpdater : GroupUpdater() {
                     entity.chainBean?.proxies ?: emptyList()
                 )
             }
-            SubscriptionPrune.protectedIds(candidateIds, refs, direct)
+            val protectedAll =
+                SubscriptionPrune.protectedIds(candidateIds, refs, direct + inUseSeeds)
+            // 接续判定：只看选中/正在运行的候选。继任者在新列表
+            // proxies 里数同名+同类型，唯一才接；继任实体是按名
+            // 对上的那份（toReplace）。旧节点除选中/运行外还有
+            // 其它保护（手设/规则/链引用等）时不删旧的，只改
+            // 选中接续，旧副本留待以后清理。
+            val inUseIds = inUseSeeds
+            val protectedWithoutInUse =
+                SubscriptionPrune.protectedIds(candidateIds, refs, direct)
+            val newNames = proxies.map { it.displayName() }
+            val newTypes = proxies.map { it.javaClass.name }
+            for (entity in candidates) {
+                if (entity.id !in inUseIds) continue
+                inUseCandidates.add(entity.id to entity.displayName())
+                val oldType = runCatching {
+                    entity.requireBean().javaClass.name
+                }.getOrNull() ?: continue
+                val index = SubscriptionPrune.successorIndex(
+                    entity.displayName(), oldType, newNames, newTypes
+                )
+                if (index < 0) continue
+                val successor = toReplace[newNames[index]] ?: continue
+                if (successor.id == entity.id) continue
+                successorByOldId[entity.id] = successor
+            }
+            // 接续成功的旧节点若无其它保护，放行删除；有其它
+            // 保护的留在 protectedAll 里不删。
+            protectedAll - successorByOldId.keys.filter {
+                it !in protectedWithoutInUse
+            }.toSet()
         }
         val toDelete = candidates.filter { entity ->
             entity.id !in protectedIds &&
@@ -1005,6 +1045,52 @@ object RawUpdater : GroupUpdater() {
         }
         // M6：入库事务提交后即时清换密钥节点的 warpMeta。
         warpMetaClearIds.forEach { DataStore.setWarpMeta(it, null) }
+        // 298 接续执行：入库事务已提交，改选中到继任者；正在
+        // 运行的旧节点被接续时重载服务换到新节点参数。无唯一
+        // 继任者的在用候选明示保留旧节点，不静默、不连错。
+        var successorReloadPending = false
+        val successorNotices = mutableListOf<String>()
+        if (inUseCandidates.isNotEmpty()) {
+            for ((oldId, successor) in successorByOldId) {
+                if (DataStore.selectedProxy == oldId) {
+                    DataStore.selectedProxy = successor.id
+                }
+                if (DataStore.serviceState.started &&
+                    DataStore.currentProfile == oldId
+                ) {
+                    successorReloadPending = true
+                }
+                successorNotices.add(
+                    app.getString(
+                        R.string.subscription_successor_connected,
+                        successor.displayName()
+                    )
+                )
+                Logs.i(
+                    "Subscription successor: $oldId -> ${successor.id} " +
+                        successor.displayName()
+                )
+            }
+            val keptNames = inUseCandidates
+                .filter { (oldId, _) -> oldId !in successorByOldId }
+                .map { it.second }.distinct()
+            for (name in keptNames) {
+                successorNotices.add(
+                    app.getString(R.string.subscription_successor_kept_old, name)
+                )
+            }
+            notices.addAll(successorNotices)
+            // 自动更新无界面时 notices 会丢：接续是主动换出口，
+            // 补一条 Toast 明示，不静默。
+            if (userInterface == null && successorNotices.isNotEmpty()) {
+                val text = successorNotices.distinct().joinToString("\n")
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        app, text, android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
         if (toDelete.isNotEmpty()) {
             // 与手动删节点同清理：节点动态 key、本组主节点 key。
             // 选中/主节点已被保护不删，这里是兜底清理。
@@ -1128,6 +1214,12 @@ object RawUpdater : GroupUpdater() {
                     )
                 }
             }
+        }
+
+        // 298：接续重载等前置链接解析与核心校验都过完再发；
+        // 继任者被核心拒绝停机时不重载，避免广播竞态。
+        if (successorReloadPending && !coreRejected) {
+            light.rift.RiftApp.reloadService()
         }
 
         // A subscription change is a config change: schedule an auto backup.

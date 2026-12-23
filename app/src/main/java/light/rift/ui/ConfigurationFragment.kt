@@ -60,6 +60,7 @@ import light.rift.RiftApp
 import light.rift.aidl.TrafficData
 import light.rift.bg.AutoSpeedTest
 import light.rift.bg.BaseService
+import light.rift.bg.TestNetworkGuard
 import light.rift.bg.proto.DownloadTest
 import light.rift.bg.proto.TestInstance
 import light.rift.bg.proto.UrlTest
@@ -2291,7 +2292,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val profiles = RiftDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
                     val toClear = mutableListOf<ProxyEntity>()
                     if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.status != 0 && profile.status != 1) {
+                        // 298：未知（4）不清理——断网测的没证据。
+                        if (NodeFilter.isFailed(profile.status)) {
                             toClear.add(profile)
                         }
                     }
@@ -2650,6 +2652,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                         profileStatusText = if (msg != err) msg else getString(R.string.unavailable)
                         profileStatusColor = context.getColour(R.color.material_red_500)
                     }
+
+                    NodeFilter.STATUS_UNKNOWN -> {
+                        profileStatusText = getString(R.string.connection_test_unknown)
+                        profileStatusColor =
+                            context.getColour(R.color.color_rift_secondary_text)
+                    }
                 }
 
                 val text = SpannableStringBuilder().apply {
@@ -2755,6 +2763,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    // 298：测速失败时网络已断/未验证/切网的，改标未知（灰），
+    // 不标不可用（红），清理不可用跳过未知，不误杀。
+    private fun applyUnknownIfNetworkSuspect(
+        profile: ProxyEntity,
+        netStart: TestNetworkGuard.Snapshot,
+    ) {
+        if (TestNetworkGuard.networkSuspect(netStart, TestNetworkGuard.capture())) {
+            profile.status = NodeFilter.STATUS_UNKNOWN
+            profile.ping = 0
+            profile.error = getString(R.string.connection_test_unknown)
+        }
+    }
+
     // 列级写回单条测速结果（I17，与下载测速一致）：整实体写回会盖掉
     // 测速期间 TrafficLooper 的流量回写；行刷新走 postUpdate，不动库。
     private suspend fun writeTestResult(profile: ProxyEntity) {
@@ -2804,6 +2825,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         val mainJob = runOnDefaultDispatcher {
             val heartbeat = startTestMutexHeartbeat(this, tokenRef)
+            val netStart = TestNetworkGuard.capture()
             try {
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id).filter {
                 if (icmpPing) {
@@ -2846,6 +2868,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         if (!address.isIpAddress()) {
                             profile.status = 2
                             profile.error = app.getString(R.string.connection_test_domain_not_found)
+                            applyUnknownIfNetworkSuspect(profile, netStart)
                             writeTestResult(profile)
                             test.update(profile)
                             continue
@@ -2908,6 +2931,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     }
                                 }
                             }
+                            applyUnknownIfNetworkSuspect(profile, netStart)
                             writeTestResult(profile)
                             test.update(profile)
                         }
@@ -2970,6 +2994,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 // 同一条路（MainActivity.urlTest → 服务 urlTest）。
                 val mainActivity = activity as? MainActivity ?: return
                 runOnDefaultDispatcher {
+                    val netStart = TestNetworkGuard.capture()
                     profile.status = 0
                     writeTestResult(profile)
                     try {
@@ -2986,6 +3011,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         ) return@runOnDefaultDispatcher
                         profile.status = 2
                         profile.error = message
+                        applyUnknownIfNetworkSuspect(profile, netStart)
                         writeTestResult(profile)
                     }
                 }
@@ -3014,6 +3040,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         DataStore.runningTest = true
         runOnDefaultDispatcher {
+            val netStart = TestNetworkGuard.capture()
             try {
             profile.status = 0
             writeTestResult(profile)
@@ -3032,6 +3059,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (!address.isIpAddress()) {
                 profile.status = 2
                 profile.error = getString(R.string.connection_test_domain_not_found)
+                applyUnknownIfNetworkSuspect(profile, netStart)
                 writeTestResult(profile)
                 return@runOnDefaultDispatcher
             }
@@ -3076,6 +3104,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         profile.error = message
                     }
                 }
+                applyUnknownIfNetworkSuspect(profile, netStart)
             }
             writeTestResult(profile)
             } finally {
@@ -3120,6 +3149,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         val mainJob = runOnDefaultDispatcher {
             val heartbeat = startTestMutexHeartbeat(this, tokenRef)
+            val netStart = TestNetworkGuard.capture()
             try {
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id)
             // Multi-select (step ②): batch-test only the checked rows.
@@ -3127,10 +3157,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 if (selectedIds != null) {
                     allProfiles.filter { it.id in selectedIds }
                 } else allProfiles
-            // 250：只重测失败——在多选/全量基础上再筛 status 失败，
-            // 口径见 NodeFilter.isFailed。
+            // 250：只重测失败——在多选/全量基础上再筛 status 失败；
+            // 298 未知一并捞回重测，口径见 NodeFilter.isRetestable。
             val profilesList = if (onlyFailed) {
-                selectedList.filter { NodeFilter.isFailed(it.status) }
+                selectedList.filter { NodeFilter.isRetestable(it.status) }
             } else selectedList
             if (profilesList.isEmpty()) {
                 // M5：空重测只 Toast 明示，不动排序、不误测可用
@@ -3175,6 +3205,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             if (!isActive) break
                             profile.status = 3
                             profile.error = e.readableMessage
+                            applyUnknownIfNetworkSuspect(profile, netStart)
                         }
 
                         writeTestResult(profile)
@@ -4677,6 +4708,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                         proxyEntity.ping <= 400 -> R.color.color_rift_accent
                         else -> R.color.color_rift_danger
                     }))
+                } else if (NodeFilter.isUnknown(proxyEntity.status)) {
+                    // 298 未知：灰字「未知」，不标红吓人。
+                    profileStatus.textSize = 15f
+                    profileStatus.setTextColor(
+                        requireContext().getColour(R.color.color_rift_secondary_text)
+                    )
+                    profileStatus.text = getString(R.string.connection_test_unknown)
                 } else {
                     profileStatus.textSize = 15f
                     profileStatus.setTextColor(requireContext().getColour(R.color.color_rift_danger))

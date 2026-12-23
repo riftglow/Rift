@@ -172,6 +172,16 @@ object AutoSpeedTest {
             }
         }
         if (profilesList.isEmpty()) return emptyMap()
+        // 298：轮次开始的物理网络快照。失败时网络已断/未验证/
+        // 切网的，标未知（4）不标不可用，清理与流水线 prune
+        // 都跳过未知，不误杀。
+        val netStart = TestNetworkGuard.capture()
+        fun failureStatus(mapped: Int): Int =
+            if (TestNetworkGuard.networkSuspect(netStart, TestNetworkGuard.capture())) {
+                4
+            } else {
+                mapped
+            }
         val results = ConcurrentHashMap<Long, Int>()
         if (broadcast) profilesList.forEach { broadcastProgress(it.id, STATE_QUEUED) }
         val queue = ConcurrentLinkedQueue(profilesList)
@@ -193,8 +203,16 @@ object AutoSpeedTest {
                                 // 条失败结果，把好的延迟清成 0。
                                 throw e
                             } catch (e: Exception) {
-                                val (status, err) = mapTcpError(e)
-                                writeResult(profile.id, status, 0, err)
+                                val (mapped, err) = mapTcpError(e)
+                                val status = failureStatus(mapped)
+                                writeResult(
+                                    profile.id, status, 0,
+                                    if (status == 4) {
+                                        app.getString(R.string.connection_test_unknown)
+                                    } else {
+                                        err
+                                    }
+                                )
                                 results[profile.id] = status
                             }
                         } else {
@@ -205,8 +223,16 @@ object AutoSpeedTest {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                writeResult(profile.id, 3, 0, e.readableMessage)
-                                results[profile.id] = 3
+                                val status = failureStatus(3)
+                                writeResult(
+                                    profile.id, status, 0,
+                                    if (status == 4) {
+                                        app.getString(R.string.connection_test_unknown)
+                                    } else {
+                                        e.readableMessage
+                                    }
+                                )
+                                results[profile.id] = status
                             }
                         }
                         if (broadcast) broadcastProgress(profile.id, STATE_DONE)

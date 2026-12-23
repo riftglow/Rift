@@ -479,6 +479,9 @@
     <string name="connections_block">Block</string>
     <string name="connection_test_unreachable">Unreachable</string>
     <string name="connection_test_timeout">Timeout</string>
+    <string name="connection_test_unknown">Unknown</string>
+    <string name="subscription_successor_connected">Running profile was removed; switched to the new profile with the same name: %1$s</string>
+    <string name="subscription_successor_kept_old">Running profile is no longer in the subscription and no unique same-name replacement exists; kept the old profile: %1$s</string>
     <string name="append_http_proxy">Append HTTP Proxy to VPN</string>
     <string name="group_settings">Group Settings</string>
     <string name="subscription">Subscription</string>

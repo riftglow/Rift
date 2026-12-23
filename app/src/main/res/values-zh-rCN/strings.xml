@@ -433,6 +433,9 @@
     <string name="connections_block">拦截</string>
     <string name="connection_test_timeout">超时</string>
     <string name="connection_test_unreachable">不可达</string>
+    <string name="connection_test_unknown">未知</string>
+    <string name="subscription_successor_connected">正在用的节点已下架，已接续到同名新节点：%1$s</string>
+    <string name="subscription_successor_kept_old">正在用的节点已不在订阅中，且无唯一同名新节点可接续，已保留旧节点：%1$s</string>
     <string name="tile_title">开关</string>
     <string name="append_http_proxy">追加 HTTP 代理至 VPN</string>
     <string name="group_settings">分组设置</string>

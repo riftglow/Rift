@@ -2,11 +2,23 @@ package light.rift.ui
 
 /**
  * 节点测速状态口径。status 与测速落盘一致：
- * 0 未测、1 可用、2/3 失败（超时/不可用）。纯逻辑可单测。
+ * 0 未测、1 可用、2/3 失败（超时/不可用）、4 未知（298：
+ * 测速时断网/切网，分不清节点死活，不标红、不参与清理）。
+ * 纯逻辑可单测。
  */
 object NodeFilter {
-    /** 「只重测失败」的入选口径：测过且不可用。 */
-    fun isFailed(status: Int): Boolean = status != 0 && status != 1
+    /** 未知态 status 值（断网/切网时测速失败）。 */
+    const val STATUS_UNKNOWN = 4
+
+    /** 「只重测失败」与「清理不可用」的入选口径：确凿失败。
+     * 未知（4）不算失败——没证据证明节点死了，不许清理误删。 */
+    fun isFailed(status: Int): Boolean = status == 2 || status == 3
+
+    /** 未知态：测过但网络不可靠，结果作废待重测。 */
+    fun isUnknown(status: Int): Boolean = status == STATUS_UNKNOWN
+
+    /** 「只重测失败」入选：确凿失败 + 未知（网络回来后捞回重测）。 */
+    fun isRetestable(status: Int): Boolean = isFailed(status) || isUnknown(status)
 }
 
 /**

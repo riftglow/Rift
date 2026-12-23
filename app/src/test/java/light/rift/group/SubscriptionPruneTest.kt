@@ -133,4 +133,49 @@ class SubscriptionPruneTest {
                 .isEmpty()
         )
     }
+
+    @Test
+    fun successor_uniqueSameNameSameType() {
+        assertEquals(
+            1,
+            SubscriptionPrune.successorIndex(
+                "HK 01", "VLESS",
+                listOf("JP 01", "HK 01", "HK 02"),
+                listOf("VLESS", "VLESS", "Trojan")
+            )
+        )
+    }
+
+    @Test
+    fun successor_noneOrAmbiguousOrTypeChanged() {
+        // 无同名：不接。
+        assertEquals(
+            -1,
+            SubscriptionPrune.successorIndex(
+                "HK 01", "VLESS", listOf("JP 01"), listOf("VLESS")
+            )
+        )
+        // 同名同类型两份：分不清，不接，绝不连错出口。
+        assertEquals(
+            -1,
+            SubscriptionPrune.successorIndex(
+                "HK 01", "VLESS",
+                listOf("HK 01", "HK 01"), listOf("VLESS", "VLESS")
+            )
+        )
+        // 同名换协议：另一台机器，不接。
+        assertEquals(
+            -1,
+            SubscriptionPrune.successorIndex(
+                "HK 01", "VLESS", listOf("HK 01"), listOf("Trojan")
+            )
+        )
+        // 名字差后缀不算同名，不模糊匹配。
+        assertEquals(
+            -1,
+            SubscriptionPrune.successorIndex(
+                "HK 01", "VLESS", listOf("HK 01 (2)"), listOf("VLESS")
+            )
+        )
+    }
 }

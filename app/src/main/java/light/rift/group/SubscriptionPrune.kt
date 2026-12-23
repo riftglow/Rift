@@ -62,6 +62,29 @@ object SubscriptionPrune {
             customConfigJson.isNotBlank()
 
     /**
+     * 298 自动接续判定：正在用/选中的旧节点没对上新列表时，
+     * 新列表里同名+同类型的候选恰好唯一才接续（返回其下标）；
+     * 无候选或多候选返回 -1，宁可保留旧节点明示，绝不连错
+     * 出口。名字须精确相等（不做后缀/模糊匹配），类型须一致
+     * （同名换协议是另一台机器，不接）。
+     */
+    fun successorIndex(
+        oldName: String,
+        oldType: String,
+        newNames: List<String>,
+        newTypes: List<String>,
+    ): Int {
+        var found = -1
+        for (i in newNames.indices) {
+            if (newNames[i] == oldName && newTypes.getOrNull(i) == oldType) {
+                if (found != -1) return -1
+                found = i
+            }
+        }
+        return found
+    }
+
+    /**
      * 候选（没对上的旧节点）里受保护、不能删的 id 集合：
      * - [directProtected] 直接种子：选中/正在连接/主节点/规则
      *   outbound/分组前后置/新前置链接按名指向的候选，以及带

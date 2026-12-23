@@ -480,8 +480,13 @@
     <string name="connection_test_unreachable">Unreachable</string>
     <string name="connection_test_timeout">Timeout</string>
     <string name="connection_test_unknown">Unknown</string>
-    <string name="subscription_successor_connected">Running profile was removed; switched to the new profile with the same name: %1$s</string>
+    <string name="subscription_successor_connected">Running profile was removed; switched to the new profile with the same name and reloaded: %1$s</string>
+    <string name="subscription_successor_selected">Selected profile is no longer in the subscription; switched selection to the new profile with the same name (applies on next connection): %1$s</string>
     <string name="subscription_successor_kept_old">Running profile is no longer in the subscription and no unique same-name replacement exists; kept the old profile: %1$s</string>
+    <string name="subscription_successor_kept_selected">Selected profile is no longer in the subscription and no unique same-name replacement exists; kept the old profile: %1$s</string>
+    <string name="subscription_successor_settings_migrated">User settings (front proxy/DNS/custom override) migrated to the successor profile: %1$s</string>
+    <string name="subscription_successor_settings_conflict">Successor profile already has different user settings; old settings were not migrated and the old profile was kept: %1$s</string>
+    <string name="subscription_successor_old_kept">Old profile kept because it is still referenced elsewhere: %1$s</string>
     <string name="append_http_proxy">Append HTTP Proxy to VPN</string>
     <string name="group_settings">Group Settings</string>
     <string name="subscription">Subscription</string>
@@ -1240,6 +1245,7 @@
     <string name="warp_error_meta_mismatch">This profile WARP registration no longer matches the profile; create a new WARP profile</string>
     <string name="warp_error_retry_after"> (server suggests retrying after %1$s)</string>
     <string name="backup_import_warp_meta">WARP registration info does not migrate with backups: matching local entries were kept, the rest cleared; the license bind entry may be unavailable</string>
+    <string name="backup_import_shell_heal">Per-app bypass list restored: launcher shell apps will be checked for direct connection once on next launch; uncheck them in Per-app proxy if not wanted</string>
     <string name="action_wireguard">WireGuard</string>
     <string name="protocol_desc_wireguard">General tunnel</string>
 </resources>

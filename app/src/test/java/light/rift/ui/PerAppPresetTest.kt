@@ -148,6 +148,39 @@ class PerAppPresetTest {
     }
 
     @Test
+    fun healSkipsShellSharingUidWithNetworkApp() {
+        // 壳与联网应用共享 uid：勾壳直连会连带联网同胞，
+        // 整 uid 跳过；独立 uid 的壳照常补。
+        assertEquals(
+            setOf("com.example.shell"),
+            PerAppPreset.missingShellDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.example.sharedShell" to 10400,
+                    "com.example.network" to 10400,
+                    "com.example.shell" to 10401,
+                ),
+                networkPackages = setOf("com.example.network"),
+                presetPackages = emptyList(),
+                storedPackages = emptyList(),
+            )
+        )
+        // 联网同胞已勾直连也跳过：自愈不借壳扩大直连面，
+        // 联网应用的勾选以用户手动为准。
+        assertEquals(
+            emptySet<String>(),
+            PerAppPreset.missingShellDirectPackagesCore(
+                installedUids = mapOf(
+                    "com.example.sharedShell" to 10400,
+                    "com.example.network" to 10400,
+                ),
+                networkPackages = setOf("com.example.network"),
+                presetPackages = emptyList(),
+                storedPackages = listOf("com.example.network"),
+            )
+        )
+    }
+
+    @Test
     fun missingUidExcludedAndUninstalledPresetIgnored() {
         assertEquals(
             setOf("com.example.domestic"),

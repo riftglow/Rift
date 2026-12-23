@@ -97,7 +97,8 @@ fun parseTrojan(server: String): TrojanBean {
 
     link.queryParameter("packetEncoding")?.let {
         when (it.trim().lowercase()) {
-            "packet" -> bean.packetEncoding = 1
+            // packetaddr 是导出/核心写法，packet 是旧别名，同为 1。
+            "packet", "packetaddr" -> bean.packetEncoding = 1
             "xudp" -> bean.packetEncoding = 2
         }
     }
@@ -130,9 +131,14 @@ fun TrojanBean.toUri(): String {
     }
 
     // 存量节点 type/security 可能是大写，导出按归一值走，
-    // 免得 host/path/sni 因分支对不上被丢掉。
+    // 免得 host/path/sni 因分支对不上被丢掉。存量 security=
+    // reality 同 tls 分支导出 sni/fp/pbk/sid（不再丢 pbk），
+    // reality 无 pbk 归一成 tls；http 降级判断把 reality 计
+    // TLS，不降成 tcp+headerType。
     val exportType = type.trim().lowercase().removeSuffix("+tls")
-    val exportSecurity = security.trim().lowercase()
+    val exportSecurity = security.trim().lowercase().let {
+        if (it == "reality" && realityPubKey.isBlank()) "tls" else it
+    }
     add("type", exportType)
     when (exportType) {
         "ws", "http", "httpupgrade" -> {
@@ -145,7 +151,9 @@ fun TrojanBean.toUri(): String {
                         add("eh", earlyDataHeaderName)
                     }
                 }
-            } else if (exportType == "http" && exportSecurity != "tls") {
+            } else if (exportType == "http" &&
+                exportSecurity != "tls" && exportSecurity != "reality"
+            ) {
                 set("type", "tcp")
                 add("headerType", "http")
             }
@@ -168,7 +176,7 @@ fun TrojanBean.toUri(): String {
 
     if (exportSecurity.isNotBlank() && exportSecurity != "none") {
         add("security", exportSecurity)
-        if (exportSecurity == "tls") {
+        if (exportSecurity == "tls" || exportSecurity == "reality") {
             if (sni.isNotBlank()) add("sni", sni)
             if (alpn.isNotBlank()) add("alpn", alpn.replace("\n", ","))
             if (certificates.isNotBlank()) add("cert", certificates)
@@ -185,7 +193,6 @@ fun TrojanBean.toUri(): String {
     }
 
     when (packetEncoding) {
-        // 旧版导出写 packetaddr、解析只认 packet，往返有损，照实保留。
         1 -> add("packetEncoding", "packetaddr")
         2 -> add("packetEncoding", "xudp")
     }

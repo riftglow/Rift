@@ -141,6 +141,11 @@ object CrashReport {
     fun isSensitiveSettingKey(key: String): Boolean {
         if (key in namedSensitiveKeys) return true
         val lower = key.lowercase()
+        // subExtras_<groupId>（DataStore.SUB_EXTRAS_PREFIX）是订阅
+        // 旁路 JSON，含镜像/来源订阅链接（链接里带 token），键名
+        // 本身不含敏感子串，必须按前缀整行省略：header() 只计
+        // 数不打印键与值，buildReportHeader 也不解码其值。
+        if (lower.startsWith("subextras_")) return true
         return sensitiveSubstrings.any { it in lower }
     }
 

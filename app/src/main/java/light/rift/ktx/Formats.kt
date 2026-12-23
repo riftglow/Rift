@@ -161,6 +161,42 @@ private val VALID_TRANSPORTS = setOf("tcp", "ws", "http", "quic", "grpc", "httpu
 private val VALID_SECURITY = setOf("", "tls", "reality", "none")
 private val VALID_XHTTP_MODES = setOf("auto", "packet-up", "stream-up", "stream-one")
 
+// TUIC 枚举白名单（与编辑页数组 tuic_*_value 同集，空串 = 未设
+// 走核心默认）：非法值发给核心会让整个出站初始化失败，导入期
+// 点名进 skipped，不入库拖垮整组。
+private val VALID_TUIC_CONGESTION = setOf("", "cubic", "new_reno", "bbr")
+private val VALID_TUIC_UDP_RELAY = setOf("", "native", "quic")
+
+// Snell 枚举白名单（与编辑页数组 snell_*_value 及 Bean 注释同集，
+// 空串 = 未设）：network 另认 tcp,udp 组合形（sing-box network
+// 列表写法，链接/Clash 导入可能带）。
+private val VALID_SNELL_NETWORK = setOf("", "tcp", "udp", "tcp,udp", "udp,tcp")
+private val VALID_SNELL_OBFS = setOf("", "http", "tls")
+private val VALID_SNELL_MODE = setOf("", "default", "unshaped", "unsafe-raw")
+
+/**
+ * Hy2 端口段表（mport / 旧形 serverPorts 范围）校验：逗号分隔，
+ * 每段是单端口或起-止（亦认起:止，hopPortsToSingboxList 同
+ * 口径），端口须在 1..65535 且起 ≤ 止。合法返回归一形（去空
+ * 格、段以逗号连），非法返回 null 由调用方点名进 skipped——
+ * 以前只验首端口，mport=99999-1 这类段入库后核心整组起不来。
+ */
+private fun normalizePortSegments(raw: String): String? {
+    val segments = raw.split(',')
+    val normalized = ArrayList<String>(segments.size)
+    for (segment in segments) {
+        val parts = segment.trim().split('-', ':').map { it.trim() }
+        if (parts.size !in 1..2) return null
+        val ports = parts.map { part ->
+            if (part.isEmpty() || !part.all { it in '0'..'9' }) return null
+            part.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        }
+        if (ports.size == 2 && ports[0] > ports[1]) return null
+        normalized.add(ports.joinToString("-"))
+    }
+    return normalized.joinToString(",")
+}
+
 /**
  * sing-box 上游 common/tls/utls_client.go:405 (uTLSClientHelloID) 接受
  * 的指纹全集（大小写敏感；空串 = 不指定指纹）。其它值会在出站初始化
@@ -274,8 +310,15 @@ fun validateBean(bean: AbstractBean): String? {
     // Hysteria2 auth 可空（服务端可不设认证），不在此要求。
     if (bean is HysteriaBean) {
         // Hysteria2 uses serverPorts (single port, range or list), not serverPort.
-        val firstPort = bean.serverPorts.substringBefore('-').substringBefore(',').trim().toIntOrNull()
-        if (firstPort == null || firstPort !in 1..65535) return "invalid port"
+        // serverPorts 与 hopPorts（mport）同为端口段表：逐段验
+        // 1..65535、起 ≤ 止，非法整条进 skipped 并点名段表，
+        // 合法归一后落库（去空格、起:止统一成起-止）。
+        bean.serverPorts = normalizePortSegments(bean.serverPorts)
+            ?: return "invalid port: ${bean.serverPorts}"
+        if (bean.hopPorts.isNotBlank()) {
+            bean.hopPorts = normalizePortSegments(bean.hopPorts)
+                ?: return "invalid hysteria2 mport: ${bean.hopPorts}"
+        }
         // -114 A2：证书 SHA-256 指纹非空时必须是可归一化的写法（64 位 hex，
         // 可带分隔符，或 32 字节 Base64）；非法值整条跳过、不静默丢指纹。
         if (bean.certificateSha256.isNotBlank() &&
@@ -357,16 +400,34 @@ fun validateBean(bean: AbstractBean): String? {
     }
     if (bean is TuicBean) {
         if (bean.uuid.isBlank()) return "uuid required"
-        // token 可空（服务端可不设密码）；枚举值归一小写落库。
+        // token 可空（服务端可不设密码）；枚举值归一小写落库，
+        // 白名单外点名进 skipped（核心不认会整组起不来）。
         bean.congestionController =
             bean.congestionController.trim().lowercase()
+        if (bean.congestionController !in VALID_TUIC_CONGESTION) {
+            return "unsupported tuic congestion_control: ${bean.congestionController}"
+        }
         bean.udpRelayMode = bean.udpRelayMode.trim().lowercase()
+        if (bean.udpRelayMode !in VALID_TUIC_UDP_RELAY) {
+            return "unsupported tuic udp_relay_mode: ${bean.udpRelayMode}"
+        }
     }
     if (bean is SnellBean) {
         if (bean.psk.isNullOrBlank()) return "snell psk required"
         bean.obfsMode = bean.obfsMode?.trim()?.lowercase() ?: ""
-        bean.network = bean.network?.trim()?.lowercase() ?: ""
+        if (bean.obfsMode !in VALID_SNELL_OBFS) {
+            return "unsupported snell obfs-mode: ${bean.obfsMode}"
+        }
+        // network 组合形去空格归一（tcp, udp -> tcp,udp）。
+        bean.network = bean.network?.trim()?.lowercase()
+            ?.replace(" ", "") ?: ""
+        if (bean.network !in VALID_SNELL_NETWORK) {
+            return "unsupported snell network: ${bean.network}"
+        }
         bean.mode = bean.mode?.trim()?.lowercase() ?: ""
+        if (bean.mode !in VALID_SNELL_MODE) {
+            return "unsupported snell mode: ${bean.mode}"
+        }
     }
     if (bean is SSHBean) {
         if (bean.username.isBlank()) return "ssh username required"

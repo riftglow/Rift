@@ -94,4 +94,14 @@ class UiPolishLogicTest {
         assertEquals(1000, trafficProgressPermille(120, 100))
         assertNull(trafficProgressPermille(10, 0))
     }
+
+    @Test
+    fun trafficProgress_remainingUnknownNoBar() {
+        // 剩余已知：按已用/(已用+剩余) 画。
+        assertEquals(500, trafficProgressPermilleWithRemaining(50, 50))
+        assertEquals(0, trafficProgressPermilleWithRemaining(0, 100))
+        // 剩余 0/负数是未知或不限量，不是已用完：不画满格。
+        assertNull(trafficProgressPermilleWithRemaining(50, 0))
+        assertNull(trafficProgressPermilleWithRemaining(50, -1))
+    }
 }

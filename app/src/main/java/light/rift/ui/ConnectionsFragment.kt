@@ -127,13 +127,19 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
     // 节点名走上面的缓存。proxy 在组模式下位于 chains 末尾，
     // 不会是第一项；单节点/单链时它就是当前节点。
     // L1：文案/当前节点以 lambda 惰性注入，只在对应 tag 分支才读，
-    // 不逐行急切求值（轮询每 2 秒整表跑一遍）。
-    private fun outboundDisplayName(leaf: String): String = resolveOutboundName(
+    // 不逐行急切求值（轮询每 2 秒整表跑一遍）。tagMap（中7，
+    // selector 命名 tag 反查实体）由 fetchConnections 每轮读
+    // 一次传入，逐行读 DataStore 会每行一次 KV 查询+JSON 解析。
+    private fun outboundDisplayName(
+        leaf: String,
+        tagMap: Map<Long, String>,
+    ): String = resolveOutboundName(
         leaf,
         { getString(R.string.connections_direct) },
         { getString(R.string.connections_block) },
         { DataStore.currentProfile },
         ::profileName,
+        tagMap,
     )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -219,6 +225,8 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             else ((nowMs - prevTimeMs) / 1000.0).coerceAtLeast(0.5)
         prevTimeMs = nowMs
         val arr = JSONObject(body).optJSONArray("connections") ?: return@withContext emptyList()
+        // 中7：本轮共用一份 tagMap（IO 线程读，见 outboundDisplayName）。
+        val tagMap = DataStore.profileTagMap
         val out = mutableListOf<Conn>()
         val seen = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
@@ -237,7 +245,7 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections) {
             }
             val chains = obj.optJSONArray("chains")
             val outbound = if (chains != null && chains.length() > 0) {
-                outboundDisplayName(chains.optString(0))
+                outboundDisplayName(chains.optString(0), tagMap)
             } else ""
             val up = obj.optLong("upload")
             val down = obj.optLong("download")

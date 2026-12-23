@@ -418,22 +418,23 @@ object LeakChecks {
     /** routeMatch 给的出口 tag 反查节点名。tag 是运行时状态（selector 已按
      * 当前选中解过一层），绝不能拿 DataStore.selectedProxy 直接当答案——
      * Clash API 切节点、链式节点、分流规则都会让配置值与实测不一致。
-     * 反查是 ConfigBuilder.profileTagMap 的 UI 侧等价推导（profileTagMap
-     * 本身在 :bg 进程，UI 进程拿不到；tag 的生成规则见 ConfigBuilder
-     * .buildChain）： "proxy" 是主出站（buildConfig 时登记的就是当前主
-     * 节点）；"c-<id>-…" 的 id 就是链实体的 id；"g-<id>" 的 id 直接嵌
-     * 在 tag 里；选择器模式下成员 tag 就是节点显示名（selectorName），
+     * 反查走构建时落盘的 profileTagMap（中7：:bg 构建成功后整表
+     * 写 DataStore，UI 进程读同一份；tag 的生成规则见 ConfigBuilder
+     * .buildChain）：selector 命名 tag（显示名/重名 -1 后缀）先反查
+     * 实体 id、显示干净的节点/链名，反查不到再走 g-/c- 正则兜底；
+     * "proxy" 是主出站（buildConfig 时登记的就是当前主节点）；
      * 查不到时直接显示 tag 本身；"direct"/"bypass" 都是直连出站。 */
     private fun outboundTagDisplayName(tag: String): String {
         if (tag == TAG_DIRECT || tag == TAG_BYPASS) {
             return app.getString(R.string.webrtc_leak_via_direct)
         }
         // c-/g- 解析与 failover 成员判定共用 groupMemberTagProfileId
-        // （取实体 id，不取链的落地成员 id），防两处口径漂移。
+        // （取实体 id，不取链的落地成员 id），防两处口径漂移；
+        // selector 命名 tag 靠 profileTagMap 反查（中7）。
         val id: Long? = if (tag == TAG_PROXY) {
             DataStore.selectedProxy
         } else {
-            groupMemberTagProfileId(tag)
+            groupMemberTagProfileId(tag, DataStore.profileTagMap)
         }
         val name = id?.let {
             runCatching { RiftDatabase.proxyDao.getById(it)?.displayName() }.getOrNull()

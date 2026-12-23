@@ -59,8 +59,11 @@ data class VmessQRCode(
 
 fun StandardV2RayBean.isTLS(): Boolean {
     // 大小写不敏感：存量/外部导入的 security=TLS 不能被当
-    // 无 TLS 明文连出去（M4 防降级）。
-    return security.trim().equals("tls", ignoreCase = true)
+    // 无 TLS 明文连出去（M4 防降级）。reality 同理是 TLS 层
+    // 开着（库内规范形是 tls+realityPubKey，存量 reality 未
+    // 归一前也不能降级成明文/丢 pbk）。
+    val normalized = security.trim().lowercase()
+    return normalized == "tls" || normalized == "reality"
 }
 
 fun StandardV2RayBean.setTLS(boolean: Boolean) {
@@ -332,7 +335,9 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
 
     url.queryParameter("packetEncoding")?.let {
         when (it.trim().lowercase()) {
-            "packet" -> packetEncoding = 1
+            // packetaddr 是导出/核心写法，packet 是旧客户端别名，
+            // 两者同为 1；只认 packet 时自家导出再导入会丢。
+            "packet", "packetaddr" -> packetEncoding = 1
             "xudp" -> packetEncoding = 2
         }
     }
@@ -566,8 +571,15 @@ fun VMessBean.toUri(): String {
     }
 
     // 存量大写 type/security 按归一值导出，免得分支对不上丢字段。
+    // 存量 security=reality（库内规范形是 tls+pbk）同 tls 分支
+    // 导出 sni/fp/pbk/sid，不再只写 security=reality 把 pbk 丢
+    // 掉；reality 却无 pbk 时归一成 tls，免得导出一条再导入
+    // 必被拒的链接。http 传输的降级判断走 isTLS（reality 计
+    // TLS），不把 reality+http 降成 tcp+headerType。
     val exportType = type.trim().lowercase().removeSuffix("+tls")
-    val exportSecurity = security.trim().lowercase()
+    val exportSecurity = security.trim().lowercase().let {
+        if (it == "reality" && realityPubKey.isBlank()) "tls" else it
+    }
     add("type", exportType)
     add("encryption", "none")
     // encryption 字段存 flow；为空也写 flow=（旧版口径，照实保留）。
@@ -609,7 +621,7 @@ fun VMessBean.toUri(): String {
 
     if (exportSecurity.isNotBlank() && exportSecurity != "none") {
         add("security", exportSecurity)
-        if (exportSecurity == "tls") {
+        if (exportSecurity == "tls" || exportSecurity == "reality") {
             if (sni.isNotBlank()) add("sni", sni)
             if (alpn.isNotBlank()) add("alpn", alpn.replace("\n", ","))
             if (certificates.isNotBlank()) add("cert", certificates)
@@ -626,7 +638,6 @@ fun VMessBean.toUri(): String {
     }
 
     when (packetEncoding) {
-        // 旧版导出写 packetaddr、解析只认 packet，往返有损，照实保留。
         1 -> add("packetEncoding", "packetaddr")
         2 -> add("packetEncoding", "xudp")
     }

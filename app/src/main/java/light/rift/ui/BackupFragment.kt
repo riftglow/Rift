@@ -1330,6 +1330,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         var settings: List<KeyValuePair>? = null
         var skippedItems = 0
         var movedToUngrouped = 0
+        // 壳补齐标记本次导入被重置（见 settings 恢复处）：
+        // 恢复提示里明示下次启动会补齐一次，不静默改名单。
+        var shellHealReset = false
         // JSON 旁路（subscriptionExtras 段）：null = 备份里没有
         // 这一段（v3 旧备份/未导节点段），不动本机旁路；非 null
         // （含空 map）在写库后按覆盖/合并语义应用，见文末。
@@ -1418,6 +1421,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     it.key == "routeQueryHistoryJson" ||
                     it.key == "lastServiceError" ||
                     it.key == "lastRouteWarning" ||
+                    // 中7：出口 tag 表导出不带，手改塞入的也
+                    // 丢弃——外来 id 对不上本机节点。
+                    it.key == "profileTagMapJson" ||
                     // v4 旁路键只认 subscriptionExtras 段，settings
                     // 段里手改塞入的 subExtras_ 丢弃，防两路打架。
                     it.key.startsWith(DataStore.SUB_EXTRAS_PREFIX) ||
@@ -1727,6 +1733,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 合并时种子组 id 重映射（备份种子 -> 本机种子），旁路
         // 应用时同此映射，免得旁路挂到不存在的分组 id 上。
         var seedRemap: Pair<Long, Long>? = null
+        // warpMeta 清理计数（清理紧跟节点段，见下；提示在尾部）。
+        var warpMetaDropped = 0
         if (profiles != null || groups != null) {
             RiftDatabase.instance.runInTransaction {
                 if (merge) {
@@ -1773,6 +1781,43 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 }
             }
             importPartiallyApplied = true
+        }
+        // 263 审核 H-B2：节点段覆盖/合并恢复后统一清 warpMeta
+        // 孤儿与身份不符（含无 key_hash 的旧 meta）。清理紧跟
+        // 节点段事务、不放尾部：后面规则/设置/旁路段中途失败
+        // 抛错时尾部清理会被跳过，已换掉的节点 id 上留着含
+        // token 的旧 meta。覆盖模式 settings 保留路随后按
+        // 身份过滤带回匹配的，这里先清不影响它；合并模式与
+        // 只恢复节点段（settings 没 reset）也靠这条。
+        // 清掉的计数进尾部恢复提示。
+        if (profiles != null) {
+            val finalById = RiftDatabase.proxyDao.getAll()
+                .associateBy { it.id }
+            for (pair in PublicDatabase.kvPairDao.all()) {
+                if (!pair.key.startsWith(DataStore.WARP_META_PREFIX)) continue
+                val pid = pair.key.removePrefix(DataStore.WARP_META_PREFIX)
+                    .toLongOrNull()
+                val bean = pid?.let { finalById[it] }?.let {
+                    try {
+                        it.requireBean() as? WireGuardBean
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                val keep = pid != null && bean != null &&
+                    WarpMetaIdentity.matches(pair.string, bean.privateKey)
+                if (!keep) {
+                    // 非数字后缀的 warpMeta 孤儿键 setWarpMeta
+                    // 够不着（要 Long id），按原键名直接删，
+                    // 不留含 token 的孤儿凭据。
+                    if (pid != null) {
+                        DataStore.setWarpMeta(pid, null)
+                    } else {
+                        DataStore.configurationStore.remove(pair.key)
+                    }
+                    warpMetaDropped++
+                }
+            }
         }
         // 旧备份里若已带两个种子组（恢复前就重复了），上面原样写进去；
         // 开库自愈只在启动时跑，这里恢复完立即并一次，免得等到下次启动。
@@ -1934,12 +1979,16 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             DataStore.firstLaunchPresetPending = false
             DataStore.firstLaunchPresetManaged = false
             DataStore.firstLaunchPresetPermissionPrompted = false
-            // 297：恢复的名单可能是旧口径手动名单，壳应用补齐
-            // 标记清零，下次冷启动补齐一次后重新盖章。合并恢复
-            // 且备份没带名单时本机名单原样保留，不清标记——
-            // 否则已补齐后手动取消的壳会被重新勾上。
+            // 297：壳补齐标记不随备份迁移（导出过滤、导入丢弃，
+            // 与首启预设标记同口径），恢复的名单可能是旧口径
+            // 手动名单，标记清零，下次冷启动补齐一次后重新
+            // 盖章；重置会动名单，恢复提示里明示（见文末
+            // shellHealReset），不静默。合并恢复且备份没带
+            // 名单时本机名单原样保留，不清标记——否则已补齐后
+            // 手动取消的壳会被重新勾上。
             if (!merge || settings.any { it.key == Key.INDIVIDUAL }) {
                 DataStore.perAppShellHealVersion = 0
+                shellHealReset = true
             }
             // 审核 #29：旧备份带回 mtu=1500 且无迁移标记时立即迁，
             // 不等下次启动；已迁过的备份带标记、手动 1500 不动。
@@ -1994,41 +2043,6 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         groups?.forEach { group ->
             DataStore.setSubEtag(group.id, "")
             DataStore.setSubLastModified(group.id, "")
-        }
-        // 263 审核 H-B2：节点段覆盖/合并恢复后统一清 warpMeta
-        // 孤儿与身份不符（含无 key_hash 的旧 meta）——覆盖模式
-        // settings 保留路已按身份过滤，这里再兜合并模式与
-        // 只恢复节点段（settings 没 reset、旧 meta 还在 kv 里）
-        // 两条路。清掉的计数进恢复提示。
-        var warpMetaDropped = 0
-        if (profiles != null) {
-            val finalById = RiftDatabase.proxyDao.getAll()
-                .associateBy { it.id }
-            for (pair in PublicDatabase.kvPairDao.all()) {
-                if (!pair.key.startsWith(DataStore.WARP_META_PREFIX)) continue
-                val pid = pair.key.removePrefix(DataStore.WARP_META_PREFIX)
-                    .toLongOrNull()
-                val bean = pid?.let { finalById[it] }?.let {
-                    try {
-                        it.requireBean() as? WireGuardBean
-                    } catch (e: Exception) {
-                        null
-                    }
-                }
-                val keep = pid != null && bean != null &&
-                    WarpMetaIdentity.matches(pair.string, bean.privateKey)
-                if (!keep) {
-                    // 非数字后缀的 warpMeta 孤儿键 setWarpMeta
-                    // 够不着（要 Long id），按原键名直接删，
-                    // 不留含 token 的孤儿凭据。
-                    if (pid != null) {
-                        DataStore.setWarpMeta(pid, null)
-                    } else {
-                        DataStore.configurationStore.remove(pair.key)
-                    }
-                    warpMetaDropped++
-                }
-            }
         }
         // 188：恢复后无有效选中时自动选第一个节点（同 187 导入自动
         // 选中语义，不覆盖有效选中）。
@@ -2096,6 +2110,14 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         } == true
         if (restoredHasWireGuard || warpMetaDropped > 0) {
             noticeLines.add(app.getString(R.string.backup_import_warp_meta))
+        }
+        // 壳补齐标记重置明示：只在自愈真会跑（分应用开 +
+        // 绕过模式）时提示，代理模式/分应用关时名单不会被
+        // 动，报了反而误导。
+        if (shellHealReset && DataStore.proxyApps && DataStore.bypass) {
+            noticeLines.add(
+                app.getString(R.string.backup_import_shell_heal)
+            )
         }
         // v4：损坏/重复/无处可落被逐条跳过的条目明示，不静默。
         if (skippedItems > 0) {

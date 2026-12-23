@@ -230,6 +230,9 @@ object BackupContent {
                         .filterNot { it.key == "lastServiceError" }
                         // 236：失效规则警告同为本机记账。
                         .filterNot { it.key == "lastRouteWarning" }
+                        // 中7：出口 tag 表是上次构建的运行时记账，
+                        // id 跨机无意义，不带。
+                        .filterNot { it.key == "profileTagMapJson" }
                         // v4 旁路键不进 settings 段：它走
                         // subscriptionExtras 段，两处都带会让恢复
                         // 顺序决定谁赢、匿名档也多一条漏路。

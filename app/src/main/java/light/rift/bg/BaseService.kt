@@ -60,7 +60,13 @@ class BaseService {
         val receiver = broadcastReceiver { ctx, intent ->
             when (intent.action) {
                 Intent.ACTION_SHUTDOWN -> service.persistStats()
-                Action.RELOAD -> runOnMainDispatcher { service.reload() }
+                Action.RELOAD -> runOnMainDispatcher {
+                    service.reload(
+                        force = intent.getBooleanExtra(
+                            Action.EXTRA_FORCE_RELOAD, false
+                        )
+                    )
+                }
                 // Action.SWITCH_WAKE_LOCK -> runOnDefaultDispatcher { service.switchWakeLock() }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -419,7 +425,9 @@ class BaseService {
         // Data.receiver 里，用 runOnMainDispatcher 包起来（与同一 receiver 里
         // RESET_UPSTREAM_CONNECTIONS 的写法一致）。除这两个调用点外没有其他
         // 直接调用者，外部触发都走 Action.RELOAD 广播，默认行为不变。
-        // force=true 跳过 selector 快捷路径、做全量重建（仅唤醒路径用）。
+        // force=true 跳过 selector 快捷路径、做全量重建（唤醒
+        // 路径与订阅接续重载用：运行中出站参数已过期时只重选
+        // 不重建，选过去仍是旧参数）。
         suspend fun reload(force: Boolean = false) {
             data.reloadMutex.withLock {
                 if (DataStore.selectedProxy == 0L) {
@@ -445,7 +453,13 @@ class BaseService {
                             Logs.w(e)
                             false
                         }
-                        if (switched) return@withLock
+                        if (switched) {
+                            // 快捷切换成功也落定 currentProfile：
+                            // 只靠核心回调回写时，回调丢失/无界面
+                            // 进程时它会停在旧节点（甚至已删 id）。
+                            DataStore.currentProfile = ent.id
+                            return@withLock
+                        }
                         Logs.w("selector switch rejected by core, full reload")
                     }
                     // 2026-11-22 -58: tag 查不到就不能静默返回——否则核心还跑

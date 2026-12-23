@@ -779,6 +779,10 @@ object RawUpdater : GroupUpdater() {
         // 重载），旧节点无其它引用保护时照常删除；无唯一继任
         // 者保留旧节点并明示，绝不连错出口。
         val successorByOldId = mutableMapOf<Long, ProxyEntity>()
+        // 接续手设迁移计划（旧 id → 计划），入库前按计划把
+        // 前置/DNS/自定义覆写整套迁到继任者；冲突放弃并明示。
+        val successorSettingsPlans =
+            mutableMapOf<Long, SubscriptionPrune.SuccessorSettingsPlan>()
         val inUseCandidates = mutableListOf<Pair<Long, String>>()
         val protectedIds: Set<Long> = if (candidates.isEmpty()) {
             emptySet()
@@ -802,7 +806,10 @@ object RawUpdater : GroupUpdater() {
             }
             // 带用户手设（前置/按节点 DNS/自定义覆写）的候选不删：
             // 没对上照删会把手设一起丢。bean 读不出时无法确认有无
-            // 覆写，宁可保留不误删。
+            // 覆写，宁可保留不误删。手设种子与其它直接种子分开记：
+            // 接续迁移成功后手设已搬到继任者，旧节点只剩手设这一
+            // 条保护理由时可放行删除（见下方放行判定）。
+            val handSettingIds = HashSet<Long>()
             candidates.forEach { entity ->
                 val keep = runCatching {
                     val bean = entity.requireBean()
@@ -813,7 +820,7 @@ object RawUpdater : GroupUpdater() {
                         bean.customConfigJson
                     )
                 }.getOrDefault(true)
-                if (keep) direct.add(entity.id)
+                if (keep) handSettingIds.add(entity.id)
             }
             // 本次新节点的前置链接按名指向的旧节点：删了链接就
             // 解析不到，保护之（applyFrontLinks 在入库后按名解析）。
@@ -840,41 +847,120 @@ object RawUpdater : GroupUpdater() {
                     entity.chainBean?.proxies ?: emptyList()
                 )
             }
-            val protectedAll =
-                SubscriptionPrune.protectedIds(candidateIds, refs, direct + inUseSeeds)
+            val protectedAll = SubscriptionPrune.protectedIds(
+                candidateIds, refs, direct + handSettingIds + inUseSeeds
+            )
             // 接续判定：只看选中/正在运行的候选。继任者在新列表
             // proxies 里数同名+同类型，唯一才接；继任实体是按名
             // 对上的那份（toReplace）。旧节点除选中/运行外还有
-            // 其它保护（手设/规则/链引用等）时不删旧的，只改
-            // 选中接续，旧副本留待以后清理。
+            // 其它保护（规则/链引用等）时不删旧的，只改选中
+            // 接续，旧副本留待以后清理；手设整套迁移到继任者
+            // （冲突则放弃迁移、旧节点保留并明示，见计划判定）。
             val inUseIds = inUseSeeds
-            val protectedWithoutInUse =
-                SubscriptionPrune.protectedIds(candidateIds, refs, direct)
+            val protectedWithoutInUse = SubscriptionPrune.protectedIds(
+                candidateIds, refs, direct + handSettingIds
+            )
             val newNames = proxies.map { it.displayName() }
             val newTypes = proxies.map { it.javaClass.name }
             for (entity in candidates) {
                 if (entity.id !in inUseIds) continue
                 inUseCandidates.add(entity.id to entity.displayName())
-                val oldType = runCatching {
-                    entity.requireBean().javaClass.name
-                }.getOrNull() ?: continue
+                val oldBean = runCatching { entity.requireBean() }
+                    .getOrNull() ?: continue
                 val index = SubscriptionPrune.successorIndex(
-                    entity.displayName(), oldType, newNames, newTypes
+                    entity.displayName(), oldBean.javaClass.name,
+                    newNames, newTypes
                 )
                 if (index < 0) continue
                 val successor = toReplace[newNames[index]] ?: continue
                 if (successor.id == entity.id) continue
                 successorByOldId[entity.id] = successor
+                val successorBean = runCatching {
+                    successor.requireBean()
+                }.getOrNull()
+                successorSettingsPlans[entity.id] = if (successorBean == null) {
+                    // 继任者 bean 读不出：无法核对它的手设，
+                    // 按冲突放弃迁移，不盲迁覆盖。
+                    SubscriptionPrune.SuccessorSettingsPlan.CONFLICT
+                } else {
+                    SubscriptionPrune.successorSettingsPlan(
+                        oldId = entity.id,
+                        successorId = successor.id,
+                        old = SubscriptionPrune.UserSettings(
+                            entity.frontProxyId, entity.dnsServer,
+                            oldBean.customOutboundJson,
+                            oldBean.customConfigJson
+                        ),
+                        successor = SubscriptionPrune.UserSettings(
+                            successor.frontProxyId, successor.dnsServer,
+                            successorBean.customOutboundJson,
+                            successorBean.customConfigJson
+                        ),
+                        // 订阅给继任者指定了前置链接：入库后
+                        // applyFrontLinks 会覆盖迁移的前置。
+                        subscriptionFrontForSuccessor = frontLinks.any {
+                            it.bean === nameMap[newNames[index]]
+                        },
+                    )
+                }
             }
-            // 接续成功的旧节点若无其它保护，放行删除；有其它
-            // 保护的留在 protectedAll 里不删。
-            protectedAll - successorByOldId.keys.filter {
-                it !in protectedWithoutInUse
+            // 选中与正在运行是两份同名旧副本、接续到同一继任
+            // 者时，两套手设往一处迁会拼成混合态：带手设的一律
+            // 按冲突放弃，旧副本保留明示，不拼。
+            successorByOldId.entries
+                .groupBy { it.value.id }
+                .values.filter { it.size > 1 }
+                .flatMap { it.map { entry -> entry.key } }
+                .forEach { oldId ->
+                    if (successorSettingsPlans[oldId] ==
+                        SubscriptionPrune.SuccessorSettingsPlan.MIGRATE
+                    ) {
+                        successorSettingsPlans[oldId] =
+                            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT
+                    }
+                }
+            // 迁移成功后继任者的前置边指向旧前置：放行判定的
+            // 引用表先按迁移后形态算，旧前置若是候选仍受
+            // 存活继任者引用保护，不随旧节点一起被删悬空。
+            val refsAfterMigration = refs.map { ref ->
+                val migratedFront = successorByOldId.entries
+                    .firstOrNull { (oldId, successor) ->
+                        successor.id == ref.id &&
+                            successorSettingsPlans[oldId] ==
+                            SubscriptionPrune.SuccessorSettingsPlan.MIGRATE
+                    }?.let { (oldId, _) ->
+                        candidates.firstOrNull { it.id == oldId }
+                            ?.frontProxyId ?: 0L
+                    } ?: 0L
+                if (migratedFront != 0L) {
+                    ref.copy(frontId = migratedFront)
+                } else {
+                    ref
+                }
+            }
+            val protectedWithoutInUseAndHand =
+                SubscriptionPrune.protectedIds(
+                    candidateIds, refsAfterMigration, direct
+                )
+            // 接续成功的旧节点放行删除：无其它保护，或只剩
+            // 手设保护且手设已整套迁移（NONE 时本无手设种子，
+            // 前一条已覆盖）。冲突/其它引用保护的留在
+            // protectedAll 里不删。
+            protectedAll - successorByOldId.keys.filter { oldId ->
+                oldId !in protectedWithoutInUse ||
+                    (successorSettingsPlans[oldId] ==
+                        SubscriptionPrune.SuccessorSettingsPlan.MIGRATE &&
+                        oldId !in protectedWithoutInUseAndHand)
             }.toSet()
         }
         val toDelete = candidates.filter { entity ->
             entity.id !in protectedIds &&
+                // 接续成功的旧副本熔断下也删：同名继任者就在
+                // 新列表里、在用已切换，删的只是重复旧份，
+                // 不是熔断要防的「机场抽风误删缺失节点」。
+                // 留着还会把名字记进缺失名单误报恢复。
                 (!shrinkBreaker || entity.id in unsafeCandidateIds ||
+                    entity.id in successorByOldId ||
                     entity.displayName() in confirmedNames)
         }
         val toDeleteIds = toDelete.map { it.id }.toSet()
@@ -1004,15 +1090,60 @@ object RawUpdater : GroupUpdater() {
             userOrder++
         }
 
+        // 接续手设迁移（计划 MIGRATE）：在上面的更新循环之后、
+        // 入库事务之前整套搬到继任者——循环已把继任者自己的
+        // 自定义覆写带进新 bean，这里只补它为空的项（冲突已
+        // 在计划判定整套放弃，不会走到这里覆盖）。继任者本轮
+        // 未进 toUpdate（参数未变被 Ignored）时补进去，否则
+        // 迁移只改内存不落库。
+        for ((oldId, successor) in successorByOldId) {
+            if (successorSettingsPlans[oldId] !=
+                SubscriptionPrune.SuccessorSettingsPlan.MIGRATE
+            ) {
+                continue
+            }
+            val old = candidates.firstOrNull { it.id == oldId } ?: continue
+            val oldBean = runCatching { old.requireBean() }.getOrNull()
+                ?: continue
+            if (old.frontProxyId != 0L) {
+                successor.frontProxyId = old.frontProxyId
+            }
+            if (old.dnsServer.isNotBlank()) {
+                successor.dnsServer = old.dnsServer
+            }
+            val successorBean = successor.requireBean()
+            if (oldBean.customOutboundJson.isNotBlank()) {
+                successorBean.customOutboundJson =
+                    oldBean.customOutboundJson
+            }
+            if (oldBean.customConfigJson.isNotBlank()) {
+                successorBean.customConfigJson = oldBean.customConfigJson
+            }
+            successor.putBean(successorBean)
+            if (toUpdate.none { it.id == successor.id }) {
+                toUpdate.add(successor)
+                changed++
+            }
+            Logs.i(
+                "Subscription successor settings migrated: " +
+                    "$oldId -> ${successor.id}"
+            )
+        }
+
         // N4：保留节点仍用旧 userOrder，会与新列表的 1..N 编号撞车，
         // 同一组内 order 重复、列表顺序由 SQLite 平局决定。把保留节
         // 点重排到新列表之后，保持顺序确定。
         // 保留下来的缺失节点（熔断/保护）重排到新列表之后；
-        // newMissing 只记这些——已删的不留假缺失状态，下次回来
-        // 按新增报，不冒充「恢复」。熔断确认也靠这份名单。
-        val newMissing = mutableSetOf<String>()
+        // newMissing 只记真正缺失的名字——已删的不记，接续成功
+        // 的旧副本与名字仍在新列表的保留副本也不记（记了下次
+        // 误报「恢复」、熔断确认拿假缺失当证据）。熔断确认靠
+        // 这份名单。
+        val newMissing = SubscriptionPrune.recordedMissingNames(
+            retained = retainedEntities.map { it.id to it.displayName() },
+            successorOldIds = successorByOldId.keys,
+            liveNames = nameMap.keys,
+        )
         for (entity in retainedEntities) {
-            newMissing.add(entity.displayName())
             entity.userOrder = userOrder++
             toUpdate.add(entity)
         }
@@ -1052,33 +1183,90 @@ object RawUpdater : GroupUpdater() {
         val successorNotices = mutableListOf<String>()
         if (inUseCandidates.isNotEmpty()) {
             for ((oldId, successor) in successorByOldId) {
-                if (DataStore.selectedProxy == oldId) {
+                // 文案分情形：正在运行被接续（要重载）与仅选中
+                // 被接续（下次连接生效）是两回事，不能都报
+                // 「正在用的已下架」。
+                val wasSelected = DataStore.selectedProxy == oldId
+                val wasRunning = DataStore.serviceState.started &&
+                    DataStore.currentProfile == oldId
+                if (wasSelected) {
                     DataStore.selectedProxy = successor.id
                 }
-                if (DataStore.serviceState.started &&
-                    DataStore.currentProfile == oldId
-                ) {
+                if (DataStore.currentProfile == oldId) {
+                    // 旧节点可能已随事务删除：currentProfile
+                    // 立即跟到继任者，不等重载落定，免得悬空
+                    // 指向已删 id（重载失败/服务已停时也一样）。
+                    DataStore.currentProfile = successor.id
+                }
+                if (wasRunning) {
                     successorReloadPending = true
                 }
                 successorNotices.add(
                     app.getString(
-                        R.string.subscription_successor_connected,
+                        when (SubscriptionPrune.successorNoticeKind(
+                            wasSelected, wasRunning
+                        )) {
+                            SubscriptionPrune.SuccessorNoticeKind.RUNNING ->
+                                R.string.subscription_successor_connected
+                            SubscriptionPrune.SuccessorNoticeKind.SELECTED_ONLY ->
+                                R.string.subscription_successor_selected
+                        },
                         successor.displayName()
                     )
                 )
+                when (successorSettingsPlans[oldId]) {
+                    SubscriptionPrune.SuccessorSettingsPlan.MIGRATE ->
+                        successorNotices.add(
+                            app.getString(
+                                R.string.subscription_successor_settings_migrated,
+                                successor.displayName()
+                            )
+                        )
+                    SubscriptionPrune.SuccessorSettingsPlan.CONFLICT ->
+                        successorNotices.add(
+                            app.getString(
+                                R.string.subscription_successor_settings_conflict,
+                                successor.displayName()
+                            )
+                        )
+                    else -> Unit
+                }
+                // 旧节点因其它引用保护未删时明示保留，免得用户
+                // 以为接续后旧副本已清掉（冲突文案已含保留，
+                // 不重复报）。
+                if (oldId !in toDeleteIds &&
+                    successorSettingsPlans[oldId] !=
+                    SubscriptionPrune.SuccessorSettingsPlan.CONFLICT
+                ) {
+                    successorNotices.add(
+                        app.getString(
+                            R.string.subscription_successor_old_kept,
+                            successor.displayName()
+                        )
+                    )
+                }
                 Logs.i(
                     "Subscription successor: $oldId -> ${successor.id} " +
                         successor.displayName()
                 )
             }
-            val keptNames = inUseCandidates
+            // 无唯一继任者保留旧节点：同样分正在运行/仅选中，
+            // 同名两份情形不同时各报一条不合并。
+            val keptNotices = inUseCandidates
                 .filter { (oldId, _) -> oldId !in successorByOldId }
-                .map { it.second }.distinct()
-            for (name in keptNames) {
-                successorNotices.add(
-                    app.getString(R.string.subscription_successor_kept_old, name)
-                )
-            }
+                .map { (oldId, name) ->
+                    val wasRunning = DataStore.serviceState.started &&
+                        DataStore.currentProfile == oldId
+                    app.getString(
+                        if (wasRunning) {
+                            R.string.subscription_successor_kept_old
+                        } else {
+                            R.string.subscription_successor_kept_selected
+                        },
+                        name
+                    )
+                }.distinct()
+            successorNotices.addAll(keptNotices)
             notices.addAll(successorNotices)
             // 自动更新无界面时 notices 会丢：接续是主动换出口，
             // 补一条 Toast 明示，不静默。
@@ -1217,9 +1405,13 @@ object RawUpdater : GroupUpdater() {
         }
 
         // 298：接续重载等前置链接解析与核心校验都过完再发；
-        // 继任者被核心拒绝停机时不重载，避免广播竞态。
+        // 继任者被核心拒绝停机时不重载，避免广播竞态。必须
+        // 强制全量重建：selector 快捷路径只在运行中配置里
+        // 重选出站，继任者那份出站还是更新前参数，选过去
+        // 等于没接续；全量重建才按新参数建配置并落定
+        // currentProfile。
         if (successorReloadPending && !coreRejected) {
-            light.rift.RiftApp.reloadService()
+            light.rift.RiftApp.reloadService(force = true)
         }
 
         // A subscription change is a config change: schedule an auto backup.
@@ -1979,19 +2171,32 @@ object RawUpdater : GroupUpdater() {
                                     else -> raw.toString().split(",")
                                         .map { it.trim() }
                                 }.filter { it.isNotEmpty() }
-                            noteNonFullAllowedIps(
-                                wgName, "allowed-ips",
-                                allowedIpsText(proxy["allowed-ips"]), skipped,
-                            )
-                            (proxy["peers"] as? List<*>)
+                            // allowed-ips 顶层与 peers 两处都可写，
+                            // 有效值取 peer 自己的、没有再退顶层；
+                            // 只按有效值记账，避免一处写了双栈全
+                            // 路由、另一处没写时误报 missing。
+                            val topAllowedIps =
+                                allowedIpsText(proxy["allowed-ips"])
+                            val peerMaps = (proxy["peers"] as? List<*>)
                                 ?.filterIsInstance<Map<String, Any?>>()
-                                ?.forEach { peer ->
+                            if (peerMaps.isNullOrEmpty()) {
+                                noteNonFullAllowedIps(
+                                    wgName, "allowed-ips",
+                                    topAllowedIps, skipped,
+                                )
+                            } else {
+                                peerMaps.forEach { peer ->
+                                    val peerAllowedIps =
+                                        allowedIpsText(peer["allowed-ips"])
                                     noteNonFullAllowedIps(
                                         wgName, "allowed-ips",
-                                        allowedIpsText(peer["allowed-ips"]),
+                                        peerAllowedIps.ifEmpty {
+                                            topAllowedIps
+                                        },
                                         skipped,
                                     )
                                 }
+                            }
                             val dnsField = proxy["dns"]
                             if ((dnsField as? List<*>)?.isNotEmpty() == true ||
                                 (dnsField !is List<*> &&
@@ -2303,8 +2508,11 @@ object RawUpdater : GroupUpdater() {
 
     /**
      * allowed-ips 非全路由明示（263 复核 M5）：Rift 的 WG 固定
-     * 全隧道（0.0.0.0/0 + ::/0），原配置只走部分网段时导入后
-     * 行为不同，必须记 skipped 说清。空/全路由不报。
+     * 双栈全隧道（0.0.0.0/0 + ::/0），原配置只走部分网段时
+     * 导入后行为不同，必须记 skipped 说清。只有原样双栈全
+     * 路由不报；空（原配置不走/没写）与仅 v4（v6 原本不进
+     * 隧道）以前静默变双栈，一并明示。相同记账去重（Clash
+     * 顶层/peers 两处同名时会重复）。
      */
     private fun noteNonFullAllowedIps(
         label: String,
@@ -2312,12 +2520,17 @@ object RawUpdater : GroupUpdater() {
         allowed: List<String>,
         skipped: MutableList<String>,
     ) {
-        if (allowed.isEmpty()) return
-        val set = allowed.toSet()
-        if (set == setOf("0.0.0.0/0", "::/0") ||
-            set == setOf("0.0.0.0/0")
-        ) return
-        skipped.add("$label $field (imported as full tunnel)")
+        val set = allowed.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (set == setOf("0.0.0.0/0", "::/0")) return
+        val note = when {
+            set.isEmpty() ->
+                "$label $field missing (imported as full tunnel)"
+            set == setOf("0.0.0.0/0") ->
+                "$label $field IPv4-only " +
+                    "(imported as dual-stack full tunnel)"
+            else -> "$label $field (imported as full tunnel)"
+        }
+        if (note !in skipped) skipped.add(note)
     }
 
     /**

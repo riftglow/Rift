@@ -231,8 +231,11 @@ class RiftApp : Application(),
             application, Intent(application, RiftConnection.serviceClass)
         )
 
-        fun reloadService() =
-            application.sendBroadcast(Intent(Action.RELOAD).setPackage(application.packageName))
+        fun reloadService(force: Boolean = false) =
+            application.sendBroadcast(
+                Intent(Action.RELOAD).setPackage(application.packageName)
+                    .putExtra(Action.EXTRA_FORCE_RELOAD, force)
+            )
 
         fun stopService() =
             application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))

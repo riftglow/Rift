@@ -26,6 +26,8 @@ import kotlinx.coroutines.runBlocking
  *   forgets the current network;
  * - a listener joining while a network is known is told immediately;
  * - update/lost only count when they name the current network;
+ * - a put arriving after the last listener stopped (late callback
+ *   racing unregister) is ignored, not stored for the next listener;
  * - a throwing listener is reported and skipped, never fatal.
  */
 class DefaultNetworkTracker<T>(
@@ -60,6 +62,10 @@ class DefaultNetworkTracker<T>(
     }
 
     fun put(network: T) {
+        // 无监听者时 put 只可能是注销后迟到的回调（或注册前
+        // 的误报）：存下来会让下一个监听者一加入就收到已失效
+        // 的旧网络，直接忽略。
+        if (listeners.isEmpty()) return
         current = network
         notifyAll(network)
     }

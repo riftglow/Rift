@@ -178,4 +178,135 @@ class SubscriptionPruneTest {
             )
         )
     }
+
+    private fun settings(
+        front: Long = 0,
+        dns: String = "",
+        outbound: String = "",
+        config: String = "",
+    ) = SubscriptionPrune.UserSettings(front, dns, outbound, config)
+
+    @Test
+    fun successorSettings_noneAndMigrate() {
+        // 旧无手设：不迁移。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.NONE,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(), settings(front = 9), false
+            )
+        )
+        // 继任者对应项全空：整套迁移。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.MIGRATE,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2,
+                settings(front = 9, dns = "1.1.1.1", outbound = "{}"),
+                settings(), false
+            )
+        )
+        // 继任者已有相同值：不算冲突，照常迁移补齐其余项。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.MIGRATE,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2,
+                settings(front = 9, dns = "1.1.1.1"),
+                settings(front = 9, dns = " 1.1.1.1 "), false
+            )
+        )
+    }
+
+    @Test
+    fun successorSettings_conflictsAbandonWholeSet() {
+        // 任一项已有不同值：整套放弃，不半套迁移。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(dns = "1.1.1.1"),
+                settings(dns = "8.8.8.8"), false
+            )
+        )
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(front = 9), settings(front = 10), false
+            )
+        )
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(config = "{}"),
+                settings(config = "{\"a\":1}"), false
+            )
+        )
+        // 订阅给继任者指定了前置：迁移会被覆盖，放弃。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(front = 9), settings(), true
+            )
+        )
+        // 旧前置指向自己/继任者：迁过去成自指，放弃。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(front = 1), settings(), false
+            )
+        )
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.CONFLICT,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(front = 2), settings(), false
+            )
+        )
+        // 无前置手设时订阅前置不挡 DNS/覆写迁移。
+        assertEquals(
+            SubscriptionPrune.SuccessorSettingsPlan.MIGRATE,
+            SubscriptionPrune.successorSettingsPlan(
+                1, 2, settings(dns = "1.1.1.1"), settings(), true
+            )
+        )
+    }
+
+    @Test
+    fun successorNotice_runningBeatsSelectedOnly() {
+        assertEquals(
+            SubscriptionPrune.SuccessorNoticeKind.RUNNING,
+            SubscriptionPrune.successorNoticeKind(
+                wasSelected = true, wasRunning = true
+            )
+        )
+        assertEquals(
+            SubscriptionPrune.SuccessorNoticeKind.RUNNING,
+            SubscriptionPrune.successorNoticeKind(
+                wasSelected = false, wasRunning = true
+            )
+        )
+        assertEquals(
+            SubscriptionPrune.SuccessorNoticeKind.SELECTED_ONLY,
+            SubscriptionPrune.successorNoticeKind(
+                wasSelected = true, wasRunning = false
+            )
+        )
+    }
+
+    @Test
+    fun recordedMissing_excludesSuccessorAndLiveNames() {
+        // 接续旧副本（1）与名字仍在新列表的保留副本（2，
+        // 同名换协议）都不记缺失；真正缺失的 3 记。
+        assertEquals(
+            setOf("JP 01"),
+            SubscriptionPrune.recordedMissingNames(
+                retained = listOf(
+                    1L to "HK 01", 2L to "HK 02", 3L to "JP 01"
+                ),
+                successorOldIds = setOf(1L),
+                liveNames = setOf("HK 01", "HK 02"),
+            )
+        )
+        assertTrue(
+            SubscriptionPrune.recordedMissingNames(
+                emptyList(), emptySet(), emptySet()
+            ).isEmpty()
+        )
+    }
 }

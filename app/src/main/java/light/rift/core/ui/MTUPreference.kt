@@ -50,6 +50,10 @@ constructor(
     init {
         setSummaryProvider { value.toString() }
         dialogLayoutResource = R.layout.layout_mtu_help
+        // 专属行布局隔离回收池（见 preference_mtu_row.xml）：
+        // 长按监听挂在行 view 上，行被回收给别的偏好时监听
+        // 不会自动清，会在别的行上串行弹出自定义 MTU。
+        layoutResource = R.layout.preference_mtu_row
     }
 
     override fun onClick() {

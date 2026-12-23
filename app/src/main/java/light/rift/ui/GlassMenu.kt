@@ -58,7 +58,29 @@ class GlassMenuItem(
     val checked: Boolean = false,
     val submenu: (() -> List<GlassMenuSection>)? = null,
     val onClick: (() -> Unit)? = null,
+    // 标题后小字副标题（同名节点协议·地址）：同行内联小字，
+    // 不撑高 36dp 行高；null/空不显示。
+    val subtitle: String? = null,
 )
+
+/**
+ * 异步选择器代次守卫：每次发起新选择/新刷新拿一个 token，
+ * 回调回来先验 token 还是不是最新——用户连点两个选择器、
+ * 或先选节点又改选直连时，旧回调不许把过期弹窗弹回来盖掉
+ * 新操作。只在主线程增减（发起与回调都在主线程判）。
+ */
+internal class GenerationGuard {
+    private var generation = 0
+
+    fun next(): Int = ++generation
+
+    fun isCurrent(token: Int): Boolean = token == generation
+
+    /** 作废所有在途回调（用户已改走别的路）。 */
+    fun invalidate() {
+        generation++
+    }
+}
 
 class GlassMenuSection(val title: String?, val items: List<GlassMenuItem>)
 
@@ -275,6 +297,25 @@ fun showGlassMenu(
                 )
             }
             row.addView(titleView)
+            if (!item.subtitle.isNullOrBlank()) {
+                // 同名副标题内联在标题后：标题让位收缩省略，
+                // 副标题（协议·地址）完整可读才分得清同名节点。
+                trailingTitles += titleView
+                row.addView(TextView(context).apply {
+                    text = item.subtitle
+                    textSize = 12f
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    maxWidth = context.dp(180f)
+                    setTextColor(headerColor)
+                    setPadding(context.dp(8f), 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                })
+            }
             if (item.checked || item.submenu != null) trailingTitles += titleView
             // ✓ 与 › 可并存：分组选择器里已选节点所在分组既要标
             // 已选、也要留展开箭头（295）。
@@ -620,36 +661,60 @@ fun showGlassChoiceMenu(
     ) { index -> onSelect(index) }
 }
 
-/** 分组节点选择器的一组：分组名 + 组内节点（id to 显示名）。 */
+/** 分组节点选择器的一名节点：id + 显示名 + 同名时才有的副标题。 */
+data class GlassPickerProfile(
+    val id: Long,
+    val name: String,
+    val subtitle: String? = null,
+)
+
+/** 分组节点选择器的一组：分组名 + 组内节点。 */
 class GlassProfileGroup(
     val name: String,
-    val profiles: List<Pair<Long, String>>,
+    val profiles: List<GlassPickerProfile>,
 )
 
 /**
  * 按分组归拢节点（295 纯逻辑，单测钉住）：分组按 [groups] 顺序、
  * 组内按 [profiles] 顺序，空分组不出现；groupId 对不上任何分组
  * 的孤儿节点收进末尾 [orphanName] 一组。调用方先按分组顺序/
- * userOrder 排好再传进来，这里不重排。
+ * userOrder 排好再传进来，这里不重排。[subtitles] 是 id ->
+ * 协议·地址，只给组内同名节点挂副标题分得清谁是谁，名字
+ * 唯一的不挂、保持列表干净。
  */
 fun groupProfilesForPicker(
     groups: List<Pair<Long, String>>,
     profiles: List<Triple<Long, Long, String>>,
     orphanName: String,
+    subtitles: Map<Long, String> = emptyMap(),
 ): List<GlassProfileGroup> {
+    fun pickerProfiles(
+        members: List<Triple<Long, Long, String>>,
+    ): List<GlassPickerProfile> {
+        val nameCounts = members.groupingBy { it.third }.eachCount()
+        return members.map { (id, _, name) ->
+            GlassPickerProfile(
+                id = id,
+                name = name,
+                subtitle = if ((nameCounts[name] ?: 0) > 1) {
+                    subtitles[id]?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                },
+            )
+        }
+    }
     val byGroup = profiles.groupBy { it.second }
     val result = ArrayList<GlassProfileGroup>()
     for ((groupId, name) in groups) {
         val members = byGroup[groupId].orEmpty()
         if (members.isEmpty()) continue
-        result += GlassProfileGroup(name, members.map { it.first to it.third })
+        result += GlassProfileGroup(name, pickerProfiles(members))
     }
     val known = groups.map { it.first }.toSet()
     val orphans = profiles.filter { it.second !in known }
     if (orphans.isNotEmpty()) {
-        result += GlassProfileGroup(
-            orphanName, orphans.map { it.first to it.third }
-        )
+        result += GlassProfileGroup(orphanName, pickerProfiles(orphans))
     }
     return result
 }
@@ -682,7 +747,7 @@ fun showGlassGroupedProfileMenu(
                 GlassMenuItem(
                     id = index,
                     title = "${group.name} · ${group.profiles.size}",
-                    checked = group.profiles.any { it.first == selectedId },
+                    checked = group.profiles.any { it.id == selectedId },
                     submenu = {
                         listOf(
                             GlassMenuSection(
@@ -698,9 +763,11 @@ fun showGlassGroupedProfileMenu(
                                 ) + group.profiles.mapIndexed { i, profile ->
                                     GlassMenuItem(
                                         id = i,
-                                        title = profile.second,
-                                        checked = profile.first == selectedId,
-                                        onClick = { onSelect(profile.first) },
+                                        title = profile.name,
+                                        checked = profile.id == selectedId,
+                                        onClick = { onSelect(profile.id) },
+                                        // 组内同名才有副标题（协议·地址）。
+                                        subtitle = profile.subtitle,
                                     )
                                 }
                             )

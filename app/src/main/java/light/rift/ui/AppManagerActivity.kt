@@ -286,6 +286,7 @@ class AppManagerActivity : ThemedActivity() {
         clearRemembered: Boolean = false,
         resyncExternal: Boolean = false,
         excludeUid: Int? = null,
+        stampShellHeal: Boolean = false,
     ) {
         // 297：与自愈/补全/托管重算同锁串行，锁内读存值合并，
         // 外部写入不会在读-写之间插进来被陈旧勾选态覆盖。
@@ -311,6 +312,11 @@ class AppManagerActivity : ThemedActivity() {
             ).joinToString("\n")
             DataStore.individual = merged
             individualBaseline = merged
+            // 显式整表操作（反选）与写名单同锁盖壳补齐章，
+            // 自愈不再把壳勾回覆盖整表意图。
+            if (stampShellHeal) {
+                FirstLaunchPreset.stampShellHealForExplicitList()
+            }
         }
         updateRememberedRow()
     }
@@ -610,7 +616,7 @@ class AppManagerActivity : ThemedActivity() {
                             proxiedUids[app.uid] = true
                         }
                     }
-                    refreshIndividual()
+                    refreshIndividual(stampShellHeal = true)
                     apps = sortApps(apps)
                     onMainDispatcher {
                         applyFilter()
@@ -625,8 +631,14 @@ class AppManagerActivity : ThemedActivity() {
                 if (apps.isEmpty()) return true
                 runOnDefaultDispatcher {
                     proxiedUids.clear()
-                    FirstLaunchPreset.onManualTakeover()
-                    DataStore.individual = ""
+                    // 显式清空与盖壳补齐章同锁：自愈盖章前清空
+                    // 是整表意图，日后自愈不得把壳勾回。
+                    FirstLaunchPreset.withTakeoverLock {
+                        FirstLaunchPreset.onManualTakeover()
+                        DataStore.individual = ""
+                        FirstLaunchPreset.stampShellHealForExplicitList()
+                    }
+                    individualBaseline = ""
                     apps = sortApps(apps)
                     updateRememberedRow()
                     onMainDispatcher {
@@ -661,8 +673,15 @@ class AppManagerActivity : ThemedActivity() {
                         ).trim() to proxiedAppString.substring(i + 1)
                             .normalizeLineList()
                         binding.bypassGroup.check(if (enabled.toBoolean()) R.id.appProxyModeBypass else R.id.appProxyModeOn)
-                        FirstLaunchPreset.onManualTakeover()
-                        DataStore.individual = apps
+                        // 显式导入整表与盖壳补齐章同锁（同清空）：
+                        // 导入的绕过名单就是用户要的直连名单，
+                        // 自愈不得再往里补壳。导入代理名单不盖，
+                        // 日后切绕过仍自愈（stamp 内按模式判）。
+                        FirstLaunchPreset.withTakeoverLock {
+                            FirstLaunchPreset.onManualTakeover()
+                            DataStore.individual = apps
+                            FirstLaunchPreset.stampShellHealForExplicitList()
+                        }
                         Snackbar.make(
                             binding.list, R.string.action_import_msg, Snackbar.LENGTH_LONG
                         ).show()

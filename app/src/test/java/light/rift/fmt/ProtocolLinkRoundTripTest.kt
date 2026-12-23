@@ -243,13 +243,30 @@ class ProtocolLinkRoundTripTest {
         assertEquals(2, again.packetEncoding)
         assertEquals(bean.name, again.name)
 
-        // packet 入库 1，导出写 packetaddr、解析不认，往返有损照旧。
+        // packet 与 packetaddr 同为 1：导出写 packetaddr，
+        // 再导入不丢，往返无损（Trojan 同口径）。
         val packet = parseVless(
             "vless://$uuid@example.com:443?packetEncoding=packet#x"
         )
         assertEquals(1, packet.packetEncoding)
         assertTrue(packet.vlessToUri().contains("packetEncoding=packetaddr"))
-        assertEquals(0, parseVless(packet.vlessToUri()).packetEncoding)
+        assertEquals(1, parseVless(packet.vlessToUri()).packetEncoding)
+        assertEquals(
+            1,
+            parseVless(
+                "vless://$uuid@example.com:443?packetEncoding=packetaddr#x"
+            ).packetEncoding
+        )
+        val trojanPacket = parseTrojan(
+            "trojan://fake-pass@example.com:443?packetEncoding=packetaddr#x"
+        )
+        assertEquals(1, trojanPacket.packetEncoding)
+        assertTrue(
+            trojanPacket.trojanToUri().contains("packetEncoding=packetaddr")
+        )
+        assertEquals(
+            1, parseTrojan(trojanPacket.trojanToUri()).packetEncoding
+        )
     }
 
     @Test
@@ -1231,6 +1248,126 @@ class ProtocolLinkRoundTripTest {
         val exported = bean.trojanToUri()
         assertTrue(exported.contains("a%2Bb%26c%3Dd@"))
         assertEquals("a+b&c=d", parseTrojan(exported).password)
+    }
+
+    @Test
+    fun stockRealityExportKeepsPbkAndHttp() {
+        // 存量 security=reality（未归一）导出同 tls 分支：
+        // pbk/sid/sni 不丢，http 传输不降级成 tcp+headerType。
+        val vless = parseVless(
+            "vless://$uuid@example.com:443?encryption=none&security=tls" +
+                "&type=http&host=example.com&path=%2Fhttp" +
+                "&sni=example.com&fp=chrome#x"
+        ).apply {
+            security = "reality"
+            realityPubKey = "FAKE-PUBLIC-KEY"
+            realityShortId = "abcd1234"
+        }
+        val exported = vless.vlessToUri()
+        assertTrue(exported.contains("type=http"))
+        assertFalse(exported.contains("headerType=http"))
+        assertTrue(exported.contains("security=reality"))
+        assertTrue(exported.contains("pbk=FAKE-PUBLIC-KEY"))
+        assertTrue(exported.contains("sid=abcd1234"))
+        assertTrue(exported.contains("sni=example.com"))
+        val again = parseVless(exported)
+        assertEquals("http", again.type)
+        assertEquals("FAKE-PUBLIC-KEY", again.realityPubKey)
+
+        // reality 无 pbk 归一成 tls 导出，不发必被拒的链接。
+        val noPbk = parseVless(
+            "vless://$uuid@example.com:443?security=tls&sni=example.com#x"
+        ).apply { security = "reality" }
+        assertTrue(noPbk.vlessToUri().contains("security=tls"))
+        assertFalse(noPbk.vlessToUri().contains("security=reality"))
+
+        // Trojan 同口径。
+        val trojan = parseTrojan(
+            "trojan://fake-pass@example.com:443?type=http" +
+                "&host=example.com&path=%2Fhttp&sni=example.com#x"
+        ).apply {
+            security = "reality"
+            realityPubKey = "FAKE-PUBLIC-KEY"
+            realityShortId = "abcd1234"
+        }
+        val trojanExported = trojan.trojanToUri()
+        assertTrue(trojanExported.contains("type=http"))
+        assertFalse(trojanExported.contains("headerType=http"))
+        assertTrue(trojanExported.contains("security=reality"))
+        assertTrue(trojanExported.contains("pbk=FAKE-PUBLIC-KEY"))
+        assertEquals(
+            "FAKE-PUBLIC-KEY",
+            parseTrojan(trojanExported).realityPubKey
+        )
+
+        // initializeDefaultValues 把存量 reality 归一成库内
+        // 规范形 tls（序列化只在 tls 分支写 pbk）。
+        val stock = parseVless(
+            "vless://$uuid@example.com:443?security=tls#x"
+        ).apply {
+            security = "reality"
+            realityPubKey = "FAKE-PUBLIC-KEY"
+        }
+        stock.initializeDefaultValues()
+        assertEquals("tls", stock.security)
+        assertEquals("FAKE-PUBLIC-KEY", stock.realityPubKey)
+    }
+
+    @Test
+    fun validateBeanMportAndEnumWhitelists() {
+        fun hy2(hop: String, ports: String = "443") = HysteriaBean().apply {
+            serverAddress = "example.com"
+            serverPorts = ports
+            hopPorts = hop
+        }
+        // 合法段表：单端口、范围、逗号组合、空格与起:止归一。
+        assertNull(validateBean(hy2("24000-32000")))
+        assertNull(validateBean(hy2("20000,21000-22000")))
+        val spaced = hy2("20000, 21000 : 22000")
+        assertNull(validateBean(spaced))
+        assertEquals("20000,21000-22000", spaced.hopPorts)
+        assertNull(validateBean(hy2("", ports = "24000-32000")))
+        // 非法段表整条拒绝（进 skipped）：越界、起>止、非数字、
+        // 空段、0 端口；serverPorts 范围同口径。
+        assertNotNull(validateBean(hy2("99999")))
+        assertNotNull(validateBean(hy2("32000-24000")))
+        assertNotNull(validateBean(hy2("20000-abc")))
+        assertNotNull(validateBean(hy2("20000,,21000")))
+        assertNotNull(validateBean(hy2("0")))
+        assertNotNull(validateBean(hy2("", ports = "443-99999")))
+
+        fun tuic(cc: String, udp: String) = TuicBean().apply {
+            serverAddress = "example.com"
+            serverPort = 443
+            uuid = "fake-uuid"
+            congestionController = cc
+            udpRelayMode = udp
+        }
+        assertNull(validateBean(tuic("bbr", "quic")))
+        assertNull(validateBean(tuic("", ""))) // 空 = 未设
+        assertNull(validateBean(tuic("BBR", "Native"))) // 大小写归一
+        assertNotNull(validateBean(tuic("reno", "native")))
+        assertNotNull(validateBean(tuic("cubic", "udp")))
+
+        fun snell(
+            network: String, obfs: String, mode: String
+        ) = SnellBean().apply {
+            serverAddress = "example.com"
+            serverPort = 443
+            psk = "fake-psk"
+            this.network = network
+            obfsMode = obfs
+            this.mode = mode
+        }
+        assertNull(validateBean(snell("", "", "default")))
+        assertNull(validateBean(snell("tcp,udp", "http", "")))
+        val spacedNet = snell("tcp, udp", "TLS", "unshaped")
+        assertNull(validateBean(spacedNet))
+        assertEquals("tcp,udp", spacedNet.network)
+        assertEquals("tls", spacedNet.obfsMode)
+        assertNotNull(validateBean(snell("sctp", "", "default")))
+        assertNotNull(validateBean(snell("tcp", "ws", "default")))
+        assertNotNull(validateBean(snell("tcp", "", "raw")))
     }
 
     @Test

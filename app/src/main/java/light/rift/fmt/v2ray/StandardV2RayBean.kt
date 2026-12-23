@@ -97,6 +97,11 @@ abstract class StandardV2RayBean : AbstractBean() {
         }
         if (!JavaUtil.isNullOrBlank(security)) {
             security = security!!.trim().lowercase()
+            // 库内规范形是 tls+realityPubKey：存量 security=
+            // reality 不归一，序列化只在 tls 分支写 sni/pbk/sid，
+            // 存一次 pbk 就丢了，导出也对不上分支。归一成 tls，
+            // pbk 非空时导出/出站仍按 reality 走。
+            if (security == "reality") security = "tls"
         }
 
         if (JavaUtil.isNullOrBlank(host)) host = ""

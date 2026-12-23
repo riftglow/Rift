@@ -44,6 +44,10 @@ class GroupSettingsActivity(
     private lateinit var frontProxyPreference: OutboundPreference
     private lateinit var landingProxyPreference: OutboundPreference
 
+    // 前置/落地选择器异步代次守卫：连点前置又点落地时，旧
+    // 回调不许把过期弹窗弹回来盖掉新操作。
+    private val pickerGuard = GenerationGuard()
+
     fun ProxyGroup.init() {
         // group basics
         DataStore.groupName = name ?: ""
@@ -190,16 +194,46 @@ class GroupSettingsActivity(
     // 不再跳整页节点列表；锚点行拿不到（回收/切页）才回退整页
     // 选择，功能不丢。选完写 id 再标「选择配置」档，摘要随之刷新。
     private fun pickProxyProfile(front: Boolean, anchor: View?) {
+        val token = pickerGuard.next()
+        val selectedId = if (front) {
+            DataStore.frontProxy.takeIf {
+                DataStore.frontProxyTmp == 3 && it > 0
+            }
+        } else {
+            DataStore.landingProxy.takeIf {
+                DataStore.landingProxyTmp == 3 && it > 0
+            }
+        }
         if (anchor == null || !anchor.isAttachedToWindow) {
             launchProfilePicker(front)
             return
         }
         runOnDefaultDispatcher {
             val groups = RiftDatabase.groupDao.allGroups()
+            // 前置/落地不再新选链节点（构建层对存量链展开兜底，
+            // 见 ConfigBuilder.resolveChain）：链节点滤掉，只留
+            // 当前已选的那条存量链可见带勾，用户能看清现状、
+            // 改选普通节点或无。
             val profiles = RiftDatabase.proxyDao.getAll()
+                .filter {
+                    it.type != ProxyEntity.TYPE_CHAIN || it.id == selectedId
+                }
                 .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+            val subtitles = profiles.associate { profile ->
+                profile.id to runCatching {
+                    if (profile.type == light.rift.database.ProxyEntity.TYPE_CHAIN) {
+                        profile.displayType()
+                    } else {
+                        "${profile.displayType()} · ${profile.displayAddress()}"
+                    }
+                }.getOrDefault("")
+            }
             onMainDispatcher {
-                if (isFinishing || isDestroyed) return@onMainDispatcher
+                if (isFinishing || isDestroyed ||
+                    !pickerGuard.isCurrent(token)
+                ) {
+                    return@onMainDispatcher
+                }
                 if (profiles.isEmpty()) {
                     Toast.makeText(
                         this@GroupSettingsActivity,
@@ -217,16 +251,8 @@ class GroupSettingsActivity(
                         Triple(it.id, it.groupId, it.displayName())
                     },
                     getString(R.string.group_default),
+                    subtitles,
                 )
-                val selectedId = if (front) {
-                    DataStore.frontProxy.takeIf {
-                        DataStore.frontProxyTmp == 3 && it > 0
-                    }
-                } else {
-                    DataStore.landingProxy.takeIf {
-                        DataStore.landingProxyTmp == 3 && it > 0
-                    }
-                }
                 showGlassGroupedProfileMenu(
                     anchor,
                     getString(
@@ -750,6 +776,18 @@ class GroupSettingsActivity(
             val profile = ProfileManager.getProfile(
                 result.data!!.getLongExtra(ProfileSelectActivity.EXTRA_PROFILE_ID, 0)
             ) ?: return@runOnDefaultDispatcher
+            // 整页选择回退路同样不新选链节点（同分组弹窗口径），
+            // 明示拒绝、不静默写进去。
+            if (profile.type == ProxyEntity.TYPE_CHAIN) {
+                onMainDispatcher {
+                    Toast.makeText(
+                        this@GroupSettingsActivity,
+                        "前置/落地不能选链式节点，请选普通节点",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                return@runOnDefaultDispatcher
+            }
             setProxyId(profile.id)
             onMainDispatcher {
                 markCustomChoice()

@@ -59,6 +59,43 @@ object DataStore : OnPreferenceDataStoreChangeListener {
             else configurationStore.putString("lastRouteWarning", value)
         }
 
+    // 中7：最近一次真实构建的 profileTagMap（实体 id -> 出口 tag）。
+    // 构建在 :bg 进程、tag 反查在 UI 进程（状态卡 failover 成员、
+    // 泄露检测出口、实时连接），selector 命名 tag（显示名/重名
+    // -1 后缀）正则解析不出，UI 侧按名字推导又会在重名时串到
+    // 别人——只能用构建时那份权威表。照 lastRouteWarning 先例
+    // 持久化跨进程：真实构建成功后整表重写（ConfigBuilder），
+    // 测速/导出/校验的临时构建不写。运行时记账，不进备份
+    // （BackupContent/BackupFragment 两侧过滤）、写它不触发
+    // 自动备份（autoBackupExcludedKeys）。存值损坏/无值回空表，
+    // 调用方走 g-/c- 正则兜底，不抛错。
+    var profileTagMap: Map<Long, String>
+        get() {
+            val raw = configurationStore.getString("profileTagMapJson", "")
+            if (raw.isNullOrBlank()) return emptyMap()
+            return try {
+                val obj = JSONObject(raw)
+                val out = LinkedHashMap<Long, String>()
+                for (key in obj.keys()) {
+                    val id = key.toLongOrNull() ?: continue
+                    val tag = obj.optString(key)
+                    if (tag.isNotBlank()) out[id] = tag
+                }
+                out
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        set(value) {
+            if (value.isEmpty()) {
+                configurationStore.remove("profileTagMapJson")
+            } else {
+                val obj = JSONObject()
+                for ((id, tag) in value) obj.put(id.toString(), tag)
+                configurationStore.putString("profileTagMapJson", obj.toString())
+            }
+        }
+
     // last used, but may not be running
     var currentProfile by configurationStore.long(Key.PROFILE_CURRENT)
 
@@ -710,6 +747,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         "lastServiceError",
         // 236：失效规则警告同为运行时记账。
         "lastRouteWarning",
+        // 中7：出口 tag 表同为运行时记账，每次连接重写。
+        "profileTagMapJson",
     )
 
     private val autoBackupExcludedPrefixes = listOf(

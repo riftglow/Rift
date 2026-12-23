@@ -83,6 +83,9 @@ class CustomConfigActivity : ThemedActivity() {
 
     private var showingSource = false
     private var inputSheetShowing = false
+    // 当前填写弹窗引用：旋转/销毁时主动 dismiss，防窗口泄漏
+    // （Dialog 挂在旧 Activity window 上不关会 leak + 报错）。
+    private var inputDialogRef: Dialog? = null
     private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +117,15 @@ class CustomConfigActivity : ThemedActivity() {
         }
         refreshCommonRows()
         showMode(source = savedInstanceState?.getBoolean(KEY_SHOWING_SOURCE) ?: false)
+    }
+
+    override fun onDestroy() {
+        // 填写弹窗随页面一起关：旋转重建时旧弹窗不留窗口泄漏，
+        // 标志也复位，新页面能正常再开填写弹窗。
+        inputDialogRef?.dismiss()
+        inputDialogRef = null
+        inputSheetShowing = false
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -321,6 +333,17 @@ class CustomConfigActivity : ThemedActivity() {
                 if (binding.editor.text.toString() != fullText) return@post
                 when (verdict) {
                     JsonPasteCheck.Verdict.VALID -> {
+                        // 重复键/尾随垃圾轻量判定与 JSONObject 都
+                        // 会放行，格式化会静默丢一份：严格检查先
+                        // 拦，明示待修、不自动格式化改写文本。
+                        if (CustomConfigItems.strictJsonError(fullText) != null) {
+                            Toast.makeText(
+                                this@CustomConfigActivity,
+                                R.string.custom_config_paste_invalid,
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            return@post
+                        }
                         // 静默格式化：轻量判定放行的尾随逗号等
                         // JSONObject 仍会拒，降级 Toast 不弹窗。
                         val formatted = try {
@@ -403,10 +426,23 @@ class CustomConfigActivity : ThemedActivity() {
             .show()
     }
 
+    /** 严格 JSON 检查拦截弹窗：重复键/尾随垃圾说清原因。 */
+    private fun showJsonStrictError(reason: String) {
+        RiftAlertDialogBuilder(this).setTitle(R.string.error_title)
+            .setMessage(reason)
+            .setPositiveButton(R.string.got_it, null)
+            .show()
+    }
+
     /** 源码文本格式化；不合法弹窗明示并返回 null。 */
     private fun formatSourceText(): String? {
         val text = binding.editor.text.toString()
         if (text.isBlank()) return ""
+        // 重复键/尾随垃圾 JSONObject 会静默吞，格式化前先拦。
+        CustomConfigItems.strictJsonError(text)?.let { reason ->
+            showJsonStrictError(reason)
+            return null
+        }
         return try {
             JSONObject(text).toStringPretty()
         } catch (e: Exception) {
@@ -917,7 +953,11 @@ class CustomConfigActivity : ThemedActivity() {
             ),
         )
         dialog.setCanceledOnTouchOutside(true)
-        dialog.setOnDismissListener { inputSheetShowing = false }
+        dialog.setOnDismissListener {
+            inputSheetShowing = false
+            if (inputDialogRef === dialog) inputDialogRef = null
+        }
+        inputDialogRef = dialog
         // 显示前定遮罩/底色，首帧不跳变；普通 Dialog 居中
         // + adjustResize（Gemini 方案三）：系统自动贴键盘
         // 上方、关键盘回中间（294：BottomSheet 手动平移
@@ -937,7 +977,20 @@ class CustomConfigActivity : ThemedActivity() {
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
             )
         }
-        dialog.show()
+        try {
+            dialog.show()
+        } catch (e: Exception) {
+            // show 抛错（window token 失效等）必须复位标志，
+            // 否则 inputSheetShowing 卡死、之后填写弹窗永远
+            // 打不开且无任何提示。
+            inputSheetShowing = false
+            if (inputDialogRef === dialog) inputDialogRef = null
+            light.rift.ktx.Logs.w("Custom config input dialog show failed: ${e.message}")
+            Toast.makeText(
+                this, "弹窗打开失败，请重试", Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         // 焦点进第一个输入框并带出键盘，卡随键盘一起上来。
         fields.filterIsInstance<EditText>().firstOrNull()?.let { field ->
             field.requestFocus()
@@ -1256,6 +1309,14 @@ class CustomConfigActivity : ThemedActivity() {
     private fun saveAndExit() {
         if (saving) return
         val candidate = candidateText()
+        // 重复键/尾随垃圾保存前拦截：JSONObject 解析会静默
+        // 丢先写的键/尾巴，存下去就不是用户写的那份了。
+        if (candidate.isNotBlank()) {
+            CustomConfigItems.strictJsonError(candidate)?.let { reason ->
+                showJsonStrictError(reason)
+                return
+            }
+        }
         val formatted = if (candidate.isBlank()) {
             ""
         } else {

@@ -434,8 +434,13 @@
     <string name="connection_test_timeout">超时</string>
     <string name="connection_test_unreachable">不可达</string>
     <string name="connection_test_unknown">未知</string>
-    <string name="subscription_successor_connected">正在用的节点已下架，已接续到同名新节点：%1$s</string>
+    <string name="subscription_successor_connected">正在用的节点已下架，已接续到同名新节点并重载：%1$s</string>
+    <string name="subscription_successor_selected">选中的节点已不在订阅中，已改选同名新节点（下次连接生效）：%1$s</string>
     <string name="subscription_successor_kept_old">正在用的节点已不在订阅中，且无唯一同名新节点可接续，已保留旧节点：%1$s</string>
+    <string name="subscription_successor_kept_selected">选中的节点已不在订阅中，且无唯一同名新节点可接续，已保留旧节点：%1$s</string>
+    <string name="subscription_successor_settings_migrated">旧节点手设（前置/DNS/自定义覆写）已迁移到接续节点：%1$s</string>
+    <string name="subscription_successor_settings_conflict">接续节点已有不同手设，旧手设未迁移、旧节点已保留：%1$s</string>
+    <string name="subscription_successor_old_kept">旧节点因仍被其它引用已保留：%1$s</string>
     <string name="tile_title">开关</string>
     <string name="append_http_proxy">追加 HTTP 代理至 VPN</string>
     <string name="group_settings">分组设置</string>
@@ -1210,6 +1215,7 @@
     <string name="warp_error_meta_mismatch">这个节点的 WARP 注册信息已失效（与节点不匹配），重新生成 WARP 节点</string>
     <string name="warp_error_retry_after">（服务端建议 %1$s 后再试）</string>
     <string name="backup_import_warp_meta">WARP 注册信息不随备份迁移：本机原有且与节点匹配的已保留，其余已清除，license 绑定入口可能不可用</string>
+    <string name="backup_import_shell_heal">分应用绕过名单已恢复：下次启动会把入口壳应用补齐直连勾选一次，如不需要可在分应用页取消</string>
     <string name="action_wireguard">WireGuard</string>
     <string name="protocol_desc_wireguard">通用隧道</string>
 </resources>

@@ -1708,10 +1708,16 @@ class ConfigurationFragment @JvmOverloads constructor(
             dialog.dismiss()
             warpKind = WARP_OP_BIND
             warpCancelled = false
-            showWarpProgress(R.string.warp_license_binding, cancellable = false)
+            // 绑定可取消（同生成/优选）：取消标志经 bindLicense
+            // 在发请求前/写 meta 前查，点了取消不再照常落盘
+            // 报成功；离开页面 onDestroyView 置同一标志并取消
+            // warpJob，阻塞的 Go 调用回来后同样被标志拦下。
+            showWarpProgress(R.string.warp_license_binding, cancellable = true)
             warpJob = runOnDefaultDispatcher {
                 try {
-                    val result = Warp.bindLicense(profile, license)
+                    val result = Warp.bindLicense(profile, license) {
+                        warpCancelled
+                    }
                     onMainDispatcher {
                         if (!isAdded) return@onMainDispatcher
                         dismissWarpDialog()
@@ -1731,12 +1737,24 @@ class ConfigurationFragment @JvmOverloads constructor(
                             )
                         )
                     }
+                } catch (e: CancellationException) {
+                    onMainDispatcher {
+                        if (!isAdded) return@onMainDispatcher
+                        dismissWarpDialog()
+                        snackbar(R.string.warp_cancelled).show()
+                    }
                 } catch (e: Exception) {
                     Logs.w(e)
                     onMainDispatcher {
                         if (!isAdded) return@onMainDispatcher
                         dismissWarpDialog()
-                        showWarpLongSnackbar(warpErrorText(e))
+                        // 取消抑制错误（同生成/优选）：Go 调用
+                        // 取消期间抛的网络错只报已取消。
+                        if (warpCancelled) {
+                            snackbar(R.string.warp_cancelled).show()
+                        } else {
+                            showWarpLongSnackbar(warpErrorText(e))
+                        }
                     }
                 }
             }

@@ -1026,9 +1026,12 @@ class MainActivity : ThemedActivity(),
      * 成员名；否则仍显示 selectedProxy（selector/单节点时核心给的 tag
      * 就是当前选中）。tag 形如 "g-<id>"（链式成员是
      * "c-<链id>-<落地id>"，取链 id——272 前取最后一段误认成落地
-     * 节点，链卡没选中竖条），"proxy"（单节点主代理）取不到 id，
-     * 直接跳过。解析走 groupMemberTagProfileId，与小部件/泄露
-     * 检测同一口径。
+     * 节点，链卡没选中竖条）；分组开了 isSelector 时成员 tag 是
+     * selector 命名（显示名/重名 -1 后缀），正则解析不出——中7
+     * 起带上构建时落盘的 profileTagMap 先反查（DataStore），
+     * 反查不到再走正则。"proxy"（单节点主代理）不在 failover
+     * 组里出现，解析不到 id 直接跳过。解析走
+     * groupMemberTagProfileId，与小部件/泄露检测同一口径。
      * 状态卡不直接写 statusNode：refreshStatusCard 每秒都会按
      * selectedProxy 重算写回去，这里只记 currentFailoverMemberId，
      * 让 refreshStatusCard 自己取成员名和延时；onNodeChanged 顺带清
@@ -1042,7 +1045,11 @@ class MainActivity : ThemedActivity(),
             if (DataStore.groupOutboundMode(profile.groupId) != "failover") {
                 return@runOnDefaultDispatcher
             }
-            val memberId = groupMemberTagProfileId(tag)
+            // "proxy" 是组 tag 本身、不是成员：tagMap 里若残留
+            // 单节点构建的 id->"proxy"，反查会把旧主节点误认成
+            // failover 成员，显式跳过（原正则口径本就解析不出）。
+            if (tag == "proxy") return@runOnDefaultDispatcher
+            val memberId = groupMemberTagProfileId(tag, DataStore.profileTagMap)
                 ?: return@runOnDefaultDispatcher
             val entity = ProfileManager.getProfile(memberId)
                 ?: return@runOnDefaultDispatcher

@@ -84,6 +84,96 @@ object SubscriptionPrune {
         return found
     }
 
+    /** 一个节点的手设四项（前置/按节点 DNS/两种自定义覆写）。 */
+    data class UserSettings(
+        val frontProxyId: Long,
+        val dnsServer: String,
+        val customOutboundJson: String,
+        val customConfigJson: String,
+    ) {
+        val isEmpty: Boolean
+            get() = !hasUserSettings(
+                frontProxyId, dnsServer, customOutboundJson, customConfigJson
+            )
+    }
+
+    enum class SuccessorSettingsPlan {
+        /** 旧节点无手设，无需迁移。 */
+        NONE,
+
+        /** 继任者对应项为空或与旧值相同，可整套迁移。 */
+        MIGRATE,
+
+        /** 继任者已有不同手设（或订阅给继任者指定了前置），
+         * 不覆盖、不迁移，保留旧节点并明示。 */
+        CONFLICT,
+    }
+
+    /**
+     * 接续手设迁移判定：旧节点手设逐项与继任者比——继任者
+     * 对应项为空（或与旧值相同）才迁移；任一项已有不同值即
+     * 冲突整套放弃（不做半套迁移，免得前置迁了、覆写没迁的
+     * 混合态）。前置另有两条冲突：旧前置指向旧节点自己或
+     * 继任者（迁过去成自指），以及订阅本次给继任者指定了
+     * 前置链接（入库后 applyFrontLinks 会覆盖迁移值，迁了
+     * 也留不住，宁可明示放弃）。
+     */
+    fun successorSettingsPlan(
+        oldId: Long,
+        successorId: Long,
+        old: UserSettings,
+        successor: UserSettings,
+        subscriptionFrontForSuccessor: Boolean,
+    ): SuccessorSettingsPlan {
+        if (old.isEmpty) return SuccessorSettingsPlan.NONE
+        fun conflicts(oldValue: String, successorValue: String): Boolean =
+            oldValue.isNotBlank() && successorValue.isNotBlank() &&
+                oldValue.trim() != successorValue.trim()
+        if (old.frontProxyId != 0L) {
+            if (old.frontProxyId == oldId ||
+                old.frontProxyId == successorId ||
+                subscriptionFrontForSuccessor ||
+                (successor.frontProxyId != 0L &&
+                    successor.frontProxyId != old.frontProxyId)
+            ) {
+                return SuccessorSettingsPlan.CONFLICT
+            }
+        }
+        if (conflicts(old.dnsServer, successor.dnsServer) ||
+            conflicts(old.customOutboundJson, successor.customOutboundJson) ||
+            conflicts(old.customConfigJson, successor.customConfigJson)
+        ) {
+            return SuccessorSettingsPlan.CONFLICT
+        }
+        return SuccessorSettingsPlan.MIGRATE
+    }
+
+    /** 接续通知情形：正在运行优先，其次仅选中。 */
+    enum class SuccessorNoticeKind { RUNNING, SELECTED_ONLY }
+
+    fun successorNoticeKind(
+        wasSelected: Boolean,
+        wasRunning: Boolean,
+    ): SuccessorNoticeKind =
+        if (wasRunning) SuccessorNoticeKind.RUNNING
+        else SuccessorNoticeKind.SELECTED_ONLY
+
+    /**
+     * 本次保留节点里真正记入「缺失名单」的名字：接续成功的
+     * 旧节点不记（名字经继任者仍在新列表，记了下次会误报
+     * 「恢复」、熔断确认也拿它当缺失证据）；名字仍在新列表
+     * 的保留副本（同名重复/同名换协议）同样不记——缺失的
+     * 是那份副本，不是这个名字。
+     */
+    fun recordedMissingNames(
+        retained: List<Pair<Long, String>>,
+        successorOldIds: Set<Long>,
+        liveNames: Set<String>,
+    ): Set<String> = retained
+        .filter { (id, name) -> id !in successorOldIds && name !in liveNames }
+        .map { it.second }
+        .toSet()
+
     /**
      * 候选（没对上的旧节点）里受保护、不能删的 id 集合：
      * - [directProtected] 直接种子：选中/正在连接/主节点/规则

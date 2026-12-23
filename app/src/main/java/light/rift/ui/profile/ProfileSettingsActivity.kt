@@ -36,6 +36,7 @@ import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.database.DataStore
 import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
+import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.databinding.LayoutGroupItemBinding
@@ -517,19 +518,44 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
         }
 
-        var callbackCustom: ((String) -> Unit)? = null
-        var callbackCustomOutbound: ((String) -> Unit)? = null
-
+        // 自定义 JSON 编辑结果按 key 读回当前 bean，不靠启动
+        // 前存的回调 lambda：编辑页里旋转重建后 fragment 是
+        // 新的、lambda 字段已丢，旧写法结果回来无人接收、
+        // 改动静默丢失。ConfigEditActivity 保存时写 DataStore
+        // 对应 key，取消时 key 仍是启动前种下的原值，读回
+        // 应用等于没改，不误伤。
         val resultCallbackCustom = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { (_, _) ->
-            callbackCustom?.let { it(DataStore.serverCustom) }
+            applyCustomJsonResult(outbound = false)
         }
 
         val resultCallbackCustomOutbound = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { (_, _) ->
-            callbackCustomOutbound?.let { it(DataStore.serverCustomOutbound) }
+            applyCustomJsonResult(outbound = true)
+        }
+
+        private fun applyCustomJsonResult(outbound: Boolean) {
+            val host = runCatching {
+                requireActivity() as ProfileSettingsActivity<*>
+            }.getOrNull() ?: activity ?: return
+            val bean = host.proxyEntity?.requireBean() ?: return
+            val value = if (outbound) {
+                DataStore.serverCustomOutbound
+            } else {
+                DataStore.serverCustom
+            }
+            val changed = if (outbound) {
+                (bean.customOutboundJson != value).also {
+                    bean.customOutboundJson = value
+                }
+            } else {
+                (bean.customConfigJson != value).also {
+                    bean.customConfigJson = value
+                }
+            }
+            if (changed) DataStore.dirty = true
         }
 
         @SuppressLint("CheckResult")
@@ -736,7 +762,6 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 val bean = requireBean()
                 if (outbound) {
                     DataStore.serverCustomOutbound = bean.customOutboundJson
-                    callbackCustomOutbound = { bean.customOutboundJson = it }
                     resultCallbackCustomOutbound.launch(
                         Intent(
                             requireContext(),
@@ -746,7 +771,6 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         })
                 } else {
                     DataStore.serverCustom = bean.customConfigJson
-                    callbackCustom = { bean.customConfigJson = it }
                     resultCallbackCustom.launch(
                         Intent(
                             requireContext(),
@@ -860,12 +884,30 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 }
             }
             RiftDatabase.proxyDao.getAll()
-                .filter { it.id != entity.id }
+                // 节点前置不再新选链节点（构建层对存量链展开
+                // 兜底）：链滤掉，只留当前已选的存量链可见带勾。
+                .filter {
+                    it.id != entity.id &&
+                        (it.type != ProxyEntity.TYPE_CHAIN ||
+                            it.id == entity.frontProxyId)
+                }
                 .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
                 .forEach { target ->
+                    // 副标题分组·协议·地址：同名节点分得清谁是谁。
+                    val subtitle = listOfNotNull(
+                        groupNames[target.groupId]?.takeIf { it.isNotBlank() },
+                        runCatching {
+                            if (target.type == ProxyEntity.TYPE_CHAIN) {
+                                target.displayType()
+                            } else {
+                                "${target.displayType()} · " +
+                                    target.displayAddress()
+                            }
+                        }.getOrNull(),
+                    ).joinToString(" · ")
                     addRow(
                         target.displayName(),
-                        groupNames[target.groupId] ?: "",
+                        subtitle,
                         target.id == entity.frontProxyId
                     ) {
                         setFront(target.id)

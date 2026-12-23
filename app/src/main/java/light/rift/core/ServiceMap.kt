@@ -4,7 +4,6 @@ import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
 import light.rift.database.RuleEntity
-import light.rift.fmt.internal.ChainBean
 import light.rift.ktx.Logs
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ui.AutoBackup
@@ -269,21 +268,17 @@ object ServiceMap {
         }
     }
 
-    // 节点选择器用的候选：滤掉链式成员（不能直接指到链中间；链节点本身
-    // 可以选，ConfigBuilder 会整条链展开）。WireGuard 出站 1.15 已删，不用管。
+    // 节点选择器用的候选：全部节点都可选，包括链式成员与链
+    // 节点本身。此前滤掉链成员，用户在列表里找不到那个节点、
+    // 以为丢了；指到链成员就是单独用这个节点作出口（构建
+    // 按单节点建，不经过它所在的链），指到链节点则整条链
+    // 展开，两种都是合法出口，不藏。
     fun eligibleProfiles(): List<ProxyEntity> {
-        val all = try {
+        return try {
             RiftDatabase.proxyDao.getAll()
         } catch (e: Throwable) {
             Logs.e(e)
-            return emptyList()
+            emptyList()
         }
-        val chainMembers = HashSet<Long>()
-        for (entity in all) {
-            val bean = runCatching { entity.requireBean() }.getOrNull() as? ChainBean
-                ?: continue
-            chainMembers.addAll(bean.proxies)
-        }
-        return all.filter { it.id !in chainMembers }
     }
 }

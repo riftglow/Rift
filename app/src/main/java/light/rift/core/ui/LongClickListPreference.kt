@@ -28,6 +28,13 @@ constructor(
     private var longClickListener: View.OnLongClickListener? = null
     private val anchor = RowAnchor()
 
+    init {
+        // 专属行布局隔离回收池（见 preference_long_click_row.xml）：
+        // 长按监听挂在行 view 上，行被回收给别的偏好时监听
+        // 不会自动清，会在别的行上串行触发。
+        layoutResource = R.layout.preference_long_click_row
+    }
+
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         anchor.bind(holder.itemView)

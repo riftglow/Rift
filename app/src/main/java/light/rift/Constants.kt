@@ -370,6 +370,10 @@ object Action {
     const val SERVICE = "light.rift.SERVICE"
     const val CLOSE = "light.rift.CLOSE"
     const val RELOAD = "light.rift.RELOAD"
+    // RELOAD 广播的强制全量重建标记（跳过 selector 快捷路径）：
+    // 唤醒重建与订阅接续重载用——运行中配置里的出站参数已
+    // 过期，只重选不出站重建等于没换。
+    const val EXTRA_FORCE_RELOAD = "light.rift.extra.FORCE_RELOAD"
 
     // const val SWITCH_WAKE_LOCK = "light.rift.SWITCH_WAKELOCK"
     const val RESET_UPSTREAM_CONNECTIONS = "light.rift.RESET_UPSTREAM_CONNECTIONS"

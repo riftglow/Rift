@@ -35,6 +35,24 @@ object WarpMetaIdentity {
     fun licenseBound(metaJson: String?): Boolean =
         metaJson?.let { LICENSE_BOUND_REGEX.containsMatchIn(it) } == true
 
+    private fun stringField(metaJson: String, field: String): String? =
+        Regex(""""$field"\s*:\s*"([^"]*)"""")
+            .find(metaJson)?.groupValues?.get(1)
+
+    /**
+     * meta 是否带可用的注册凭据（device_id + token 均非空，
+     * 且整体是 {...} 形）：损坏/截断/缺字段的 meta 以前在
+     * Warp.hasMeta 里因无 key_hash 走回填路、回填失败也
+     * 判有 meta，优选/license 入口挂着却用不了。纯判定，
+     * 调用方再用 JSONObject 解析兜语法损坏。
+     */
+    fun hasDeviceCredentials(metaJson: String?): Boolean {
+        val text = metaJson?.trim() ?: return false
+        if (!text.startsWith("{") || !text.endsWith("}")) return false
+        return !stringField(text, "device_id").isNullOrBlank() &&
+            !stringField(text, "token").isNullOrBlank()
+    }
+
     /**
      * meta 是否属于这个 privateKey：有 key_hash 必须相等；
      * 没有 key_hash 的旧 meta 判不匹配（恢复保留时丢弃、正常

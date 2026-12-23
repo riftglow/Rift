@@ -60,10 +60,184 @@ object CustomConfigItems {
      */
     fun parse(text: String): CustomConfigDocument? {
         if (text.isBlank()) return CustomConfigDocument(JSONObject())
+        // 重复键/尾随垃圾 JSONObject 会静默吞掉（重复键后值盖
+        // 前值、尾随内容直接忽略），先过严格检查再解析，不让
+        // 常用项页把一份会被改写的文本当正常文档显示。
+        if (strictJsonError(text) != null) return null
         return try {
             CustomConfigDocument(JSONObject(text))
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * 严格 JSON 检查：重复键、尾随垃圾、非法转义/数字一律报
+     * 错（返回中文原因，合法返回 null）。JSONObject 对重复键
+     * 取后值、对尾随内容不闻不问，保存格式化会静默丢掉先写
+     * 的那份/尾巴——保存、格式化、粘贴自动格式化前都先过这
+     * 道，拦截明示，不静默改写用户文本。只判语法与重复键，
+     * 顶层是不是对象由调用方另判。
+     */
+    fun strictJsonError(text: String): String? =
+        StrictJsonChecker(text).check()
+
+    /** 递归下降严格 JSON 校验器（见 [strictJsonError]）。 */
+    private class StrictJsonChecker(private val text: String) {
+        private var pos = 0
+
+        fun check(): String? {
+            if (text.isBlank()) return "内容为空"
+            return try {
+                skipWhitespace()
+                value(0)
+                skipWhitespace()
+                if (pos != text.length) fail("JSON 后面有多余内容")
+                null
+            } catch (e: StrictJsonException) {
+                e.message
+            }
+        }
+
+        private class StrictJsonException(message: String) : Exception(message)
+
+        private fun fail(reason: String): Nothing =
+            throw StrictJsonException("$reason（第 ${pos + 1} 个字符附近）")
+
+        private fun skipWhitespace() {
+            while (pos < text.length && text[pos] in " \t\r\n") pos++
+        }
+
+        private fun peek(): Char =
+            if (pos < text.length) text[pos] else fail("JSON 不完整")
+
+        private fun value(depth: Int) {
+            if (depth > 512) fail("JSON 嵌套太深")
+            when (peek()) {
+                '{' -> obj(depth)
+                '[' -> array(depth)
+                '"' -> string()
+                't' -> literal("true")
+                'f' -> literal("false")
+                'n' -> literal("null")
+                '-', in '0'..'9' -> number()
+                else -> fail("JSON 语法错误")
+            }
+        }
+
+        private fun obj(depth: Int) {
+            pos++ // {
+            skipWhitespace()
+            val keys = HashSet<String>()
+            if (peek() == '}') {
+                pos++
+                return
+            }
+            while (true) {
+                skipWhitespace()
+                if (peek() != '"') fail("对象键必须是字符串")
+                val key = string()
+                if (!keys.add(key)) fail("重复的键「$key」")
+                skipWhitespace()
+                if (peek() != ':') fail("对象键后缺少冒号")
+                pos++
+                skipWhitespace()
+                value(depth + 1)
+                skipWhitespace()
+                when (peek()) {
+                    ',' -> pos++
+                    '}' -> {
+                        pos++
+                        return
+                    }
+                    else -> fail("对象里缺少逗号")
+                }
+            }
+        }
+
+        private fun array(depth: Int) {
+            pos++ // [
+            skipWhitespace()
+            if (peek() == ']') {
+                pos++
+                return
+            }
+            while (true) {
+                skipWhitespace()
+                value(depth + 1)
+                skipWhitespace()
+                when (peek()) {
+                    ',' -> pos++
+                    ']' -> {
+                        pos++
+                        return
+                    }
+                    else -> fail("数组里缺少逗号")
+                }
+            }
+        }
+
+        /** 解析字符串并返回解码值（重复键按解码后比对，\u 转义同键也算重复）。 */
+        private fun string(): String {
+            pos++ // opening quote
+            val out = StringBuilder()
+            while (true) {
+                if (pos >= text.length) fail("字符串没有闭合")
+                val ch = text[pos++]
+                when {
+                    ch == '"' -> return out.toString()
+                    ch == '\\' -> {
+                        if (pos >= text.length) fail("字符串转义不完整")
+                        when (val esc = text[pos++]) {
+                            '"', '\\', '/' -> out.append(esc)
+                            'b' -> out.append('\b')
+                            'f' -> out.append('\u000C')
+                            'n' -> out.append('\n')
+                            'r' -> out.append('\r')
+                            't' -> out.append('\t')
+                            'u' -> {
+                                if (pos + 4 > text.length) fail("字符串转义不完整")
+                                val hex = text.substring(pos, pos + 4)
+                                val code = hex.toIntOrNull(16)
+                                    ?: fail("字符串转义不合法")
+                                out.append(code.toChar())
+                                pos += 4
+                            }
+                            else -> fail("字符串转义不合法")
+                        }
+                    }
+                    ch < ' ' -> fail("字符串里有控制字符")
+                    else -> out.append(ch)
+                }
+            }
+        }
+
+        private fun literal(word: String) {
+            if (!text.startsWith(word, pos)) fail("JSON 语法错误")
+            pos += word.length
+        }
+
+        private fun number() {
+            if (peek() == '-') pos++
+            if (pos >= text.length) fail("数字不完整")
+            when {
+                text[pos] == '0' -> pos++
+                text[pos] in '1'..'9' -> {
+                    while (pos < text.length && text[pos].isDigit()) pos++
+                }
+                else -> fail("数字不合法")
+            }
+            if (pos < text.length && text[pos] == '.') {
+                pos++
+                if (pos >= text.length || !text[pos].isDigit()) fail("数字不合法")
+                while (pos < text.length && text[pos].isDigit()) pos++
+            }
+            if (pos < text.length && (text[pos] == 'e' || text[pos] == 'E')) {
+                pos++
+                if (pos < text.length && (text[pos] == '+' || text[pos] == '-')) pos++
+                if (pos >= text.length || !text[pos].isDigit()) fail("数字不合法")
+                while (pos < text.length && text[pos].isDigit()) pos++
+            }
         }
     }
 
@@ -200,6 +374,16 @@ class CustomConfigDocument(val root: JSONObject) {
         if (dns === NOT_OBJECT) return customized
         if (dns == null) return value(emptyList())
 
+        // 整表替换 servers/rules 在场：合并时整表与 +servers/
+        // +rules 谁生效取决于键序，hosts 条目可能被整表盖掉
+        // 根本不进最终配置——显示已设是骗人，整项置灰已自定义，
+        // 让用户去源码里二选一（同 TUN 整表 inbounds 口径）。
+        if ((dns.has("servers") && !dns.isNull("servers")) ||
+            (dns.has("rules") && !dns.isNull("rules"))
+        ) {
+            return customized
+        }
+
         // 保留 tag 出现在整表替换的 servers 里：我们再前插会撞 tag。
         val plainServers = dns.opt("servers")
         if (plainServers is JSONArray) {
@@ -271,6 +455,9 @@ class CustomConfigDocument(val root: JSONObject) {
     }
 
     fun setHosts(entries: List<CustomConfigItems.HostEntry>) {
+        // 整表 servers/rules 在场时 hosts() 已置灰，写路径再守
+        // 一道：不往会被整表盖掉的位置写假设置。
+        if (hosts() is CustomConfigItems.ItemState.Customized) return
         val dns = ensureObject(root, "dns") ?: return
         // 先摘掉旧的保留条目（其它手写条目原样保留）。
         removeTaggedEntry(dns, "+servers", "tag", CustomConfigItems.HOSTS_TAG)
@@ -638,7 +825,18 @@ class CustomConfigDocument(val root: JSONObject) {
 
     fun setNtp(config: CustomConfigItems.NtpConfig?) {
         if (config == null) {
-            root.remove("ntp")
+            // 清空只删本项认得的四键：ntp 段里手写的未知字段
+            // （detour 等）不是常用项写的，不能顺手整段删掉。
+            // 删完段空了才剪掉空壳；剩未知字段时 ntp() 因缺
+            // server 置灰已自定义，明示不假装已清空。
+            val ntp = childObject(root, "ntp")
+            if (ntp != null && ntp !== NOT_OBJECT) {
+                ntp.remove("enabled")
+                ntp.remove("server")
+                ntp.remove("server_port")
+                ntp.remove("interval")
+                prune(root, "ntp")
+            }
             return
         }
         val ntp = ensureObject(root, "ntp") ?: return

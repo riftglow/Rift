@@ -121,7 +121,10 @@ object Warp {
      * 入口口径，263 审核 H-C2：只给有 meta 的 WARP 节点）。
      * 身份不符的 meta 当场清除；旧版 meta 无 key_hash 时按
      * 当前节点回填（同机存量；恢复路径已统一清无哈希 meta，
-     * 不会把外来身份回填进来）。
+     * 不会把外来身份回填进来）。损坏 meta（非 JSON/缺
+     * device_id/token）同样当场清除并判无——以前它也无
+     * key_hash、走回填路，回填抛错被吞后仍判有 meta，
+     * 优选/license 入口挂着却一用就错。
      */
     fun hasMeta(profile: ProxyEntity): Boolean {
         if (profile.type != ProxyEntity.TYPE_WG) return false
@@ -131,9 +134,21 @@ object Warp {
         } catch (e: Exception) {
             null
         } ?: return false
+        val meta = try {
+            JSONObject(metaJson).takeIf {
+                WarpMetaIdentity.hasDeviceCredentials(metaJson) &&
+                    it.optString("device_id").isNotBlank() &&
+                    it.optString("token").isNotBlank()
+            }
+        } catch (e: Exception) {
+            null
+        }
+        if (meta == null) {
+            DataStore.setWarpMeta(profile.id, null)
+            return false
+        }
         if (WarpMetaIdentity.storedKeyHash(metaJson) == null) {
             runCatching {
-                val meta = JSONObject(metaJson)
                 meta.put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
                 DataStore.setWarpMeta(profile.id, meta.toString())
             }.onFailure { Logs.w(it) }
@@ -274,35 +289,68 @@ object Warp {
      * license 本身。绑定后 Go 侧 GET 刷新配置，这里回写
      * 地址/peer 公钥（绑定换账户可能换这两样，旧的会连不上）；
      * endpoint 不回写——优选结果比注册默认 endpoint 好，
-     * 不拿默认值盖掉。
+     * 不拿默认值盖掉。[isCancelled] 在发请求前与写 meta
+     * 前查：Go 调用阻塞不可中断、Job 取消也拦不住它，
+     * 以前取消（进度弹窗/离开页面）后绑定照常落盘、结果
+     * 还报成功。取消只拦本地落盘——请求已发出时服务端
+     * 可能已绑上，重绑同一 license 幂等、本地状态随之
+     * 对齐。写 meta 前再核节点身份与 meta 原样未变：
+     * 绑定期间节点被删/换密钥/恢复清了 meta 时不把含
+     * token 的 meta 写回去留孤儿凭据。
      */
     suspend fun bindLicense(
         profile: ProxyEntity,
         license: String,
+        isCancelled: () -> Boolean = { false },
     ): BindResult = withContext(Dispatchers.IO) {
         val fresh = RiftDatabase.proxyDao.getById(profile.id)
             ?: throw IllegalStateException("warp_meta_mismatch: profile gone")
         if (!hasMeta(fresh)) {
             throw IllegalStateException("warp_meta_mismatch: no warp meta")
         }
-        val meta = JSONObject(DataStore.warpMeta(fresh.id)!!)
+        // hasMeta 可能刚回填 key_hash，原样以回填后为准。
+        val originalMeta = DataStore.warpMeta(fresh.id)!!
+        val meta = JSONObject(originalMeta)
         val deviceId = meta.optString("device_id")
         val token = meta.optString("token")
         if (deviceId.isBlank() || token.isBlank()) {
             DataStore.setWarpMeta(fresh.id, null)
             throw IllegalStateException("warp_meta_mismatch: meta incomplete")
         }
+        if (isCancelled()) throw CancellationException("warp bind cancelled")
         val result = JSONObject(
             Libcore.warpBindLicense(
                 API_VERSION, USER_AGENT, CLIENT_VERSION,
                 deviceId, token, license.trim(),
             )
         )
+        if (isCancelled()) throw CancellationException("warp bind cancelled")
+        val latestForMeta = RiftDatabase.proxyDao.getById(profile.id)
+        val latestBeanForMeta = latestForMeta?.let {
+            try {
+                it.requireBean() as? WireGuardBean
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (!warpBindIdentityIntact(
+                latestBeanForMeta?.privateKey,
+                (fresh.requireBean() as WireGuardBean).privateKey,
+                originalMeta,
+                DataStore.warpMeta(profile.id),
+            )
+        ) {
+            throw IllegalStateException(
+                "warp_meta_mismatch: profile changed during bind"
+            )
+        }
         val plus = result.optBoolean("warp_plus", false)
         meta.put("license_bound", plus)
         meta.put("account_type", result.optString("account_type"))
-        val bean = fresh.requireBean() as WireGuardBean
-        meta.put("key_hash", WarpMetaIdentity.keyHash(bean.privateKey))
+        meta.put(
+            "key_hash",
+            WarpMetaIdentity.keyHash(latestBeanForMeta!!.privateKey),
+        )
         DataStore.setWarpMeta(fresh.id, meta.toString())
 
         var changed = false
@@ -537,3 +585,26 @@ internal fun warpRescanPorts(currentPort: Int, defaults: List<Int>): List<Int> =
  */
 internal fun warpRefreshComplete(addressV4: String, peerPublicKey: String): Boolean =
     addressV4.isNotBlank() && peerPublicKey.isNotBlank()
+
+/**
+ * 绑 license 写 meta 前的身份门：节点还在（[latestPrivateKey]
+ * 非空）、其密钥仍是绑定开始时那把（[originalPrivateKey]，
+ * 按归一哈希比，写法变体算同一把）、meta 身份与之匹配
+ * （旧 meta 无 key_hash 且回填没写上时靠密钥比对兜）、
+ * 且库里 meta 原样未变（没被删节点/换密钥/备份恢复清掉
+ * 或换掉）。任一不成立就不写——把含 token 的 meta 写回
+ * 已删/已换身份的节点 id 上会留孤儿凭据。纯函数，单测覆盖。
+ */
+internal fun warpBindIdentityIntact(
+    latestPrivateKey: String?,
+    originalPrivateKey: String,
+    originalMeta: String?,
+    currentMeta: String?,
+): Boolean =
+    latestPrivateKey != null &&
+        WarpMetaIdentity.keyHash(latestPrivateKey) ==
+        WarpMetaIdentity.keyHash(originalPrivateKey) &&
+        currentMeta != null &&
+        currentMeta == originalMeta &&
+        (WarpMetaIdentity.storedKeyHash(originalMeta) == null ||
+            WarpMetaIdentity.matches(originalMeta, latestPrivateKey))

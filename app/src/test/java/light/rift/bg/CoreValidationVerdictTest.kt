@@ -1,11 +1,14 @@
 package light.rift.bg
 
 import light.rift.bg.proto.CoreValidationVerdict
+import light.rift.bg.proto.CustomConfigOnceResult
 import light.rift.bg.proto.CustomConfigVerdict
 import light.rift.bg.proto.coreValidationVerdict
 import light.rift.bg.proto.customConfigVerdict
+import light.rift.bg.proto.graftFakeTunInbound
 import light.rift.bg.proto.isWholeGroupInUseMode
 import light.rift.bg.proto.needsGroupTier
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -83,5 +86,64 @@ class CoreValidationVerdictTest {
         val unverified = customConfigVerdict("bad candidate", "bad baseline")
         assertEquals(CustomConfigVerdict.UNVERIFIED, unverified.verdict)
         assertEquals("bad candidate", unverified.rejection)
+    }
+
+    @Test
+    fun `custom config unverifiable never accepted`() {
+        // 构建失败/无从校验：UNVERIFIED 明示，不冒充已校验。
+        val unverifiable = customConfigVerdict(
+            CustomConfigOnceResult.Unverifiable("构建失败"), null,
+        )
+        assertEquals(CustomConfigVerdict.UNVERIFIED, unverifiable.verdict)
+        assertEquals("构建失败", unverifiable.rejection)
+        // 候选被拒、基线没验成：分不清，同样未校验。
+        assertEquals(
+            CustomConfigVerdict.UNVERIFIED,
+            customConfigVerdict(
+                CustomConfigOnceResult.Rejected("bad candidate"),
+                CustomConfigOnceResult.Unverifiable("构建失败"),
+            ).verdict,
+        )
+        // 候选被拒、基线能过：拦保存。
+        assertEquals(
+            CustomConfigVerdict.REJECTED,
+            customConfigVerdict(
+                CustomConfigOnceResult.Rejected("bad candidate"),
+                CustomConfigOnceResult.Accepted,
+            ).verdict,
+        )
+        assertEquals(
+            CustomConfigVerdict.ACCEPTED,
+            customConfigVerdict(CustomConfigOnceResult.Accepted, null).verdict,
+        )
+    }
+
+    @Test
+    fun `tun patch grafted onto fake tun inbound for validation`() {
+        // forTest 构建无入站，+inbounds tun 补丁被合并层丢弃；
+        // 嫁接回假 tun-in，核心才验得到补丁里的坏值。
+        val config = """{"outbounds":[{"type":"direct","tag":"direct"}]}"""
+        val candidate =
+            """{"+inbounds":[{"type":"tun","tag":"tun-in","udp_timeout":"300s"}]}"""
+        val grafted = JSONObject(graftFakeTunInbound(config, candidate))
+        val inbound = grafted.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("tun", inbound.getString("type"))
+        assertEquals("tun-in", inbound.getString("tag"))
+        assertEquals("300s", inbound.getString("udp_timeout"))
+        // 整表 inbounds 已在构建里验得到，不嫁接死补丁。
+        val wholeTable = """{"inbounds":[{"type":"mixed","tag":"mixed-in"}]}"""
+        assertEquals(config, graftFakeTunInbound(config, wholeTable))
+        // 无补丁无引用：原样返回。
+        assertEquals(config, graftFakeTunInbound(config, """{"log":{"level":"debug"}}"""))
+        // 只引用 tun-in：补假入站免核心误拒未知入站。
+        val referencing = """{"route":{"rules":[{"inbound":["tun-in"],"outbound":"direct"}]}}"""
+        val withFake = JSONObject(graftFakeTunInbound(config, referencing))
+        assertEquals(
+            "tun-in",
+            withFake.getJSONArray("inbounds").getJSONObject(0).getString("tag"),
+        )
+        // 构建里已有 tun-in：不动。
+        val hasTun = """{"inbounds":[{"type":"tun","tag":"tun-in","mtu":9000}]}"""
+        assertEquals(hasTun, graftFakeTunInbound(hasTun, candidate))
     }
 }

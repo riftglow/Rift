@@ -2,11 +2,14 @@ package light.rift.bg.proto
 
 import libcore.Libcore
 import light.rift.core.net.LocalResolverImpl
+import light.rift.core.proxy.config.ConfigBean
 import light.rift.database.DataStore
 import light.rift.database.ProxyEntity
 import light.rift.fmt.buildConfig
 import light.rift.ktx.Logs
 import light.rift.ktx.readableMessage
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 238：订阅更新后核心校验的两级判定（纯函数，单测覆盖）。
@@ -73,18 +76,43 @@ internal fun coreValidationVerdict(
 
 /** 自定义配置保存前校验结论。 */
 enum class CustomConfigVerdict {
-    /** 核心收下（或无从校验：无选中节点/选中是整份自定义配置）。 */
+    /** 核心确实收下。无从校验不再冒充这一档，见 UNVERIFIED。 */
     ACCEPTED,
 
     /** 候选被拒、已存基线能过：坏的是这次编辑，拦保存。 */
     REJECTED,
 
     /**
-     * 候选被拒且基线同样被拒：坏的可能是节点本身，分不清
-     * 这次编辑有没有问题——未校验。界面必须明示并让用户
-     * 决定，不许静默放行当已校验保存。
+     * 没验成：候选被拒且基线同样被拒（坏的可能是节点本身），
+     * 或根本无从校验（无选中节点、选中是整份自定义配置、
+     * 构建本身抛错）。界面必须明示并让用户决定，不许静默
+     * 放行当已校验保存。
      */
     UNVERIFIED,
+}
+
+/** 单次校验构建的结果：收下 / 核心拒绝 / 没验成（构建层问题）。 */
+internal sealed interface CustomConfigOnceResult {
+    data object Accepted : CustomConfigOnceResult
+    data class Rejected(val reason: String) : CustomConfigOnceResult
+    data class Unverifiable(val reason: String) : CustomConfigOnceResult
+}
+
+internal fun customConfigVerdict(
+    candidate: CustomConfigOnceResult,
+    baseline: CustomConfigOnceResult?,
+): CustomConfigValidation = when (candidate) {
+    CustomConfigOnceResult.Accepted ->
+        CustomConfigValidation(CustomConfigVerdict.ACCEPTED, null)
+    is CustomConfigOnceResult.Unverifiable ->
+        CustomConfigValidation(CustomConfigVerdict.UNVERIFIED, candidate.reason)
+    is CustomConfigOnceResult.Rejected ->
+        if (baseline == CustomConfigOnceResult.Accepted) {
+            CustomConfigValidation(CustomConfigVerdict.REJECTED, candidate.reason)
+        } else {
+            // 基线也拒/也没验成/没跑：分不清坏的是不是这次编辑。
+            CustomConfigValidation(CustomConfigVerdict.UNVERIFIED, candidate.reason)
+        }
 }
 
 /** verdict + 核心拒绝原因原文（ACCEPTED 时 rejection 为 null）。 */
@@ -103,6 +131,56 @@ internal fun customConfigVerdict(
         CustomConfigValidation(CustomConfigVerdict.UNVERIFIED, candidateRejection)
     else ->
         CustomConfigValidation(CustomConfigVerdict.REJECTED, candidateRejection)
+}
+
+/**
+ * 校验构建是 forTest、无入站，候选里 `+inbounds`/`inbounds+`
+ * 的 tun-in 补丁（常用项 TUN 三项就写这里）会被合并层当
+ * 「无 TUN 可补」丢弃，核心根本看不到、坏值漏检到连接时才
+ * 炸。校验前把补丁嫁接回一份假 tun-in 入站上让核心一并验；
+ * 候选引用 tun-in（route/dns 规则 inbound）而构建里没有时
+ * 同样补假入站，免得核心以未知入站误拒。候选写了整表
+ * inbounds 时不动：整表已在构建里、核心验得到，补丁在真实
+ * 合并里也可能被整表盖掉，嫁接反而验了份死配置。构建里
+ * 已有 tun-in 也不动。解析失败抛给调用方判未校验，不静默
+ * 跳过嫁接当已验。
+ */
+internal fun graftFakeTunInbound(configJson: String, candidate: String): String {
+    if (candidate.isBlank()) return configJson
+    val candidateRoot = JSONObject(candidate)
+    if (candidateRoot.has("inbounds") && !candidateRoot.isNull("inbounds")) {
+        return configJson
+    }
+    val patches = ArrayList<JSONObject>()
+    for (key in listOf("+inbounds", "inbounds+")) {
+        val list = candidateRoot.optJSONArray(key) ?: continue
+        for (i in 0 until list.length()) {
+            val entry = list.optJSONObject(i) ?: continue
+            if (entry.optString("tag") == "tun-in") patches.add(entry)
+        }
+    }
+    if (patches.isEmpty() && !candidate.contains("\"tun-in\"")) return configJson
+    val root = JSONObject(configJson)
+    val inbounds = root.optJSONArray("inbounds") ?: JSONArray().also {
+        root.put("inbounds", it)
+    }
+    for (i in 0 until inbounds.length()) {
+        if (inbounds.optJSONObject(i)?.optString("tag") == "tun-in") {
+            return configJson
+        }
+    }
+    val fake = JSONObject()
+        .put("type", "tun")
+        .put("tag", "tun-in")
+        .put("mtu", 1400)
+        .put("address", JSONArray(listOf("172.19.0.1/28")))
+    // 补丁键盖到假入站上（同真实合并补丁盖生成 tun-in）；
+    // type 也照盖，补丁写错 type 时核心该拒就拒。
+    for (patch in patches) {
+        for (key in patch.keys()) fake.put(key, patch.opt(key))
+    }
+    inbounds.put(fake)
+    return root.toString()
 }
 
 /**
@@ -147,59 +225,77 @@ object CoreConfigValidator {
 
     /**
      * 自定义配置保存前校验（2026-12-21 夜批①）：把候选文本合并
-     * 进当前选中节点的 forTest 构建，交给核心 box.New 验。没有
-     * 选中节点、选中是整份自定义配置节点（全局自定义根本不
-     * 参与它的构建）时无从验，判 ACCEPTED 只靠 JSON 解析校验。
-     * 候选被拒时再验一遍已存文本作基线：基线能过说明坏的是
-     * 这次编辑，REJECTED 拦保存；基线同样被拒说明坏的可能
-     * 是节点本身，分不清这次编辑有没有问题，判 UNVERIFIED
-     * 交界面明示未校验、由用户决定存不存（不静默放行，也不
-     * 因节点坏了就把自定义配置锁死改不了）。
+     * 进当前选中节点的 forTest 构建，交给核心 box.New 验。
+     * 无从校验一律判 UNVERIFIED 明示、由用户决定存不存，不再
+     * 静默判 ACCEPTED 冒充已校验：没有选中节点、选中是整份
+     * 自定义配置节点（ConfigBean type=0，全局自定义根本不
+     * 参与它的构建；type=1 出站型自定义照常合并、照常验）、
+     * 构建本身抛错。候选被拒时再验一遍已存文本作基线：基线
+     * 能过说明坏的是这次编辑，REJECTED 拦保存；基线同样被拒
+     * 或没验成说明分不清，判 UNVERIFIED（不因节点坏了就把
+     * 自定义配置锁死改不了）。
      */
     fun validateCustomConfig(candidate: String): CustomConfigValidation {
-        val accepted = CustomConfigValidation(CustomConfigVerdict.ACCEPTED, null)
+        if (candidate.isBlank()) {
+            return CustomConfigValidation(CustomConfigVerdict.ACCEPTED, null)
+        }
+        fun unverified(reason: String) =
+            CustomConfigValidation(CustomConfigVerdict.UNVERIFIED, reason)
         val profile = try {
             light.rift.database.RiftDatabase.proxyDao.getById(DataStore.selectedProxy)
         } catch (e: Exception) {
             Logs.w("Custom config validation: no selected profile: ${e.readableMessage}")
             null
-        } ?: return accepted
-        if (profile.type == light.rift.database.ProxyEntity.TYPE_CONFIG) {
-            return accepted
+        } ?: return unverified("没有选中节点，无法用核心校验这份配置")
+        val bean = runCatching { profile.requireBean() }.getOrNull()
+        if (bean is ConfigBean && bean.type == 0) {
+            return unverified(
+                "当前选中是整份自定义配置节点，全局自定义不参与它的构建，无法校验"
+            )
         }
-        val rejection = validateCustomConfigOnce(profile, candidate)
-            ?: return accepted
+        val candidateResult = validateCustomConfigOnce(profile, candidate)
+        if (candidateResult !is CustomConfigOnceResult.Rejected) {
+            return customConfigVerdict(candidateResult, null)
+        }
         val baseline = validateCustomConfigOnce(profile, DataStore.globalCustomConfig)
-        if (baseline != null) {
+        if (baseline !is CustomConfigOnceResult.Accepted) {
             Logs.w(
-                "Custom config validation: baseline also rejected, " +
+                "Custom config validation: baseline not accepted, " +
                     "candidate unverified: $baseline"
             )
         }
-        return customConfigVerdict(rejection, baseline)
+        return customConfigVerdict(candidateResult, baseline)
     }
 
-    private fun validateCustomConfigOnce(profile: ProxyEntity, candidate: String): String? {
+    private fun validateCustomConfigOnce(
+        profile: ProxyEntity,
+        candidate: String,
+    ): CustomConfigOnceResult {
         val config = try {
-            buildConfig(
+            val built = buildConfig(
                 profile, forTest = true, globalCustomConfigOverride = candidate,
             )
+            // TUN 补丁段嫁接回假 tun-in 再验（见 graftFakeTunInbound），
+            // 不让 forTest 无入站把补丁吞掉漏检。
+            graftFakeTunInbound(built.config, candidate)
         } catch (e: Exception) {
             // 构建本身抛错（节点前置缺失等）不是核心对候选的回复，
-            // 不冒充拒绝、不拦保存，只记日志（与 validateOnce 同口径）。
+            // 不冒充拒绝、也不冒充已校验：判没验成交界面明示。
             Logs.w("Config build failed during custom config validation: ${e.readableMessage}")
-            return null
+            return CustomConfigOnceResult.Unverifiable(
+                "构建当前节点配置失败，无法校验：${e.readableMessage}"
+            )
         }
         return try {
-            val box = Libcore.newTestSingBoxInstance(config.config, LocalResolverImpl)
+            val box = Libcore.newTestSingBoxInstance(config, LocalResolverImpl)
             try {
-                null
+                CustomConfigOnceResult.Accepted
             } finally {
                 runCatching { box.close() }
             }
         } catch (e: Exception) {
             Logs.w("Core rejected custom config candidate: ${e.readableMessage}")
-            e.readableMessage
+            CustomConfigOnceResult.Rejected(e.readableMessage)
         }
     }
 

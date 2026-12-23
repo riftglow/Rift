@@ -39,6 +39,26 @@ class ConnectionsOutboundTagTest {
     }
 
     @Test
+    fun selectorNameTagResolvedViaTagMapFirst() {
+        // selector 命名 tag（显示名/重名 -1 后缀）正则解析
+        // 不出，tagMap 反查实体 id；g-/c- 仍走正则兜底。
+        val tagMap = mapOf(12L to "日本链", 13L to "日本链-1", 7L to "g-7")
+        assertEquals(12L, groupMemberTagProfileId("日本链", tagMap))
+        assertEquals(13L, groupMemberTagProfileId("日本链-1", tagMap))
+        assertEquals(7L, groupMemberTagProfileId("g-7", tagMap))
+        assertEquals(12L, groupMemberTagProfileId("c-12-7", tagMap))
+        assertNull(groupMemberTagProfileId("不存在", tagMap))
+        // 显示名：selector 名反查到链名，c- tag 仍显落地名。
+        val names = mapOf(12L to "日本链", 7L to "落地节点")
+        fun resolve(leaf: String) = resolveOutboundName(
+            leaf, { "直连" }, { "拦截" }, currentProfileId = { 9L },
+            profileName = { names[it] }, tagMap = tagMap,
+        )
+        assertEquals("日本链", resolve("日本链"))
+        assertEquals("落地节点", resolve("c-12-7"))
+    }
+
+    @Test
     fun ruleLabel() {
         // 只留规则名：去 " => route(...)" 后半截与 rule_set= 前缀。
         assertEquals("final", connRuleLabel("final => route(bypass)"))

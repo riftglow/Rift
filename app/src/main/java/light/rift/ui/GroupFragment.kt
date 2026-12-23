@@ -53,6 +53,19 @@ internal fun trafficProgressPermille(used: Long, total: Long): Int? {
     return (used.coerceAtMost(total).toDouble() / total * 1000).toInt()
 }
 
+/**
+ * SIP008/Open Online Config 形态：只有已用与剩余两个数，
+ * 剩余 <= 0 是「未知/不限量」而非「已用完」——按总量 =
+ * 已用 + 剩余算会画出满格，冒充流量耗尽。剩余未知不画条。
+ */
+internal fun trafficProgressPermilleWithRemaining(
+    used: Long,
+    remaining: Long,
+): Int? {
+    if (remaining <= 0L) return null
+    return trafficProgressPermille(used, used + remaining)
+}
+
 class GroupFragment : ToolbarFragment(R.layout.layout_group),
     Toolbar.OnMenuItemClickListener {
 
@@ -704,9 +717,9 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
             val subscription = proxyGroup.subscription
             var trafficPermille: Int? = null
             if (subscription != null && subscription.bytesUsed > 0L) { // SIP008 & Open Online Config
-                trafficPermille = trafficProgressPermille(
+                trafficPermille = trafficProgressPermilleWithRemaining(
                     subscription.bytesUsed,
-                    subscription.bytesUsed + subscription.bytesRemaining,
+                    subscription.bytesRemaining,
                 )
                 groupTraffic.isVisible = true
                 groupTraffic.text = if (subscription.bytesRemaining > 0L) {

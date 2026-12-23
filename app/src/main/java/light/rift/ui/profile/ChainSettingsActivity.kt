@@ -1,6 +1,8 @@
 package light.rift.ui.profile
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -68,6 +70,11 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     private var userEditedName = false
     private var lastAutoName: String? = null
     private var settingAutoName = false
+
+    // 搜索防抖：大列表逐字全量过滤+双列表刷新会卡输入，
+    // 停顿 200ms 才应用最新查询，中间查询直接作废。
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var pendingSearch: Runnable? = null
 
     private lateinit var frontAdapter: ChainNodePickerAdapter
     private lateinit var landingAdapter: ChainNodePickerAdapter
@@ -166,8 +173,14 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     val query = s?.toString() ?: ""
-                    frontAdapter.setQuery(query)
-                    landingAdapter.setQuery(query)
+                    pendingSearch?.let { searchHandler.removeCallbacks(it) }
+                    val runnable = Runnable {
+                        pendingSearch = null
+                        frontAdapter.setQuery(query)
+                        landingAdapter.setQuery(query)
+                    }
+                    pendingSearch = runnable
+                    searchHandler.postDelayed(runnable, 200)
                 }
             })
 
@@ -193,6 +206,12 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                 }.show(supportFragmentManager, null)
             }
         }
+    }
+
+    override fun onDestroy() {
+        pendingSearch?.let { searchHandler.removeCallbacks(it) }
+        pendingSearch = null
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

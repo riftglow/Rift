@@ -82,6 +82,8 @@ class ServiceLeavesLogicTest {
         assertTrue(CrashReport.isSensitiveSettingKey("someTokenValue"))
         assertTrue(CrashReport.isSensitiveSettingKey("backupPassphraseEncrypted"))
         assertTrue(CrashReport.isSensitiveSettingKey("subscriptionHwidUuid"))
+        // 订阅旁路动态键：值含镜像订阅链接，整行省略。
+        assertTrue(CrashReport.isSensitiveSettingKey("subExtras_42"))
         assertFalse(CrashReport.isSensitiveSettingKey("routeMode"))
         assertFalse(CrashReport.isSensitiveSettingKey("mixedInboundPort"))
     }
@@ -119,7 +121,11 @@ class ServiceLeavesLogicTest {
             product = "p", board = "b", hardware = "qcom", device = "d",
             supportedAbis = listOf("arm64-v8a", ""),
             settings = Result.success(
-                listOf("routeMode" to "0", "webdavPasswordEncrypted" to "cipher", "mixedInboundPass" to "pw")
+                listOf(
+                    "routeMode" to "0", "webdavPasswordEncrypted" to "cipher",
+                    "mixedInboundPass" to "pw",
+                    "subExtras_42" to """{"mirrors":["https://example.com/sub?token=fake"]}""",
+                )
             ),
         )
         assertTrue(header.startsWith("Rift for Android 0.2.40 (1310)\nDate: "))
@@ -127,9 +133,12 @@ class ServiceLeavesLogicTest {
         assertTrue("\nIS_DEBUGGABLE: 0\n" in header)
         assertTrue("\nIS_EMULATOR: null\n" in header)
         assertTrue("\nSUPPORTED_ABIS: arm64-v8a\n" in header)
-        assertTrue("Settings: \n\nrouteMode: 0\n[2 sensitive setting(s) omitted]\n\n" in header)
+        assertTrue("Settings: \n\nrouteMode: 0\n[3 sensitive setting(s) omitted]\n\n" in header)
         assertFalse("cipher" in header)
         assertFalse("pw" in header)
+        // subExtras 整行省略：键名与订阅链接都不出现。
+        assertFalse("subExtras_42" in header)
+        assertFalse("example.com/sub" in header)
     }
 
     @Test
@@ -222,6 +231,24 @@ class ServiceLeavesLogicTest {
         val seen = mutableListOf<String?>()
         h.tracker.start("b") { seen += it }
         assertTrue(seen.isEmpty()) // stale network not replayed
+    }
+
+    @Test
+    fun tracker_latePutAfterStop_ignored() {
+        val h = Harness()
+        // 注册前的 put 同样忽略，不预存。
+        h.tracker.put("cell")
+        h.tracker.start("a") {}
+        h.tracker.put("wifi")
+        h.tracker.stop("a")
+        // 注销后迟到的回调：不得存给下一个监听者。
+        h.tracker.put("cell")
+        val seen = mutableListOf<String?>()
+        h.tracker.start("b") { seen += it }
+        assertTrue(seen.isEmpty())
+        // 重新注册后的正常 put 照常通知。
+        h.tracker.put("wifi")
+        assertEquals(listOf("wifi"), seen)
     }
 
     // ---- NotificationLogic ----

@@ -456,9 +456,17 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             // layout 前被回收），残留条目会吞掉用户下一次点同一档的操作；
             // refresh() 时清掉过期（>1s）的条目，新鲜的留着吃回调（G1）。
             private val pendingSelection = HashMap<String, Pair<Int, Long>>()
-            // 同一分类正在跑的 applyTarget（I1）：UI 侧不重复发，数据侧的串行
-            // 由 ServiceMap 内的锁管。
+            // 同一分类正在跑的 applyTarget（I1）：数据侧的串行
+            // 由 ServiceMap 内的锁管。跑的过程中用户又改选不
+            // 静默吞掉：记下最新一次选择排队，当前跑完接着
+            // 应用最新值（中间值直接覆盖，不逐个跑）。
             private val applyInFlight = HashSet<String>()
+            private val applyPendingLatest = HashMap<String, Long?>()
+            // 选择器/刷新异步代次守卫：连点两个选择器、或选
+            // 节点后又改选直连时，旧回调不许把过期弹窗弹回来；
+            // 多次 refresh 只认最新一次，旧数据不盖新数据。
+            private val pickerGuard = GenerationGuard()
+            private val refreshGuard = GenerationGuard()
             // 分组/节点名缓存（G2）：refresh() 的后台段一次读好，spinnerItems
             // 只查这张表，不在主线程碰数据库；key 在 = 分组/节点目标，value
             // 为 null = 该分组/节点已被删。
@@ -502,6 +510,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             // 不会触发监听回环。
             fun refresh() {
                 applyExpanded()
+                val token = refreshGuard.next()
                 runOnDefaultDispatcher {
                     val current = ServiceMap.currentTargets()
                     // G2：分组/节点名在后台段一次读好，再上主线程。
@@ -524,14 +533,25 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     }
                     onMainDispatcher {
                         if (!isAdded) return@onMainDispatcher
-                        targets.clear()
+                        // 旧 refresh 回调作废，不拿旧库状态盖新操作。
+                        if (!refreshGuard.isCurrent(token)) return@onMainDispatcher
+                        // 正在 apply/排队的分类以 apply 结果为准，
+                        // refresh 读到的可能是写库前的旧目标。
+                        val busy = applyInFlight + applyPendingLatest.keys
                         for (cat in ServiceMap.CATEGORIES) {
+                            if (cat.id in busy) continue
                             targets[cat.id] = current[cat.id]
+                            if (cat.id in names) {
+                                targetNames[cat.id] = names[cat.id]
+                            } else {
+                                targetNames.remove(cat.id)
+                            }
+                            if (cat.id in emptyGroups) {
+                                targetGroupEmpty.add(cat.id)
+                            } else {
+                                targetGroupEmpty.remove(cat.id)
+                            }
                         }
-                        targetNames.clear()
-                        targetNames.putAll(names)
-                        targetGroupEmpty.clear()
-                        targetGroupEmpty.addAll(emptyGroups)
                         // G1：清掉过期的程序化拨动记录（>1s 没等来回调的）；
                         // 新鲜的留着，让在途回调能对上号吃掉。
                         val now = SystemClock.uptimeMillis()
@@ -539,6 +559,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                         refreshSummary()
                         reorderRows()
                         for (cat in ServiceMap.CATEGORIES) {
+                            if (cat.id in busy) continue
                             rowSpinners[cat.id]?.let {
                                 refreshSpinner(cat, it, targets[cat.id])
                             }
@@ -889,6 +910,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     if (position == spinnerPosition(targets[cat.id]) && position < 4) {
                         return@showGlassChoiceMenu
                     }
+                    // 新选择作废在途的旧选择器回调（选节点加载中
+                    // 又改选直连，旧弹窗不许再弹回来）。
+                    if (position < 4) pickerGuard.invalidate()
                     when (position) {
                         0 -> applyTarget(cat, null)
                         1 -> applyTarget(cat, 0L)
@@ -901,9 +925,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
 
             private fun applyTarget(cat: ServiceMap.Category, target: Long?) {
-                // I1：同一分类已有操作在跑时忽略这次点击（只管 UI 侧不重复发，
-                // 数据侧的串行由 ServiceMap 内的锁管）；标志在主线程增减。
-                if (!applyInFlight.add(cat.id)) return
+                // I1：同一分类已有操作在跑时不静默吞掉这次选择：
+                // 记为排队最新值，当前跑完接着应用（连改多次只
+                // 跑最后一次）；标志在主线程增减。
+                if (!applyInFlight.add(cat.id)) {
+                    applyPendingLatest[cat.id] = target
+                    return
+                }
                 runOnDefaultDispatcher {
                     // G4：setFamilyTarget 中途抛异常也要走 revertSpinner，
                     // 不能让异常穿出 GlobalScope。
@@ -927,6 +955,10 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                     } else null to false
                     onMainDispatcher {
                         applyInFlight.remove(cat.id)
+                        // 跑的过程中排队的最新选择：与刚应用的不同
+                        // 就接着跑，相同直接清掉不重复应用。
+                        val hasPending = applyPendingLatest.containsKey(cat.id)
+                        val pending = applyPendingLatest.remove(cat.id)
                         if (!isAdded) return@onMainDispatcher
                         if (ok) {
                             targets[cat.id] = target
@@ -955,15 +987,19 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                             rowSpinners[cat.id]?.let { refreshSpinner(cat, it, target) }
                             refreshSummary()
                             needReload()
-                        } else {
+                        } else if (!hasPending || pending == target) {
                             // G3：失败提示用 application context，不拿已毁
-                            // 页面的 activity 引用。
+                            // 页面的 activity 引用。已有排队的新选择时
+                            // 不弹旧失败、不拨回，直接跑新选择。
                             Toast.makeText(
                                 app,
                                 R.string.service_map_download_failed,
                                 Toast.LENGTH_SHORT
                             ).show()
                             rowSpinners[cat.id]?.let { revertSpinner(cat, it) }
+                        }
+                        if (hasPending && pending != target) {
+                            applyTarget(cat, pending)
                         }
                     }
                 }
@@ -974,10 +1010,13 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             // 组内节点。取消把胶囊拨回原目标。
             private fun pickGroup(cat: ServiceMap.Category) {
                 val spinner = rowSpinners[cat.id] ?: return
+                val token = pickerGuard.next()
                 runOnDefaultDispatcher {
                     val groups = RiftDatabase.groupDao.allGroups()
                     onMainDispatcher {
-                        if (!isAdded) return@onMainDispatcher
+                        if (!isAdded || !pickerGuard.isCurrent(token)) {
+                            return@onMainDispatcher
+                        }
                         if (groups.isEmpty()) {
                             Toast.makeText(
                                 activity, R.string.route_group_none, Toast.LENGTH_SHORT
@@ -1004,12 +1043,29 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
 
             private fun pickProfile(cat: ServiceMap.Category) {
                 val spinner = rowSpinners[cat.id] ?: return
+                val token = pickerGuard.next()
                 runOnDefaultDispatcher {
                     val profiles = ServiceMap.eligibleProfiles()
                         .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
                     val groups = RiftDatabase.groupDao.allGroups()
+                    // 同名副标题素材在后台读好（协议·地址），
+                    // 主线程只组装弹窗。
+                    val subtitles = profiles.associate { profile ->
+                        profile.id to runCatching {
+                            if (profile.type ==
+                                light.rift.database.ProxyEntity.TYPE_CHAIN
+                            ) {
+                                profile.displayType()
+                            } else {
+                                "${profile.displayType()} · " +
+                                    profile.displayAddress()
+                            }
+                        }.getOrDefault("")
+                    }
                     onMainDispatcher {
-                        if (!isAdded) return@onMainDispatcher
+                        if (!isAdded || !pickerGuard.isCurrent(token)) {
+                            return@onMainDispatcher
+                        }
                         if (profiles.isEmpty()) {
                             Toast.makeText(
                                 activity, R.string.service_map_profile_none, Toast.LENGTH_SHORT
@@ -1023,6 +1079,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                                 Triple(it.id, it.groupId, it.displayName())
                             },
                             getString(R.string.group_default),
+                            subtitles,
                         )
                         val current = targets[cat.id]
                         val selectedId = current?.takeIf {

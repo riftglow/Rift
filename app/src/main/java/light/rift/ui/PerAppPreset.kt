@@ -106,7 +106,9 @@ object PerAppPreset {
      * 名单的。联网应用缺勾选是手动名单的既有语义（用户可能故意
      * 让它走代理），绝不顺手补；预设壳应用（Gemini）与共享其
      * uid 的包留代理侧；uid1000 系统包自动行为永不划直连（同
-     * 托管重算口径，与系统流量保护开关无关）。
+     * 托管重算口径，与系统流量保护开关无关）。与联网应用共享
+     * uid 的壳也跳过：VPN 按 uid 生效，勾壳进直连会把联网
+     * 同胞一并划直连，等于替用户改了联网应用的走向。
      */
     fun missingShellDirectPackagesCore(
         installedUids: Map<String, Int?>,
@@ -124,9 +126,15 @@ object PerAppPreset {
         // Rift 装在分身时系统 uid 带 userId 段，字面 1000 守不住
         // 同胞壳：表中 android 的实际 uid 一并并入（同补集核心）。
         installedUids["android"]?.let { proxyUids.add(it) }
+        // 联网同胞的 uid：壳与之共享 uid 时勾壳会连带联网应用
+        // 直连，整 uid 跳过（见函数说明）。
+        val networkUids = installedUids.entries
+            .filter { it.key in networkPackages }
+            .mapNotNull { it.value }
+            .toSet()
         return installedUids.entries
             .filter { (pkg, uid) ->
-                uid != null && uid !in proxyUids &&
+                uid != null && uid !in proxyUids && uid !in networkUids &&
                     pkg !in networkPackages && pkg !in preset && pkg !in stored
             }
             .map { it.key }
@@ -479,6 +487,21 @@ object FirstLaunchPreset {
      */
     /** 手动写名单与自愈/补全同锁串行（297 M1 竞态修复）。 */
     fun <T> withTakeoverLock(block: () -> T): T = synchronized(takeoverLock, block)
+
+    /**
+     * 显式整表操作（清空/反选/剪贴板导入）后盖壳补齐章：
+     * 操作发生在自愈盖章之前时（连接中/代理模式等自愈跳过
+     * 未盖章），日后自愈会把壳勾回直连，覆盖用户刚表达的
+     * 整表意图。只在绕过模式盖——名单此时才是直连名单；
+     * 代理模式的整表操作不表达直连意图，日后切绕过仍自愈。
+     * 调用方须持 takeoverLock 且与写名单同临界区，免得自愈
+     * 插在写名单与盖章之间按新名单补壳。
+     */
+    fun stampShellHealForExplicitList() {
+        if (DataStore.bypass && DataStore.perAppShellHealVersion < 1) {
+            DataStore.perAppShellHealVersion = 1
+        }
+    }
 
     fun healManualBypassShellsOnce(
         preloadedInstalled: Map<String, PackageInfo>? = null,

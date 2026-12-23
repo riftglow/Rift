@@ -68,6 +68,52 @@ class WarpMetaIdentityTest {
     }
 
     @Test
+    fun deviceCredentialsNeedWellFormedMeta() {
+        // 完好 meta（有/无 key_hash 都算带凭据，回填另判）。
+        assertTrue(
+            WarpMetaIdentity.hasDeviceCredentials(
+                """{"device_id":"d","token":"t"}"""
+            )
+        )
+        assertTrue(
+            WarpMetaIdentity.hasDeviceCredentials(
+                """ {"device_id" : "d", "token" : "t", "license_bound":true} """
+            )
+        )
+        // 损坏 meta：非 JSON/截断/缺字段/空值一律不算，
+        // hasMeta 据此清除判无，不再误判有 meta。
+        assertFalse(WarpMetaIdentity.hasDeviceCredentials(null))
+        assertFalse(WarpMetaIdentity.hasDeviceCredentials(""))
+        assertFalse(WarpMetaIdentity.hasDeviceCredentials("not json"))
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials(
+                "{\"device_id\":\"d\",\"token\":\"t\""
+            )
+        )
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials("""{"device_id":"d"}""")
+        )
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials("""{"token":"t"}""")
+        )
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials(
+                """{"device_id":" ","token":"t"}"""
+            )
+        )
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials(
+                """{"device_id":"d","token":""}"""
+            )
+        )
+        assertFalse(
+            WarpMetaIdentity.hasDeviceCredentials(
+                """{"device_id":"d","token":"t"} trailing"""
+            )
+        )
+    }
+
+    @Test
     fun licenseBoundDetection() {
         assertTrue(WarpMetaIdentity.licenseBound("""{"license_bound":true}"""))
         assertTrue(WarpMetaIdentity.licenseBound("""{"license_bound": true}"""))

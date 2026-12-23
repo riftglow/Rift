@@ -68,6 +68,40 @@ class RawUpdaterWireGuardImportTest {
     }
 
     @Test
+    fun confV4OnlyAndMissingAllowedIpsNoted() {
+        // 仅 v4 / 没写 AllowedIPs 以前静默变双栈全隧道，
+        // 现在记 skipped 明示；双栈全路由仍不报（见首测）。
+        val skipped = mutableListOf<String>()
+        RawUpdater.parseWireGuard(
+            """
+            [Interface]
+            PrivateKey = $key
+            Address = 10.0.0.2/32
+
+            [Peer]
+            PublicKey = $key
+            Endpoint = 162.159.192.1:2408
+            AllowedIPs = 0.0.0.0/0
+
+            [Peer]
+            PublicKey = $key
+            Endpoint = 162.159.192.2:2408
+            """.trimIndent(),
+            skipped,
+        )
+        assertTrue(
+            skipped.any {
+                it.contains("Peer 1") && it.contains("IPv4-only")
+            }
+        )
+        assertTrue(
+            skipped.any {
+                it.contains("Peer 2") && it.contains("missing")
+            }
+        )
+    }
+
+    @Test
     fun confLowercaseKeysAndBadMtuNoted() {
         val skipped = mutableListOf<String>()
         val beans = RawUpdater.parseWireGuard(
@@ -218,5 +252,43 @@ class RawUpdaterWireGuardImportTest {
         assertEquals(1, beans.size)
         assertTrue(beans[0] is WireGuardBean)
         assertEquals("wg-old", beans[0].name)
+        // allowed_ips 没写：明示按全隧道导入，不静默双栈。
+        assertTrue(
+            skipped.any {
+                it.contains("wg-old") && it.contains("missing")
+            }
+        )
+    }
+
+    @Test
+    fun jsonV4OnlyAllowedIpsNotedDualStackSilent() {
+        val skipped = mutableListOf<String>()
+        RawUpdater.parseJSON(
+            JSONObject(
+                """
+                {"endpoints":[
+                  {"type":"wireguard","tag":"v4only","mtu":1280,
+                   "address":["172.16.0.2/32"],
+                   "private_key":"$key",
+                   "peers":[{"address":"162.159.192.1","port":2408,
+                             "public_key":"$key",
+                             "allowed_ips":["0.0.0.0/0"]}]},
+                  {"type":"wireguard","tag":"dual","mtu":1280,
+                   "address":["172.16.0.2/32"],
+                   "private_key":"$key",
+                   "peers":[{"address":"162.159.192.1","port":2408,
+                             "public_key":"$key",
+                             "allowed_ips":["::/0","0.0.0.0/0"]}]}
+                ]}
+                """.trimIndent()
+            ),
+            skipped,
+        )
+        assertTrue(
+            skipped.any {
+                it.contains("v4only") && it.contains("IPv4-only")
+            }
+        )
+        assertTrue(skipped.none { it.contains("dual allowed_ips") })
     }
 }

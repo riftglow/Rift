@@ -20,9 +20,13 @@ class GroupedProfilePickerTest {
         )
         assertEquals(listOf("甲组", "乙组"), result.map { it.name })
         assertEquals(
-            listOf(12L to "甲一", 13L to "甲二"), result[0].profiles
+            listOf(
+                GlassPickerProfile(12L, "甲一"),
+                GlassPickerProfile(13L, "甲二"),
+            ),
+            result[0].profiles
         )
-        assertEquals(listOf(11L to "乙一"), result[1].profiles)
+        assertEquals(listOf(GlassPickerProfile(11L, "乙一")), result[1].profiles)
     }
 
     @Test
@@ -36,7 +40,44 @@ class GroupedProfilePickerTest {
             orphanName = "未分组",
         )
         assertEquals(listOf("甲组", "未分组"), result.map { it.name })
-        assertEquals(listOf(11L to "孤儿"), result[1].profiles)
+        assertEquals(listOf(GlassPickerProfile(11L, "孤儿")), result[1].profiles)
+    }
+
+    @Test
+    fun duplicateNamesGetSubtitleUniqueNamesDoNot() {
+        // 组内同名挂协议·地址副标题分得清，唯一名不挂；
+        // 跨组同名不在同一列表，不挂。
+        val result = groupProfilesForPicker(
+            groups = listOf(1L to "甲组", 2L to "乙组"),
+            profiles = listOf(
+                Triple(11L, 1L, "日本"),
+                Triple(12L, 1L, "日本"),
+                Triple(13L, 1L, "美国"),
+                Triple(14L, 2L, "日本"),
+            ),
+            orphanName = "未分组",
+            subtitles = mapOf(
+                11L to "VLESS · a.example.com:443",
+                12L to "Trojan · b.example.com:443",
+                13L to "VLESS · c.example.com:443",
+                14L to "VLESS · d.example.com:443",
+            ),
+        )
+        assertEquals("VLESS · a.example.com:443", result[0].profiles[0].subtitle)
+        assertEquals("Trojan · b.example.com:443", result[0].profiles[1].subtitle)
+        assertEquals(null, result[0].profiles[2].subtitle)
+        assertEquals(null, result[1].profiles[0].subtitle)
+    }
+
+    @Test
+    fun generationGuardOnlyLatestIsCurrent() {
+        val guard = GenerationGuard()
+        val first = guard.next()
+        val second = guard.next()
+        assertTrue(!guard.isCurrent(first))
+        assertTrue(guard.isCurrent(second))
+        guard.invalidate()
+        assertTrue(!guard.isCurrent(second))
     }
 
     @Test

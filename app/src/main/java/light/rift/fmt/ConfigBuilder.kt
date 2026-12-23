@@ -144,7 +144,7 @@ fun buildConfig(
     // 文本代替已存的 globalCustomConfig 合并，且 forTest 也合并
     // （平时 forTest 不带全局自定义，免得测速实例被它影响）。
     // null = 照旧。校验构建无入站，TUN 补丁段会被合并层丢弃，
-    // TUN 三项只靠常用项页的格式校验，不在这里验。
+    // 由 CoreConfigValidator 把补丁嫁接回假 tun-in 再交核心验。
     globalCustomConfigOverride: String? = null
 ): ConfigBuildResult {
 
@@ -155,7 +155,12 @@ fun buildConfig(
             // 上次连接留下的失效规则警告必须清——不清会永久残留，
             // 状态卡一直喊一条与当前连接无关的警告。测速/导出等
             // 临时构建不碰真实连接的警告状态（与下方重写同口径）。
-            if (!forTest && !forExport) DataStore.lastRouteWarning = ""
+            if (!forTest && !forExport) {
+                DataStore.lastRouteWarning = ""
+                // 中7：tag 表同口径整表重写，只剩主节点 proxy
+                // 一条，不留上次连接的 selector 名残表误认。
+                DataStore.profileTagMap = mapOf(proxy.id to TAG_PROXY)
+            }
             return ConfigBuildResult(
                 bean.config,
                 listOf(),
@@ -252,6 +257,13 @@ fun buildConfig(
             val front = RiftDatabase.proxyDao.getById(frontId)
                 ?: throw IllegalStateException("节点 ${current.displayName()} 的前置代理不存在")
             val members = front.resolveChainInternal()
+            if (members.isEmpty()) {
+                // 前置是空链（成员全删/成环被跳过）：静默当没前置
+                // 会让流量直拨、绕过本该走的前置，明示抛错。
+                throw IllegalStateException(
+                    "节点 ${current.displayName()} 的前置代理 ${front.displayName()} 没有可用成员"
+                )
+            }
             list.addAll(at, members)
             at += members.size
             visited.add(frontId)
@@ -274,8 +286,18 @@ fun buildConfig(
 
     fun ProxyEntity.resolveChain(): MutableList<ProxyEntity> {
         val thisGroup = RiftDatabase.groupDao.getById(groupId)
-        val frontProxy = thisGroup?.frontProxy?.let { RiftDatabase.proxyDao.getById(it) }
-        val landingProxy = thisGroup?.landingProxy?.let { RiftDatabase.proxyDao.getById(it) }
+        // 分组前置/落地存量指向已删节点：明示抛错（同节点前置
+        // 缺失口径），不静默当没设过、流量走错路还不知道。
+        // -1/0 = 未设；其余 id 查不到就是悬空指针。
+        fun groupProxy(proxyId: Long?, label: String): ProxyEntity? {
+            if (proxyId == null || proxyId <= 0L) return null
+            return RiftDatabase.proxyDao.getById(proxyId)
+                ?: throw IllegalStateException(
+                    "分组 ${thisGroup?.displayName()} 的$label不存在（节点已删除）"
+                )
+        }
+        val frontProxy = groupProxy(thisGroup?.frontProxy, "前置代理")
+        val landingProxy = groupProxy(thisGroup?.landingProxy, "落地代理")
         val list = resolveChainInternal()
         // G16：visited 初始即含头节点、本链全部成员与分组 landing/front
         // 的 id，只作已放置记录；前置链与其中任一 id 重叠是合法的菱形
@@ -286,10 +308,53 @@ fun buildConfig(
             frontProxy?.let { add(it.id) }
             landingProxy?.let { add(it.id) }
         }
+        val expanded = HashSet<Long>()
+        // 头节点本身是链式时它不在 list 里，它的前置追加到链尾
+        // （分组前置之前）；单节点时头节点在成员循环里展开。
+        if (list.none { it.id == id }) {
+            expandNodeFront(list, visited, expanded = expanded)
+        }
+        // 分组前置/落地存量选的是链节点时展开整条链（选择器
+        // 已过滤链、不再新选，存量不因升级直接起不来）：落地
+        // 链成员（exit→entry）整段排最前，前置链成员整段排
+        // 最后。此前原样把 ChainBean 塞进 list，buildChain
+        // 撞 else 直接抛「can't reach」，整服务起不来。
+        val landingMembers = landingProxy?.resolveChainInternal().orEmpty()
+        val frontMembers = frontProxy?.resolveChainInternal().orEmpty()
+        if (landingProxy != null && landingMembers.isEmpty()) {
+            throw IllegalStateException(
+                "分组 ${thisGroup?.displayName()} 的落地代理 ${landingProxy.displayName()} 没有可用成员"
+            )
+        }
+        if (frontProxy != null && frontMembers.isEmpty()) {
+            throw IllegalStateException(
+                "分组 ${thisGroup?.displayName()} 的前置代理 ${frontProxy.displayName()} 没有可用成员"
+            )
+        }
+        visited.addAll(landingMembers.map { it.id })
+        visited.addAll(frontMembers.map { it.id })
+        list.addAll(0, landingMembers)
+        list.addAll(frontMembers)
+        // 分组落地/前置实体自身的前置也要展开：落地实体的前置
+        // 插在落地段之后，前置实体的前置追加到最尾。实体是
+        // 普通节点时它本身就是段内成员，这一步即展开它自己的
+        // 前置并记 expanded，成员循环不再重复展开。
+        landingProxy?.let {
+            if (it.id !in expanded) {
+                it.expandNodeFront(
+                    list, visited, insertAt = landingMembers.size,
+                    expanded = expanded,
+                )
+            }
+        }
+        frontProxy?.let {
+            if (it.id !in expanded) {
+                it.expandNodeFront(list, visited, expanded = expanded)
+            }
+        }
         // I5：链式成员各自的前置也要展开，不再静默忽略。逐个成员在其
         // 后面紧接着插入前置成员，与头节点共用同一套 visited 环/重复
         // 检测；新插入的前置成员随后也会被轮到，展开它们自己的前置。
-        val expanded = HashSet<Long>()
         var index = 0
         while (index < list.size) {
             val member = list[index]
@@ -297,17 +362,6 @@ fun buildConfig(
                 member.expandNodeFront(list, visited, insertAt = index + 1, expanded = expanded)
             }
             index++
-        }
-        // 头节点本身是链式时它不在 list 里，它的前置仍按老规矩追加到链尾；
-        // 单节点时头节点已在上面轮到，不再重复展开。
-        if (id !in expanded) {
-            expandNodeFront(list, visited, expanded = expanded)
-        }
-        if (frontProxy != null) {
-            list.add(frontProxy)
-        }
-        if (landingProxy != null) {
-            list.add(0, landingProxy)
         }
         return list
     }
@@ -741,6 +795,14 @@ fun buildConfig(
 
             val defaultServerDomainStrategy = SingBoxOptionsUtil.domainStrategy("server")
 
+            // 链实体身份：单跳链（展开后只剩一名成员）此前 index0
+            // 同时是链尾、tag 被改成 g-<成员id>，组员 tag 解析
+            // 把链误认成成员节点（高亮/状态卡跟到成员行、链卡
+            // 没身份）。链实体且非主代理（chainId=0 走 proxy）
+            // 时单跳也保留 c-<链id>-<成员id>，且不走 global
+            // 去重——成员已建成全局出站时也要给链单独建一份，
+            // 否则 chainTagOut 指回成员 tag、身份照样丢。
+            val isChainEntity = entity.requireBean() is ChainBean
             profileList.forEachIndexed { index, proxyEntity ->
                 val bean = proxyEntity.requireBean()
 
@@ -753,11 +815,13 @@ fun buildConfig(
                 // needGlobal: can only contain one?
                 var needGlobal = false
 
-                // first profile set as global
+                // first profile set as global（单跳链除外，见上）
                 if (index == profileList.lastIndex) {
-                    needGlobal = true
-                    tagOut = "g-" + proxyEntity.id
                     bypassDNSBeans += proxyEntity.requireBean()
+                    if (!(index == 0 && isChainEntity && chainId != 0L)) {
+                        needGlobal = true
+                        tagOut = "g-" + proxyEntity.id
+                    }
                 }
 
                 // last profile set as "proxy"
@@ -765,9 +829,11 @@ fun buildConfig(
                     tagOut = TAG_PROXY
                 }
 
-                // selector human readable name
+                // selector human readable name：用实体名不是出口
+                // 成员名——链成员在 selector 里显示成落地节点名，
+                // 用户分不清选的是链还是节点，tag 解析也对不上链。
                 if (buildSelector && index == 0) {
-                    tagOut = selectorName(bean.displayName())
+                    tagOut = selectorName(entity.requireBean().displayName())
                 }
 
                 // 审核 #23：同链 tag 撞名（菱形复用）加位置后缀。
@@ -1805,6 +1871,12 @@ fun buildConfig(
     // 自定义配置（TYPE_CONFIG）是例外：规则确定不参与，早退
     // 处必清（见函数头）。
     if (!forTest && !forExport) {
+        // 中7：本次构建的 profileTagMap 落盘给 UI 进程反查
+        // selector 命名 tag（见 DataStore.profileTagMap）。
+        // 与警告同口径：构建成功才写、临时构建不写；构建抛错
+        // 走不到这里，旧表保留——旧核心若还在跑，旧表正是
+        // 它那份。
+        DataStore.profileTagMap = result.profileTagMap
         DataStore.lastRouteWarning = if (staleRuleNames.isEmpty()) "" else
             light.rift.bg.ServiceErrorText.forDisplay(
                 RiftApp.application.getString(

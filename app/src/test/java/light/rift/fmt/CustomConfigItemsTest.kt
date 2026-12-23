@@ -290,6 +290,63 @@ class CustomConfigItemsTest {
     }
 
     @Test
+    fun hosts_wholeTableServersOrRulesCustomized() {
+        // 整表 servers/rules 在场：hosts 补丁可能被整表盖掉，
+        // 整项置灰，不显示假设置；写路径也不往里写。
+        assertTrue(
+            doc("""{"dns":{"servers":[{"type":"udp","tag":"mine","server":"1.1.1.1"}]}}""")
+                .hosts().isCustomized()
+        )
+        assertTrue(
+            doc("""{"dns":{"rules":[{"domain":["a.com"],"server":"dns-remote"}]}}""")
+                .hosts().isCustomized()
+        )
+        val d = doc("""{"dns":{"servers":[{"type":"udp","tag":"mine","server":"1.1.1.1"}]}}""")
+        d.setHosts(listOf(CustomConfigItems.HostEntry("nas.lan", listOf("192.168.1.10"))))
+        assertTrue(!JSONObject(d.toJsonText()).getJSONObject("dns").has("+servers"))
+    }
+
+    @Test
+    fun ntp_clearKeepsUnknownFields() {
+        // 清空只删已知四键，手写未知字段保留；剩未知字段时
+        // ntp() 置灰明示，不假装已清空。
+        val d = doc(
+            """{"ntp":{"enabled":true,"server":"time.example.com",
+               "server_port":123,"interval":"30m","detour":"proxy"}}"""
+        )
+        d.setNtp(null)
+        val ntp = JSONObject(d.toJsonText()).getJSONObject("ntp")
+        assertEquals("proxy", ntp.getString("detour"))
+        assertTrue(!ntp.has("server"))
+        assertTrue(d.ntp().isCustomized())
+        // 没有未知字段时清空整段剪掉。
+        val plain = doc("""{"ntp":{"enabled":true,"server":"time.example.com"}}""")
+        plain.setNtp(null)
+        assertTrue(plain.isEmpty())
+    }
+
+    @Test
+    fun strictJson_duplicateKeysAndTrailingGarbageRejected() {
+        assertNull(CustomConfigItems.strictJsonError("""{"a":1,"b":[true,null,"x"]}"""))
+        assertNull(CustomConfigItems.strictJsonError("""{"a":{"b":1},"c":[{"b":2}]}"""))
+        // 重复键（含嵌套、\u 转义同键）拦截。
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":1,"a":2}""") != null)
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":{"b":1,"b":2}}""") != null)
+        assertTrue(CustomConfigItems.strictJsonError("{\"a\":1,\"\\u0061\":2}") != null)
+        // 尾随垃圾拦截，尾随空白放行。
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":1} garbage""") != null)
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":1}{"b":2}""") != null)
+        assertNull(CustomConfigItems.strictJsonError("{\"a\":1}  \n"))
+        // 字符串里的重复样文本不误判；非法数字/转义拦截。
+        assertNull(CustomConfigItems.strictJsonError("""{"a":"\"a\":1,\"a\":2"}"""))
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":01}""") != null)
+        assertTrue(CustomConfigItems.strictJsonError("""{"a":"\x"}""") != null)
+        // parse 同口径：重复键文档不进常用项。
+        assertNull(CustomConfigItems.parse("""{"a":1,"a":2}"""))
+        assertNull(CustomConfigItems.parse("""{"a":1} tail"""))
+    }
+
+    @Test
     fun validators() {
         assertTrue(CustomConfigItems.isValidIp("192.168.1.1"))
         assertTrue(CustomConfigItems.isValidIp("::1"))

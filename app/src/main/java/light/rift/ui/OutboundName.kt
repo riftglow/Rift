@@ -31,6 +31,21 @@ internal fun groupMemberTagProfileId(tag: String): Long? {
 }
 
 /**
+ * 组员 tag -> 实体 id，tagMap 优先：selector 模式成员 tag
+ * 是节点/链显示名（重名还带 -1 去重后缀），正则解析不出来、
+ * 硬解析会误认；有本次构建的 profileTagMap 时先反查
+ * （id -> tag），反查不到再走 g-/c- 正则兜底。tagMap 里
+ * 同 tag 出现两次（不应发生，selectorName 已去重）取先到
+ * 的，不猜。
+ */
+internal fun groupMemberTagProfileId(
+    tag: String,
+    tagMap: Map<Long, String>,
+): Long? =
+    tagMap.entries.firstOrNull { it.value == tag }?.key
+        ?: groupMemberTagProfileId(tag)
+
+/**
  * 规则文本只显规则名：核心 rule String 形如
  * "rule_set=geosite-cn => route(proxy)" / "final => route(bypass)"，
  * 去掉 " => route(...)" 后半截与 rule_set= 前缀（234 同口径）。
@@ -54,10 +69,19 @@ internal fun resolveOutboundName(
     blockLabel: () -> String,
     currentProfileId: () -> Long,
     profileName: (Long) -> String?,
+    // 本次构建的 profileTagMap（有就传）：selector 命名 tag
+    // （显示名/重名 -1 后缀）正则解析不出，先反查实体 id
+    // 再查名，链显示链名、重名节点不串。没有就走 g-/c- 解析。
+    tagMap: Map<Long, String> = emptyMap(),
 ): String = when {
     leaf.isBlank() -> leaf
     leaf == "bypass" || leaf == "direct" -> directLabel()
     leaf == "block" -> blockLabel()
     leaf == "proxy" -> profileName(currentProfileId()) ?: leaf
-    else -> outboundTagProfileId(leaf)?.let { profileName(it) } ?: leaf
+    // g-/c- tag 沿用落地成员语义；只有正则解析不出的
+    // selector 命名 tag 才走 tagMap 反查实体。
+    else -> outboundTagProfileId(leaf)?.let { profileName(it) }
+        ?: tagMap.entries.firstOrNull { it.value == leaf }?.key
+            ?.let { profileName(it) }
+        ?: leaf
 }

@@ -96,4 +96,61 @@ class NodeFilterTest {
             listOf(0, 1, 2, 3, 4).filter { NodeFilter.isRetestable(it) }
         )
     }
+
+    @Test
+    fun tcpFailure_alwaysUnknownNeverFailed() {
+        // 301：TCP 直连一切失败落未知，清理跳过、只重测捞回。
+        val status = TcpTestVerdict.failureStatus()
+        assertEquals(NodeFilter.STATUS_UNKNOWN, status)
+        assertFalse(NodeFilter.isFailed(status))
+        assertTrue(NodeFilter.isRetestable(status))
+    }
+
+    @Test
+    fun tcpFailureKind_mappingUnchanged() {
+        assertEquals(
+            TcpTestVerdict.FailureKind.TIMEOUT,
+            TcpTestVerdict.failureKind("connect timed out")
+        )
+        assertEquals(
+            TcpTestVerdict.FailureKind.REFUSED,
+            TcpTestVerdict.failureKind("failed: connect ECONNREFUSED")
+        )
+        assertEquals(
+            TcpTestVerdict.FailureKind.UNREACHABLE,
+            TcpTestVerdict.failureKind("failed: connect ENETUNREACH")
+        )
+        assertEquals(
+            TcpTestVerdict.FailureKind.OTHER,
+            TcpTestVerdict.failureKind("failed: something else")
+        )
+    }
+
+    @Test
+    fun unknownDisplay_keepsShortTextMapsLong() {
+        val friendly = { e: String ->
+            if (e.contains("timeout")) "超时" else e
+        }
+        // 文案保留：超时/域名不存在原样灰显。
+        assertEquals("超时", TcpTestVerdict.displayText("超时", "未知", friendly))
+        assertEquals(
+            "域名不存在",
+            TcpTestVerdict.displayText("域名不存在", "未知", friendly)
+        )
+        assertEquals("未知", TcpTestVerdict.displayText(null, "未知", friendly))
+        assertEquals("未知", TcpTestVerdict.displayText(" ", "未知", friendly))
+        // 原始长报错映射短文案；映射不了显未知不贴原文。
+        assertEquals(
+            "超时",
+            TcpTestVerdict.displayText(
+                "dial tcp 1.2.3.4:443: i/o timeout", "未知", friendly
+            )
+        )
+        assertEquals(
+            "未知",
+            TcpTestVerdict.displayText(
+                "some very long raw failure message here", "未知", friendly
+            )
+        )
+    }
 }

@@ -2,23 +2,63 @@ package light.rift.ui
 
 /**
  * 节点测速状态口径。status 与测速落盘一致：
- * 0 未测、1 可用、2/3 失败（超时/不可用）、4 未知（298：
- * 测速时断网/切网，分不清节点死活，不标红、不参与清理）。
+ * 0 未测、1 可用、2/3 失败（超时/不可用，只由 URL 测速判）、
+ * 4 未知（298 断网/切网、301 TCP 直连一切失败，分不清节点
+ * 死活，不标红、不参与清理）。
  * 纯逻辑可单测。
  */
 object NodeFilter {
-    /** 未知态 status 值（断网/切网时测速失败）。 */
+    /** 未知态 status 值（断网/切网或 TCP 直连测速失败）。 */
     const val STATUS_UNKNOWN = 4
 
     /** 「只重测失败」与「清理不可用」的入选口径：确凿失败。
      * 未知（4）不算失败——没证据证明节点死了，不许清理误删。 */
     fun isFailed(status: Int): Boolean = status == 2 || status == 3
 
-    /** 未知态：测过但网络不可靠，结果作废待重测。 */
+    /** 未知态：测过但判不了死活，结果作废待重测。 */
     fun isUnknown(status: Int): Boolean = status == STATUS_UNKNOWN
 
     /** 「只重测失败」入选：确凿失败 + 未知（网络回来后捞回重测）。 */
     fun isRetestable(status: Int): Boolean = isFailed(status) || isUnknown(status)
+}
+
+/**
+ * 301：TCP 直连测速判不了死活。真机实证正在连接、流量正常的
+ * 节点 TCP 批量标红超时——直连路径（底层网络解析+直拨）与核心
+ * 真实连接不是一条路，解析、连接任一阶段失败都不能证明节点
+ * 死了。所以 TCP 测速一切失败落未知（4，灰显文案保留），清理
+ * 跳过、只重测失败捞回；判不可用（2/3）只留 URL 测速。
+ */
+object TcpTestVerdict {
+
+    enum class FailureKind { TIMEOUT, REFUSED, UNREACHABLE, OTHER }
+
+    /** TCP 失败一律未知，永不 2/3。 */
+    fun failureStatus(): Int = NodeFilter.STATUS_UNKNOWN
+
+    /** 失败文案分类（与旧映射一致，只换落点状态）。 */
+    fun failureKind(message: String): FailureKind = when {
+        !message.contains("failed:") -> FailureKind.TIMEOUT
+        message.contains("ECONNREFUSED") -> FailureKind.REFUSED
+        message.contains("ENETUNREACH") -> FailureKind.UNREACHABLE
+        else -> FailureKind.OTHER
+    }
+
+    /**
+     * 未知态显示文案：短文案（超时/域名不存在/未知等）原样保留；
+     * 原始长报错经 [friendly] 映射短文案，映射不了（返回原文）
+     * 显 [unknownText]，不把长报错贴到列表行上。
+     */
+    fun displayText(
+        error: String?,
+        unknownText: String,
+        friendly: (String) -> String,
+    ): String {
+        val err = error?.takeIf { it.isNotBlank() } ?: return unknownText
+        if (err.length <= 24) return err
+        val msg = friendly(err)
+        return if (msg != err) msg else unknownText
+    }
 }
 
 /**

@@ -2673,7 +2673,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
 
                     NodeFilter.STATUS_UNKNOWN -> {
-                        profileStatusText = getString(R.string.connection_test_unknown)
+                        // 301：未知灰显但文案保留（超时/域名不存在），
+                        // 原始长报错映射短文案，映射不了显未知。
+                        profileStatusText = unknownStatusText(profile.error)
                         profileStatusColor =
                             context.getColour(R.color.color_rift_secondary_text)
                     }
@@ -2782,6 +2784,14 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    // 301：未知态显示文案——短文案（超时/域名不存在/未知等）
+    // 原样灰显；原始长报错走 genFriendlyMsg 映射，映射不了
+    // （返回原文）显未知，不把堆栈贴到列表行上。
+    private fun unknownStatusText(error: String?): String =
+        TcpTestVerdict.displayText(
+            error, getString(R.string.connection_test_unknown)
+        ) { Protocols.genFriendlyMsg(it) }
+
     // 298：测速失败时网络已断/未验证/切网的，改标未知（灰），
     // 不标不可用（红），清理不可用跳过未知，不误杀。
     private fun applyUnknownIfNetworkSuspect(
@@ -2844,7 +2854,6 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         val mainJob = runOnDefaultDispatcher {
             val heartbeat = startTestMutexHeartbeat(this, tokenRef)
-            val netStart = TestNetworkGuard.capture()
             try {
             val allProfiles = RiftDatabase.proxyDao.getByGroup(group.id).filter {
                 if (icmpPing) {
@@ -2877,7 +2886,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                             // 域名不再冻结进度；解析报错/超时/池
                             // 满全落未知不标红（底层直连解析失败
                             // 的节点核心 DNS 可能仍能解析、实际
-                            // 可用），只有连接阶段失败才不可用。
+                            // 可用）；301 起连接阶段失败也落未知。
                             val outcome = TestDnsResolver.resolve {
                                 RiftApp.underlyingNetwork?.getAllByName(address)
                                     ?: InetAddress.getAllByName(address)
@@ -2944,34 +2953,23 @@ class ConfigurationFragment @JvmOverloads constructor(
                             if (!isActive) break
                             val message = e.readableMessage
 
+                            // 301：TCP 直连一切失败落未知（灰），
+                            // 文案保留；判不可用只留 URL 测速。
+                            profile.status = TcpTestVerdict.failureStatus()
+                            profile.ping = 0
                             if (icmpPing) {
-                                profile.status = 2
                                 profile.error = getString(R.string.connection_test_unreachable)
                             } else {
-                                profile.status = 2
-                                when {
-                                    !message.contains("failed:") -> profile.error =
+                                profile.error = when (TcpTestVerdict.failureKind(message)) {
+                                    TcpTestVerdict.FailureKind.TIMEOUT ->
                                         getString(R.string.connection_test_timeout)
-
-                                    else -> when {
-                                        message.contains("ECONNREFUSED") -> {
-                                            profile.error =
-                                                getString(R.string.connection_test_refused)
-                                        }
-
-                                        message.contains("ENETUNREACH") -> {
-                                            profile.error =
-                                                getString(R.string.connection_test_unreachable)
-                                        }
-
-                                        else -> {
-                                            profile.status = 3
-                                            profile.error = message
-                                        }
-                                    }
+                                    TcpTestVerdict.FailureKind.REFUSED ->
+                                        getString(R.string.connection_test_refused)
+                                    TcpTestVerdict.FailureKind.UNREACHABLE ->
+                                        getString(R.string.connection_test_unreachable)
+                                    TcpTestVerdict.FailureKind.OTHER -> message
                                 }
                             }
-                            applyUnknownIfNetworkSuspect(profile, netStart)
                             writeTestResult(profile)
                             test.update(profile)
                         }
@@ -3080,14 +3078,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         DataStore.runningTest = true
         runOnDefaultDispatcher {
-            val netStart = TestNetworkGuard.capture()
             try {
             profile.status = 0
             writeTestResult(profile)
             var address = profile.requireBean().serverAddress
             if (!address.isIpAddress()) {
                 // 300：同批量，解析 3 秒预算；解析报错/超时/
-                // 池满全落未知不标红，只有连接失败才不可用。
+                // 池满全落未知不标红；301 起连接失败也落未知。
                 val outcome = TestDnsResolver.resolve {
                     RiftApp.underlyingNetwork?.getAllByName(address)
                         ?: InetAddress.getAllByName(address)
@@ -3136,28 +3133,19 @@ class ConfigurationFragment @JvmOverloads constructor(
                     socket.closeQuietly()
                 }
             } catch (e: Exception) {
+                // 301：同批量，TCP 一切失败落未知，文案保留。
                 val message = e.readableMessage
-                profile.status = 2
-                when {
-                    !message.contains("failed:") -> profile.error =
+                profile.status = TcpTestVerdict.failureStatus()
+                profile.ping = 0
+                profile.error = when (TcpTestVerdict.failureKind(message)) {
+                    TcpTestVerdict.FailureKind.TIMEOUT ->
                         getString(R.string.connection_test_timeout)
-
-                    message.contains("ECONNREFUSED") -> {
-                        profile.error =
-                            getString(R.string.connection_test_refused)
-                    }
-
-                    message.contains("ENETUNREACH") -> {
-                        profile.error =
-                            getString(R.string.connection_test_unreachable)
-                    }
-
-                    else -> {
-                        profile.status = 3
-                        profile.error = message
-                    }
+                    TcpTestVerdict.FailureKind.REFUSED ->
+                        getString(R.string.connection_test_refused)
+                    TcpTestVerdict.FailureKind.UNREACHABLE ->
+                        getString(R.string.connection_test_unreachable)
+                    TcpTestVerdict.FailureKind.OTHER -> message
                 }
-                applyUnknownIfNetworkSuspect(profile, netStart)
             }
             writeTestResult(profile)
             } finally {
@@ -4762,12 +4750,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                         else -> R.color.color_rift_danger
                     }))
                 } else if (NodeFilter.isUnknown(proxyEntity.status)) {
-                    // 298 未知：灰字「未知」，不标红吓人。
+                    // 298 未知灰字不标红；301 文案保留（超时/
+                    // 域名不存在），原始长报错映射短文案。
                     profileStatus.textSize = 15f
                     profileStatus.setTextColor(
                         requireContext().getColour(R.color.color_rift_secondary_text)
                     )
-                    profileStatus.text = getString(R.string.connection_test_unknown)
+                    profileStatus.text = TcpTestVerdict.displayText(
+                        proxyEntity.error,
+                        getString(R.string.connection_test_unknown)
+                    ) { Protocols.genFriendlyMsg(it) }
                 } else {
                     profileStatus.textSize = 15f
                     profileStatus.setTextColor(requireContext().getColour(R.color.color_rift_danger))

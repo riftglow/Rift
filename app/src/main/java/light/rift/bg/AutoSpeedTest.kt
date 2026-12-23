@@ -30,6 +30,7 @@ import light.rift.ktx.Logs
 import light.rift.ktx.app
 import light.rift.ktx.isIpAddress
 import light.rift.ktx.readableMessage
+import light.rift.ui.TcpTestVerdict
 
 /**
  * Step ② (2026-11-25): auto speed test — periodically test every node in the
@@ -104,8 +105,8 @@ object AutoSpeedTest {
      * TCP dial, same logic as ConfigurationFragment.pingTest (kept as a
      * separate copy so the manual path is untouched). Returns ping in ms.
      * 解析走 TestDnsResolver 的 3 秒预算：报错/超时/池满全落
-     * 未知（核心 DNS 可能仍能解析、节点实际可用），只有连接
-     * 阶段失败才标不可用。
+     * 未知（核心 DNS 可能仍能解析、节点实际可用）；301 起连接
+     * 阶段失败也落未知，TCP 直连判不了死活。
      */
     private suspend fun tcpPing(profile: ProxyEntity): Int {
         var address = profile.requireBean().serverAddress
@@ -143,28 +144,32 @@ object AutoSpeedTest {
         }
     }
 
-    /** Same error mapping as pingTest's catch block. */
+    /** Same error mapping as pingTest's catch block. 301：TCP
+     * 一切失败落未知（4），文案保留，判不可用只留 URL。 */
     private fun mapTcpError(e: Exception): Pair<Int, String?> {
         if (e is UnknownHostException) {
             // 防御：解析失败一律未知（300），不标不可用。
             // 正常路径解析失败已由 DnsUnknownException 先接住。
-            return 4 to app.getString(R.string.connection_test_domain_not_found)
+            return TcpTestVerdict.failureStatus() to
+                app.getString(R.string.connection_test_domain_not_found)
         }
         val message = e.readableMessage
-        return when {
-            !message.contains("failed:") ->
-                2 to app.getString(R.string.connection_test_timeout)
-            message.contains("ECONNREFUSED") ->
-                2 to app.getString(R.string.connection_test_refused)
-            message.contains("ENETUNREACH") ->
-                2 to app.getString(R.string.connection_test_unreachable)
-            else -> 3 to message
+        val text = when (TcpTestVerdict.failureKind(message)) {
+            TcpTestVerdict.FailureKind.TIMEOUT ->
+                app.getString(R.string.connection_test_timeout)
+            TcpTestVerdict.FailureKind.REFUSED ->
+                app.getString(R.string.connection_test_refused)
+            TcpTestVerdict.FailureKind.UNREACHABLE ->
+                app.getString(R.string.connection_test_unreachable)
+            TcpTestVerdict.FailureKind.OTHER -> message
         }
+        return TcpTestVerdict.failureStatus() to text
     }
 
     /**
      * A4 (-116): test every node of [groupId] once and return id -> fresh
-     * status (1 = ok, 2/3 = failed; URL mode only ever writes 1/3).
+     * status (1 = ok, 4 = unknown; TCP mode only ever writes 1/4,
+     * URL mode writes 1/3, network-suspect failures 4).
      * [mode] is "url" or "tcp" — the subscription pipeline always passes
      * "url": TCP dials the server directly and cannot prove a node dead,
      * so a TCP round must never feed the prune step. [broadcast] false
@@ -234,16 +239,11 @@ object AutoSpeedTest {
                                 )
                                 results[profile.id] = 4
                             } catch (e: Exception) {
+                                // 301：mapped 恒未知，文案保留
+                                // （超时/域名不存在），不覆盖成未知。
                                 val (mapped, err) = mapTcpError(e)
                                 val status = failureStatus(mapped)
-                                writeResult(
-                                    profile.id, status, 0,
-                                    if (status == 4) {
-                                        app.getString(R.string.connection_test_unknown)
-                                    } else {
-                                        err
-                                    }
-                                )
+                                writeResult(profile.id, status, 0, err)
                                 results[profile.id] = status
                             }
                         } else {

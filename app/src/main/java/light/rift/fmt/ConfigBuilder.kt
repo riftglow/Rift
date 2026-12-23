@@ -293,7 +293,7 @@ fun buildConfig(
             if (proxyId == null || proxyId <= 0L) return null
             return RiftDatabase.proxyDao.getById(proxyId)
                 ?: throw IllegalStateException(
-                    "分组 ${thisGroup?.displayName()} 的$label不存在（节点已删除）"
+                    "分组 ${thisGroup?.displayName()} 的${label}不存在（节点已删除）"
                 )
         }
         val frontProxy = groupProxy(thisGroup?.frontProxy, "前置代理")

@@ -94,18 +94,24 @@ object AutoSpeedTest {
         }
     }
 
+    /** 解析名额被僵尸占满（300）：没解析过，落未知不标红。 */
+    private class DnsPoolFullException : Exception()
+
     /**
      * TCP dial, same logic as ConfigurationFragment.pingTest (kept as a
      * separate copy so the manual path is untouched). Returns ping in ms.
+     * 解析走 TestDnsResolver 的 3 秒预算：超时/报错落域名不存在
+     * （再走 298 未知判据），池满抛 DnsPoolFullException 落未知。
      */
-    private fun tcpPing(profile: ProxyEntity): Int {
+    private suspend fun tcpPing(profile: ProxyEntity): Int {
         var address = profile.requireBean().serverAddress
         if (!address.isIpAddress()) {
-            try {
-                RiftApp.underlyingNetwork!!.getAllByName(address).apply {
-                    if (isNotEmpty()) address = this[0].hostAddress
-                }
-            } catch (ignored: UnknownHostException) {
+            when (val outcome = TestDnsResolver.resolve {
+                RiftApp.underlyingNetwork!!.getAllByName(address)
+            }) {
+                is TestDnsResolver.Outcome.Resolved -> address = outcome.address
+                TestDnsResolver.Outcome.PoolFull -> throw DnsPoolFullException()
+                else -> Unit // NotFound/TimedOut：address 保持域名，下方落域名不存在
             }
         }
         if (!address.isIpAddress()) throw UnknownHostException(address)
@@ -202,6 +208,15 @@ object AutoSpeedTest {
                                 // catch (e: Exception) 吞掉、写成一
                                 // 条失败结果，把好的延迟清成 0。
                                 throw e
+                            } catch (e: DnsPoolFullException) {
+                                // 300：解析名额被僵尸占满，根本没
+                                // 解析过——落未知（4），不走网络
+                                // 判据也未知，prune/清理跳过。
+                                writeResult(
+                                    profile.id, 4, 0,
+                                    app.getString(R.string.connection_test_unknown)
+                                )
+                                results[profile.id] = 4
                             } catch (e: Exception) {
                                 val (mapped, err) = mapTcpError(e)
                                 val status = failureStatus(mapped)

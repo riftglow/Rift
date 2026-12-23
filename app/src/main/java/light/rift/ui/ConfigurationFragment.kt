@@ -60,6 +60,7 @@ import light.rift.RiftApp
 import light.rift.aidl.TrafficData
 import light.rift.bg.AutoSpeedTest
 import light.rift.bg.BaseService
+import light.rift.bg.TestDnsResolver
 import light.rift.bg.TestNetworkGuard
 import light.rift.bg.proto.DownloadTest
 import light.rift.bg.proto.TestInstance
@@ -2872,14 +2873,27 @@ class ConfigurationFragment @JvmOverloads constructor(
                         profile.status = 0
                         var address = profile.requireBean().serverAddress
                         if (!address.isIpAddress()) {
-                            try {
-                                (RiftApp.underlyingNetwork?.getAllByName(address)
-                                    ?: InetAddress.getAllByName(address)).apply {
-                                    if (isNotEmpty()) {
-                                        address = this[0].hostAddress
-                                    }
+                            // 300：解析 3 秒预算隔离到独立池，死
+                            // 域名不再冻结进度；超时/报错落下方
+                            // 域名不存在（再走 298 判据），池满
+                            // 没解析过、直接落未知不标红。
+                            when (val outcome = TestDnsResolver.resolve {
+                                RiftApp.underlyingNetwork?.getAllByName(address)
+                                    ?: InetAddress.getAllByName(address)
+                            }) {
+                                is TestDnsResolver.Outcome.Resolved ->
+                                    address = outcome.address
+                                TestDnsResolver.Outcome.PoolFull -> {
+                                    if (!isActive) break
+                                    profile.status = NodeFilter.STATUS_UNKNOWN
+                                    profile.ping = 0
+                                    profile.error =
+                                        getString(R.string.connection_test_unknown)
+                                    writeTestResult(profile)
+                                    test.update(profile)
+                                    continue
                                 }
-                            } catch (ignored: Exception) {
+                                else -> Unit
                             }
                         }
                         if (!isActive) break
@@ -3064,14 +3078,23 @@ class ConfigurationFragment @JvmOverloads constructor(
             writeTestResult(profile)
             var address = profile.requireBean().serverAddress
             if (!address.isIpAddress()) {
-                try {
-                    (RiftApp.underlyingNetwork?.getAllByName(address)
-                        ?: InetAddress.getAllByName(address)).apply {
-                        if (isNotEmpty()) {
-                            address = this[0].hostAddress
-                        }
+                // 300：同批量，解析 3 秒预算；池满没解析过，
+                // 直接落未知不标红，超时/报错落下方域名不存在。
+                when (val outcome = TestDnsResolver.resolve {
+                    RiftApp.underlyingNetwork?.getAllByName(address)
+                        ?: InetAddress.getAllByName(address)
+                }) {
+                    is TestDnsResolver.Outcome.Resolved ->
+                        address = outcome.address
+                    TestDnsResolver.Outcome.PoolFull -> {
+                        profile.status = NodeFilter.STATUS_UNKNOWN
+                        profile.ping = 0
+                        profile.error =
+                            getString(R.string.connection_test_unknown)
+                        writeTestResult(profile)
+                        return@runOnDefaultDispatcher
                     }
-                } catch (ignored: Exception) {
+                    else -> Unit
                 }
             }
             if (!address.isIpAddress()) {

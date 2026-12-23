@@ -251,12 +251,21 @@ private fun styleDialogContent(
     val secondaryColor = ColorUtils.setAlphaComponent(textColor, 0xB3)
     fun walk(view: View, inTextInputLayout: Boolean, parent: View? = null) {
         when (view) {
-            // TextInputLayout 内的输入框自带框体（描边/底色由
-            // TIL 画），再套一层圆角底就是双框——只统一字色。
+            // 自定义布局弹窗（连接测试链接/密码）的 TextInputLayout
+            // 自带灰底直角 filled 框，与其它弹窗暖白圆角不一致
+            // （2026-12-23 真机漏网）。中央去掉 TIL 框体，输入框
+            // 本身统一上圆角框；密码显隐/错误提示功能保留。
+            is TextInputLayout -> {
+                view.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
+                view.setBoxBackgroundColor(Color.TRANSPARENT)
+                view.setPadding(0, 0, 0, 0)
+            }
             is EditText -> {
                 styleDialogEditText(
                     view, night, textColor,
-                    frame = !inTextInputLayout, englishInput = englishInput,
+                    frame = true, englishInput = englishInput,
+                    endIcon = (parent as? TextInputLayout)?.endIconMode
+                        ?.let { it != TextInputLayout.END_ICON_NONE } == true,
                 )
                 // 直接 setView(EditText) 的弹窗（MTU/WARP license/
                 // 域名/面板 URL）自定义视图区无内边距，输入框两边
@@ -325,6 +334,7 @@ private fun styleDialogEditText(
     textColor: Int,
     frame: Boolean = true,
     englishInput: Boolean = false,
+    endIcon: Boolean = false,
 ) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
@@ -347,11 +357,19 @@ private fun styleDialogEditText(
             )
         }
         // 无清除 ×（2026-12-23 定：键盘删除够、防误删），
-        // 左右内边距对称 16dp。
+        // 左右内边距对称 16dp；带尾图标（密码显隐）右留 48dp
+        // 防文字钻到图标下。行距/minHeight 对齐其它弹窗，
+        // 不留自定义布局的高行距。
         field.setPaddingRelative(
             context.dp(16f), context.dp(12f),
-            context.dp(16f), context.dp(12f),
+            context.dp(if (endIcon) 48f else 16f), context.dp(12f),
         )
+        field.minHeight = 0
+        field.setLineSpacing(0f, 1f)
+        // 等宽字体是自定义布局遗留，与其它弹窗不一致，去掉。
+        if (field.typeface == android.graphics.Typeface.MONOSPACE) {
+            field.typeface = android.graphics.Typeface.DEFAULT
+        }
     }
     field.setTextColor(textColor)
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))

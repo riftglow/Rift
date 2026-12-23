@@ -124,7 +124,11 @@ fun Dialog.applyRiftGlass() {
         context.getString(R.string.group_name),
         context.getString(R.string.route_name),
     )
-    styleDialogContent(window.decorView, englishInput = title !in nameTitles)
+    styleDialogContent(
+        window.decorView,
+        englishInput = title !in nameTitles,
+        nameInput = title in nameTitles,
+    )
     if (this is AlertDialog) styleDialogButtons(this)
     // 内容还没装进 decor（如 builder 未 create、DialogFragment
     // 的 view 后挂）时不记完成，显示后再补一次。判据看真实
@@ -242,7 +246,11 @@ private fun styleDialogWindow(window: Window, glass: Boolean) {
     })
 }
 
-private fun styleDialogContent(root: View, englishInput: Boolean) {
+private fun styleDialogContent(
+    root: View,
+    englishInput: Boolean,
+    nameInput: Boolean = false,
+) {
     val context = root.context
     val night = context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
@@ -254,6 +262,7 @@ private fun styleDialogContent(root: View, englishInput: Boolean) {
             is EditText -> styleDialogEditText(
                 view, night, textColor,
                 frame = !inTextInputLayout, englishInput = englishInput,
+                nameInput = nameInput,
             )
             // CheckBox/RadioButton 是 Button 子类，此前被按钮
             // 分支吞掉、文字留系统色；与正文同色。
@@ -309,6 +318,7 @@ private fun styleDialogEditText(
     textColor: Int,
     frame: Boolean = true,
     englishInput: Boolean = false,
+    nameInput: Boolean = false,
 ) {
     val context = field.context
     // 已有自定义背景的输入框（如带状态色）不覆盖：只给系统
@@ -340,6 +350,15 @@ private fun styleDialogEditText(
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
     if (frame) installClearButton(field, night, textColor)
     if (englishInput) applyEnglishInput(field)
+    if (nameInput) {
+        // 名称单行横向滚动（2026-12-23）：长名字不折行撑高
+        // 弹窗，光标始终可见；去掉多行 flag 防回车换行。
+        field.setSingleLine(true)
+        field.setHorizontallyScrolling(true)
+        field.maxLines = 1
+        field.inputType = field.inputType and
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+    }
 }
 
 /**

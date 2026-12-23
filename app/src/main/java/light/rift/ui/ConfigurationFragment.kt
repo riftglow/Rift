@@ -459,6 +459,16 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
         }
 
+        override fun onPageSelected(position: Int) {
+            // 橙点随切页立即同步（2026-12-23）：此前只靠每秒
+            // 速度回调刷，切到别组点晚一拍才出现。position
+            // 显式传入，不等 TabLayout 选中态更新的先后。
+            syncConnectedGroupDot(
+                DataStore.serviceState.connected,
+                failoverDisplayNodeId(activity),
+                currentIndexOverride = position,
+            )
+        }
     }
 
     override fun onQueryTextChange(query: String): Boolean {
@@ -1051,14 +1061,18 @@ class ConfigurationFragment @JvmOverloads constructor(
     // UI 三处修整（2026-12-17）：下划线表示当前页、橙点表示连接组，
     // 两者同组时只留一个——连接组就是当前页时不加橙点（下划线已
     // 说明位置，选中节点卡也在眼前），切到别组橙点才出现指路。
-    private fun syncConnectedGroupDot(connected: Boolean, displayId: Long) {
+    private fun syncConnectedGroupDot(
+        connected: Boolean,
+        displayId: Long,
+        currentIndexOverride: Int? = null,
+    ) {
         if (!::tabLayout.isInitialized || !::adapter.isInitialized) return
         val connectedGroupId = if (connected) {
             ProfileManager.getProfile(displayId)?.groupId ?: -1L
         } else {
             -1L
         }
-        val currentIndex = tabLayout.selectedTabPosition
+        val currentIndex = currentIndexOverride ?: tabLayout.selectedTabPosition
         for ((index, group) in adapter.groupList.withIndex()) {
             val tab = tabLayout.getTabAt(index) ?: continue
             val name = group.displayName()
@@ -3724,6 +3738,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                         toolbar.elevation = if (hideTab) 0F else dp2px(4).toFloat()
                         if (!select) {
                             groupPager.registerOnPageChangeCallback(updateSelectedCallback)
+                        }
+                        // reload 重建页签文本会抹掉橙点，post 到
+                        // 页签重建后立即补回，不等每秒速度回调
+                        // （2026-12-23）。
+                        tabLayout.post {
+                            syncConnectedGroupDot(
+                                DataStore.serviceState.connected,
+                                failoverDisplayNodeId(activity),
+                            )
                         }
                     }
                 }

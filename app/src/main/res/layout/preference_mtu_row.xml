@@ -1,11 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MTU 行专属布局：内容与 androidx 默认下拉行完全一致，仅资源
-     id 不同。PreferenceGroupAdapter 按 layoutResource+widgetLayout
-     分回收池，专属 id 让本行不与普通行互相回收——否则行被回收
-     给别的偏好时，onBindViewHolder 挂的长按监听（自定义 MTU
-     弹窗）会残留在别的行上串行触发。勿在代码里改本偏好的
-     layoutResource，改了隔离就没了。 -->
-<include xmlns:android="http://schemas.android.com/apk/res/android"
-    layout="@layout/preference_dropdown_material"
+<!-- 分组设置行（2026-12-21 重构）：图标灰底圆角块 + 细线图标，
+     标题 15sp 深暖棕黑（256 字阶标准档），副标题 13sp 次要色。
+     副标题上限 5 行：路由应用行摘要最多逐行列 5 个应用名，
+     2 行会截断（同布局其它行摘要只多显示、不受影响）。
+     结构与 androidx preference 默认布局同 id，框架绑定逻辑不变。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content" />
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="64dp"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="10dp">
+
+    <FrameLayout
+        android:id="@android:id/icon_frame"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_icon_tile">
+
+        <ImageView
+            android:id="@android:id/icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@android:id/title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/color_rift_icon"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@android:id/summary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="5"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@android:id/widget_frame"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp" />
+
+    <!-- SimpleMenuPreference/DropDownPreference 的下拉锚点：值已由
+         副标题/右侧值显示，Spinner 本身隐藏但必须存在，否则绑定崩溃。
+         background 必须 @null：默认下拉背景的三角箭头按固有尺寸
+         画出 1dp 边界、alpha=0 也压不住（2026-12-21 真机双箭头，
+         开关行三角被开关压住），去掉背景只留锚点，行右侧只剩
+         chevron 一个箭头；弹窗仍锚在此 view 上。
+         focusable/无障碍关掉：看不见的锚点不该被键盘焦点或
+         TalkBack 落上（下拉由行点击程序化触发，不受影响）。 -->
+    <Spinner
+        android:id="@+id/spinner"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:alpha="0"
+        android:background="@null"
+        android:focusable="false"
+        android:importantForAccessibility="no" />
+</LinearLayout>

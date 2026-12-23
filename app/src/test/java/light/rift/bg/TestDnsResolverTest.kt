@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -112,7 +113,10 @@ class TestDnsResolverTest {
         val slots = Semaphore(1)
         try {
             // 第一个解析占住唯一名额变僵尸（调用方 150ms 超时）。
-            val first = async {
+            // 必须换调度器：async 继承 runBlocking 单线程时，
+            // 下方 entered.await() 阻塞该线程，子协程永远跑不
+            // 起来、闩永远等不到（CI #321 就是这么挂的）。
+            val first = async(Dispatchers.Default) {
                 TestDnsResolver.resolve(
                     timeoutMs = 150, executor = pool, slots = slots
                 ) {

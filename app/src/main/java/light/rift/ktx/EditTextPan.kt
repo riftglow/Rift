@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.Scroller
 import kotlin.math.abs
+import light.rift.R
 
 /**
  * 长条单行输入框手指横滑滚动（2026-12-24）：下载测速地址
@@ -23,13 +24,11 @@ import kotlin.math.abs
  * 源码编辑器/镜像链接/hosts）不装，纵向滚动不受影响。
  */
 
-// 已装标记：重复扫到不重复装监听。tag 用资源 id 防与业务 tag 撞。
+// 已装标记：重复扫到不重复装监听。tag key 必须是资源 id——
+// generateViewId 的值 setTag(int, Object) 运行时直接抛
+// IllegalArgumentException（308 真机闪退根源），故用 R.id。
 private fun EditText.panInstalled(): Boolean =
-    getTag(PAN_TAG_ID) == true
-
-// lazy：顶层直接 generateViewId 会在类加载时调 Android stub，
-// 纯函数单测一碰就挂；用到时才生成。
-private val PAN_TAG_ID: Int by lazy { View.generateViewId() }
+    getTag(R.id.edit_text_pan_installed) == true
 
 /** 横滚上限：内容宽 + 左右内边距 - 框宽，不为负。纯函数可测。 */
 internal fun panMaxScroll(contentWidth: Int, padding: Int, viewWidth: Int): Int =
@@ -60,7 +59,7 @@ internal fun isSingleLineField(
  */
 fun EditText.enableFingerPanScroll() {
     if (panInstalled()) return
-    setTag(PAN_TAG_ID, true)
+    setTag(R.id.edit_text_pan_installed, true)
     setSingleLine(true)
     setHorizontallyScrolling(true)
     maxLines = 1

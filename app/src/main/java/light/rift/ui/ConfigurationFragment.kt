@@ -60,6 +60,8 @@ import light.rift.RiftApp
 import light.rift.aidl.TrafficData
 import light.rift.bg.AutoSpeedTest
 import light.rift.bg.BaseService
+import light.rift.bg.CoreDnsResolver
+import light.rift.bg.TcpDialer
 import light.rift.bg.TestDnsResolver
 import light.rift.bg.TestNetworkGuard
 import light.rift.bg.proto.DownloadTest
@@ -141,9 +143,6 @@ import light.rift.core.ui.ConnectionTestNotification
 import light.rift.core.utils.toBytesString
 import okhttp3.internal.closeQuietly
 import org.json.JSONObject
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
@@ -2880,19 +2879,20 @@ class ConfigurationFragment @JvmOverloads constructor(
                         val profile = profiles.poll() ?: break
 
                         profile.status = 0
-                        var address = profile.requireBean().serverAddress
-                        if (!address.isIpAddress()) {
-                            // 300：解析 3 秒预算隔离到独立池，死
-                            // 域名不再冻结进度；解析报错/超时/池
-                            // 满全落未知不标红（底层直连解析失败
-                            // 的节点核心 DNS 可能仍能解析、实际
-                            // 可用）；301 起连接阶段失败也落未知。
+                        val serverAddress = profile.requireBean().serverAddress
+                        var addresses = listOf(serverAddress)
+                        if (!serverAddress.isIpAddress()) {
+                            // 301 根源修复：解析与核心同源（直连
+                            // DNS/按节点 DNS 经底层网络直查，不
+                            // 回退系统 DNS），3 秒预算隔离池；
+                            // 解析失败落未知，连接失败也落未知。
                             val outcome = TestDnsResolver.resolve {
-                                RiftApp.underlyingNetwork?.getAllByName(address)
-                                    ?: InetAddress.getAllByName(address)
+                                CoreDnsResolver.resolve(
+                                    profile.dnsServer, serverAddress
+                                )
                             }
                             if (outcome is TestDnsResolver.Outcome.Resolved) {
-                                address = outcome.address
+                                addresses = outcome.addresses
                             } else if (TestDnsResolver.fallsToUnknown(outcome)) {
                                 if (!isActive) break
                                 profile.status = NodeFilter.STATUS_UNKNOWN
@@ -2912,42 +2912,21 @@ class ConfigurationFragment @JvmOverloads constructor(
                             }
                         }
                         if (!isActive) break
-                        if (!address.isIpAddress()) {
-                            // 解析结果不是 IP（防御）：同属解析
-                            // 阶段失败，落未知不标红。
-                            profile.status = NodeFilter.STATUS_UNKNOWN
-                            profile.ping = 0
-                            profile.error = app.getString(R.string.connection_test_domain_not_found)
-                            writeTestResult(profile)
-                            test.update(profile)
-                            continue
-                        }
                         try {
                             if (icmpPing) {
                                 // removed
                             } else {
-                                val socket =
-                                    RiftApp.underlyingNetwork?.socketFactory?.createSocket()
-                                        ?: Socket()
-                                try {
-                                    socket.soTimeout = 3000
-                                    socket.bind(InetSocketAddress(0))
-                                    val start = SystemClock.elapsedRealtime()
-                                    socket.connect(
-                                        InetSocketAddress(
-                                            address, profile.requireBean().serverPort
-                                        ), 3000
-                                    )
-                                    if (!isActive) break
-                                    profile.status = 1
-                                    profile.ping = (SystemClock.elapsedRealtime() - start).toInt()
-                                    // M7：成功清旧 error，不留残留原因。
-                                    profile.error = null
-                                    writeTestResult(profile)
-                                    test.update(profile)
-                                } finally {
-                                    socket.closeQuietly()
-                                }
+                                val elapsed = TcpDialer.dial(
+                                    addresses,
+                                    profile.requireBean().serverPort
+                                )
+                                if (!isActive) break
+                                profile.status = 1
+                                profile.ping = elapsed
+                                // M7：成功清旧 error，不留残留原因。
+                                profile.error = null
+                                writeTestResult(profile)
+                                test.update(profile)
                             }
                         } catch (e: Exception) {
                             if (!isActive) break
@@ -3081,16 +3060,15 @@ class ConfigurationFragment @JvmOverloads constructor(
             try {
             profile.status = 0
             writeTestResult(profile)
-            var address = profile.requireBean().serverAddress
-            if (!address.isIpAddress()) {
-                // 300：同批量，解析 3 秒预算；解析报错/超时/
-                // 池满全落未知不标红；301 起连接失败也落未知。
+            val serverAddress = profile.requireBean().serverAddress
+            var addresses = listOf(serverAddress)
+            if (!serverAddress.isIpAddress()) {
+                // 301：同批量，解析与核心同源，失败落未知。
                 val outcome = TestDnsResolver.resolve {
-                    RiftApp.underlyingNetwork?.getAllByName(address)
-                        ?: InetAddress.getAllByName(address)
+                    CoreDnsResolver.resolve(profile.dnsServer, serverAddress)
                 }
                 if (outcome is TestDnsResolver.Outcome.Resolved) {
-                    address = outcome.address
+                    addresses = outcome.addresses
                 } else if (TestDnsResolver.fallsToUnknown(outcome)) {
                     profile.status = NodeFilter.STATUS_UNKNOWN
                     profile.ping = 0
@@ -3105,33 +3083,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                     return@runOnDefaultDispatcher
                 }
             }
-            if (!address.isIpAddress()) {
-                // 解析结果不是 IP（防御）：落未知不标红。
-                profile.status = NodeFilter.STATUS_UNKNOWN
-                profile.ping = 0
-                profile.error = getString(R.string.connection_test_domain_not_found)
-                writeTestResult(profile)
-                return@runOnDefaultDispatcher
-            }
             try {
-                val socket =
-                    RiftApp.underlyingNetwork?.socketFactory?.createSocket()
-                        ?: Socket()
-                try {
-                    socket.soTimeout = 3000
-                    socket.bind(InetSocketAddress(0))
-                    val start = SystemClock.elapsedRealtime()
-                    socket.connect(
-                        InetSocketAddress(
-                            address, profile.requireBean().serverPort
-                        ), 3000
-                    )
-                    profile.status = 1
-                    profile.ping = (SystemClock.elapsedRealtime() - start).toInt()
-                    profile.error = null
-                } finally {
-                    socket.closeQuietly()
-                }
+                val elapsed = TcpDialer.dial(
+                    addresses, profile.requireBean().serverPort
+                )
+                profile.status = 1
+                profile.ping = elapsed
+                profile.error = null
             } catch (e: Exception) {
                 // 301：同批量，TCP 一切失败落未知，文案保留。
                 val message = e.readableMessage

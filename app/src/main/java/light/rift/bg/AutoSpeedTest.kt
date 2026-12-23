@@ -2,14 +2,11 @@ package light.rift.bg
 
 import android.content.Context
 import android.net.NetworkCapabilities
-import android.os.SystemClock
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy.UPDATE
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkerParameters
 import androidx.work.multiprocess.RemoteWorkManager
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -19,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import okhttp3.internal.closeQuietly
 import light.rift.R
 import light.rift.RiftApp
 import light.rift.bg.proto.UrlTest
@@ -104,18 +100,20 @@ object AutoSpeedTest {
     /**
      * TCP dial, same logic as ConfigurationFragment.pingTest (kept as a
      * separate copy so the manual path is untouched). Returns ping in ms.
-     * 解析走 TestDnsResolver 的 3 秒预算：报错/超时/池满全落
-     * 未知（核心 DNS 可能仍能解析、节点实际可用）；301 起连接
-     * 阶段失败也落未知，TCP 直连判不了死活。
+     * 解析与核心同源（CoreDnsResolver），3 秒预算；解析与连接
+     * 一切失败落未知，判不可用只留 URL 测速。
      */
     private suspend fun tcpPing(profile: ProxyEntity): Int {
-        var address = profile.requireBean().serverAddress
-        if (!address.isIpAddress()) {
+        val serverAddress = profile.requireBean().serverAddress
+        var addresses = listOf(serverAddress)
+        if (!serverAddress.isIpAddress()) {
+            // 301：解析与核心同源（直连 DNS/按节点 DNS），
+            // 不回退系统 DNS；失败落未知。
             val outcome = TestDnsResolver.resolve {
-                RiftApp.underlyingNetwork!!.getAllByName(address)
+                CoreDnsResolver.resolve(profile.dnsServer, serverAddress)
             }
             if (outcome is TestDnsResolver.Outcome.Resolved) {
-                address = outcome.address
+                addresses = outcome.addresses
             } else if (TestDnsResolver.fallsToUnknown(outcome)) {
                 throw DnsUnknownException(
                     if (outcome is TestDnsResolver.Outcome.PoolFull) {
@@ -126,22 +124,7 @@ object AutoSpeedTest {
                 )
             }
         }
-        // 解析结果不是 IP（防御）：同属解析阶段失败，落未知。
-        if (!address.isIpAddress()) {
-            throw DnsUnknownException(R.string.connection_test_domain_not_found)
-        }
-        val socket = RiftApp.underlyingNetwork?.socketFactory?.createSocket() ?: Socket()
-        try {
-            socket.soTimeout = 3000
-            socket.bind(InetSocketAddress(0))
-            val start = SystemClock.elapsedRealtime()
-            socket.connect(
-                InetSocketAddress(address, profile.requireBean().serverPort), 3000
-            )
-            return (SystemClock.elapsedRealtime() - start).toInt()
-        } finally {
-            socket.closeQuietly()
-        }
+        return TcpDialer.dial(addresses, profile.requireBean().serverPort)
     }
 
     /** Same error mapping as pingTest's catch block. 301：TCP

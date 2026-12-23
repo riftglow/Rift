@@ -1,6 +1,5 @@
 package light.rift.bg
 
-import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -42,7 +41,7 @@ class TestDnsResolverTest {
         )
         assertTrue(
             !TestDnsResolver.fallsToUnknown(
-                TestDnsResolver.Outcome.Resolved("93.184.216.34")
+                TestDnsResolver.Outcome.Resolved(listOf("93.184.216.34", "93.184.216.35"))
             )
         )
     }
@@ -52,13 +51,10 @@ class TestDnsResolverTest {
         val outcome = TestDnsResolver.resolve(
             timeoutMs = 1000, executor = daemonPool(), slots = Semaphore(1)
         ) {
-            arrayOf(
-                InetAddress.getByName("93.184.216.34"),
-                InetAddress.getByName("93.184.216.35"),
-            )
+            listOf("93.184.216.34", "93.184.216.35")
         }
         assertEquals(
-            TestDnsResolver.Outcome.Resolved("93.184.216.34"), outcome
+            TestDnsResolver.Outcome.Resolved(listOf("93.184.216.34", "93.184.216.35")), outcome
         )
     }
 
@@ -77,7 +73,7 @@ class TestDnsResolverTest {
         val outcome = TestDnsResolver.resolve(
             timeoutMs = 1000, executor = daemonPool(), slots = Semaphore(1)
         ) {
-            emptyArray<InetAddress>()
+            emptyList()
         }
         assertEquals(TestDnsResolver.Outcome.NotFound, outcome)
     }
@@ -94,7 +90,7 @@ class TestDnsResolverTest {
                     slots = Semaphore(1)
                 ) {
                     release.await(30, TimeUnit.SECONDS)
-                    arrayOf(InetAddress.getByName("93.184.216.34"))
+                    listOf("93.184.216.34")
                 }
             }
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
@@ -122,7 +118,7 @@ class TestDnsResolverTest {
                 ) {
                     entered.countDown()
                     release.await(30, TimeUnit.SECONDS)
-                    arrayOf(InetAddress.getByName("93.184.216.34"))
+                    listOf("93.184.216.34")
                 }
             }
             assertTrue(entered.await(5, TimeUnit.SECONDS))
@@ -134,7 +130,7 @@ class TestDnsResolverTest {
                 TestDnsResolver.resolve(
                     timeoutMs = 3000, executor = pool, slots = slots
                 ) {
-                    arrayOf(InetAddress.getByName("93.184.216.34"))
+                    listOf("93.184.216.34")
                 }
             }
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
@@ -153,7 +149,7 @@ class TestDnsResolverTest {
             val outcome = TestDnsResolver.resolve(
                 timeoutMs = 1000, executor = pool, slots = slots
             ) {
-                arrayOf(InetAddress.getByName("93.184.216.34"))
+                listOf("93.184.216.34")
             }
             assertTrue(outcome is TestDnsResolver.Outcome.Resolved)
         }
@@ -170,7 +166,7 @@ class TestDnsResolverTest {
                     slots = Semaphore(1)
                 ) {
                     release.await(30, TimeUnit.SECONDS)
-                    arrayOf(InetAddress.getByName("93.184.216.34"))
+                    listOf("93.184.216.34")
                 }
             }
             delay(100)

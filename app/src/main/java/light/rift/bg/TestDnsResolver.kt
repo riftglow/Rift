@@ -1,6 +1,5 @@
 package light.rift.bg
 
-import java.net.InetAddress
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -43,8 +42,8 @@ object TestDnsResolver {
     const val MAX_IN_FLIGHT = 32
 
     sealed class Outcome {
-        /** 解析成功，取第一个地址（与旧逻辑一致）。 */
-        data class Resolved(val address: String) : Outcome()
+        /** 解析成功，全部地址（301 多 IP 错峰拨号）。 */
+        data class Resolved(val addresses: List<String>) : Outcome()
 
         /** 解析报错/空结果：落未知，文案可保留域名不存在。 */
         object NotFound : Outcome()
@@ -87,7 +86,7 @@ object TestDnsResolver {
         timeoutMs: Long = TIMEOUT_MS,
         executor: Executor = pool,
         slots: Semaphore = permits,
-        lookup: () -> Array<out InetAddress?>,
+        lookup: () -> List<String>,
     ): Outcome {
         val deferred = CompletableDeferred<Outcome>()
         try {
@@ -97,7 +96,8 @@ object TestDnsResolver {
                     return@execute
                 }
                 val outcome = try {
-                    lookup().firstOrNull()?.hostAddress
+                    lookup().filter { it.isNotBlank() }
+                        .takeIf { it.isNotEmpty() }
                         ?.let { Outcome.Resolved(it) }
                         ?: Outcome.NotFound
                 } catch (e: Exception) {

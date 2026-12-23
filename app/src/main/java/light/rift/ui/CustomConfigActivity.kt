@@ -1001,7 +1001,7 @@ class CustomConfigActivity : ThemedActivity() {
         }
     }
 
-    /** 弹窗内输入框样式：半透明浅白底淡描边 + × 清空 + 英文键盘（同弹窗玻璃口径）。 */
+    /** 弹窗内输入框样式：半透明浅白底淡描边 + 英文键盘（同弹窗玻璃口径）。 */
     private fun styleSheetField(field: EditText, night: Boolean, textColor: Int) {
         field.background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
@@ -1015,10 +1015,8 @@ class CustomConfigActivity : ThemedActivity() {
                 else ColorUtils.setAlphaComponent(Color.WHITE, 0x99),
             )
         }
-        // × 贴右缘 12dp（同弹窗玻璃）：paddingEnd 40 会把
-        // compound drawable 顶离右缘。非多行统一单行横滚。
-        field.setPaddingRelative(dp(16), dp(12), dp(12), dp(12))
-        field.compoundDrawablePadding = dp(8)
+        // 无清除 ×（同弹窗玻璃），左右对称；非多行单行横滚。
+        field.setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
         if (field.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 &&
             field.minLines <= 1
         ) {
@@ -1044,33 +1042,6 @@ class CustomConfigActivity : ThemedActivity() {
                 InputType.TYPE_TEXT_VARIATION_URI or kept or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        // × 一键清空，有字才显示（同弹窗玻璃）。
-        val icon = ContextCompat.getDrawable(this, R.drawable.ic_navigation_close)
-            ?.mutate() ?: return
-        icon.setTint(ColorUtils.setAlphaComponent(textColor, 0x80))
-        icon.setBounds(0, 0, dp(18), dp(18))
-        fun refresh() {
-            field.setCompoundDrawablesRelative(
-                null, null,
-                if (field.text.isNullOrEmpty()) null else icon,
-                null,
-            )
-        }
-        field.addTextChangedListener { refresh() }
-        field.setOnTouchListener { v, event ->
-            val rtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            val inClear = if (rtl) event.x < dp(40) else event.x > v.width - dp(40)
-            if (inClear && !field.text.isNullOrEmpty()) {
-                if (event.action == MotionEvent.ACTION_UP) {
-                    field.setText("")
-                    field.setSelection(0)
-                }
-                true
-            } else {
-                false
-            }
-        }
-        refresh()
     }
 
     private fun inputField(
@@ -1087,8 +1058,8 @@ class CustomConfigActivity : ThemedActivity() {
             minLines = 3
             gravity = Gravity.TOP
         } else {
-            // 单行占位字防裁（288）：弹窗玻璃给右侧留 × 位，
-            // 长 hint 末字曾被右缘裁掉半个。单行 + 省略号 +
+            // 单行占位字防裁（288）：长 hint 末字曾被右缘
+            // 裁掉半个。单行 + 省略号 +
             // 左右内边距，占位字再长也完整收尾。
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

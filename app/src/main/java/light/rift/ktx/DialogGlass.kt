@@ -10,10 +10,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -26,7 +23,6 @@ import android.widget.RadioButton
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputLayout
@@ -43,7 +39,7 @@ import java.util.function.Consumer
  * （同玻璃菜单档，透上来的是底下真实画面）；弹窗收窄
  * 84% 屏宽、上下留白加大；标题/正文近黑暖棕（夜间暖白）、
  * 确定浅暖杏胶囊、取消纯文字、输入框半透明浅白底淡描边
- * + × 清空、英文字段默认英文键盘。玻璃关或低内存机改实色，
+ * 英文字段默认英文键盘。玻璃关或低内存机改实色，
  * 形状/配色不变。遮罩不加深。
  *
  * 265–267 试过宿主画面快照模糊垫底画磨玻璃，真机结论：
@@ -67,7 +63,6 @@ private val dialogGlassApplied: MutableSet<Dialog> =
     Collections.newSetFromMap(WeakHashMap())
 private val dialogBlurRegistered: MutableSet<Dialog> =
     Collections.newSetFromMap(WeakHashMap())
-private val clearIcons = WeakHashMap<EditText, Drawable>()
 
 private fun Context.dp(v: Float): Int =
     (v * resources.displayMetrics.density).toInt()
@@ -336,19 +331,15 @@ private fun styleDialogEditText(
                 else ColorUtils.setAlphaComponent(Color.WHITE, 0x99)
             )
         }
-        // × 贴右缘留 12dp（2026-12-23）：compound drawable
-        // 画在 padding 内侧，paddingEnd 给 40 会把 × 顶到离
-        // 右缘 40dp 处、右边空一大截。文字与 × 间距由
-        // compoundDrawablePadding 管，文本区自动让位。
+        // 无清除 ×（2026-12-23 定：键盘删除够、防误删），
+        // 左右内边距对称 16dp。
         field.setPaddingRelative(
             context.dp(16f), context.dp(12f),
-            context.dp(12f), context.dp(12f),
+            context.dp(16f), context.dp(12f),
         )
-        field.compoundDrawablePadding = context.dp(8f)
     }
     field.setTextColor(textColor)
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
-    if (frame) installClearButton(field, night, textColor)
     if (englishInput) applyEnglishInput(field)
     // 弹窗输入统一单行横向滚动（2026-12-23）：名称、URL、
     // DNS、服务器、UUID、密码等长文本不折行撑高弹窗，光标
@@ -385,58 +376,6 @@ private fun applyEnglishInput(field: EditText) {
         (field.context.getSystemService(Context.INPUT_METHOD_SERVICE)
             as? InputMethodManager)?.restartInput(field)
     }
-}
-
-/** 输入框右侧 × 一键清空：有字才显示，点右侧区域清空。 */
-private fun installClearButton(field: EditText, night: Boolean, textColor: Int) {
-    if (clearIcons.containsKey(field)) return
-    val context = field.context
-    // 已有尾部 drawable 的不抢位。
-    if (field.compoundDrawablesRelative[2] != null) return
-    val icon = ContextCompat.getDrawable(context, R.drawable.ic_navigation_close)
-        ?.mutate() ?: return
-    icon.setTint(ColorUtils.setAlphaComponent(textColor, 0x80))
-    val size = context.dp(18f)
-    icon.setBounds(0, 0, size, size)
-    clearIcons[field] = icon
-    // × 统一贴右缘 12dp（同 styleDialogEditText 口径）；
-    // 点按热区仍是右侧 40dp，不跟着缩小。
-    field.setPaddingRelative(
-        field.paddingStart, field.paddingTop,
-        context.dp(12f), field.paddingBottom,
-    )
-    field.compoundDrawablePadding = context.dp(8f)
-    fun refresh() {
-        val drawables = field.compoundDrawablesRelative
-        field.setCompoundDrawablesRelative(
-            drawables[0], drawables[1],
-            if (field.text.isNullOrEmpty()) null else icon,
-            drawables[3],
-        )
-    }
-    field.addTextChangedListener(object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
-        override fun afterTextChanged(s: Editable?) = refresh()
-    })
-    field.setOnTouchListener { v, event ->
-        val rtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val inClearArea = if (rtl) {
-            event.x < context.dp(40f)
-        } else {
-            event.x > v.width - context.dp(40f)
-        }
-        if (inClearArea && !field.text.isNullOrEmpty()) {
-            if (event.action == MotionEvent.ACTION_UP) {
-                field.setText("")
-                field.setSelection(0)
-            }
-            true
-        } else {
-            false
-        }
-    }
-    refresh()
 }
 
 private fun styleDialogButtons(dialog: AlertDialog) {

@@ -27,7 +27,9 @@ import kotlin.math.abs
 private fun EditText.panInstalled(): Boolean =
     getTag(PAN_TAG_ID) == true
 
-private val PAN_TAG_ID: Int = View.generateViewId()
+// lazy：顶层直接 generateViewId 会在类加载时调 Android stub，
+// 纯函数单测一碰就挂；用到时才生成。
+private val PAN_TAG_ID: Int by lazy { View.generateViewId() }
 
 /** 横滚上限：内容宽 + 左右内边距 - 框宽，不为负。纯函数可测。 */
 internal fun panMaxScroll(contentWidth: Int, padding: Int, viewWidth: Int): Int =

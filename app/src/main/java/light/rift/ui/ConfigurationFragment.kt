@@ -2042,8 +2042,11 @@ class ConfigurationFragment @JvmOverloads constructor(
         return listOfNotNull(
             section(
                 R.string.glass_menu_speed, listOf(
-                    glassItem(R.id.action_connection_tcp_ping, R.drawable.ic_baseline_bolt_24),
+                    // 301：URL 第一、TCP 第二。TCP 直连延迟可能
+                    // 测到就近 CDN 边缘，数值不可信，默认引导
+                    // 用 URL；TCP 保留不删。
                     glassItem(R.id.action_connection_url_test, R.drawable.ic_baseline_speed_24),
+                    glassItem(R.id.action_connection_tcp_ping, R.drawable.ic_baseline_bolt_24),
                     // 251：250 漏了这一项——菜单 XML 与处理逻辑都在，
                     // 玻璃菜单清单没列，真机菜单里看不见。
                     glassItem(

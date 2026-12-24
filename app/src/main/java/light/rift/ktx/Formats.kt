@@ -16,6 +16,7 @@ import light.rift.fmt.socks.parseSOCKS
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.ssh.SSHBean
+import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.parseNaive
@@ -454,6 +455,13 @@ fun validateBean(bean: AbstractBean): String? {
         }
     }
     // SOCKS / HTTP / MASQUE 用户名密码可空（无认证合法），不要求。
+    if (bean is MasqueBean) {
+        // version 只认 1–3（0 已在导入期归一为默认 3）；
+        // 非法值发给核心整组起不来，导入期点名跳过。
+        if (bean.version !in 1..3) {
+            return "unsupported masque version: ${bean.version}"
+        }
+    }
     if (bean is WireGuardBean) {
         // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、
         // localAddress 非空；坏条目进 skipped 点名，不进库让

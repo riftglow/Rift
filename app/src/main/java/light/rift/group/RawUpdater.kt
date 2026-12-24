@@ -19,6 +19,7 @@ import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.XhttpExtraConverter
 import light.rift.fmt.v2ray.isTLS
 import light.rift.fmt.v2ray.setTLS
+import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.wireguard.WireGuardBean
 import light.rift.ktx.*
 import libcore.Libcore
@@ -2667,6 +2668,75 @@ object RawUpdater : GroupUpdater() {
     }
 
     /**
+     * sing-box MASQUE endpoint 条目 → MasqueBean（2026-12-25）：
+     * 生成工具下发的是整份配置（log/dns/inbounds/endpoints/
+     * outbounds/route），节点在 endpoints 的 masque-client 里，
+     * 此前 endpoints 只认 wireguard，MASQUE 整节点被 skipped
+     * 丢掉、导入不进来。version 缺省/0 = 核心默认 3，写了
+     * 非法值记 skipped 跳过（同 shadowtls 口径，不静默改写）；
+     * Bean 存不下的字段（tls.alpn/certificate 等、顶层未知键）
+     * 明示丢弃。detour 由调用方记 FrontLink。
+     */
+    private fun parseMasqueEntry(
+        entry: JSONObject,
+        skipped: MutableList<String>,
+    ): MasqueBean? {
+        val tag = entry.getStr("tag") ?: ""
+        val label = tag.ifBlank { "masque-client" }
+        val versionRaw = entry.opt("version")
+        val version = when (versionRaw) {
+            null, JSONObject.NULL -> 3
+            is Number -> versionRaw.toInt()
+                .takeIf { it in 0..3 }?.let { if (it == 0) 3 else it }
+            is String -> versionRaw.toIntOrNull()
+                .takeIf { it in 0..3 }?.let { if (it == 0) 3 else it }
+            else -> null
+        }
+        if (version == null) {
+            skipped.add("$label (masque version invalid: $versionRaw)")
+            return null
+        }
+        val bean = MasqueBean().apply {
+            serverAddress = entry.getStr("server") ?: ""
+            serverPort = entry.getIntNya("server_port") ?: 0
+            username = entry.getStr("username") ?: ""
+            password = entry.getStr("password") ?: ""
+            path = entry.getStr("path") ?: ""
+            this.version = version
+            name = tag
+        }
+        val tls = entry.optJSONObject("tls")
+        if (tls != null) {
+            bean.serverName = tls.getStr("server_name") ?: ""
+            bean.allowInsecure = tls.optBoolean("insecure", false)
+            if (tls.has("enabled") && !tls.optBoolean("enabled", true)) {
+                // MASQUE 跑 HTTP/3+QUIC，TLS 必开；源配置写关
+                // 也按开导入，行为不同明示。
+                skipped.add("$label tls.enabled=false (imported with TLS on)")
+            }
+            val droppedTls = tls.keys().asSequence()
+                .filter { it !in setOf("enabled", "server_name", "insecure") }
+                .toList()
+            if (droppedTls.isNotEmpty()) {
+                skipped.add(
+                    "$label tls.${droppedTls.joinToString("/tls.")} (not imported)"
+                )
+            }
+        }
+        val known = setOf(
+            "type", "tag", "server", "server_port", "username",
+            "password", "path", "version", "tls", "detour",
+        )
+        val dropped = entry.keys().asSequence()
+            .filter { it !in known }
+            .toList()
+        if (dropped.isNotEmpty()) {
+            skipped.add("$label ${dropped.joinToString("/")} (not imported)")
+        }
+        return bean
+    }
+
+    /**
      * sing-box JSON subscription: each outbound becomes a node. ShadowTLS
      * and Shadowsocks entries become real beans (so a front proxy can be
      * attached and detour-injected); anything else stays a ConfigBean
@@ -2787,6 +2857,23 @@ object RawUpdater : GroupUpdater() {
                                 }
                             }
 
+                            "masque-client" -> {
+                                // 正规位置在 endpoints；个别生成
+                                // 工具写进 outbounds 也认，解析成
+                                // 真节点而不是 ConfigBean 被拒。
+                                parseMasqueEntry(entry, skipped)?.let { bean ->
+                                    beans.add(bean)
+                                    if (detourTag != null) {
+                                        links.add(
+                                            FrontLink(
+                                                bean,
+                                                FrontTarget.ByName(detourTag),
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
                             else -> {
                                 val bean = ConfigBean().apply {
                                     applyDefaultValues()
@@ -2805,11 +2892,27 @@ object RawUpdater : GroupUpdater() {
                     // 263 审核：sing-box endpoints（WireGuard 新式
                     // 写法）此前整段被忽略、节点静默消失。wireguard
                     // endpoint 真解析成 WireGuardBean（每 peer 一
-                    // 个），其它 endpoint 类型 skipped 点名。
+                    // 个），masque-client 真解析成 MasqueBean
+                    // （2026-12-25，整份配置导入的主路），其它
+                    // endpoint 类型 skipped 点名。
                     for (entry in (json.optJSONArray("endpoints") ?: JSONArray())
                         .filterIsInstance<JSONObject>()) {
                         val ty = entry.getStr("type") ?: ""
                         val tag = entry.getStr("tag") ?: ""
+                        if (ty == "masque-client") {
+                            parseMasqueEntry(entry, skipped)?.let { bean ->
+                                beans.add(bean)
+                                entry.getStr("detour")?.let { detourTag ->
+                                    links.add(
+                                        FrontLink(
+                                            bean,
+                                            FrontTarget.ByName(detourTag),
+                                        )
+                                    )
+                                }
+                            }
+                            continue
+                        }
                         if (ty != "wireguard") {
                             skipped.add(
                                 "${tag.ifBlank { "?" }} (endpoint type: $ty)"
@@ -2867,6 +2970,18 @@ object RawUpdater : GroupUpdater() {
                 }
 
                 json.has("server") && json.has("server_port") -> {
+                    // 单条 masque-client 对象（无 endpoints 包裹）
+                    // 同样真解析，不落 ConfigBean 被白名单拒掉。
+                    if (json.getStr("type") == "masque-client") {
+                        val bean = parseMasqueEntry(json, skipped)
+                            ?: return emptyList()
+                        json.getStr("detour")?.let { detourTag ->
+                            links.add(
+                                FrontLink(bean, FrontTarget.ByName(detourTag))
+                            )
+                        }
+                        return listOf(bean).validateAndInit(skipped)
+                    }
                     val bean = ConfigBean().applyDefaultValues().apply {
                         type = 1
                     }

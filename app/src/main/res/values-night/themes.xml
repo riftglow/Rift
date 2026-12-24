@@ -9,6 +9,7 @@
         <item name="colorPrimary">@color/color_rift_primary</item>
         <item name="colorPrimaryDark">@color/color_rift_primary_dark</item>
         <item name="colorAccent">@color/color_rift_accent</item>
+        <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
         <!-- 内页底统一暖灰：窗口底用 color_rift_page_bg（夜间 #121212），与白天 themes.xml 同项。 -->
         <item name="android:windowBackground">@color/color_rift_page_bg</item>
         <!-- 小字号次级文字用深琥珀（夜间 accent_dark 即亮琥珀 #E8A33D，深底上可读）。

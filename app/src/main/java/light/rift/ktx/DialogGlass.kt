@@ -434,6 +434,33 @@ private fun styleDialogEditText(
     }
     field.setTextColor(textColor)
     field.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 0x80))
+    // 选中底色/光标/选柄统一暖琥珀（2026-12-25 真机）：订阅
+    // 链接/连接测试链接走 TIL 弹窗，Material 样式把选中底
+    // 压成白色、暖白底上看不清，光标柄也是白的；下载测速是
+    // 普通 EditTextPreference、暖黄正常。主题已设
+    // textColorHighlight，这里中央再钉一遍盖过 TIL 样式，
+    // 全软件弹窗输入框同款，不逐个弹窗改。
+    field.highlightColor = androidx.core.content.ContextCompat
+        .getColor(context, R.color.color_rift_text_highlight)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val accent = if (night) 0xFFE8A33D.toInt() else 0xFFD97706.toInt()
+        field.textCursorDrawable?.mutate()?.let {
+            it.setTint(accent)
+            field.textCursorDrawable = it
+        }
+        field.textSelectHandleLeft?.mutate()?.let {
+            it.setTint(accent)
+            field.textSelectHandleLeft = it
+        }
+        field.textSelectHandleRight?.mutate()?.let {
+            it.setTint(accent)
+            field.textSelectHandleRight = it
+        }
+        field.textSelectHandle?.mutate()?.let {
+            it.setTint(accent)
+            field.textSelectHandle = it
+        }
+    }
     if (englishInput) applyEnglishInput(field)
     // 弹窗输入统一单行横向滚动（2026-12-23）：名称、URL、
     // DNS、服务器、UUID、密码等长文本不折行撑高弹窗，光标

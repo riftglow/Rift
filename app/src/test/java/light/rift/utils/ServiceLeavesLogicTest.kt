@@ -253,6 +253,21 @@ class ServiceLeavesLogicTest {
         assertEquals(listOf("wifi"), seen)
     }
 
+    @Test
+    fun tracker_staleGenerationStop_keepsNewListener() {
+        // 312 审核：异步注销乱序，旧代次 stop 不得杀新监听。
+        val h = Harness()
+        val seen = mutableListOf<String?>()
+        h.tracker.start("svc", {}, generation = 1L)
+        h.tracker.start("svc", { seen += it }, generation = 2L)
+        h.tracker.stop("svc", generation = 1L)
+        assertEquals(0, h.unregisters)
+        h.tracker.put("wifi")
+        assertEquals(listOf("wifi"), seen)
+        h.tracker.stop("svc", generation = 2L)
+        assertEquals(1, h.unregisters)
+    }
+
     // ---- NotificationLogic ----
 
     @Test

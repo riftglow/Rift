@@ -28,14 +28,18 @@ import kotlinx.coroutines.runBlocking
  * - update/lost only count when they name the current network;
  * - a put arriving after the last listener stopped (late callback
  *   racing unregister) is ignored, not stored for the next listener;
- * - a throwing listener is reported and skipped, never fatal.
+ * - a throwing listener is reported and skipped, never fatal;
+ * - start/stop carry a generation: a stop sent asynchronously for
+ *   an older registration must not remove a newer one under the
+ *   same key (312 audit: killProcesses stops on a pool thread
+ *   while restart re-registers on main, sends can reorder).
  */
 class DefaultNetworkTracker<T>(
     private val register: () -> Unit,
     private val unregister: () -> Unit,
     private val onListenerError: (Exception) -> Unit,
 ) {
-    private val listeners = mutableMapOf<Any, (T?) -> Unit>()
+    private val listeners = mutableMapOf<Any, Pair<Long, (T?) -> Unit>>()
     private var current: T? = null
 
     private fun notifyOne(listener: (T?) -> Unit, network: T?) {
@@ -46,15 +50,20 @@ class DefaultNetworkTracker<T>(
         }
     }
 
-    private fun notifyAll(network: T?) = listeners.values.forEach { notifyOne(it, network) }
+    private fun notifyAll(network: T?) =
+        listeners.values.forEach { notifyOne(it.second, network) }
 
-    fun start(key: Any, listener: (T?) -> Unit) {
+    fun start(key: Any, listener: (T?) -> Unit, generation: Long = 0L) {
         if (listeners.isEmpty()) register()
-        listeners[key] = listener
+        listeners[key] = generation to listener
         current?.let { notifyOne(listener, it) }
     }
 
-    fun stop(key: Any) {
+    fun stop(key: Any, generation: Long = 0L) {
+        // 代次不符 = 这条 stop 是给旧注册的，新注册已顶上，
+        // 不能把新监听一起注销（整场切网判定静默失效）。
+        val existing = listeners[key] ?: return
+        if (existing.first != generation) return
         if (listeners.remove(key) != null && listeners.isEmpty()) {
             current = null
             unregister()
@@ -92,8 +101,12 @@ class DefaultNetworkTracker<T>(
 object DefaultNetworkListener {
 
     private sealed interface Message {
-        class Start(val key: Any, val listener: (Network?) -> Unit) : Message
-        class Stop(val key: Any) : Message
+        class Start(
+            val key: Any,
+            val listener: (Network?) -> Unit,
+            val generation: Long,
+        ) : Message
+        class Stop(val key: Any, val generation: Long) : Message
         class Put(val network: Network) : Message
         class Update(val network: Network) : Message
         class Lost(val network: Network) : Message
@@ -106,18 +119,24 @@ object DefaultNetworkListener {
             onListenerError = { Logs.w(it) },
         )
         for (message in channel) when (message) {
-            is Message.Start -> tracker.start(message.key, message.listener)
-            is Message.Stop -> tracker.stop(message.key)
+            is Message.Start -> tracker.start(
+                message.key, message.listener, message.generation,
+            )
+            is Message.Stop -> tracker.stop(message.key, message.generation)
             is Message.Put -> tracker.put(message.network)
             is Message.Update -> tracker.update(message.network)
             is Message.Lost -> tracker.lost(message.network)
         }
     }
 
-    suspend fun start(key: Any, listener: (Network?) -> Unit) =
-        actor.send(Message.Start(key, listener))
+    suspend fun start(
+        key: Any,
+        listener: (Network?) -> Unit,
+        generation: Long = 0L,
+    ) = actor.send(Message.Start(key, listener, generation))
 
-    suspend fun stop(key: Any) = actor.send(Message.Stop(key))
+    suspend fun stop(key: Any, generation: Long = 0L) =
+        actor.send(Message.Stop(key, generation))
 
     // Runs on the connectivity thread; that cannot change before API 26.
     private object Callback : ConnectivityManager.NetworkCallback() {

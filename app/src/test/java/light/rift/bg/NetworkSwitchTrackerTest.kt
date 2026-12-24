@@ -80,6 +80,20 @@ class NetworkSwitchTrackerTest {
     }
 
     @Test
+    fun resetClearsBaselineAndLost() {
+        // 真停止后换网新启动：首个网络只记基线，不多建一次；
+        // lost 残留也不得让同网络重启触发。
+        val tracker = NetworkSwitchTracker()
+        tracker.onNetwork(1L, "wlan0", 0L)
+        tracker.onLost()
+        tracker.reset()
+        assertNull(tracker.onNetwork(2L, "rmnet_data1", 10_000L))
+        tracker.onLost()
+        tracker.reset()
+        assertNull(tracker.onNetwork(2L, "rmnet_data1", 20_000L))
+    }
+
+    @Test
     fun switchAfterCooldownUsesPlainDebounce() {
         val tracker = NetworkSwitchTracker()
         tracker.onNetwork(1L, "wlan0", 0L)

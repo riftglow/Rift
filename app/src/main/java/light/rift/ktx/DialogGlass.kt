@@ -249,7 +249,12 @@ private fun styleDialogContent(
     val night = context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()
     val secondaryColor = ColorUtils.setAlphaComponent(textColor, 0xB3)
-    fun walk(view: View, inTextInputLayout: Boolean, parent: View? = null) {
+    fun walk(
+        view: View,
+        inTextInputLayout: Boolean,
+        parent: View? = null,
+        ancestorTil: TextInputLayout? = null,
+    ) {
         when (view) {
             // 自定义布局弹窗（连接测试链接/密码）的 TextInputLayout
             // 自带灰底直角 filled 框，与其它弹窗暖白圆角不一致
@@ -268,7 +273,11 @@ private fun styleDialogContent(
                     view, night, textColor,
                     frame = true, englishInput = englishInput,
                     forceFrame = inTextInputLayout,
-                    endIcon = (parent as? TextInputLayout)?.endIconMode
+                    // 312 审核：Material 把 EditText 收进 TIL
+                    // 内部 FrameLayout，直接父级永远不是 TIL，
+                    // 此前 endIcon 恒 false、48dp 留白从未生效，
+                    // 长密码尾部钻到眼睛图标下。判祖先 TIL。
+                    endIcon = ancestorTil?.endIconMode
                         ?.let { it != TextInputLayout.END_ICON_NONE } == true,
                 )
                 // 直接 setView(EditText) 的弹窗（MTU/WARP license/
@@ -312,8 +321,9 @@ private fun styleDialogContent(
         }
         if (view is ViewGroup) {
             val childInTil = inTextInputLayout || view is TextInputLayout
+            val childTil = (view as? TextInputLayout) ?: ancestorTil
             for (i in 0 until view.childCount) {
-                walk(view.getChildAt(i), childInTil, view)
+                walk(view.getChildAt(i), childInTil, view, childTil)
             }
         }
     }
@@ -374,7 +384,9 @@ private fun styleDialogEditText(
         val padEnd = context.dp(
             when {
                 compact -> 8f
-                endIcon -> 48f
+                // TIL 内尾图标可能动态出现（校验错误图标），
+                // 静态 endIcon 判不到，一律预留 48dp 防压字。
+                endIcon || forceFrame -> 48f
                 else -> 16f
             }
         )
@@ -384,17 +396,26 @@ private fun styleDialogEditText(
             field.setPaddingRelative(
                 padStart, padVertical, padEnd, padVertical,
             )
-            field.gravity = android.view.Gravity.CENTER_VERTICAL or
-                if (compact) android.view.Gravity.CENTER_HORIZONTAL
-                else android.view.Gravity.START
-            field.includeFontPadding = false
+            // 真多行顶对齐（312 审核：此前所有字段垂直居中，
+            // 镜像链接一行字悬在三行框正中）；单行居中贴框。
+            field.gravity = if (field.minLines > 1) {
+                android.view.Gravity.TOP or android.view.Gravity.START
+            } else {
+                android.view.Gravity.CENTER_VERTICAL or
+                    if (compact) android.view.Gravity.CENTER_HORIZONTAL
+                    else android.view.Gravity.START
+            }
+            if (field.minLines <= 1) field.includeFontPadding = false
         }
         applyFrame()
         // TextInputLayout 测量时会改框内输入框的背景/上内边距
         // （标签区），post 到布局后重申一次，居中贴框才稳。
         if (forceFrame) field.post { applyFrame() }
-        field.minHeight = 0
-        field.setLineSpacing(0f, 1f)
+        // TIL 内字段定 48dp：尾图标出现时 TIL 测量会把
+        // minHeight 抬到图标高，此前定 0 致校验出错时弹窗
+        // 打字中途长高跳变（312 审核）。其余字段不设下限。
+        field.minHeight = if (forceFrame) context.dp(48f) else 0
+        if (field.minLines <= 1) field.setLineSpacing(0f, 1f)
         // 等宽字体是自定义布局遗留，与其它弹窗不一致，去掉。
         if (field.typeface == android.graphics.Typeface.MONOSPACE) {
             field.typeface = android.graphics.Typeface.DEFAULT

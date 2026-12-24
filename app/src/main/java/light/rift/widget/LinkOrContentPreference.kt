@@ -113,9 +113,13 @@ constructor(
     }
 
     private fun applyOutcome(outcome: LinkInputCheck.Outcome, linkLayout: TextInputLayout) {
-        if (outcome.updateErrorText) {
-            linkLayout.error = outcome.errorText
+        // 错误区常驻预留（312 复核）：此前出错才启用，打字
+        // 中途弹窗长高跳变。无错误时文本清空、区域留空。
+        linkLayout.isErrorEnabled = true
+        linkLayout.error = if (outcome.errorEnabled) {
+            outcome.errorText
+        } else {
+            null
         }
-        linkLayout.isErrorEnabled = outcome.errorEnabled
     }
 }

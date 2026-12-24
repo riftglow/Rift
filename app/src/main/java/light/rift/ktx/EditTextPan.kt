@@ -83,6 +83,17 @@ fun EditText.enableFingerPanScroll() {
     var startScroll = 0
     var panning = false
     var velocityTracker: VelocityTracker? = null
+    // 312 审核：多指时 event.x 会切到另一根手指致横滚
+    // 瞬移；锁定首指 id，只认它的坐标，第二指吞掉/弃接管。
+    var activePointerId = MotionEvent.INVALID_POINTER_ID
+    var multiTouch = false
+    // 手势开始前已有选中（手柄显示中）或长按已选词后拖动
+    // 扩展选区：不接管横滑、不清选中，交系统处理。
+    var hadSelectionAtDown = false
+    var selectionDrag = false
+    // 横滑中主指先抬起后剩余手指的死手势：全吞到全部抬起，
+    // 防无 DOWN 的 MOVE/UP 漏给 EditText 扰动光标（312 复核）。
+    var deadGesture = false
     // 补发给 EditText 的合成 CANCEL 正在派发中：监听放行
     // 让它直达 onTouchEvent（取消长按计时/选中状态），
     // 且不走自己的 CANCEL 分支重置横滑状态。
@@ -114,6 +125,11 @@ fun EditText.enableFingerPanScroll() {
                 downY = event.y
                 startScroll = scrollX
                 panning = false
+                activePointerId = event.getPointerId(0)
+                multiTouch = false
+                hadSelectionAtDown = selectionStart != selectionEnd
+                selectionDrag = false
+                deadGesture = false
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().also {
                     it.addMovement(event)
@@ -121,14 +137,53 @@ fun EditText.enableFingerPanScroll() {
                 // 不拦截：聚焦/光标定位/长按选词走系统原路。
                 false
             }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // 第二根手指：横滑中吞掉防坐标切换瞬移；
+                // 未接管则本手势弃接管，交系统处理。
+                multiTouch = true
+                panning || deadGesture
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upId = event.getPointerId(event.actionIndex)
+                if (panning && upId == activePointerId) {
+                    // 主手指抬起、副指还压着：结束横滑并吞掉，
+                    // 防剩余手指坐标接管造成跳滚；剩余事件进
+                    // 死手势全吞，直到全部手指抬起。
+                    panning = false
+                    deadGesture = true
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    true
+                } else {
+                    panning || deadGesture
+                }
+            }
             MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(event)
-                val dx = event.x - downX
-                val dy = event.y - downY
+                if (deadGesture) return@setOnTouchListener true
+                if (selectionDrag) return@setOnTouchListener false
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) return@setOnTouchListener panning
+                if (event.pointerCount == 1) {
+                    velocityTracker?.addMovement(event)
+                }
+                val dx = event.getX(pointerIndex) - downX
+                val dy = event.getY(pointerIndex) - downY
+                // 已有选中/长按选词后拖动：这是扩展选区，
+                // 不接管、不清选中（312 审核）。长按判定看
+                // 按下时长是否已过系统长按超时且已有选中。
+                if (!panning && (hadSelectionAtDown ||
+                        (selectionStart != selectionEnd &&
+                            event.eventTime - event.downTime >=
+                            ViewConfiguration.getLongPressTimeout()))
+                ) {
+                    if (abs(dx) > touchSlop) selectionDrag = true
+                    return@setOnTouchListener false
+                }
                 // 内容不超框宽也接管（滚动量钳为 0）：全软件
                 // 统一滑动白底不选中、静止长按才选中，短字段
                 // 快速滑动同样不许误选中。
-                if (!panning && abs(dx) > touchSlop &&
+                if (!panning && !multiTouch && abs(dx) > touchSlop &&
                     abs(dx) > abs(dy)
                 ) {
                     panning = true
@@ -143,7 +198,8 @@ fun EditText.enableFingerPanScroll() {
                     val cancel = MotionEvent.obtain(
                         event.downTime, event.eventTime,
                         MotionEvent.ACTION_CANCEL,
-                        event.x, event.y, event.metaState,
+                        event.getX(pointerIndex),
+                        event.getY(pointerIndex), event.metaState,
                     )
                     dispatchingCancel = true
                     view.dispatchTouchEvent(cancel)
@@ -167,8 +223,17 @@ fun EditText.enableFingerPanScroll() {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (deadGesture) {
+                    deadGesture = false
+                    multiTouch = false
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    return@setOnTouchListener true
+                }
                 val wasPanning = panning
                 panning = false
+                multiTouch = false
+                selectionDrag = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 view.parent?.requestDisallowInterceptTouchEvent(false)
                 if (wasPanning &&
                     event.actionMasked == MotionEvent.ACTION_UP

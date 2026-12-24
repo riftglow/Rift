@@ -137,6 +137,14 @@ class BaseService {
         // 不会自触发循环。判定口径见 NetworkSwitchTracker。
         val networkSwitchTracker = NetworkSwitchTracker()
         var networkSwitchJob: Job? = null
+        // 312 审核：监听注册代次，防异步注销乱序杀新监听；
+        // 上次全量重建时刻，防切网待触发任务重复建；
+        // Stopping 窗口内真停止意图，防重启把已断开的拉回来。
+        var networkListenerGeneration = 0L
+        var lastFullReloadAtMs = 0L
+        var restartPending = false
+        var stopAfterRestart = false
+        var networkBaselineResetPending = false
 
         val binder = Binder(this)
         var connectingJob: Job? = null
@@ -435,7 +443,10 @@ class BaseService {
         // force=true 跳过 selector 快捷路径、做全量重建（唤醒
         // 路径与订阅接续重载用：运行中出站参数已过期时只重选
         // 不重建，选过去仍是旧参数）。
-        suspend fun reload(force: Boolean = false) {
+        suspend fun reload(
+            force: Boolean = false,
+            fromNetworkSwitch: Boolean = false,
+        ) {
             data.reloadMutex.withLock {
                 if (DataStore.selectedProxy == 0L) {
                     stopRunner(false, (this as Context).getString(R.string.profile_empty))
@@ -476,7 +487,20 @@ class BaseService {
                 val s = data.state
                 when {
                     s == State.Stopped -> startRunner()
-                    s.canStop -> stopRunner(true)
+                    s.canStop -> {
+                        // 312 审核：全量重建真正执行才打点——
+                        // 此前触发即 markReloaded，reload 被取消/
+                        // 无节点停机/状态已变时没建却起 15 秒
+                        // 幻影冷却，真切网被推迟假死。手动/唤醒
+                        // 重建也记时刻，切网待触发任务据此跳过
+                        // 重复建（已在最新网络上建过）。
+                        val now = SystemClock.elapsedRealtime()
+                        data.lastFullReloadAtMs = now
+                        if (fromNetworkSwitch) {
+                            data.networkSwitchTracker.markReloaded(now)
+                        }
+                        stopRunner(true)
+                    }
                     else -> Logs.w("Illegal state $s when invoking use")
                 }
             }
@@ -536,8 +560,12 @@ class BaseService {
                 }
                 wakeLock = null
             }
+            val generation = data.networkListenerGeneration
             runOnDefaultDispatcher {
-                DefaultNetworkListener.stop(self)
+                // 带代次注销：这条 stop 在线程池异步发，重启
+                // 路径主线程可能先注册新监听，乱序到达时旧
+                // stop 不能把新监听注销掉（312 审核）。
+                DefaultNetworkListener.stop(self, generation)
             }
         }
 
@@ -550,15 +578,37 @@ class BaseService {
             // 2026-11-07：先查状态再置空。原来先把 DataStore.baseService /
             // vpnService 置 null 再查是否已在停止，一次无操作停止会清掉引用，
             // 之后启动因“无 VpnService”失败。
-            if (data.state == State.Stopping) return
+            if (data.state == State.Stopping) {
+                // 312 审核：Stopping 窗口内的真停止（小部件/
+                // 快捷方式 CLOSE、系统 revoke）此前直接 return
+                // 被吞，异步重启照常把已断开的服务拉回来。
+                // 记下意图，重启落定时改为真停；切网待触发
+                // 任务一并取消、基线重置。
+                if (!restart) {
+                    data.networkSwitchJob?.cancel()
+                    data.networkSwitchJob = null
+                    data.networkSwitchTracker.reset()
+                    data.networkBaselineResetPending = true
+                    if (data.restartPending) data.stopAfterRestart = true
+                }
+                return
+            }
             // 307：待触发的切网重建随真停止一并取消（用户手动
             // 断开后不能被它拉起来）。restart 路径不取消：切网
             // 重建正是经 reload→stopRunner(true) 执行的，取消会
-            // 把正在跑的它自己掐掉；其它 reload 后它再触发也只
-            // 是多建一次、落在最新网络上，无害。
+            // 把正在跑的它自己掐掉；其它 reload 后它触发时
+            // 靠 lastFullReloadAtMs 跳过重复建（312 审核）。
+            data.restartPending = restart
+            data.stopAfterRestart = false
             if (!restart) {
                 data.networkSwitchJob?.cancel()
                 data.networkSwitchJob = null
+                // 真停止重置切网基线：实例被绑定不销毁时旧
+                // 基线跨停启存活，换网新启动会被多建一次。
+                // 窗口期事件可能重新种下基线，下次 preInit
+                // 注册前再重置一次兜底（312 复核）。
+                data.networkSwitchTracker.reset()
+                data.networkBaselineResetPending = true
             }
             DataStore.baseService = null
             DataStore.vpnService = null
@@ -597,7 +647,10 @@ class BaseService {
                     data.changeState(State.Stopped, msg)
                 } finally {
                     // stop the service if nothing has bound to it
-                    if (restart) startRunner() else {
+                    val shouldRestart = restart && !data.stopAfterRestart
+                    data.restartPending = false
+                    data.stopAfterRestart = false
+                    if (shouldRestart) startRunner() else {
                         stopSelf()
                     }
                 }
@@ -612,7 +665,12 @@ class BaseService {
         var upstreamInterfaceName: String?
 
         suspend fun preInit() {
-            DefaultNetworkListener.start(this) { network ->
+            if (data.networkBaselineResetPending) {
+                data.networkSwitchTracker.reset()
+                data.networkBaselineResetPending = false
+            }
+            val generation = ++data.networkListenerGeneration
+            DefaultNetworkListener.start(this, { network ->
                 if (network == null) {
                     // 默认网络丢失：先记状态，等新网络回来再判定，
                     // 不在无网时重建（建了也拨不出去）。
@@ -626,6 +684,11 @@ class BaseService {
                 // 但不喂判定——接口名 null→有值会被误判成切网，
                 // 等紧随的能力变化回调带齐属性再判。
                 val interfaceName = link?.interfaceName ?: return@start
+                // 停止/已停期间的窗口事件不喂判定，防基线在
+                // reset 后被旧网络重新种下（312 复核）。
+                if (data.state == State.Stopping ||
+                    data.state == State.Stopped
+                ) return@start
                 val oldName = upstreamInterfaceName
                 upstreamInterfaceName = interfaceName
                 // 307 切网无感：旧逻辑只在接口名变化时 resetAllConnections，
@@ -639,8 +702,9 @@ class BaseService {
                 } else {
                     network.hashCode().toLong()
                 }
+                val eventAtMs = SystemClock.elapsedRealtime()
                 val delayMs = data.networkSwitchTracker.onNetwork(
-                    handle, interfaceName, SystemClock.elapsedRealtime()
+                    handle, interfaceName, eventAtMs
                 ) ?: return@start
                 Logs.d("Network changed: $oldName -> $upstreamInterfaceName")
                 if (!DataStore.networkChangeResetConnections) return@start
@@ -655,13 +719,15 @@ class BaseService {
                     if (!DataStore.networkChangeResetConnections) {
                         return@runOnMainDispatcher
                     }
-                    data.networkSwitchTracker.markReloaded(
-                        SystemClock.elapsedRealtime()
-                    )
+                    // 等待期间已有全量重建（手动切节点/唤醒）
+                    // 落在新网络上，不再重复建一次断流。
+                    if (data.lastFullReloadAtMs > eventAtMs) {
+                        return@runOnMainDispatcher
+                    }
                     Logs.d("Network switch: auto reload")
-                    reload(force = true)
+                    reload(force = true, fromNetworkSwitch = true)
                 }
-            }
+            }, generation)
         }
 
         var wakeLock: PowerManager.WakeLock?

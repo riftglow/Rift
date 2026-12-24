@@ -36,6 +36,7 @@ class NetworkSwitchTracker {
      * 收到一个默认网络。返回需要重建时应等待的毫秒数
      * （防抖 + 最小间隔），不需要重建返回 null。
      */
+    @Synchronized
     fun onNetwork(handle: Long, interfaceName: String?, nowMs: Long): Long? {
         val oldHandle = baselineHandle
         val oldInterface = baselineInterface
@@ -53,13 +54,28 @@ class NetworkSwitchTracker {
     }
 
     /** 默认网络丢失：只记状态，等新网络回来再判定，不当场重建。 */
+    @Synchronized
     fun onLost() {
         if (baselineHandle != null) lost = true
     }
 
-    /** 自动重建真正触发时调用，起算最小间隔。 */
+    /** 自动重建真正执行时调用，起算最小间隔。 */
+    @Synchronized
     fun markReloaded(nowMs: Long) {
         lastReloadAtMs = nowMs
+    }
+
+    /**
+     * 真停止时重置基线（312 审核）：服务实例被绑定不销毁时
+     * tracker 跨停启存活，旧基线会让换网后新启动刚连上又
+     * 被判切网多建一次；lost 残留同理。重置后首个网络只
+     * 记基线。冷却时间保留，防停启抖动连环重建。
+     */
+    @Synchronized
+    fun reset() {
+        baselineHandle = null
+        baselineInterface = null
+        lost = false
     }
 
     companion object {

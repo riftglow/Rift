@@ -181,6 +181,12 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
                 // 顺序不影响结果；想往前放可长按拖动。
                 val input = EditText(activity).apply {
                     hint = getString(R.string.route_add_direct_domain_hint)
+                    // 一行一个域名是真多行（312 审核）：不设
+                    // minLines 会被弹窗中央单行化打断，回车
+                    // 不再换行、手动逐行输入只收第一个。
+                    minLines = 3
+                    gravity = android.view.Gravity.TOP or
+                        android.view.Gravity.START
                 }
                 RiftAlertDialogBuilder(activity)
                     .setTitle(R.string.route_add_direct_domain)

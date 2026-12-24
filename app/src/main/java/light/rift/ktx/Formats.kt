@@ -17,6 +17,8 @@ import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.masque.parseMasque
+import light.rift.fmt.naive.NaiveBean
+import light.rift.fmt.naive.parseNaive
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.TuicBean
@@ -228,7 +230,7 @@ val VALID_UTLS_FINGERPRINTS = setOf(
 private val VALID_CONFIG_OUTBOUND_TYPES = setOf(
     "socks", "http", "shadowsocks", "vmess", "trojan", "tor", "ssh",
     "shadowtls", "vless", "anytls", "hysteria", "tuic", "hysteria2",
-    "snell"
+    "snell", "naive"
 )
 
 fun validateBean(bean: AbstractBean): String? {
@@ -429,6 +431,15 @@ fun validateBean(bean: AbstractBean): String? {
             return "unsupported snell mode: ${bean.mode}"
         }
     }
+    if (bean is NaiveBean) {
+        bean.proto = bean.proto?.trim()?.lowercase() ?: "https"
+        if (bean.proto !in setOf("https", "quic")) {
+            return "unsupported naive proto: ${bean.proto}"
+        }
+        if ((bean.insecureConcurrency ?: 0) < 0) {
+            return "invalid naive insecure-concurrency"
+        }
+    }
     if (bean is SSHBean) {
         if (bean.username.isBlank()) return "ssh username required"
         when (bean.authType) {
@@ -620,7 +631,7 @@ private val IMPORTABLE_LINK_SCHEMES = setOf(
     "clash", "sn",
     "ss", "ssr", "socks", "socks4", "socks4a", "socksa", "socks5",
     "vmess", "vless", "trojan", "hysteria2", "hy2",
-    "tuic", "anytls", "snell", "masque",
+    "tuic", "anytls", "snell", "masque", "naive", "naive+https", "naive+quic",
 )
 
 fun isImportableLinkScheme(scheme: String?): Boolean =
@@ -706,6 +717,9 @@ suspend fun parseProxies(text: String, inSubscription: Boolean = false): ParseRe
                 tryParse("snell", ::parseSnell)
             link.startsWith("masque://") ->
                 tryParse("masque", ::parseMasque)
+            link.startsWith("naive://") || link.startsWith("naive+https://") ||
+                link.startsWith("naive+quic://") ->
+                tryParse("naive", ::parseNaive)
         }
     }
 

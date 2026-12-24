@@ -53,7 +53,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 ## 🛠 支持协议
 
-* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、WireGuard。
+* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、Naive、WireGuard。
 * **WireGuard**：以 endpoint 形态支持，可导入 .conf、Clash、sing-box 格式的节点。
 
 ---

@@ -633,4 +633,13 @@
         <item>86400</item>
         <item>259200</item>
     </string-array>
+    <!-- NaiveProxy Protocol -->
+    <string-array name="naive_proto_entry">
+        <item>HTTPS (HTTP/2)</item>
+        <item>QUIC (HTTP/3)</item>
+    </string-array>
+    <string-array name="naive_proto_value">
+        <item>https</item>
+        <item>quic</item>
+    </string-array>
 </resources>

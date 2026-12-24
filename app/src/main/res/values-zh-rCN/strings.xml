@@ -755,6 +755,10 @@
     <string name="protocol_desc_tuic">QUIC 低延迟隧道</string>
     <string name="protocol_desc_shadowtls">TLS 握手伪装</string>
     <string name="protocol_desc_masque">HTTP/3 隧道</string>
+    <string name="protocol_desc_naive">Chrome 指纹 TLS 隧道</string>
+    <string name="naive_proto">传输方式</string>
+    <string name="naive_insecure_concurrency">不安全并发</string>
+    <string name="naive_udp_over_tcp">UDP over TCP</string>
     <string name="protocol_desc_snell">轻量加密代理</string>
     <string name="protocol_desc_ssh">安全外壳隧道</string>
     <string name="protocol_desc_chain">多节点串联转发</string>

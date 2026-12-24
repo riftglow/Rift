@@ -4814,6 +4814,39 @@ class SingBoxOptions {
 
     }
 
+    // NaiveProxy（321）：核心 option.NaiveOutboundOptions。只含 Rift
+    // 用到的字段；DialerOptions 里只要 detour / domain_strategy
+    // （buildChain 用 findField 探查注入，口径同 MASQUE endpoint）。
+    // TLS 恒开，核心不支持 insecure/disable_sni/alpn/uTLS。
+    class Outbound_NaiveOptions : Outbound() {
+
+        // Generate note: nested type DialerOptions
+        var detour: String? = null
+
+        var domain_strategy: String? = null
+
+        // Generate note: nested type ServerOptions
+        var server: String? = null
+
+        var server_port: Int? = null
+
+        var username: String? = null
+
+        var password: String? = null
+
+        var insecure_concurrency: Int? = null
+
+        var extra_headers: MutableMap<String, String>? = null
+
+        var udp_over_tcp: UDPOverTCPOptions? = null
+
+        var quic: Boolean? = null
+
+        // Generate note: nested type OutboundTLSOptionsContainer
+        var tls: OutboundTLSOptions? = null
+
+    }
+
     // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（option/masque.go
     // MASQUEClientEndpointOptions），不是 outbound。只含 Rift 用到的
     // 字段：DialerOptions 里只要 detour / domain_strategy（buildChain

@@ -17,6 +17,7 @@ import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
@@ -358,6 +359,11 @@ object BackupContent {
             is MasqueBean -> {
                 bean.username = ""
                 bean.password = ""
+            }
+            is NaiveBean -> {
+                bean.username = ""
+                bean.password = ""
+                bean.extraHeaders = ""
             }
             is ConfigBean -> bean.config = ""
         }

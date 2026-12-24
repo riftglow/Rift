@@ -18,6 +18,7 @@ import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
@@ -159,6 +160,14 @@ object KryoConverters {
     fun masqueDeserialize(bytes: ByteArray?): MasqueBean? {
         if (JavaUtil.isEmpty(bytes)) return null
         return deserialize(MasqueBean(), bytes)
+    }
+
+    // NaiveProxy（321）
+    @TypeConverter
+    @JvmStatic
+    fun naiveDeserialize(bytes: ByteArray?): NaiveBean? {
+        if (JavaUtil.isEmpty(bytes)) return null
+        return deserialize(NaiveBean(), bytes)
     }
 
     @TypeConverter

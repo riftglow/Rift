@@ -8,6 +8,8 @@ import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.buildSingBoxOutboundShadowsocksBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
+import light.rift.fmt.naive.NaiveBean
+import light.rift.fmt.naive.buildSingBoxOutboundNaiveBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.buildSingBoxOutboundSocksBean
 import light.rift.fmt.ssh.SSHBean
@@ -140,6 +142,46 @@ class OutboundConfigGoldenTest {
         )
         assertEquals("", v4tls.obfs_mode)
         assertNull(v4tls.obfs_host)
+    }
+
+    @Test
+    fun naiveOutboundFields() {
+        val outbound = buildSingBoxOutboundNaiveBean(
+            NaiveBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                proto = "quic"
+                username = "fake-user"
+                password = "fake-password"
+                sni = "example.com"
+                extraHeaders = "X-Test: 1\nbad-line"
+                insecureConcurrency = 2
+                udpOverTcp = true
+            }
+        )
+        assertEquals("naive", outbound.type)
+        assertEquals("example.com", outbound.server)
+        assertEquals(443, outbound.server_port)
+        assertEquals("fake-user", outbound.username)
+        assertEquals("fake-password", outbound.password)
+        assertEquals(2, outbound.insecure_concurrency)
+        assertEquals(mapOf("X-Test" to "1"), outbound.extra_headers)
+        assertEquals(true, outbound.udp_over_tcp?.enabled)
+        assertEquals(true, outbound.quic)
+        assertEquals(true, outbound.tls?.enabled)
+        assertEquals("example.com", outbound.tls?.server_name)
+        assertNull(outbound.tls?.insecure)
+
+        // https 缺省不写 quic/udp_over_tcp，TLS 仍恒开。
+        val https = buildSingBoxOutboundNaiveBean(
+            NaiveBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+            }
+        )
+        assertNull(https.quic)
+        assertNull(https.udp_over_tcp)
+        assertEquals(true, https.tls?.enabled)
     }
 
     @Test

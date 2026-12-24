@@ -179,7 +179,7 @@ assert_grep 'MustRegister[adapter.ReachabilityInvalidator]' box.go
 # 上游改名，相关功能会静默变 stub。断言 tag 仍出现在上游
 # go:build 行里（with_gvisor/with_conntrack 是 sing-tun 依赖
 # 的 tag，不在 sing-box 树内，不在此查）。
-for tag in with_quic with_wireguard with_utls with_clash_api; do
+for tag in with_quic with_wireguard with_utls with_clash_api with_naive_outbound; do
   if ! grep -rq "go:build.*$tag" --include='*.go' include transport common; then
     echo "!! Patch assertion failed: build tag $tag not found upstream" >&2
     exit 1

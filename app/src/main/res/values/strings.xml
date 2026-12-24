@@ -267,6 +267,10 @@
     <string name="action_anytls" translatable="false">AnyTLS</string>
     <string name="action_snell" translatable="false">Snell</string>
     <string name="action_masque" translatable="false">MASQUE</string>
+    <string name="action_naive" translatable="false">Naive</string>
+    <string name="naive_proto">Transport</string>
+    <string name="naive_insecure_concurrency">Insecure Concurrency</string>
+    <string name="naive_udp_over_tcp">UDP over TCP</string>
     <string name="snell_psk">Pre-shared Key</string>
     <string name="snell_userkey">User Key</string>
     <string name="snell_version">Version</string>
@@ -801,6 +805,7 @@
     <string name="protocol_desc_shadowtls">TLS handshake camouflage</string>
     <string name="protocol_desc_masque">HTTP/3 tunnel</string>
     <string name="protocol_desc_snell">Lightweight encrypted proxy</string>
+    <string name="protocol_desc_naive">Chrome-like TLS tunnel</string>
     <string name="protocol_desc_ssh">Secure shell tunnel</string>
     <string name="protocol_desc_chain">Relay through multiple nodes</string>
     <string name="protocol_desc_config">sing-box config</string>

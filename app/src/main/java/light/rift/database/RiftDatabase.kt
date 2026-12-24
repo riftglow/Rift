@@ -159,9 +159,22 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
     }
 }
 
+/**
+ * Migration 14 -> 15: add NaiveProxy protocol (TYPE_NAIVE = 26, 321).
+ * Adds the naiveBean column to proxy_entities. Plain ADD COLUMN: the
+ * column is nullable, so existing rows are untouched. (The retired
+ * plugin-era naiveBean column was dropped in 6 -> 7; this is a new
+ * column for the native sing-box naive outbound.)
+ */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `proxy_entities` ADD COLUMN `naiveBean` BLOB")
+    }
+}
+
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class],
-    version = 14,
+    version = 15,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -191,7 +204,7 @@ abstract class RiftDatabase : RoomDatabase() {
                 RiftApp.application, RiftDatabase::class.java, Key.DB_PROFILE
             )
 //                .addMigrations(*RiftDatabase_Migrations.build())
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .allowMainThreadQueries()
                 .enableMultiInstanceInvalidation()

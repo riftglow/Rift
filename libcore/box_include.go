@@ -27,6 +27,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/masque"
 	"github.com/sagernet/sing-box/protocol/mixed"
+	"github.com/sagernet/sing-box/protocol/naive"
 	"github.com/sagernet/sing-box/protocol/redirect"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/shadowtls"
@@ -93,6 +94,10 @@ func riftAndroidOutboundRegistry() *outbound.Registry {
 	tuic.RegisterOutbound(registry)
 	hysteria2.RegisterOutbound(registry)
 	snell.RegisterOutbound(registry)
+	// NaiveProxy（321）：出站实现带 with_naive_outbound 构建标签
+	// （cronet 网络栈），build.sh 与 CI go test 均已加该标签；
+	// 无标签时 protocol/naive 只剩入站文件、RegisterOutbound 不存在。
+	naive.RegisterOutbound(registry)
 
 	// 官方 sing-box 1.11 起废弃、1.13.0 移除 wireguard outbound（仅保留 endpoint）；
 	// 镜像官方 include/registry.go 的 stub，让旧式 wireguard outbound 配置得到明确报错

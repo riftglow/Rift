@@ -14,6 +14,8 @@ import light.rift.fmt.hysteria.toUri as hysteriaToUri
 import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.masque.toUri as masqueToUri
+import light.rift.fmt.naive.parseNaive
+import light.rift.fmt.naive.toUri as naiveToUri
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.snell.SnellBean
@@ -985,6 +987,39 @@ class ProtocolLinkRoundTripTest {
             v6.serverAddress,
             parseSnell(v6.snellToUri()).serverAddress
         )
+    }
+
+    @Test
+    fun naiveRoundTrip() {
+        val bean = parseNaive(
+            "naive+quic://fake-user:fake-password@example.com:443" +
+                "?sni=example.com&insecure-concurrency=2&udp-over-tcp=true" +
+                "#golden-naive"
+        )
+        assertEquals("quic", bean.proto)
+        assertEquals("fake-user", bean.username)
+        assertEquals("fake-password", bean.password)
+        assertEquals("example.com", bean.sni)
+        assertEquals(2, bean.insecureConcurrency)
+        assertTrue(bean.udpOverTcp)
+
+        val exported = bean.naiveToUri()
+        assertTrue(exported.startsWith("naive+quic://"))
+        val again = parseNaive(exported)
+        assertEquals(bean.proto, again.proto)
+        assertEquals(bean.username, again.username)
+        assertEquals(bean.password, again.password)
+        assertEquals(bean.sni, again.sni)
+        assertEquals(bean.insecureConcurrency, again.insecureConcurrency)
+        assertEquals(bean.udpOverTcp, again.udpOverTcp)
+        assertEquals(bean.name, again.name)
+
+        // naive:// 等同 https、缺省端口 443、导出写 naive+https。
+        val plain = parseNaive("naive://fake-user:fake-password@example.com")
+        assertEquals("https", plain.proto)
+        assertEquals(443, plain.serverPort)
+        assertTrue(plain.naiveToUri().startsWith("naive+https://"))
+        assertTrue(plain.naiveToUri().contains("@example.com:443"))
     }
 
     @Test

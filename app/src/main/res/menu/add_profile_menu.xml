@@ -67,6 +67,9 @@
                         android:id="@+id/action_new_masque"
                         android:title="@string/action_masque" />
                     <item
+                        android:id="@+id/action_new_naive"
+                        android:title="@string/action_naive" />
+                    <item
                         android:id="@+id/action_new_ssh"
                         android:title="@string/action_ssh" />
                     <item

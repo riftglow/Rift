@@ -11,6 +11,7 @@ import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.snell.parseClashSnell
+import light.rift.fmt.naive.parseClashNaive
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -2122,6 +2123,10 @@ object RawUpdater : GroupUpdater() {
 
                         "snell" -> {
                             proxies.add(parseClashSnell(proxy))
+                        }
+
+                        "naive" -> {
+                            proxies.add(parseClashNaive(proxy))
                         }
 
                         "shadowtls" -> {

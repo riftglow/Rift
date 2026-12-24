@@ -48,6 +48,11 @@ jobs:
         with:
           # Go 1.26.11（注释与实际版本对齐，188 修正旧注释）
           go-version: '1.26.11'
+      # NaiveProxy（321）：libcronet.a 含 NDK 25 lld 不认识的新重定位
+      # （unknown relocation 315），核心链接须 NDK 28.2。
+      - name: Install NDK 28.2
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core
@@ -116,6 +121,11 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.26.11'
+      # NaiveProxy（321）：libcronet.a 含 NDK 25 lld 不认识的新重定位
+      # （unknown relocation 315），核心链接须 NDK 28.2。
+      - name: Install NDK 28.2
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core
@@ -137,7 +147,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
+          echo "ndk.dir=${ANDROID_HOME}/ndk/28.2.13676358" >> local.properties
           # 正式签名用 keystore 不进仓：由仓库 secret KEYSTORE_BASE64（base64 后的 release.keystore）
           # 在构建时恢复到仓库根目录；secret 为空时跳过，构建行为与原来一致。
           # 188：签名 secret 为空直接失败，不许静默编未签名包发布。

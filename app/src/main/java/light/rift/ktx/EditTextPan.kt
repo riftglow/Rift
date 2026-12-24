@@ -16,7 +16,11 @@ import light.rift.R
  * 这类长文本此前只能靠光标一点点挪到最右边看全。手指
  * 左右滑直接跟手横滚内容（左滑看右边），松手带惯性；
  * 点按（位移小于触摸阈值）不拦截，光标定位照常；
- * 长按选词不拦截（没移动就不进横滑）。
+ * 长按选词不拦截（没移动就不进横滑）。横滑一旦接管，
+ * 给 EditText 补发 ACTION_CANCEL 取消它的长按计时——
+ * 否则 MOVE/UP 被横滑吞掉、长按计时无人取消，滑到
+ * 一半计时到点就误选中变黄（311 真机教训）；滑动全程
+ * 白底不选中，只有静止长按才选中，同行同款。
  *
  * 全软件统一入口：弹窗走 DialogGlass/CustomConfig 中央
  * 样式时装，页面输入框走 ThemedActivity 扫 decor 与
@@ -79,6 +83,10 @@ fun EditText.enableFingerPanScroll() {
     var startScroll = 0
     var panning = false
     var velocityTracker: VelocityTracker? = null
+    // 补发给 EditText 的合成 CANCEL 正在派发中：监听放行
+    // 让它直达 onTouchEvent（取消长按计时/选中状态），
+    // 且不走自己的 CANCEL 分支重置横滑状态。
+    var dispatchingCancel = false
 
     fun maxScroll(): Int {
         val layout = layout ?: return 0
@@ -98,6 +106,7 @@ fun EditText.enableFingerPanScroll() {
     }
 
     setOnTouchListener { view, event ->
+        if (dispatchingCancel) return@setOnTouchListener false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 scroller.forceFinished(true)
@@ -116,12 +125,35 @@ fun EditText.enableFingerPanScroll() {
                 velocityTracker?.addMovement(event)
                 val dx = event.x - downX
                 val dy = event.y - downY
+                // 内容不超框宽也接管（滚动量钳为 0）：全软件
+                // 统一滑动白底不选中、静止长按才选中，短字段
+                // 快速滑动同样不许误选中。
                 if (!panning && abs(dx) > touchSlop &&
-                    abs(dx) > abs(dy) && maxScroll() > 0
+                    abs(dx) > abs(dy)
                 ) {
                     panning = true
                     // 横滑接管后不让父容器（页面纵滚）抢手势。
                     view.parent?.requestDisallowInterceptTouchEvent(true)
+                    // 通知 EditText 手势已被接管：它只在收到
+                    // MOVE 超阈值/UP/CANCEL 时才取消长按计时，
+                    // 而这些事件接下来全被横滑吞掉——不补发
+                    // CANCEL，长按计时滑到一半到点就误选中
+                    // 变黄。补发后滑动白底跟手，只有静止
+                    // 长按（没进横滑）才走系统延时选中。
+                    val cancel = MotionEvent.obtain(
+                        event.downTime, event.eventTime,
+                        MotionEvent.ACTION_CANCEL,
+                        event.x, event.y, event.metaState,
+                    )
+                    dispatchingCancel = true
+                    view.dispatchTouchEvent(cancel)
+                    dispatchingCancel = false
+                    cancel.recycle()
+                    // 慢滑时若长按已抢先选中，进横滑即收起
+                    // 选中，滑动全程保持白底。
+                    if (selectionStart != selectionEnd) {
+                        setSelection(selectionEnd)
+                    }
                 }
                 if (panning) {
                     // 手指左滑 dx 为负，scroll 增大露出右边内容。

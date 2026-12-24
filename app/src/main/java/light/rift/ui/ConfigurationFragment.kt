@@ -116,6 +116,7 @@ import light.rift.ui.profile.TrojanSettingsActivity
 import light.rift.ui.profile.TuicSettingsActivity
 import light.rift.ui.profile.VMessSettingsActivity
 import light.rift.widget.PowerButton
+import light.rift.widget.ProfileCardView
 import light.rift.widget.QRCodeDialog
 import light.rift.widget.RiftWidgetProvider
 import light.rift.widget.SparklineView
@@ -4687,7 +4688,6 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             val trafficText: TextView = view.findViewById(R.id.traffic_text)
             val profileSpeed: TextView = view.findViewById(R.id.profile_speed)
-            val selectedView: View = view.findViewById(R.id.selected_view)
             val overflowButton: ImageView = view.findViewById(R.id.overflow)
 
             // 只刷延时/流量：测速完成（payload）时调用。两行卡（2026-11-13，0.2.23 -4）：
@@ -4975,7 +4975,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         ?: failoverDisplayNodeId(this@GroupFragment.activity)
                     val selected = displayId == proxyEntity.id
                     onMainDispatcher {
-                        selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+                        (view as? ProfileCardView)?.selectedArc = selected
                         applySelectedCard(selected)
                     }
                 }

@@ -171,6 +171,17 @@ jobs:
       # publish 作业已并入本步（原 ghr 发版改为 gh release create，上传的仍是同一批 *.apk）。
       # 188 签名 fail-closed：secret 缺失/密码行被删时 Gradle 会静默编出
       # 未签名包照常发布。构建后 apksigner 验签，未签名直接失败不发布。
+      # 322 包体压缩：321 加 NaiveProxy 后 arm64 包 25.1MB。
+      # AGP 打包 deflate 约 6 级，条目用 libdeflate 12 级重压
+      # （二进制实测再小约 4-5%）后 zipalign + 同 keystore 重签，
+      # 预计省约 1MB。脚本失败/没变小都保留原包（warning 可见），
+      # 不挡发版；下面的验签步对最终包照常把关。
+      - name: Recompress APK (libdeflate)
+        env:
+          LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
+        run: |
+          pip install --quiet deflate==0.9.0 || echo "::warning::pip install deflate failed; recompress falls back to zlib level 9"
+          python3 buildScript/recompress_apk.py "$APK_DIR"/*.apk
       - name: Verify APK signature
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)

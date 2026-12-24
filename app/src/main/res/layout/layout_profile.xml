@@ -18,13 +18,14 @@
         android:focusable="true"
         android:orientation="horizontal">
 
-        <!-- 选中态左侧橙色弧线（313，314 改贴边）：顺卡片左缘 18dp
-             圆角走、外缘与卡片边缘齐平，与极淡暖底一起表示选中，
-             不再叠整圈橙色描边；全高不内缩，弧自己包圆角。宽 12dp
-             + 内容 paddingStart 6dp = 原 4+14dp，名字位置不变。 -->
+        <!-- 选中态左侧橙色弧线（313，314 改贴边，316 包角加大）：
+             顺卡片左缘 18dp 圆角走、外缘与卡片边缘齐平，与极淡暖底
+             一起表示选中，不再叠整圈橙色描边；全高不内缩，弧自己包
+             圆角 75°。宽 15dp + 内容 paddingStart 3dp = 原 4+14dp，
+             名字位置不变。 -->
         <light.rift.widget.SelectedArcView
             android:id="@+id/selected_view"
-            android:layout_width="12dp"
+            android:layout_width="15dp"
             android:layout_height="match_parent"
             android:visibility="invisible"
             tools:visibility="visible" />
@@ -43,7 +44,7 @@
             android:layout_height="match_parent"
             android:nextFocusRight="@+id/overflow"
             android:orientation="vertical"
-            android:paddingStart="6dp"
+            android:paddingStart="3dp"
             android:paddingTop="8dp"
             android:paddingEnd="4dp"
             android:paddingBottom="8dp">

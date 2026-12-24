@@ -129,10 +129,12 @@ object DefaultNetworkListener {
         }
     }
 
+    // listener 放最后：既有调用方用尾随 lambda，代次参数
+    // 插在它前面，否则尾随 lambda 会绑到 Long 上编不过。
     suspend fun start(
         key: Any,
-        listener: (Network?) -> Unit,
         generation: Long = 0L,
+        listener: (Network?) -> Unit,
     ) = actor.send(Message.Start(key, listener, generation))
 
     suspend fun stop(key: Any, generation: Long = 0L) =

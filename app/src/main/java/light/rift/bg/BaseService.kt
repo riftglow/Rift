@@ -670,7 +670,7 @@ class BaseService {
                 data.networkBaselineResetPending = false
             }
             val generation = ++data.networkListenerGeneration
-            DefaultNetworkListener.start(this, { network ->
+            DefaultNetworkListener.start(this, generation) { network ->
                 if (network == null) {
                     // 默认网络丢失：先记状态，等新网络回来再判定，
                     // 不在无网时重建（建了也拨不出去）。
@@ -727,7 +727,7 @@ class BaseService {
                     Logs.d("Network switch: auto reload")
                     reload(force = true, fromNetworkSwitch = true)
                 }
-            }, generation)
+            }
         }
 
         var wakeLock: PowerManager.WakeLock?

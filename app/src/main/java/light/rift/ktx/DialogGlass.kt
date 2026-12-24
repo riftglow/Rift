@@ -448,18 +448,10 @@ private fun styleDialogEditText(
             it.setTint(accent)
             field.textCursorDrawable = it
         }
-        field.textSelectHandleLeft?.mutate()?.let {
-            it.setTint(accent)
-            field.textSelectHandleLeft = it
-        }
-        field.textSelectHandleRight?.mutate()?.let {
-            it.setTint(accent)
-            field.textSelectHandleRight = it
-        }
-        field.textSelectHandle?.mutate()?.let {
-            it.setTint(accent)
-            field.textSelectHandle = it
-        }
+        // 选柄属性只读（无 setter），mutate 后原地上色即可。
+        field.textSelectHandleLeft?.mutate()?.setTint(accent)
+        field.textSelectHandleRight?.mutate()?.setTint(accent)
+        field.textSelectHandle?.mutate()?.setTint(accent)
     }
     if (englishInput) applyEnglishInput(field)
     // 弹窗输入统一单行横向滚动（2026-12-23）：名称、URL、

@@ -1182,6 +1182,7 @@
     <string name="glass_menu_clean">清理</string>
 
     <string name="warp_add">免费 WARP 节点</string>
+    <string name="warp_unlocked">免费 WARP 节点已解锁</string>
     <string name="warp_creating">正在生成 WARP 节点…</string>
     <string name="warp_rescan">重新优选 endpoint</string>
     <string name="warp_rescanning">正在优选 endpoint…</string>

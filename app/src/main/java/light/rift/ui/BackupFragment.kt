@@ -1440,7 +1440,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     it.key == Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED ||
                     // 297：壳应用补齐迁移标记不跨机——恢复的旧
                     // 手动名单仍要在本机补齐一次。
-                    it.key == Key.PER_APP_SHELL_HEAL_VERSION
+                    it.key == Key.PER_APP_SHELL_HEAL_VERSION ||
+                    // 318：WARP 解锁标记导出不带，手改备份塞入
+                    // 的也丢弃——恢复不解锁，本机状态在覆盖
+                    // 恢复时单独保留（见下面 warpUnlockedPair）。
+                    it.key == Key.WARP_UNLOCKED
             }
         }
         // A10 + v4 容忍：Dao.insert 无冲突策略，同段重复 id/key
@@ -1892,6 +1896,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 // reset 全表时把本机那对带回来，不静默清掉历史。
                 val routeHistoryPair =
                     PublicDatabase.kvPairDao["routeQueryHistoryJson"]
+                // 318：WARP 解锁标记同理——不进备份、导入已
+                // 过滤，覆盖 reset 时把本机那对带回来，已解锁
+                // 的不因恢复一次又藏回去（未解锁的本就没这对）。
+                val warpUnlockedPair =
+                    PublicDatabase.kvPairDao[Key.WARP_UNLOCKED]
                 // H2（2026-12-18 正式版前审核）：订阅旁路
                 // subExtras_* 也在 kv 表里，只恢复设置（覆盖）
                 // 时 reset 会把它一并清掉，而旁路段只在勾节点
@@ -1956,7 +1965,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         PublicDatabase.kvPairDao[Key.WEBDAV_USERNAME],
                         PublicDatabase.kvPairDao[Key.WEBDAV_PASSWORD],
                         passphrasePair,
-                        routeHistoryPair
+                        routeHistoryPair,
+                        warpUnlockedPair
                     ) + preservedExtrasPairs + preservedWarpMetaPairs
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
@@ -1964,8 +1974,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                             it.key == Key.WEBDAV_PASSWORD
                     } + currentPairs
                 } else {
-                    settings + listOfNotNull(passphrasePair, routeHistoryPair) +
-                        preservedExtrasPairs + preservedWarpMetaPairs
+                    settings + listOfNotNull(
+                        passphrasePair, routeHistoryPair, warpUnlockedPair
+                    ) + preservedExtrasPairs + preservedWarpMetaPairs
                 }
                 PublicDatabase.instance.runInTransaction {
                     PublicDatabase.kvPairDao.reset()

@@ -1478,7 +1478,13 @@ class ConfigurationFragment @JvmOverloads constructor(
         val items = listOfNotNull(
             glassItem(R.id.action_scan_qr_code, R.drawable.ic_image_camera_alt),
             glassItem(R.id.action_import_clipboard, R.drawable.ic_baseline_content_paste_24),
-            glassItem(R.id.action_new_warp, R.drawable.ic_baseline_vpn_key_24),
+            // 318：免费 WARP 入口默认隐藏，关于页连点版本号
+            // 7 次解锁（DataStore.warpUnlocked）后才出现。
+            if (DataStore.warpUnlocked) {
+                glassItem(R.id.action_new_warp, R.drawable.ic_baseline_vpn_key_24)
+            } else {
+                null
+            },
             glassItem(R.id.action_import_file, R.drawable.ic_baseline_rule_folder_24),
             manual?.let {
                 GlassMenuItem(
@@ -2228,7 +2234,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                 startActivity(Intent(requireActivity(), SnellSettingsActivity::class.java))
             }
 
-            R.id.action_new_warp -> createWarpProfile()
+            // 318：未解锁时入口本就不出现，这里再守一道，
+            // 免得其它路径误触发一键生成。
+            R.id.action_new_warp -> if (DataStore.warpUnlocked) {
+                createWarpProfile()
+            }
 
             R.id.action_new_wg -> {
                 startActivity(

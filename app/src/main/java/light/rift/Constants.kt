@@ -187,6 +187,10 @@ object Key {
     // 手动取消壳应用直连不受影响；全新安装首启处理时直接置 1
     // （名单生来就是 296 列表口径，无需补）。
     const val PER_APP_SHELL_HEAL_VERSION = "perAppShellHealVersion"
+    // 318：免费 WARP 入口默认隐藏，关于页连点版本号 7 次解锁
+    // 后才在添加菜单出现。设备本地状态，不进备份（同预设标记
+    // 先例），恢复备份不解锁、也不清掉本机已解锁状态。
+    const val WARP_UNLOCKED = "warpUnlocked"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

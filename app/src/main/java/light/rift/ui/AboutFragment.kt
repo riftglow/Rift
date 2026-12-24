@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.util.Linkify
 import android.view.View
@@ -16,12 +17,14 @@ import libcore.Libcore
 import light.rift.BuildConfig
 import light.rift.R
 import light.rift.RiftApp
+import light.rift.database.DataStore
 import light.rift.databinding.LayoutAboutBinding
 import light.rift.ktx.Logs
 import light.rift.ktx.app
 import light.rift.ktx.isPreview
 import light.rift.ktx.launchCustomTab
 import light.rift.ktx.readableMessage
+import light.rift.ktx.snackbar
 import light.rift.widget.ListListener
 
 /**
@@ -33,6 +36,10 @@ import light.rift.widget.ListListener
 class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
     private var binding: LayoutAboutBinding? = null
+
+    // 318：连点版本号解锁免费 WARP 入口的计数（见 onVersionTap）。
+    private var versionTapCount = 0
+    private var lastVersionTapTime = 0L
 
     // 电池设置回来无条件刷新该行显隐：系统设置页不回 RESULT_OK，
     // 已设无限制则行消失，没改则还在（201 第 5 批口径）。
@@ -52,6 +59,12 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
             "v" + BuildConfig.VERSION_NAME + if (isPreview) "-pre" else ""
         binding.aboutCurrentVersionValue.text = RiftApp.appVersionNameForDisplay
         binding.aboutKernelVersionValue.text = formatKernelVersion(Libcore.versionBox())
+
+        // 318：版本胶囊与当前版本行都算点版本号（检查更新胶囊
+        // 自己消费点击，不计数），连点 7 次解锁免费 WARP 入口。
+        val versionTap = View.OnClickListener { onVersionTap() }
+        binding.aboutVersionPill.setOnClickListener(versionTap)
+        binding.aboutVersionRow.setOnClickListener(versionTap)
 
         binding.aboutCheckUpdate.setOnClickListener {
             // 只查正式版：预览版不进更新检查。应用内下载安装，见 AppUpdater。
@@ -75,6 +88,24 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
         // 完整 LICENSE 仍在 assets 里，随应用分发，合规不受影响。
         binding.license.setText(R.string.license_short)
         Linkify.addLinks(binding.license, Linkify.EMAIL_ADDRESSES or Linkify.WEB_URLS)
+    }
+
+    // 318：免费 WARP 入口默认隐藏，连点版本号 7 次解锁并
+    // 持久化（DataStore.warpUnlocked），解锁后添加菜单才出现
+    // 该入口。两次点击间隔超过 2 秒重新计数，免得日常点按
+    // 慢慢攒够误解锁；解锁前不给任何提示，解锁后只提示一次，
+    // 已解锁再点无反应。
+    private fun onVersionTap() {
+        if (DataStore.warpUnlocked) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastVersionTapTime > 2000) versionTapCount = 0
+        lastVersionTapTime = now
+        versionTapCount++
+        if (versionTapCount >= 7) {
+            versionTapCount = 0
+            DataStore.warpUnlocked = true
+            snackbar(R.string.warp_unlocked).show()
+        }
     }
 
     override fun onDestroyView() {

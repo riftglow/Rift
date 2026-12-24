@@ -1212,6 +1212,7 @@
     <string name="glass_menu_clean">Clean up</string>
 
     <string name="warp_add">Free WARP profile</string>
+    <string name="warp_unlocked">Free WARP profile unlocked</string>
     <string name="warp_creating">Creating WARP profile…</string>
     <string name="warp_rescan">Re-optimize endpoint</string>
     <string name="warp_rescanning">Optimizing endpoint…</string>

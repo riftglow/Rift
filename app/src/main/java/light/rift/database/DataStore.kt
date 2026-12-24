@@ -486,6 +486,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 297：存量手动名单入口壳补齐迁移版本，默认 0 = 未补；
     // 补完/全新安装首启处理后置 1，永不重跑。
     var perAppShellHealVersion by configurationStore.int(Key.PER_APP_SHELL_HEAL_VERSION) { 0 }
+    // 318：免费 WARP 入口解锁标记，默认 false = 添加菜单不出现；
+    // 关于页连点版本号 7 次置 true 并持久化，之后入口常驻。
+    var warpUnlocked by configurationStore.boolean(Key.WARP_UNLOCKED) { false }
 
     var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER) { 4 }
     var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)
@@ -736,6 +739,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         Key.FIRST_LAUNCH_PRESET_MANAGED,
         Key.FIRST_LAUNCH_PRESET_PERMISSION_PROMPTED,
         Key.PER_APP_SHELL_HEAL_VERSION,
+        // 318：解锁标记不进备份，写它不触发自动备份。
+        Key.WARP_UNLOCKED,
         Key.PROFILE_CURRENT, Key.PROFILE_ID, Key.PROFILE_GROUP,
         Key.MTU_MIGRATED_1400, Key.LAST_UPDATE_CHECK,
         Key.PENDING_UPDATE_VERSION, Key.RULE_AUTO_UPDATE_LAST_CHECK,

@@ -115,6 +115,10 @@ constructor(
     private fun applyOutcome(outcome: LinkInputCheck.Outcome, linkLayout: TextInputLayout) {
         // 错误区常驻预留（312 复核）：此前出错才启用，打字
         // 中途弹窗长高跳变。无错误时文本清空、区域留空。
+        // 错误图标禁用（2026-12-25）：只留框下错误文字，
+        // 不为图标预留右内边距，链接尾后不再空一大截；
+        // 与 DialogGlass 中央口径一致，这里再守一道时机。
+        linkLayout.errorIconDrawable = null
         linkLayout.isErrorEnabled = true
         linkLayout.error = if (outcome.errorEnabled) {
             outcome.errorText

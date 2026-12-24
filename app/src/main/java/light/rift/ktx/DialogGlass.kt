@@ -264,6 +264,15 @@ private fun styleDialogContent(
                 view.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
                 view.setBoxBackgroundColor(Color.TRANSPARENT)
                 view.setPadding(0, 0, 0, 0)
+                // 无尾图标（订阅链接/连接测试链接）禁用错误图标：
+                // 错误文字仍在框下显示，不再为可能动态出现的
+                // 错误图标预留 48dp 右内边距——312 预留致文字
+                // 尾后空一大截、光标离右缘 48dp 点不出来
+                // （2026-12-25 真机）。密码眼睛弹窗有尾图标，
+                // 不在此列，48dp 照留。
+                if (view.endIconMode == TextInputLayout.END_ICON_NONE) {
+                    view.errorIconDrawable = null
+                }
                 // 无 hint 还留标签区高度：标题与输入框之间空一大截、
                 // 文字被压到框下半（305 真机）。关掉标签区贴框。
                 if (view.hint.isNullOrEmpty()) view.isHintEnabled = false
@@ -384,9 +393,11 @@ private fun styleDialogEditText(
         val padEnd = context.dp(
             when {
                 compact -> 8f
-                // TIL 内尾图标可能动态出现（校验错误图标），
-                // 静态 endIcon 判不到，一律预留 48dp 防压字。
-                endIcon || forceFrame -> 48f
+                // 只有真有尾图标（密码眼睛）才留 48dp；无尾
+                // 图标的 TIL 已在中央禁用错误图标，不会动态
+                // 冒出图标压字，右内边距与其它弹窗同为 16dp，
+                // 文字尾贴右缘、光标点得出来（2026-12-25）。
+                endIcon -> 48f
                 else -> 16f
             }
         )

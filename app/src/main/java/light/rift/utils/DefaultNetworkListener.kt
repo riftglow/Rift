@@ -53,7 +53,8 @@ class DefaultNetworkTracker<T>(
     private fun notifyAll(network: T?) =
         listeners.values.forEach { notifyOne(it.second, network) }
 
-    fun start(key: Any, listener: (T?) -> Unit, generation: Long = 0L) {
+    // listener 最后，保尾随 lambda 调用方（同 DefaultNetworkListener.start）。
+    fun start(key: Any, generation: Long = 0L, listener: (T?) -> Unit) {
         if (listeners.isEmpty()) register()
         listeners[key] = generation to listener
         current?.let { notifyOne(listener, it) }
@@ -120,7 +121,7 @@ object DefaultNetworkListener {
         )
         for (message in channel) when (message) {
             is Message.Start -> tracker.start(
-                message.key, message.listener, message.generation,
+                message.key, message.generation, message.listener,
             )
             is Message.Stop -> tracker.stop(message.key, message.generation)
             is Message.Put -> tracker.put(message.network)

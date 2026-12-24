@@ -258,8 +258,8 @@ class ServiceLeavesLogicTest {
         // 312 审核：异步注销乱序，旧代次 stop 不得杀新监听。
         val h = Harness()
         val seen = mutableListOf<String?>()
-        h.tracker.start("svc", {}, generation = 1L)
-        h.tracker.start("svc", { seen += it }, generation = 2L)
+        h.tracker.start("svc", generation = 1L) {}
+        h.tracker.start("svc", generation = 2L) { seen += it }
         h.tracker.stop("svc", generation = 1L)
         assertEquals(0, h.unregisters)
         h.tracker.put("wifi")

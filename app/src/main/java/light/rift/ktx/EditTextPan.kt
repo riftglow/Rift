@@ -57,6 +57,26 @@ internal fun isSingleLineField(
         android.view.Gravity.TOP
 
 /**
+ * 选中状态下轻点是否收起选中、落光标到点按处：系统点
+ * 选中文本本身保持选中不出光标（2026-12-25 订阅链接
+ * 弹窗真机：长按选中后点不出光标），全单行框统一轻点
+ * 即落光标。长按（时长到超时）与横滑不算轻点，选中
+ * 照常保留。纯函数可测。
+ */
+internal fun shouldCollapseSelectionOnTap(
+    hadSelectionAtDown: Boolean,
+    wasPanning: Boolean,
+    durationMs: Long,
+    longPressTimeoutMs: Long,
+    dx: Float,
+    dy: Float,
+    touchSlop: Int,
+): Boolean =
+    hadSelectionAtDown && !wasPanning &&
+        durationMs < longPressTimeoutMs &&
+        abs(dx) <= touchSlop && abs(dy) <= touchSlop
+
+/**
  * 给单行输入框装手指横滑。装之前先统一单行横滚口径
  * （同弹窗 303/304：不折行、内容可横滚），页面字段
  * （搜索/WebDAV/路由查询等）长文本也不再折两行撑高。
@@ -70,6 +90,9 @@ fun EditText.enableFingerPanScroll() {
     // 分词），不是两套逻辑；显式关 selectAllOnFocus 防主题/
     // 框架弹窗默认带上全选，全软件单行框同一口径。
     setSelectAllOnFocus(false)
+    // 光标恒可见，不吃主题/布局的 cursorVisible 关（同类
+    // 弹窗扫查 2026-12-25：没光标不正常）。
+    isCursorVisible = true
     setSingleLine(true)
     setHorizontallyScrolling(true)
     maxLines = 1
@@ -257,6 +280,30 @@ fun EditText.enableFingerPanScroll() {
                 }
                 velocityTracker?.recycle()
                 velocityTracker = null
+                // 选中状态下轻点收起选中落光标（2026-12-25）：
+                // 系统点选中文本本身保持选中不出光标。抬手先
+                // 交系统处理（return false），post 里若选中
+                // 还在，再收起到点按处；系统已收起则无操作。
+                if (event.actionMasked == MotionEvent.ACTION_UP &&
+                    shouldCollapseSelectionOnTap(
+                        hadSelectionAtDown = hadSelectionAtDown,
+                        wasPanning = wasPanning,
+                        durationMs = event.eventTime - event.downTime,
+                        longPressTimeoutMs =
+                            ViewConfiguration.getLongPressTimeout().toLong(),
+                        dx = event.x - downX,
+                        dy = event.y - downY,
+                        touchSlop = touchSlop,
+                    )
+                ) {
+                    val tapX = event.x
+                    val tapY = event.y
+                    post {
+                        if (selectionStart != selectionEnd) {
+                            setSelection(getOffsetForPosition(tapX, tapY))
+                        }
+                    }
+                }
                 // 横滑过就吞掉抬手，防光标被抬手位置重新定位。
                 wasPanning
             }

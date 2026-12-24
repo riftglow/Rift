@@ -25,6 +25,47 @@ class EditTextPanTest {
     }
 
     @Test
+    fun `tap collapses selection only for a real tap`() {
+        // 选中后轻点：收起选中落光标。
+        assertTrue(
+            shouldCollapseSelectionOnTap(
+                hadSelectionAtDown = true, wasPanning = false,
+                durationMs = 80, longPressTimeoutMs = 400,
+                dx = 2f, dy = 1f, touchSlop = 24,
+            )
+        )
+        // 没选中/横滑过/长按/位移超阈值：都不收。
+        assertFalse(
+            shouldCollapseSelectionOnTap(
+                hadSelectionAtDown = false, wasPanning = false,
+                durationMs = 80, longPressTimeoutMs = 400,
+                dx = 0f, dy = 0f, touchSlop = 24,
+            )
+        )
+        assertFalse(
+            shouldCollapseSelectionOnTap(
+                hadSelectionAtDown = true, wasPanning = true,
+                durationMs = 80, longPressTimeoutMs = 400,
+                dx = 0f, dy = 0f, touchSlop = 24,
+            )
+        )
+        assertFalse(
+            shouldCollapseSelectionOnTap(
+                hadSelectionAtDown = true, wasPanning = false,
+                durationMs = 400, longPressTimeoutMs = 400,
+                dx = 0f, dy = 0f, touchSlop = 24,
+            )
+        )
+        assertFalse(
+            shouldCollapseSelectionOnTap(
+                hadSelectionAtDown = true, wasPanning = false,
+                durationMs = 80, longPressTimeoutMs = 400,
+                dx = 25f, dy = 0f, touchSlop = 24,
+            )
+        )
+    }
+
+    @Test
     fun `single line judgement spares multiline`() {
         val center = Gravity.CENTER_VERTICAL or Gravity.START
         assertTrue(isSingleLineField(1, center))

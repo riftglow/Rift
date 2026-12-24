@@ -4687,7 +4687,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             val trafficText: TextView = view.findViewById(R.id.traffic_text)
             val profileSpeed: TextView = view.findViewById(R.id.profile_speed)
-            val selectedView: LinearLayout = view.findViewById(R.id.selected_view)
+            val selectedView: View = view.findViewById(R.id.selected_view)
             val overflowButton: ImageView = view.findViewById(R.id.overflow)
 
             // 只刷延时/流量：测速完成（payload）时调用。两行卡（2026-11-13，0.2.23 -4）：
@@ -4831,7 +4831,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
 
-            // 选中高亮：极淡暖底与左侧竖条同步，不再叠整圈橙色描边
+            // 选中高亮：极淡暖底与左侧弧线同步，不再叠整圈橙色描边
             // （三重高亮太满，2026-12-18 减重），描边始终是普通卡片的
             // 细描边。默认值只在
             // 第一次绑定时从刚 inflate 的卡片上取（此时尚未涂过选中态），

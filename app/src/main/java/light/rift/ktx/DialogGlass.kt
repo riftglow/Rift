@@ -465,7 +465,7 @@ private fun styleDialogEditText(
     // 全软件弹窗输入框同款，不逐个弹窗改。
     field.highlightColor = androidx.core.content.ContextCompat
         .getColor(context, R.color.color_rift_text_highlight)
-    // 光标恒可见 + 粗细统一（327，331 加粗）：程序化新鲜 3dp 暖琥珀
+    // 光标恒可见 + 粗细统一（327，332 改回）：程序化新鲜 2dp 暖琥珀
     // drawable（applyRiftCursor），多行字段不走 EditTextPan
     // 也在这里中央钉死。326 真机两细一粗，post 再钉一次
     // 兜框架/TIL 后绑定重置成系统细光标的时序。

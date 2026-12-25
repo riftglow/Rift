@@ -23,7 +23,8 @@
             <!-- 长文本细光标（330）：paddingEnd 加在输入框
                  自身上（外层 24dp 对内部滚动无效；运行时
                  LinkOrContentPreference 延后设 24dp 覆盖，
-                 此处 6dp 为布局层下限）；光标 drawable
+                 此处 12dp 为布局层下限，331 确认给够，
+                 光标离右裁剪边留足余量）；光标 drawable
                  显式指定不只靠主题继承；去 singleLine 改
                  maxLines=1 避开老单行横滚测量分支，
                  scrollHorizontally 保长链接横滚，
@@ -37,7 +38,7 @@
                 android:layout_height="wrap_content"
                 android:inputType="textUri"
                 android:maxLines="1"
-                android:paddingEnd="6dp"
+                android:paddingEnd="12dp"
                 android:scrollHorizontally="true"
                 android:textCursorDrawable="@drawable/cursor_rift"
                 android:textDirection="ltr" />

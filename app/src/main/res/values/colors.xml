@@ -278,10 +278,10 @@
     <!-- 工具页图标（2026-12-18）：与菜单/抽屉统一近黑，夜间暖白，不留彩色特例。 -->
     <color name="color_rift_icon">#2C2621</color>
     <color name="color_rift_accent">#D97706</color>
-    <!-- 文字选中底色（2026-12-25）：暖琥珀 40%，同下载测速弹窗
+    <!-- 文字选中底色（2026-12-25）：暖琥珀 55%（326：40% 暖白底上太淡、看着像透明），同下载测速弹窗
          长按选中的暖黄。订阅链接/连接测试链接走 TIL 弹窗，此前
          选中底白色、暖白底上看不清；主题 + DialogGlass 中央统一。 -->
-    <color name="color_rift_text_highlight">#66D97706</color>
+    <color name="color_rift_text_highlight">#8CD97706</color>
     <!-- 淡焦糖小按钮（2026-12-18 全软件统一）：浅焦糖底 + 深焦糖字，
          替代全宽实心色块；主操作小药丸靠右，次操作用灰药丸。 -->
     <color name="color_rift_button_light_bg">#F6E0C2</color>

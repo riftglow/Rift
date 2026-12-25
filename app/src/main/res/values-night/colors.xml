@@ -8,8 +8,8 @@
     <color name="color_rift_icon">#F3EDE4</color>
     <color name="color_rift_primary_dark">#121212</color>
     <color name="color_rift_accent">#E8A33D</color>
-    <!-- 文字选中底色夜间：亮琥珀 40%，深底上可辨、暖白字仍可读。 -->
-    <color name="color_rift_text_highlight">#66E8A33D</color>
+    <!-- 文字选中底色夜间：亮琥珀 50%（326 加深），深底上可辨、暖白字仍可读。 -->
+    <color name="color_rift_text_highlight">#80E8A33D</color>
     <!-- 淡焦糖小按钮夜间：深暖底 + 琥珀字，黑底不刺眼。 -->
     <color name="color_rift_button_light_bg">#3A2C16</color>
     <color name="color_rift_button_light_text">#E8A33D</color>

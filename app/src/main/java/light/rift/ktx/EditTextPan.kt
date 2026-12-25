@@ -96,11 +96,20 @@ fun EditText.enableFingerPanScroll() {
     // 光标粗细/颜色全软件统一（325）：2dp 暖琥珀自有
     // drawable，盖过 Material/TIL 的细光标；主题
     // textCursorDrawable 同指它，多行字段靠主题。
+    // 326 同 DialogGlass 钉 tint 与 alpha，防透明看不见。
     if (android.os.Build.VERSION.SDK_INT >=
         android.os.Build.VERSION_CODES.Q
     ) {
         textCursorDrawable = androidx.core.content.ContextCompat
             .getDrawable(context, R.drawable.cursor_rift)?.mutate()
+            ?.apply {
+                setTint(
+                    androidx.core.content.ContextCompat.getColor(
+                        context, R.color.color_rift_accent,
+                    )
+                )
+                alpha = 0xFF
+            }
     }
     setSingleLine(true)
     setHorizontallyScrolling(true)

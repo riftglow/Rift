@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 全软件统一光标（325）：2dp 暖琥珀。TIL/Material 弹窗
+<!-- 全软件统一光标（325/326）：2dp 暖琥珀。TIL/Material 弹窗
      自带光标特别细，与普通 EditTextPreference 不一致
      （2026-12-25 真机订阅链接）；主题 textCursorDrawable +
      DialogGlass/EditTextPan 中央都指它，粗细颜色一处定。
-     高度由 TextView 按行高拉伸，这里只定宽与色。 -->
+     高度必须给足（326）：325 只给宽度、固有高度为 -1，
+     真机按固有高度定界时光标画成零高、透明看不见，只剩
+     橙色水滴柄。给 24dp 固有高，TextView 再按行高
+     拉伸/裁剪，竖线才画得出来。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <size android:width="2dp" />
+    <size
+        android:width="2dp"
+        android:height="24dp" />
     <solid android:color="@color/color_rift_accent" />
 </shape>

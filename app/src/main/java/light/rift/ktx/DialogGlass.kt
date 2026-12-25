@@ -82,7 +82,27 @@ fun Dialog.applyRiftGlass() {
         // 样式已定死；blur listener 只在显示时注册（未显示的
         // 弹窗不挂 WindowManager listener 泄漏），OnShow 兜底
         // 走到这里补注册。
-        if (isShowing) ensureDialogBlur()
+        if (isShowing) {
+            ensureDialogBlur()
+            // 打开落最后再核一次（326）：上玻璃时文本可能
+            // 还没填（create 后才 setText），post 也可能赶在
+            // 填入前跑完。OnShow/started 走到这里时文本已定、
+            // 用户还没点按，把所有输入框光标落到最后；
+            // 调用点都在显示前后，不会打断正在编辑的光标。
+            window?.decorView?.let { root ->
+                fun moveCursorToEnd(view: View) {
+                    if (view is EditText) {
+                        view.setSelection(view.text?.length ?: 0)
+                    }
+                    if (view is ViewGroup) {
+                        for (i in 0 until view.childCount) {
+                            moveCursorToEnd(view.getChildAt(i))
+                        }
+                    }
+                }
+                moveCursorToEnd(root)
+            }
+        }
         return
     }
     val window = window ?: return
@@ -442,13 +462,22 @@ private fun styleDialogEditText(
     // 全软件弹窗输入框同款，不逐个弹窗改。
     field.highlightColor = androidx.core.content.ContextCompat
         .getColor(context, R.color.color_rift_text_highlight)
+    // 光标恒可见（326）：多行字段不走 EditTextPan，这里
+    // 中央钉死，不吃主题/布局的 cursorVisible 关。
+    field.isCursorVisible = true
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val accent = if (night) 0xFFE8A33D.toInt() else 0xFFD97706.toInt()
         // 光标粗细统一（325）：只给原光标上色不够——TIL 的
         // Material 光标本身特别细，与普通弹窗不一致。换自有
-        // 2dp 暖琥珀 drawable，全弹窗同款。
+        // 2dp 暖琥珀 drawable，全弹窗同款。326 再钉 tint 与
+        // alpha：325 真机光标透明看不见（drawable 固有高
+        // 已补），tint/alpha 不留给主题与闪烁动画残留状态。
         field.textCursorDrawable = androidx.core.content.ContextCompat
             .getDrawable(context, R.drawable.cursor_rift)?.mutate()
+            ?.apply {
+                setTint(accent)
+                alpha = 0xFF
+            }
         // 选柄属性只读（无 setter），mutate 后原地上色即可。
         field.textSelectHandleLeft?.mutate()?.setTint(accent)
         field.textSelectHandleRight?.mutate()?.setTint(accent)

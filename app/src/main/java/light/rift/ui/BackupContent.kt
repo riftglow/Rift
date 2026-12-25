@@ -2,6 +2,7 @@ package light.rift.ui
 
 import android.os.Parcel
 import android.os.Parcelable
+import light.rift.GroupType
 import light.rift.Key
 import light.rift.database.DataStore
 import light.rift.database.ParcelizeBridge
@@ -66,6 +67,21 @@ object BackupContent {
      * 键，语义变化才升顶层 version。读侧保留 v1–v3 迁移路。
      */
     const val BACKUP_VERSION = BackupContainer.VERSION
+
+    /**
+     * 手动节点标记段（随节点段走）：items 是节点 id 数组。
+     * 标记原先只躺在 settings 段的 manualProfile_<id> 键里，
+     * 只恢复配置（不勾设置）或匿名档（白名单不放行该键）时
+     * 标记丢失，订阅组里的手动节点下次更新被认领/清理；
+     * 只恢复设置时又会按源机 id 误标本机同 id 的订阅节点。
+     * 标记属于节点、不属于设置，故随节点段导出，恢复时校验
+     * 目标节点存在且在订阅组才打（BackupFragment）。段名
+     * 定义在这里而非 BackupContainer：容器对段名无感知，
+     * 旧版导入器不索取此段、自然跳过（v4 容忍口径），旧版
+     * 靠 settings 段里的标记镜像仍能恢复完整备份的标记。
+     * 匿名档也带：只含节点 id，节点段本身已有，不多泄什么。
+     */
+    const val SECTION_MANUAL_PROFILES = "manualProfiles"
 
     /**
      * 审核 #3：匿名档设置段改白名单（原黑名单漏整段：动态键
@@ -147,10 +163,12 @@ object BackupContent {
             put("sections", sections)
         }
         if (profile) {
+            val profiles = RiftDatabase.proxyDao.getAll()
+            val groups = RiftDatabase.groupDao.allGroups()
             sections.put(
                 BackupContainer.SECTION_PROFILES,
                 BackupContainer.section(JSONArray().apply {
-                    RiftDatabase.proxyDao.getAll().forEach {
+                    profiles.forEach {
                         put((if (anonymous) sanitizeEntity(it) else it).toBase64Str())
                     }
                 })
@@ -158,9 +176,29 @@ object BackupContent {
             sections.put(
                 BackupContainer.SECTION_GROUPS,
                 BackupContainer.section(JSONArray().apply {
-                    RiftDatabase.groupDao.allGroups().forEach {
+                    groups.forEach {
                         put((if (anonymous) sanitizeGroup(it) else it).toBase64Str())
                     }
+                })
+            )
+            // 手动标记随节点段走（见 SECTION_MANUAL_PROFILES）。
+            // 导出前先校验：只带目标节点存在且在订阅组的标记，
+            // 孤儿/已移出订阅组的残留标记不进备份。即使为空也
+            // 写空段——恢复侧以「段在」区分新备份（标记以本段
+            // 为准）与旧备份（无此段、回退读 settings 镜像）。
+            val subscriptionGroupIds = groups
+                .filter { it.type == GroupType.SUBSCRIPTION }
+                .map { it.id }
+                .toSet()
+            val manualIds = DataStore.manualProfileIds().filter { id ->
+                profiles.any {
+                    it.id == id && it.groupId in subscriptionGroupIds
+                }
+            }.sorted()
+            sections.put(
+                SECTION_MANUAL_PROFILES,
+                BackupContainer.section(JSONArray().apply {
+                    manualIds.forEach { put(it) }
                 })
             )
             // JSON 旁路随节点/分组段一起走（挂靠订阅 id）。匿名档
@@ -250,6 +288,11 @@ object BackupContent {
                         .filterNot {
                             it.key.startsWith(DataStore.WARP_META_PREFIX)
                         }
+                        // manualProfile_ 标记完整档不在此过滤：settings
+                        // 段留一份镜像给旧版导入器（它不认
+                        // manualProfiles 段）；新版恢复一律丢弃
+                        // settings 里的标记、只认节点段那份，
+                        // 不会因镜像误标（见 BackupFragment）。
                         .forEach {
                             put(it.toBase64Str())
                         }

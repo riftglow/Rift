@@ -339,17 +339,49 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     // 手动节点标记：经 ProfileManager.createProfile 入库（导入/
     // 新建/扫码/深链/WARP）且落订阅组的节点打此标记，订阅
-    // 更新只管订阅自己拉来的节点。完整备份随 settings 带走
-    // （恢复保留节点 id，标记对得上），匿名档白名单不放行。
+    // 更新只管订阅自己拉来的节点。备份里标记随节点段走
+    // （BackupContent 的 manualProfiles 段，匿名档也带——只含
+    // 节点 id，节点段本身已有）；settings 段里仍留一份镜像
+    // 给旧版导入器读，新版恢复不认 settings 里的标记（只恢复
+    // 设置时源机 id 会误标本机同 id 的订阅节点），旧备份无
+    // manualProfiles 段时才把 settings 标记作旧路回退、且仅
+    // 在同时恢复节点段时按恢复后的节点校验应用
+    // （见 BackupFragment.finishImport）。
     const val MANUAL_PROFILE_PREFIX = "manualProfile_"
 
     fun markManualProfile(profileId: Long) {
         configurationStore.putString("$MANUAL_PROFILE_PREFIX$profileId", "1")
     }
 
+    fun unmarkManualProfile(profileId: Long) {
+        configurationStore.remove("$MANUAL_PROFILE_PREFIX$profileId")
+    }
+
     fun isManualProfile(profileId: Long): Boolean =
         configurationStore.getString("$MANUAL_PROFILE_PREFIX$profileId", "")
             ?.isNotBlank() == true
+
+    /** 全部手动标记的节点 id（备份导出/恢复校验用）；非数字后缀的孤儿键不算。 */
+    fun manualProfileIds(): Set<Long> =
+        PublicDatabase.kvPairDao.all()
+            .filter { it.key.startsWith(MANUAL_PROFILE_PREFIX) }
+            .mapNotNull {
+                it.key.removePrefix(MANUAL_PROFILE_PREFIX).toLongOrNull()
+            }
+            .toSet()
+
+    /**
+     * 清掉全部手动标记（含非数字后缀的孤儿键）。覆盖恢复节点
+     * 段时先清再按备份标记重打：旧标记指向的节点已被整表
+     * 替换，留着会按 id 撞上恢复进来的订阅节点、误护住它。
+     */
+    fun clearManualProfiles() {
+        for (pair in PublicDatabase.kvPairDao.all()) {
+            if (pair.key.startsWith(MANUAL_PROFILE_PREFIX)) {
+                configurationStore.remove(pair.key)
+            }
+        }
+    }
 
     var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION) { "1.2" }
     // 2026-11-07：与 settings_misc.xml 默认值 "1.2" 对齐（此前代码默认 ""）。

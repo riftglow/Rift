@@ -65,6 +65,55 @@ private val dialogGlassApplied: MutableSet<Dialog> =
 private val dialogBlurRegistered: MutableSet<Dialog> =
     Collections.newSetFromMap(WeakHashMap())
 
+// 光标已落到末尾的弹窗：每次显示只落一次。已应用分支
+// 会被 OnShow/started/post 反复走到，无条件 setSelection
+// 会在用户已点按定位/选中后把光标拽回末尾（审核中危）。
+// 标记随 dismiss 清除（decor detach，见
+// ensureCursorResetOnDetach）：同一 Dialog 对象重显时
+// 重新落末尾，不被上次显示的标记挡住。文本还没填（全
+// 空）时不记标记，文本后填、再走 apply 时仍落末尾。
+private val dialogCursorPlaced: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
+private val dialogCursorResetRegistered: MutableSet<Dialog> =
+    Collections.newSetFromMap(WeakHashMap())
+
+private fun collectEditTexts(root: View): List<EditText> {
+    val fields = mutableListOf<EditText>()
+    fun walk(view: View) {
+        if (view is EditText) fields.add(view)
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                walk(view.getChildAt(i))
+            }
+        }
+    }
+    walk(root)
+    return fields
+}
+
+/**
+ * dismiss 时清光标标记：Dialog 只有一个 OnDismissListener
+ * 槽位、不能抢调用方的，改挂 decor 的 detach——dismiss
+ * 时窗口 decor 从 WindowManager 摘下必触发 detach，重显
+ * 时 OnShow 再走 apply 重新注册。只注册一次，detach 后
+ * 自摘，免得 decor 换代时旧 listener 残留。
+ */
+private fun Dialog.ensureCursorResetOnDetach() {
+    val decor = window?.decorView ?: return
+    if (!dialogCursorResetRegistered.add(this)) return
+    decor.addOnAttachStateChangeListener(
+        object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                dialogCursorPlaced.remove(this@ensureCursorResetOnDetach)
+                dialogCursorResetRegistered
+                    .remove(this@ensureCursorResetOnDetach)
+                v.removeOnAttachStateChangeListener(this)
+            }
+        }
+    )
+}
+
 private fun Context.dp(v: Float): Int =
     (v * resources.displayMetrics.density).toInt()
 
@@ -78,6 +127,7 @@ private val Context.isNight: Boolean
  * 宽高与 padding 一次定死，入场动画不再中途跳位。
  */
 fun Dialog.applyRiftGlass() {
+    ensureCursorResetOnDetach()
     if (this in dialogGlassApplied) {
         // 样式已定死；blur listener 只在显示时注册（未显示的
         // 弹窗不挂 WindowManager listener 泄漏），OnShow 兜底
@@ -86,24 +136,28 @@ fun Dialog.applyRiftGlass() {
             ensureDialogBlur()
             // 打开落最后再核一次（326）：上玻璃时文本可能
             // 还没填（create 后才 setText），post 也可能赶在
-            // 填入前跑完。OnShow/started 走到这里时文本已定、
-            // 用户还没点按，把所有输入框光标落到最后；
-            // 调用点都在显示前后，不会打断正在编辑的光标。
+            // 填入前跑完。本次显示首次走到这里时把所有输入
+            // 框光标落到最后；只落一次，之后 started/post
+            // 再走到这里不再无条件 setSelection，不打断用户
+            // 已定位/选中的光标。标记 dismiss 时清除，重显
+            // 重新落。输入框全空时不记标记——文本后填、再
+            // 走到这里时仍落末尾（空框落 0 本就无意义）。
             window?.decorView?.let { root ->
-                fun moveCursorToEnd(view: View) {
-                    if (view is EditText) {
-                        // 粗光标再钉一次（327）：显示前钉的可能
-                        // 被框架/TIL 后绑定重置成系统细光标。
-                        view.applyRiftCursor()
-                        view.setSelection(view.text?.length ?: 0)
-                    }
-                    if (view is ViewGroup) {
-                        for (i in 0 until view.childCount) {
-                            moveCursorToEnd(view.getChildAt(i))
-                        }
+                val fields = collectEditTexts(root)
+                val placeCursor = this !in dialogCursorPlaced
+                for (field in fields) {
+                    // 粗光标再钉一次（327）：显示前钉的可能
+                    // 被框架/TIL 后绑定重置成系统细光标。
+                    field.applyRiftCursor()
+                    if (placeCursor) {
+                        field.setSelection(field.text?.length ?: 0)
                     }
                 }
-                moveCursorToEnd(root)
+                if (placeCursor &&
+                    fields.any { !it.text.isNullOrEmpty() }
+                ) {
+                    dialogCursorPlaced.add(this)
+                }
             }
         }
         return
@@ -162,6 +216,14 @@ fun Dialog.applyRiftGlass() {
     }
     if (hasContent) dialogGlassApplied.add(this)
     if (isShowing) {
+        // 首次上玻璃时已在显示：styleDialogContent 已把光标
+        // 落到最后，记下已落，后续已应用分支不再重复落。
+        // 输入框全空时不记：文本后填时已应用分支还要落。
+        if (collectEditTexts(window.decorView)
+                .any { !it.text.isNullOrEmpty() }
+        ) {
+            dialogCursorPlaced.add(this)
+        }
         ensureDialogBlur()
     } else if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         // 显示前先把 blur 半径定好，第一帧就是磨砂不跳变；

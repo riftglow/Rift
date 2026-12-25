@@ -300,6 +300,42 @@ fun validateBean(bean: AbstractBean): String? {
             "ssh" -> if (blank("password") && blank("private_key")) {
                 return "ssh password or private key required"
             }
+            "naive" -> {
+                // 核心 naive 出站（Cronet）拒绝这四个 TLS 字段：
+                // insecure/disable_sni 为 true、alpn 非空、utls
+                // 对象存在（哪怕 enabled=false，核心按非空判）
+                // 都整份配置起不来。导入期点名跳过该节点，
+                // 不让它进组拖垮整组连接；false/空值照常导入。
+                val tls = json.optJSONObject("tls")
+                if (tls != null) {
+                    fun truthy(field: String): Boolean {
+                        val raw = tls.opt(field)
+                        return raw == true ||
+                            (raw is String &&
+                                raw.trim().equals("true", ignoreCase = true))
+                    }
+                    val rejected = mutableListOf<String>()
+                    if (truthy("insecure")) rejected.add("tls.insecure")
+                    if (truthy("disable_sni")) {
+                        rejected.add("tls.disable_sni")
+                    }
+                    val alpn = tls.opt("alpn")
+                    if ((alpn is JSONArray && alpn.length() > 0) ||
+                        (alpn is String && alpn.isNotBlank())
+                    ) {
+                        rejected.add("tls.alpn")
+                    }
+                    if (tls.has("utls") &&
+                        tls.opt("utls") != JSONObject.NULL
+                    ) {
+                        rejected.add("tls.utls")
+                    }
+                    if (rejected.isNotEmpty()) {
+                        return "naive ${rejected.joinToString("/")} " +
+                            "not supported by core"
+                    }
+                }
+            }
         }
         return null
     }

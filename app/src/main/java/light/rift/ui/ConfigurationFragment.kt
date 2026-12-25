@@ -1304,17 +1304,31 @@ class ConfigurationFragment @JvmOverloads constructor(
         // 两体系不互通时判不重复（宁多留一个，不误删带前置的）。
         val frontKeys = frontKeyByBean(frontLinks)
         val seen = LinkedHashSet<Protocols.Deduplication>()
+        // 去重键 -> 目标组现有节点 id（同键多行只记第一行）：
+        // 订阅组里导入的节点与现有订阅节点同参数被去重跳过
+        // 时，用户手动导入的意图是留住它——不建副本、直接给
+        // 现有节点打手动标记，订阅更新不再认领/覆盖/清理它。
+        // 不打标的话它仍是订阅的节点，下次更新订阅里没了就
+        // 被清理，用户以为手动导入过能留住。
+        val existingIdByKey = HashMap<Protocols.Deduplication, Long>()
         RiftDatabase.proxyDao.getByGroup(targetId).forEach {
             val bean = it.requireBean()
-            seen.add(
-                Protocols.Deduplication(
-                    bean, bean.javaClass.toString(),
-                    frontKey = if (it.frontProxyId != 0L) "id:${it.frontProxyId}" else "",
-                    dnsServer = it.dnsServer
-                )
+            val key = Protocols.Deduplication(
+                bean, bean.javaClass.toString(),
+                frontKey = if (it.frontProxyId != 0L) "id:${it.frontProxyId}" else "",
+                dnsServer = it.dnsServer
             )
+            seen.add(key)
+            existingIdByKey.putIfAbsent(key, it.id)
         }
+        val targetIsSubscription =
+            RiftDatabase.groupDao.getById(targetId)?.type ==
+                GroupType.SUBSCRIPTION
         var duplicate = 0
+        // 本次新打标的现有节点（计数口径：节点数，不是重复
+        // 条数——同一现有节点被多条重复命中只算一个；
+        // duplicate 仍是被去重跳过的导入条数，两者分开报）。
+        val newlyMarkedManual = LinkedHashSet<Long>()
         val unique = ArrayList<AbstractBean>()
         for (proxy in proxies) {
             val key = Protocols.Deduplication(
@@ -1323,6 +1337,15 @@ class ConfigurationFragment @JvmOverloads constructor(
             )
             if (!seen.add(key)) {
                 duplicate++
+                if (targetIsSubscription) {
+                    val existingId = existingIdByKey[key]
+                    if (existingId != null &&
+                        !DataStore.isManualProfile(existingId)
+                    ) {
+                        DataStore.markManualProfile(existingId)
+                        newlyMarkedManual.add(existingId)
+                    }
+                }
             } else {
                 unique.add(proxy)
             }
@@ -1343,7 +1366,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val groupName = RiftDatabase.groupDao.getById(targetId)?.displayName() ?: ""
         onMainDispatcher {
             DataStore.editingGroup = targetId
-            val resultText = if (skipped.isEmpty() && duplicate == 0) {
+            val baseResultText = if (skipped.isEmpty() && duplicate == 0) {
                 requireContext().resources.getQuantityString(
                     R.plurals.added, unique.size, unique.size
                 )
@@ -1351,6 +1374,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                 getString(
                     R.string.import_result, unique.size, skipped.size, duplicate
                 )
+            }
+            // 去重命中订阅组现有节点并打了手动标记的，明示
+            // 节点数（与上面去重条数分开计数）：用户知道这些
+            // 节点已被护住、订阅更新不清理，不是导入失败。
+            val resultText = if (newlyMarkedManual.isEmpty()) {
+                baseResultText
+            } else {
+                baseResultText + "\n其中 ${newlyMarkedManual.size} 个与订阅组" +
+                    "现有节点相同，已标记为手动保留，订阅更新不清理"
             }
             // 235：rules/proxy-groups/dns 等段未导入，明示行拼在结果后。
             snackbar(

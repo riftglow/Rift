@@ -23,6 +23,7 @@ Helpers.kt 同口径，含 KEYSTORE_PASS/ALIAS_NAME/ALIAS_PASS），
 import base64
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -147,7 +148,49 @@ def load_credentials() -> None:
 
 
 def run(cmd: list) -> None:
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    result = subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        # stderr 进异常、最终进 ::warning::：旧写法 check=True
+        # 抛的 CalledProcessError 不带 stderr，zipalign/
+        # apksigner 为什么失败在日志里完全看不到。压成一行
+        # 保 warning 注解完整，截尾防刷屏。密码经 env: 传、
+        # 不出现在命令行与 stderr 里。
+        detail = " | ".join(
+            line.strip() for line in (result.stderr or "").splitlines()
+            if line.strip()
+        )[-2000:]
+        raise RuntimeError(
+            f"{os.path.basename(cmd[0])} exited {result.returncode}"
+            + (f": {detail}" if detail else "")
+        )
+
+
+def atomic_replace(src: str, dst: str) -> None:
+    """同目录临时文件 + os.replace 原子替换 dst。
+
+    旧写法 shutil.move 从系统临时目录跨文件系统拷贝覆盖
+    原包，中途崩溃/断电会把原包写坏一半——压缩失败本应
+    保留原包。同目录临时文件保证 replace 是同文件系统
+    原子改名，要么旧包完整、要么新包完整。临时名不用
+    .apk 后缀，残留也不会被发布步的 *.apk 误收。
+    """
+    dst_dir = os.path.dirname(os.path.abspath(dst))
+    fd, tmp = tempfile.mkstemp(dir=dst_dir, prefix=".recompress-",
+                               suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
+            shutil.copyfileobj(inp, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp, stat.S_IMODE(os.stat(dst).st_mode))
+        os.replace(tmp, dst)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def recompress_one(apk: str) -> None:
@@ -178,7 +221,7 @@ def recompress_one(apk: str) -> None:
         if after >= before:
             print(f"{apk}: recompressed {before} -> {after}, not smaller, keep original")
             return
-        shutil.move(signed, apk)
+        atomic_replace(signed, apk)
         print(f"{apk}: {before} -> {after} bytes "
               f"({(before - after) / 1048576:.2f} MiB smaller, "
               f"{'libdeflate 12' if _libdeflate else 'zlib 9'})")

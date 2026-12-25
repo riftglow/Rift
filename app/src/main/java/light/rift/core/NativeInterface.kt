@@ -84,15 +84,32 @@ class NativeInterface : BoxPlatformInterface, RiftInterface {
     // 官方 1.15 内核强制平台提供默认接口监视器与接口枚举（见 libcore/interface_monitor.go、
     // platform_java.go 新增的三个方法）。这里复用现成的 DefaultNetworkListener，
     // 不搬 OwnBox 的 ActiveOutboundTracker/缓存那套。
+    // 种子与 tracker 回调的同步闸：两者都调
+    // listener.updateDefaultInterface，顺序决定内核看到的
+    // 最终默认接口。tracker 回调是权威源，种子只是抢在
+    // onAvailable 之前的临时注入，绝不能在 tracker 已报过
+    // 之后再覆盖（旧写法 notified 是裸 var，actor 线程写、
+    // 调用线程读，无可见性保证，读到旧 false 就会拿种子
+    // 覆盖 tracker 的新网络，之后无新回调纠正、内核卡在
+    // 错接口）。闸内串行化「置位+上报」与「查位+种子上报」：
+    // 种子先行时 tracker 回调随后上报权威值覆盖；tracker
+    // 先行时种子查到位直接跳过。种子无法经 tracker actor
+    // 注入（DefaultNetworkListener 未暴露 put），故用同步闸。
+    private class SeedGate {
+        var trackerNotified = false
+    }
+
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
         if (listener == null) return
         // 必须同步注册：内核拨号时 DefaultInterface()==nil 会报 no available network interface，
         // 所以 start 要等首次回调（Go 侧 updateDefaultInterface）完成才返回。
-        var notified = false
+        val gate = SeedGate()
         runBlocking {
             DefaultNetworkListener.start(listener) { network ->
-                notified = true
-                reportDefaultInterface(listener, network)
+                synchronized(gate) {
+                    gate.trackerNotified = true
+                    reportDefaultInterface(listener, network)
+                }
             }
         }
         // 329 启动竞态：本进程第一个监听者注册时 tracker 还不知道
@@ -101,35 +118,68 @@ class NativeInterface : BoxPlatformInterface, RiftInterface {
         // （MASQUE endpoint 首拨直接失败）。注册后还没收到回调
         // 就同步把系统当前默认网络注入一次；稍后 onAvailable
         // 报同一接口时 Go 侧按 name+index 去重，不重复 Reset。
-        if (!notified) seedCurrentDefaultInterface(listener)
+        seedCurrentDefaultInterface(listener, gate)
     }
 
     /** 同步注入当前默认（非 VPN）网络，见 startDefaultInterfaceMonitor。 */
-    private fun seedCurrentDefaultInterface(listener: InterfaceUpdateListener) {
+    private fun seedCurrentDefaultInterface(
+        listener: InterfaceUpdateListener,
+        gate: SeedGate,
+    ) {
+        synchronized(gate) {
+            // tracker 已报过（含报无网络）：种子不覆盖。
+            if (gate.trackerNotified) return
+            seedCurrentDefaultInterfaceLocked(listener)
+        }
+    }
+
+    private fun seedCurrentDefaultInterfaceLocked(
+        listener: InterfaceUpdateListener
+    ) {
         val connectivity = RiftApp.connectivity
+        // 候选口径与 tracker 的 NetworkRequest 对齐：只要求
+        // INTERNET + NOT_RESTRICTED，不排除 captive portal
+        // 网——tracker 的 request 没要求非门户网，只有门户
+        // 网时它照样把门户网报为默认网；种子若排除，内核在
+        // tracker 回调到达前无默认接口、首拨直接失败。门户
+        // 网只在排序上垫底：有非门户候选时不选它。
         @Suppress("DEPRECATION") val candidates = connectivity.allNetworks.filter { network ->
             val capabilities = connectivity.getNetworkCapabilities(network)
             capabilities != null &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED) &&
                 !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
         }
+        fun isCaptivePortal(network: Network): Boolean =
+            connectivity.getNetworkCapabilities(network)
+                ?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL
+                ) == true
+        val hasNonCaptive = candidates.any { !isCaptivePortal(it) }
         // 系统默认优先（VPN 未起时 activeNetwork 就是底层网；
-        // 已起时它是 VPN 网、不在候选里）；否则按已验证、
-        // 非计量挑最像默认网的一个。
-        val best = connectivity.activeNetwork?.takeIf { it in candidates }
-            ?: candidates.maxByOrNull { network ->
-                val capabilities = connectivity.getNetworkCapabilities(network)
-                var score = 0
-                if (capabilities?.hasCapability(
-                        NetworkCapabilities.NET_CAPABILITY_VALIDATED
-                    ) == true
-                ) score += 2
-                if (capabilities?.hasCapability(
-                        NetworkCapabilities.NET_CAPABILITY_NOT_METERED
-                    ) == true
-                ) score += 1
-                score
-            }
+        // 已起时它是 VPN 网、不在候选里），但系统默认是门户
+        // 网而另有非门户候选时不抢先注入门户网；否则按
+        // 非门户、已验证、非计量挑最像默认网的一个。
+        val best = connectivity.activeNetwork?.takeIf { network ->
+            network in candidates &&
+                !(hasNonCaptive && isCaptivePortal(network))
+        } ?: candidates.maxByOrNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network)
+            var score = 0
+            if (capabilities?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL
+                ) != true
+            ) score += 4
+            if (capabilities?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                ) == true
+            ) score += 2
+            if (capabilities?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                ) == true
+            ) score += 1
+            score
+        }
         if (best != null) reportDefaultInterface(listener, best)
     }
 

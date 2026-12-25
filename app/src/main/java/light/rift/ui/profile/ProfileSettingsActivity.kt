@@ -43,6 +43,7 @@ import light.rift.databinding.LayoutGroupItemBinding
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
+import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.ktx.*
 import light.rift.ui.RuleTransferDialog
 import light.rift.ui.SettingsCardItemDecoration
@@ -64,6 +65,26 @@ internal object MoreActionGate {
         !ready -> Decision.NOT_READY
         dirty -> Decision.UNSAVED
         else -> Decision.PROCEED
+    }
+}
+
+/**
+ * 「移动分组」入口显隐：普通组节点照旧可移；订阅组里只有
+ * 手动节点（manualProfile_ 标记）可移出到普通组——订阅
+ * 自己的节点移走后下次更新会被重新拉回来一份、原组那份
+ * 还可能被清理对不上，不放行。目标只列普通组（见
+ * showMoveDialogInner），故须至少有一个非当前组的普通组
+ * 可落（未分组种子组也算）。
+ */
+internal fun canMoveProfile(editingId: Long, groupId: Long): Boolean {
+    if (editingId == 0L) return false
+    val source = RiftDatabase.groupDao.getById(groupId) ?: return false
+    val sourceOk = source.type == GroupType.BASIC ||
+        (source.type == GroupType.SUBSCRIPTION &&
+            DataStore.isManualProfile(editingId))
+    if (!sourceOk) return false
+    return RiftDatabase.groupDao.allGroups().any {
+        it.type == GroupType.BASIC && it.id != groupId
     }
 }
 
@@ -242,7 +263,18 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         val editingId = DataStore.editingId
         if (editingId == 0L) {
             val editingGroup = DataStore.editingGroup
-            ProfileManager.createProfile(editingGroup, createEntity().apply { serialize() })
+            val bean = createEntity().apply { serialize() }
+            // 保存前校验（与导入同一把尺子 validateBean）：
+            // 以前编辑页不校验，ShadowTLS 开了但伪装 host 空
+            // 时 shadowTlsActive 为假、保存后静默按普通 SS
+            // 直连，v2/v3 密码空保存后核心起不来，都不提示。
+            // 校验不过明示原因、不保存、不退出，改好再存。
+            val reason = validateForSave(bean)
+            if (reason != null) {
+                showSaveRejected(reason)
+                return
+            }
+            ProfileManager.createProfile(editingGroup, bean)
         } else {
             val entity = proxyEntity
             if (entity == null) {
@@ -265,6 +297,15 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 KryoConverters.deserialize(bean, KryoConverters.serialize(snapshot))
                 return
             }
+            // 同新建路：校验不过恢复内存 bean 到快照（表单
+            // 值在 DataStore 缓存里，改好再存会重新 serialize），
+            // 明示原因、不写库、不停服务、不退出。
+            val reason = validateForSave(bean)
+            if (reason != null) {
+                KryoConverters.deserialize(bean, KryoConverters.serialize(snapshot))
+                showSaveRejected(reason)
+                return
+            }
             if (entity.id == DataStore.selectedProxy) {
                 RiftApp.stopService()
             }
@@ -272,6 +313,34 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         }
         finish()
 
+    }
+
+    /**
+     * 保存校验：导入的 validateBean 全量跑（ShadowTLS 合成层
+     * host 必填、v2/v3 密码必填、版本/指纹白名单都在里面，
+     * 独立 ShadowTLS 节点同理），外加一条 validateBean 没
+     * 管的并存冲突——SS 的 ShadowTLS 开关与 plugin 串同时
+     * 有值时两层谁生效含糊（plugin 是 SIP003 形、安卓无
+     * 二进制可跑），不静默丢任一层、也不静默直连，拦下
+     * 让用户关掉其中一个再存。返回 null = 可保存。
+     */
+    private fun validateForSave(bean: AbstractBean): String? {
+        if (bean is ShadowsocksBean && bean.shadowTlsEnabled &&
+            bean.plugin.isNotBlank()
+        ) {
+            return "ShadowTLS 与 plugin 不能同时设置，请关掉其中一个"
+        }
+        return validateBean(bean)
+    }
+
+    /** 校验不过明示：saveAndExit 在后台线程被调，Toast 回主线程。 */
+    private suspend fun showSaveRejected(reason: String) {
+        Logs.w("saveAndExit: refusing to save, $reason")
+        onMainDispatcher {
+            Toast.makeText(
+                this, "未保存：$reason", Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     // serialize() 只应改 UI 绑定字段。返回被改动的未绑定字段名；
@@ -315,12 +384,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             return true
         }
         menuInflater.inflate(R.menu.profile_config_menu, menu)
-        // move: only an existing profile, in a basic group, when another basic group exists
+        // move: existing profile in a basic group, or a manual
+        // profile in a subscription group (canMoveProfile), with
+        // a basic target group available
         // (the menu items start hidden, so assigning the condition directly is enough)
-        menu.findItem(R.id.action_move)?.isVisible = DataStore.editingId != 0L &&
-                RiftDatabase.groupDao.getById(DataStore.editingGroup)?.type == GroupType.BASIC &&
-                RiftDatabase.groupDao.allGroups()
-                    .filter { it.type == GroupType.BASIC }.size > 1
+        menu.findItem(R.id.action_move)?.isVisible =
+            canMoveProfile(DataStore.editingId, DataStore.editingGroup)
         // shortcut: Android 8+ only, and only for an existing profile
         menu.findItem(R.id.action_create_shortcut)?.isVisible =
             Build.VERSION.SDK_INT >= 26 && DataStore.editingId != 0L
@@ -659,10 +728,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             actionRow(
                 "actionMove", R.string.move,
                 R.drawable.ic_baseline_rule_folder_24,
-                existing &&
-                    RiftDatabase.groupDao.getById(DataStore.editingGroup)?.type == GroupType.BASIC &&
-                    RiftDatabase.groupDao.allGroups()
-                        .filter { it.type == GroupType.BASIC }.size > 1,
+                // 普通组节点、或订阅组里的手动节点可移出
+                // （canMoveProfile 与顶栏菜单同口径）。
+                canMoveProfile(DataStore.editingId, DataStore.editingGroup),
             ) { showMoveDialog() }
             actionRow(
                 "actionFrontProxy", R.string.front_proxy,
@@ -826,8 +894,54 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                                 runOnDefaultDispatcher {
                                     val oldGroupId = entity.groupId
                                     val newGroupId = group.id
+                                    // 点击时复核（弹窗打开期间状态
+                                    // 可能已变）：目标仍是普通组，
+                                    // 且源组资格仍成立（普通组，
+                                    // 或订阅组手动节点）——订阅
+                                    // 自己的节点不许借道移出。
+                                    val target = RiftDatabase.groupDao
+                                        .getById(newGroupId)
+                                    if (target?.type != GroupType.BASIC ||
+                                        !canMoveProfile(entity.id, oldGroupId)
+                                    ) {
+                                        onMainDispatcher {
+                                            Toast.makeText(
+                                                activity,
+                                                "未移动：分组状态已变化",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                        return@runOnDefaultDispatcher
+                                    }
                                     entity.groupId = newGroupId
+                                    // 排到目标组末尾，不带旧组序号
+                                    // 撞进目标组已有顺序。
+                                    entity.userOrder =
+                                        RiftDatabase.proxyDao
+                                            .nextOrder(newGroupId) ?: 1
                                     ProfileManager.updateProfile(entity)
+                                    // 移出订阅组后手动标记无意义
+                                    // （普通组节点本就不打标），
+                                    // 清掉免得日后误护；原组主节点/
+                                    // 故障切换优先指向它的一并清，
+                                    // 不留悬空引用。
+                                    DataStore.unmarkManualProfile(entity.id)
+                                    if (DataStore.groupPrimaryProfile(
+                                            oldGroupId
+                                        ) == entity.id
+                                    ) {
+                                        DataStore.clearGroupPrimaryProfile(
+                                            oldGroupId
+                                        )
+                                    }
+                                    if (DataStore.groupFailoverPreferred(
+                                            oldGroupId
+                                        ) == entity.id
+                                    ) {
+                                        DataStore.setGroupFailoverPreferred(
+                                            oldGroupId, 0L
+                                        )
+                                    }
                                     GroupManager.postUpdate(oldGroupId) // reload
                                     GroupManager.postUpdate(newGroupId)
                                     DataStore.editingGroup = newGroupId // post switch animation

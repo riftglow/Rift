@@ -17,7 +17,9 @@ import java.net.Socket
  * 回退 ipwho.is（现用，保留），最后兜底 Cloudflare trace（只回 IP + 国家码）。
  * 每源 3 秒超时；链本身覆盖了 -56 的重试（首包抖动导致第一源失败时，
  * 下一源接着试）。329 例外：连接状态下整链快速失败（endpoint
- * 未就绪）退避 1.8 秒整链重试一次，慢失败不重试。全部失败返回 null／抛错，
+ * 未就绪）或 mixed 入站未就绪，退避 1.8 秒整链重试一次，
+ * 慢失败不重试；重试前复核连接快照，状态已变不重试。
+ * 全部失败返回 null／抛错，
  * 界面显示“获取失败”，绝不顶旧 IP（-56/-63 已保证）。
  *
  * 之前用 ip-api.com 免费接口，只支持 HTTP（HTTPS 报 403，SSL 需付费版），
@@ -67,28 +69,29 @@ object EgressIp {
      * 返回的 JSON 已转成 ip-api 的字段名，并多一个 "source" 键（见 SOURCE_*）。
      * 调用方按原有约定处理异常（NetworkFragment 捕获后显示错误文案）。
      */
+    /** mixed 入站未就绪（探端口不通）：与整链失败区分，重试口径不同。 */
+    private class MixedUnreadyException(message: String) : Exception(message)
+
     fun queryJson(): JSONObject {
         val connected = DataStore.serviceState.connected
-        if (connected) {
-            try {
-                Socket().use {
-                    it.connect(InetSocketAddress("127.0.0.1", DataStore.mixedPort), 2000)
-                }
-            } catch (e: Exception) {
-                error(app.getString(R.string.egress_check_mixed_unready))
-            }
-        }
         val startedAt = System.currentTimeMillis()
         try {
-            return queryChain(connected)
+            return queryOnce(connected)
         } catch (e: Exception) {
             // 329：MASQUE 等 endpoint 节点握手比普通出站晚约 1 秒，
             // 连上瞬间首轮探测撞 endpoint is not ready yet，三源
             // 立刻 EOF 全灭，出口 IP 要等下一轮定时刷新才出来。
             // 整链快速失败（见 shouldRetryAfterFastFailure）就退避
             // 1.8 秒整链重试一次；慢失败不重试，节点真不通时不
-            // 把等待翻倍。重试仍失败抛重试的错，不顶旧 IP。
-            if (!shouldRetryAfterFastFailure(connected, System.currentTimeMillis() - startedAt)) {
+            // 把等待翻倍。mixed 未就绪同理退避重试（连上瞬间
+            // 入站还没监听，探端口立刻被拒，旧写法直接报错、
+            // 不给重试机会）。重试仍失败抛重试的错，不顶旧 IP。
+            if (!shouldRetryAfterFastFailure(
+                    connected,
+                    System.currentTimeMillis() - startedAt,
+                    mixedUnready = e is MixedUnreadyException,
+                )
+            ) {
                 throw e
             }
             try {
@@ -97,8 +100,28 @@ object EgressIp {
                 Thread.currentThread().interrupt()
                 throw e
             }
-            return queryChain(connected)
+            // 重试前复核连接快照：退避期间已断开（或状态翻转）
+            // 就不重试——拿旧快照走 mixed 只会再失败，改走直连
+            // 更会把直连 IP 误标出口 IP。抛首轮的错。
+            if (DataStore.serviceState.connected != connected) throw e
+            return queryOnce(connected)
         }
+    }
+
+    /** 一轮查询：连接状态先探 mixed 端口，探通才走回退链。 */
+    private fun queryOnce(connected: Boolean): JSONObject {
+        if (connected) {
+            try {
+                Socket().use {
+                    it.connect(InetSocketAddress("127.0.0.1", DataStore.mixedPort), 2000)
+                }
+            } catch (e: Exception) {
+                throw MixedUnreadyException(
+                    app.getString(R.string.egress_check_mixed_unready)
+                )
+            }
+        }
+        return queryChain(connected)
     }
 
     /** 首轮整链快速失败的退避间隔：盖住 endpoint 约 1 秒的握手。 */
@@ -106,11 +129,15 @@ object EgressIp {
 
     /**
      * 是否退避重试：仅连接状态且整链在 2 秒内全灭才算
-     * endpoint 未就绪的快速失败；未连接（直连查询）与慢失败
-     * （源超时，节点真不通）不重试。纯函数，单测钉住。
+     * endpoint 未就绪的快速失败；mixed 未就绪不受耗时限
+     * （探端口本身可耗满 2 秒超时）；未连接（直连查询）与
+     * 慢失败（源超时，节点真不通）不重试。纯函数，单测钉住。
      */
-    fun shouldRetryAfterFastFailure(connected: Boolean, elapsedMs: Long): Boolean =
-        connected && elapsedMs < 2000
+    fun shouldRetryAfterFastFailure(
+        connected: Boolean,
+        elapsedMs: Long,
+        mixedUnready: Boolean = false,
+    ): Boolean = connected && (mixedUnready || elapsedMs < 2000)
 
     private fun queryChain(connected: Boolean): JSONObject {
         var lastError: Exception? = null

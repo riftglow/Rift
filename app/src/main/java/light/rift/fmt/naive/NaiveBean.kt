@@ -20,6 +20,11 @@ class NaiveBean : AbstractBean() {
     var insecureConcurrency: Int = 0
     var udpOverTcp: Boolean = false
 
+    // quic = HTTP/3 over UDP，TCP 拨测速必失败（与 TUIC/MASQUE
+    // 同理）；https = HTTP/2 over TCP，照常可测。
+    override fun canTCPing(): Boolean =
+        proto?.trim()?.lowercase() != "quic"
+
     override fun initializeDefaultValues() {
         if (serverPort == 0) serverPort = 443
         if (proto == null || proto.isBlank()) proto = "https"

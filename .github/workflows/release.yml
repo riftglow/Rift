@@ -39,7 +39,7 @@ jobs:
           # key 加 libcore- 前缀是为让下面的 restore-keys 能按前缀匹配。
           # 工作流 yaml 与根目录 run 脚本也进 key：改 Go 版本号等只动
           # 工作流的改动同样要使缓存失效。
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', '.github/workflows/compile-check.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -113,7 +113,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', '.github/workflows/compile-check.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -124,8 +124,13 @@ jobs:
       # NaiveProxy（321）：libcronet.a 含 NDK 25 lld 不认识的新重定位
       # （unknown relocation 315），核心链接须 NDK 28.2。
       - name: Install NDK 28.2
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+        # 无条件装（已装跳过）：本作业 Gradle 步无条件写
+        # ndk.dir 指向 28.2，只在 libcore 缓存未命中时装会
+        # 让缓存命中时 ndk.dir 指向不存在目录。
+        run: |
+          if [ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+          fi
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core
@@ -141,6 +146,19 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+      # pip 安装拆成无 secret 步，且必须排在 Gradle 步之前：
+      # Gradle 步会把 keystore 解码落盘到 release.keystore，
+      # 第三方包的安装代码若在那之后跑，就能直接读到签名
+      # 文件（供应链）。版本钉死 0.9.0 并 --require-hashes
+      # 钉 manylinux x86_64 wheel 的 SHA-256（abi3 与 cp310
+      # 两档，取自 PyPI 0.9.0 发布页；runner python 不在这
+      # 两档/hash 对不上时装不上，只 warning、重压脚本回退
+      # zlib 9，不挡发版）。secret 只给 Gradle 步与下面真正
+      # 跑重压脚本的步。
+      - name: Install libdeflate binding (no secrets, before keystore)
+        run: |
+          printf '%s\n' 'deflate==0.9.0 --hash=sha256:cfca14731727716ca0a112e26911a5a94998d31bb04eb5cc4bc268a5a308ba8a --hash=sha256:2386719167a0b2c483e66cb421cde1982a0238ad23e9e5fac670f58726bd0445' > /tmp/deflate-requirements.txt
+          pip install --quiet --only-binary=:all: --require-hashes -r /tmp/deflate-requirements.txt || echo "::warning::pip install deflate failed; recompress falls back to zlib level 9"
       - name: Gradle Build
         env:
           BUILD_PLUGIN: none
@@ -179,14 +197,15 @@ jobs:
       - name: Recompress APK (libdeflate)
         env:
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
-        run: |
-          pip install --quiet deflate==0.9.0 || echo "::warning::pip install deflate failed; recompress falls back to zlib level 9"
-          python3 buildScript/recompress_apk.py "$APK_DIR"/*.apk
+        run: python3 buildScript/recompress_apk.py "$APK_DIR"/*.apk
       - name: Verify APK signature
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then echo "apksigner not found" >&2; exit 1; fi
-          for apk in "$APK_DIR"/*arm64-v8a*.apk; do
+          shopt -s nullglob
+          APKS=("$APK_DIR"/*.apk)
+          if [ "${#APKS[@]}" -eq 0 ]; then echo "no APK found in $APK_DIR" >&2; exit 1; fi
+          for apk in "${APKS[@]}"; do
             "$APKSIGNER" verify --print-certs "$apk" || { echo "APK signature verification failed: $apk" >&2; exit 1; }
           done
       - name: Publish formal release

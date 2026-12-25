@@ -33,7 +33,7 @@ jobs:
         with:
           path: |
             app/libs/libcore.aar
-          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', 'run') }}
+          key: libcore-${{ hashFiles('golang_status', 'libcore_status', 'rift.properties', '.github/workflows/preview.yml', '.github/workflows/release.yml', '.github/workflows/compile-check.yml', 'run') }}
           restore-keys: |
             libcore-
       - name: Install Golang
@@ -44,8 +44,13 @@ jobs:
       # NaiveProxy（321）：libcronet.a 含 NDK 25 lld 不认识的新重定位
       # （unknown relocation 315），核心链接须 NDK 28.2。
       - name: Install NDK 28.2
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+        # 无条件装（已装跳过）：本作业 Gradle 步无条件写
+        # ndk.dir 指向 28.2，只在 libcore 缓存未命中时装会
+        # 让缓存命中时 ndk.dir 指向不存在目录。
+        run: |
+          if [ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+          fi
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: chmod +x run && find buildScript libcore -name "*.sh" -exec chmod +x {} + && ./run lib core

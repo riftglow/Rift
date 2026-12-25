@@ -25,6 +25,32 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 
+/**
+ * 前置链接按名解析的候选表（325 同名手动节点）：同名时非
+ * 手动（订阅）节点优先，手动节点只在没有同名订阅节点时
+ * 兜底——手动节点排在订阅节点之后，旧 associateBy 后写
+ * 覆盖会让 dialer-proxy 指到手动同名副本、订阅节点的前置
+ * 挂错人。同类内部先到先得，不被后面的同名副本覆盖。
+ * 名字读不出的条目跳过，不拖垮整批链接解析。
+ */
+internal fun <T> preferNonManualByName(
+    items: List<T>,
+    manualIds: Set<Long>,
+    idOf: (T) -> Long,
+    nameOf: (T) -> String?,
+): Map<String, T> {
+    val byName = LinkedHashMap<String, T>()
+    // 两趟：先订阅节点占名，再手动节点补空缺。
+    for (pass in 0..1) {
+        for (item in items) {
+            if ((idOf(item) in manualIds) != (pass == 1)) continue
+            val name = nameOf(item) ?: continue
+            byName.putIfAbsent(name, item)
+        }
+    }
+    return byName
+}
+
 object ProfileManager {
 
     interface Listener {
@@ -188,18 +214,33 @@ object ProfileManager {
      * that would close a cycle (existing edges plus this batch's
      * pending edges) go to skipped and are never written (I7).
      * Applies via the column-level DAO update, never a whole-entity write.
+     *
+     * [manualIds]（订阅更新专用）：组内手动节点 id。订阅前置
+     * 只写订阅节点——源 id 落在手动节点上（同名覆盖等）记
+     * skipped 不写；目标按名解析时同名订阅节点优先于手动
+     * 节点（preferNonManualByName），手动节点只兜底。手动
+     * 导入路径不传此参，行为不变。
      */
     fun applyFrontLinks(
         groupId: Long,
         links: List<FrontLink>,
-        beanToId: Map<AbstractBean, Long>
+        beanToId: Map<AbstractBean, Long>,
+        manualIds: Set<Long> = emptySet()
     ): List<String> {
         if (links.isEmpty()) return emptyList()
         val skipped = ArrayList<String>()
         val existing = RiftDatabase.proxyDao.getByGroup(groupId)
-        val byName = existing.associateBy { it.displayName() }
+        val byName = preferNonManualByName(
+            existing, manualIds, { it.id },
+            { runCatching { it.displayName() }.getOrNull() }
+        )
         val batchByName = HashMap<String, Long>()
-        for ((bean, id) in beanToId) batchByName.putIfAbsent(bean.displayName(), id)
+        for ((bean, id) in beanToId) {
+            if (id in manualIds) continue
+            val name = runCatching { bean.displayName() }
+                .getOrNull() ?: continue
+            batchByName.putIfAbsent(name, id)
+        }
         // I7：已入库的前置边 + 本批待写边一起判环。目标的链上走回本节点
         // 即成环（跨组前置不在本组表里，链走到组外即止）。
         val frontMap = existing.associate { it.id to it.frontProxyId }
@@ -216,36 +257,50 @@ object ProfileManager {
         }
         val applied = HashSet<Long>()
         for (link in links) {
+            val linkName = runCatching { link.bean.displayName() }
+                .getOrDefault("?")
             val beanId = beanToId[link.bean]
             if (beanId == null) {
-                skipped.add("${link.bean.displayName()} (front proxy: node not imported)")
+                skipped.add("$linkName (front proxy: node not imported)")
+                continue
+            }
+            if (beanId in manualIds) {
+                // 订阅前置只写订阅节点，手动同名副本不被写。
+                skipped.add(
+                    "$linkName (front proxy: manual profile not " +
+                        "written by subscription)"
+                )
                 continue
             }
             if (!applied.add(beanId)) {
-                skipped.add("${link.bean.displayName()} (front proxy: only one front proxy is kept)")
+                skipped.add("$linkName (front proxy: only one front proxy is kept)")
                 continue
             }
             val targetId = when (val target = link.target) {
                 is FrontTarget.Sibling -> beanToId[target.bean]
-                    ?: byName[target.bean.displayName()]?.id
+                    ?.takeIf { it !in manualIds }
+                    ?: runCatching { target.bean.displayName() }
+                        .getOrNull()?.let { byName[it]?.id }
 
                 is FrontTarget.ByName -> batchByName[target.name]
                     ?: byName[target.name]?.id
             }
             if (targetId == null) {
                 val targetName = when (val target = link.target) {
-                    is FrontTarget.Sibling -> target.bean.displayName()
+                    is FrontTarget.Sibling ->
+                        runCatching { target.bean.displayName() }
+                            .getOrDefault("?")
                     is FrontTarget.ByName -> target.name
                 }
-                skipped.add("${link.bean.displayName()} (front proxy $targetName not found)")
+                skipped.add("$linkName (front proxy $targetName not found)")
                 continue
             }
             if (targetId == beanId) {
-                skipped.add("${link.bean.displayName()} (front proxy points to itself)")
+                skipped.add("$linkName (front proxy points to itself)")
                 continue
             }
             if (formsCycle(beanId, targetId)) {
-                skipped.add("${link.bean.displayName()} (front proxy cycle)")
+                skipped.add("$linkName (front proxy cycle)")
                 continue
             }
             RiftDatabase.proxyDao.updateFrontProxy(beanId, targetId)

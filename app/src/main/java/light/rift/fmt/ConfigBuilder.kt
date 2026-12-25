@@ -105,6 +105,28 @@ internal fun staleRuleNamesLabel(names: List<String>): String =
 internal fun routeFinalTag(routeMode: Int, forTest: Boolean): String =
     if (forTest || routeMode != 2) TAG_PROXY else TAG_DIRECT
 
+/**
+ * ShadowTLS 合成层 tag（327）：selector 模式下节点 tag 就是
+ * 显示名，合并 SS 名为 X 时层 tag 是 X-shadowtls——组里真有
+ * 节点叫 X-shadowtls 就撞名（核心重复 tag 起不来，或 detour
+ * 指错出站）。选 tag 时同时避开本链 usedTags 与全局
+ * selectorNames，选定后调用方把结果登记进两处，后建的
+ * selector 节点再叫这个名会被 selectorName 加后缀避开。
+ */
+internal fun uniqueShadowTlsLayerTag(
+    tagOut: String,
+    usedTags: Set<String>,
+    selectorNames: Collection<String>,
+): String {
+    var layerTag = "$tagOut-shadowtls"
+    var suffix = 2
+    while (layerTag in usedTags || layerTag in selectorNames) {
+        layerTag = "$tagOut-shadowtls-$suffix"
+        suffix++
+    }
+    return layerTag
+}
+
 // ShadowTLS Tier 2：sing-box 1.15 里带 DialerOptions（即可接受顶层 detour）
 // 的出站类型，逐个对过 option/*.go（shadowsocks/vless/vmess/trojan/
 // hysteria2/tuic/anytls/snell/http/ssh/shadowtls 各嵌一个 DialerOptions，
@@ -946,13 +968,14 @@ fun buildConfig(
                 if (bean is ShadowsocksBean && bean.shadowTlsActive &&
                     !proxyEntity.needExternal()
                 ) {
-                    var layerTag = "$tagOut-shadowtls"
-                    var suffix = 2
-                    while (layerTag in usedTags) {
-                        layerTag = "$tagOut-shadowtls-$suffix"
-                        suffix++
-                    }
+                    val layerTag = uniqueShadowTlsLayerTag(
+                        tagOut, usedTags, selectorNames
+                    )
                     usedTags.add(layerTag)
+                    // 登记进 selectorNames：之后 selector 模式
+                    // 建的同名节点（真叫 X-shadowtls）会被
+                    // selectorName 加后缀，不与层 tag 撞名。
+                    selectorNames.add(layerTag)
                     val layerOutbound =
                         buildSingBoxOutboundShadowTlsLayer(bean)
                     layerOutbound._hack_config_map["tag"] = layerTag

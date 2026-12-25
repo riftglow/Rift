@@ -80,6 +80,73 @@ internal fun hy2FingerprintClaimCompatible(
 ): Boolean = oldFingerprint.isBlank() || newFingerprint.isBlank() ||
     oldFingerprint.trim() == newFingerprint.trim()
 
+/**
+ * ShadowTLS 合成过渡（327 审核）：旧兄弟前置是否正是合成层
+ * 本身——host（兄弟的 sni）/password/version 三项全一致才
+ * 算同一层，才允许清 front / 不继承 / 清理兄弟。任一不同
+ * 都是用户手设的另一层前置，断边会把手设丢掉、或删掉仍
+ * 在用的兄弟节点。host 大小写不敏感，密码精确比。
+ */
+internal fun shadowTlsLayerMatches(
+    front: ShadowTLSBean,
+    merged: ShadowsocksBean,
+): Boolean {
+    val host = front.sni?.trim().orEmpty()
+    return host.isNotEmpty() &&
+        host.equals(
+            merged.shadowTlsHost?.trim().orEmpty(), ignoreCase = true
+        ) &&
+        (front.password ?: "") == (merged.shadowTlsPassword ?: "") &&
+        front.version == merged.shadowTlsVersion
+}
+
+/**
+ * 链式成员里的旧兄弟 id 迁到合成 SS id：链里已有合成 SS
+ * 时只删兄弟位（旧双节点显式成链，合成后一份就够，替换
+ * 会让 SS 在链里出现两次）；没有时原位替换。结果去相邻
+ * 重复，保序。
+ */
+internal fun migrateChainIds(
+    chainIds: List<Long>,
+    siblingId: Long,
+    mergedId: Long,
+): List<Long> {
+    if (siblingId !in chainIds) return chainIds
+    val mapped = if (mergedId in chainIds) {
+        chainIds.filter { it != siblingId }
+    } else {
+        chainIds.map { if (it == siblingId) mergedId else it }
+    }
+    return mapped.fold(mutableListOf<Long>()) { acc, id ->
+        if (acc.lastOrNull() != id) acc.add(id)
+        acc
+    }
+}
+
+/**
+ * MASQUE version 解析：缺省/0 = 核心默认 3，1–3 原样，
+ * 其余（含 2.5 这类浮点）非法返回 null 由调用方点名跳过。
+ * 浮点不许 toInt 截断成合法值静默导入——2.5 截成 2 是
+ * 另一个协议版本，连不上还查不出原因。
+ */
+internal fun parseMasqueVersion(raw: Any?): Int? {
+    val value = when (raw) {
+        null -> return 3
+        is Number -> {
+            val d = raw.toDouble()
+            if (d % 1.0 != 0.0) return null
+            d.toInt()
+        }
+        is String -> raw.trim().toIntOrNull() ?: return null
+        else -> return null
+    }
+    return when (value) {
+        0 -> 3
+        in 1..3 -> value
+        else -> null
+    }
+}
+
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
 
@@ -597,7 +664,10 @@ object RawUpdater : GroupUpdater() {
         // 又改参数时旧节点积压、删重复清不掉。toReplace 只映射
         // 两边同名的，认领再补一轮，剩下的是删除候选。
         val toReplace = exists.mapNotNull { entity ->
-            val name = entity.displayName()
+            // 旧 bean 读不出名字的实体不匹配、留候选池走保护
+            // 判定，不让一份坏数据拖垮整轮更新。
+            val name = runCatching { entity.displayName() }
+                .getOrNull() ?: return@mapNotNull null
             if (nameMap.contains(name)) name to entity else null
         }.toMap()
 
@@ -771,7 +841,9 @@ object RawUpdater : GroupUpdater() {
                 }.getOrDefault(false)
             }.map { it.id }.toSet()
         }
-        val missingNames = candidates.map { it.displayName() }.toSet()
+        val missingNames = candidates.mapNotNull {
+            runCatching { it.displayName() }.getOrNull()
+        }.toSet()
         val shrinkBreaker = SubscriptionPrune.shrunkTooMuch(
             exists.size, proxies.size, filterRemoved, preFilterSize
         )
@@ -791,6 +863,35 @@ object RawUpdater : GroupUpdater() {
         val successorSettingsPlans =
             mutableMapOf<Long, SubscriptionPrune.SuccessorSettingsPlan>()
         val inUseCandidates = mutableListOf<Pair<Long, String>>()
+        // ShadowTLS 合成过渡的兄弟引用迁移计划（327 审核）：
+        // 兄弟是本轮候选、被选中/规则/链/主节点引用时，引用
+        // 迁到合成 SS 后兄弟照常清理；迁不了的（分组前后置/
+        // 其它节点前置/手设/多目标歧义）保留并明示。计划在
+        // 保护判定里算出，执行在入库事务内外（见下方）。
+        data class ShadowTlsSiblingMigration(
+            val siblingId: Long,
+            val siblingName: String,
+            val mergedId: Long,
+            val mergedName: String,
+            val ruleCount: Int,
+            val chainIds: List<Long>,
+            val wasSelected: Boolean,
+            val wasCurrent: Boolean,
+            val wasPrimary: Boolean,
+            val wasFailoverPreferred: Boolean,
+        ) {
+            val hasRefs: Boolean
+                get() = ruleCount > 0 || chainIds.isNotEmpty() ||
+                    wasSelected || wasCurrent || wasPrimary ||
+                    wasFailoverPreferred
+        }
+        val shadowTlsMigrations =
+            mutableListOf<ShadowTlsSiblingMigration>()
+        // 本轮过渡涉及的候选兄弟（siblingId to 兄弟名/合成名），
+        // 保留下来时逐个明示，不只报一个引用计数。
+        val shadowTlsTransitionSiblings =
+            mutableListOf<Triple<Long, String, String>>()
+        var shadowTlsReloadPending = false
         val protectedIds: Set<Long> = if (candidates.isEmpty()) {
             emptySet()
         } else {
@@ -803,10 +904,19 @@ object RawUpdater : GroupUpdater() {
             if (DataStore.serviceState.started) {
                 inUseSeeds.add(DataStore.currentProfile)
             }
+            // direct 分两类：分组前后置等不可迁引用；主节点/
+            // 故障切换优先/规则 outbound 对 ShadowTLS 兄弟
+            // 可迁到合成 SS（见下方迁移计划），最终保护判定
+            // 时只对计划内的兄弟摘掉这一类种子。
             val direct = HashSet<Long>()
-            direct.add(DataStore.groupPrimaryProfile(proxyGroup.id))
-            direct.add(DataStore.groupFailoverPreferred(proxyGroup.id))
-            RiftDatabase.rulesDao.allRules().forEach { direct.add(it.outbound) }
+            val migratableDirect = HashSet<Long>()
+            val primaryId = DataStore.groupPrimaryProfile(proxyGroup.id)
+            val failoverPreferredId =
+                DataStore.groupFailoverPreferred(proxyGroup.id)
+            migratableDirect.add(primaryId)
+            migratableDirect.add(failoverPreferredId)
+            val allRules = RiftDatabase.rulesDao.allRules()
+            allRules.forEach { migratableDirect.add(it.outbound) }
             RiftDatabase.groupDao.allGroups().forEach { group ->
                 direct.add(group.frontProxy)
                 direct.add(group.landingProxy)
@@ -834,11 +944,14 @@ object RawUpdater : GroupUpdater() {
             val frontTargetNames = frontLinks.mapNotNull { link ->
                 when (val target = link.target) {
                     is FrontTarget.ByName -> target.name
-                    is FrontTarget.Sibling -> target.bean.displayName()
+                    is FrontTarget.Sibling -> runCatching {
+                        target.bean.displayName()
+                    }.getOrNull()
                 }
             }.toSet()
             candidates.forEach { entity ->
-                val name = entity.displayName()
+                val name = runCatching { entity.displayName() }
+                    .getOrNull() ?: return@forEach
                 // 目标名已在新列表：前置挂新节点，旧同名副本不保护；
                 // 目标被过滤砍掉：不许借前置链接复活被过滤节点。
                 if (name in frontTargetNames && name !in nameMap &&
@@ -847,35 +960,48 @@ object RawUpdater : GroupUpdater() {
                     direct.add(entity.id)
                 }
             }
-            // ShadowTLS 合成单节点（327）：旧双节点的 SS 本轮按名
-            // 对上合成新节点时，兄弟前置已被合成层取代——引用边
-            // 断掉，兄弟节点不再受前置引用保护，本轮按未匹配
-            // 清理，列表只剩一个；手设的其它前置边不动。
-            val mergedSsNames = proxies
-                .filterIsInstance<ShadowsocksBean>()
-                .filter { it.shadowTlsEnabled }
-                .map { it.displayName() }
-                .toSet()
+            val directAll = direct + migratableDirect
+            // ShadowTLS 合成单节点（327 审核）：断边只限本组
+            // 本轮匹配上的 SS（按名/认领对上合成新节点、旧
+            // bean 未启用合成层），且兄弟前置的 host/password/
+            // version 与合成层全一致才断——同名手动/它组节点、
+            // 参数不同的手设前置一律不动，兄弟不被误清。断边
+            // 后兄弟不再受这条前置引用保护，本轮按未匹配清理
+            // （其它引用走下方迁移/保留判定）。
             val allEntities = RiftDatabase.proxyDao.getAll()
             val entityById = allEntities.associateBy { it.id }
+            fun frontBeanOf(entity: ProxyEntity): AbstractBean? =
+                entityById[entity.frontProxyId]?.let {
+                    runCatching { it.requireBean() }.getOrNull()
+                }
+            // 本轮匹配实体 id → 合成新 bean（仅过渡形态）。
+            val matchedMergedByEntityId =
+                HashMap<Long, ShadowsocksBean>()
+            for ((name, entity) in toReplace + claimed) {
+                val newBean = nameMap[name] as? ShadowsocksBean
+                    ?: continue
+                if (!newBean.shadowTlsEnabled) continue
+                val oldBean = runCatching { entity.requireBean() }
+                    .getOrNull() as? ShadowsocksBean ?: continue
+                if (!oldBean.shadowTlsEnabled) {
+                    matchedMergedByEntityId[entity.id] = newBean
+                }
+            }
+            fun isTransitionEdge(entity: ProxyEntity): Boolean {
+                val merged = matchedMergedByEntityId[entity.id]
+                    ?: return false
+                val frontBean = frontBeanOf(entity)
+                return frontBean is ShadowTLSBean &&
+                    shadowTlsLayerMatches(frontBean, merged)
+            }
             val refs = allEntities.map { entity ->
-                val frontBean = entityById[entity.frontProxyId]
-                    ?.let {
-                        runCatching { it.requireBean() }.getOrNull()
-                    }
-                val replacedByMergedLayer =
-                    entity.displayName() in mergedSsNames &&
-                        frontBean is ShadowTLSBean
                 SubscriptionPrune.Ref(
                     entity.id,
-                    if (replacedByMergedLayer) 0L
+                    if (isTransitionEdge(entity)) 0L
                     else entity.frontProxyId,
                     entity.chainBean?.proxies ?: emptyList()
                 )
             }
-            val protectedAll = SubscriptionPrune.protectedIds(
-                candidateIds, refs, direct + handSettingIds + inUseSeeds
-            )
             // 接续判定：只看选中/正在运行的候选。继任者在新列表
             // proxies 里数同名+同类型，唯一才接；继任实体是按名
             // 对上的那份（toReplace）。旧节点除选中/运行外还有
@@ -884,17 +1010,21 @@ object RawUpdater : GroupUpdater() {
             // （冲突则放弃迁移、旧节点保留并明示，见计划判定）。
             val inUseIds = inUseSeeds
             val protectedWithoutInUse = SubscriptionPrune.protectedIds(
-                candidateIds, refs, direct + handSettingIds
+                candidateIds, refs, directAll + handSettingIds
             )
-            val newNames = proxies.map { it.displayName() }
+            val newNames = proxies.map {
+                runCatching { it.displayName() }.getOrDefault("")
+            }
             val newTypes = proxies.map { it.javaClass.name }
             for (entity in candidates) {
                 if (entity.id !in inUseIds) continue
-                inUseCandidates.add(entity.id to entity.displayName())
+                val entityName = runCatching { entity.displayName() }
+                    .getOrDefault("?")
+                inUseCandidates.add(entity.id to entityName)
                 val oldBean = runCatching { entity.requireBean() }
                     .getOrNull() ?: continue
                 val index = SubscriptionPrune.successorIndex(
-                    entity.displayName(), oldBean.javaClass.name,
+                    entityName, oldBean.javaClass.name,
                     newNames, newTypes
                 )
                 if (index < 0) continue
@@ -945,9 +1075,146 @@ object RawUpdater : GroupUpdater() {
                             SubscriptionPrune.SuccessorSettingsPlan.CONFLICT
                     }
                 }
+            // ShadowTLS 过渡清单：匹配 SS 与接续旧 SS 两类来源，
+            // 兄弟参数与合成层全一致才算。兄弟本轮匹配上/是
+            // 手动节点时不在候选里，只靠清 front/不继承防双套，
+            // 不进迁移/清理清单。
+            data class ShadowTlsTransition(
+                val sourceId: Long,
+                val mergedId: Long,
+                val mergedName: String,
+                val siblingId: Long,
+                val successorOld: Boolean,
+            )
+            val transitions = mutableListOf<ShadowTlsTransition>()
+            for ((entityId, merged) in matchedMergedByEntityId) {
+                val entity = entityById[entityId] ?: continue
+                if (entity.frontProxyId == 0L ||
+                    !isTransitionEdge(entity)
+                ) {
+                    continue
+                }
+                transitions.add(
+                    ShadowTlsTransition(
+                        entityId, entityId,
+                        runCatching { merged.displayName() }
+                            .getOrDefault("?"),
+                        entity.frontProxyId, successorOld = false,
+                    )
+                )
+            }
+            val successorTransitionOldIds = HashSet<Long>()
+            for ((oldId, successor) in successorByOldId) {
+                val old = candidates.firstOrNull { it.id == oldId }
+                    ?: continue
+                val mergedName = toReplace.entries
+                    .firstOrNull { it.value.id == successor.id }
+                    ?.key ?: continue
+                val merged = nameMap[mergedName]
+                    as? ShadowsocksBean ?: continue
+                if (!merged.shadowTlsEnabled ||
+                    old.frontProxyId == 0L
+                ) {
+                    continue
+                }
+                val frontBean = frontBeanOf(old)
+                if (frontBean !is ShadowTLSBean ||
+                    !shadowTlsLayerMatches(frontBean, merged)
+                ) {
+                    continue
+                }
+                // 接续手设迁移不会继承这条前置（下方 C 处同
+                // 判定），引用表也按不继承算。
+                successorTransitionOldIds.add(oldId)
+                // 继任者自己的前置正指兄弟且本轮不清（旧 bean
+                // 已是合成节点）：删兄弟会让继任者前置悬空，
+                // 不做迁移计划，兄弟保留并明示。
+                val successorClears = transitions.any {
+                    it.sourceId == successor.id &&
+                        it.siblingId == old.frontProxyId
+                }
+                if (successor.frontProxyId == old.frontProxyId &&
+                    !successorClears
+                ) {
+                    if (old.frontProxyId in candidateIds) {
+                        val sibling = entityById[old.frontProxyId]
+                        shadowTlsTransitionSiblings.add(
+                            Triple(
+                                old.frontProxyId,
+                                sibling?.let {
+                                    runCatching { it.displayName() }
+                                        .getOrDefault("?")
+                                } ?: "?",
+                                mergedName,
+                            )
+                        )
+                    }
+                    continue
+                }
+                transitions.add(
+                    ShadowTlsTransition(
+                        oldId, successor.id, mergedName,
+                        old.frontProxyId, successorOld = true,
+                    )
+                )
+            }
+            // 候选兄弟的引用迁移计划：一个兄弟只迁到一个合成
+            // SS，多目标歧义不迁、保留明示；兄弟自己有接续者
+            // （订阅仍在下发同名 shadowtls）时不迁，接续机制
+            // 处理。选中/当前/主节点/优先/规则/链都可迁，
+            // 其余引用（分组前后置、其它节点前置、手设）仍
+            // 在最终保护判定里保留兄弟。
+            transitions.filter { it.siblingId in candidateIds }
+                .groupBy { it.siblingId }
+                .forEach { (siblingId, siblingTransitions) ->
+                    val siblingName = entityById[siblingId]?.let {
+                        runCatching { it.displayName() }
+                            .getOrDefault("?")
+                    } ?: "?"
+                    val mergedIds = siblingTransitions
+                        .map { it.mergedId }.distinct()
+                    shadowTlsTransitionSiblings.add(
+                        Triple(
+                            siblingId, siblingName,
+                            siblingTransitions.map { it.mergedName }
+                                .distinct().joinToString("/"),
+                        )
+                    )
+                    if (mergedIds.size != 1 ||
+                        siblingId in successorByOldId
+                    ) {
+                        return@forEach
+                    }
+                    val mergedId = mergedIds[0]
+                    shadowTlsMigrations.add(
+                        ShadowTlsSiblingMigration(
+                            siblingId = siblingId,
+                            siblingName = siblingName,
+                            mergedId = mergedId,
+                            mergedName = siblingTransitions
+                                .first { it.mergedId == mergedId }
+                                .mergedName,
+                            ruleCount = allRules.count {
+                                it.outbound == siblingId
+                            },
+                            chainIds = allEntities.filter { entity ->
+                                entity.chainBean?.proxies
+                                    ?.contains(siblingId) == true
+                            }.map { it.id },
+                            wasSelected =
+                                DataStore.selectedProxy == siblingId,
+                            wasCurrent =
+                                DataStore.currentProfile == siblingId,
+                            wasPrimary = primaryId == siblingId,
+                            wasFailoverPreferred =
+                                failoverPreferredId == siblingId,
+                        )
+                    )
+                }
             // 迁移成功后继任者的前置边指向旧前置：放行判定的
             // 引用表先按迁移后形态算，旧前置若是候选仍受
             // 存活继任者引用保护，不随旧节点一起被删悬空。
+            // ShadowTLS 过渡的旧前置不继承，例外。
             val refsAfterMigration = refs.map { ref ->
                 val migratedFront = successorByOldId.entries
                     .firstOrNull { (oldId, successor) ->
@@ -955,8 +1222,12 @@ object RawUpdater : GroupUpdater() {
                             successorSettingsPlans[oldId] ==
                             SubscriptionPrune.SuccessorSettingsPlan.MIGRATE
                     }?.let { (oldId, _) ->
-                        candidates.firstOrNull { it.id == oldId }
-                            ?.frontProxyId ?: 0L
+                        if (oldId in successorTransitionOldIds) {
+                            0L
+                        } else {
+                            candidates.firstOrNull { it.id == oldId }
+                                ?.frontProxyId ?: 0L
+                        }
                     } ?: 0L
                 if (migratedFront != 0L) {
                     ref.copy(frontId = migratedFront)
@@ -966,18 +1237,47 @@ object RawUpdater : GroupUpdater() {
             }
             val protectedWithoutInUseAndHand =
                 SubscriptionPrune.protectedIds(
-                    candidateIds, refsAfterMigration, direct
+                    candidateIds, refsAfterMigration, directAll
                 )
             // 接续成功的旧节点放行删除：无其它保护，或只剩
             // 手设保护且手设已整套迁移（NONE 时本无手设种子，
             // 前一条已覆盖）。冲突/其它引用保护的留在
-            // protectedAll 里不删。
-            protectedAll - successorByOldId.keys.filter { oldId ->
-                oldId !in protectedWithoutInUse ||
-                    (successorSettingsPlans[oldId] ==
-                        SubscriptionPrune.SuccessorSettingsPlan.MIGRATE &&
-                        oldId !in protectedWithoutInUseAndHand)
-            }.toSet()
+            // 最终保护集里不删。
+            val successorReleased = successorByOldId.keys
+                .filter { oldId ->
+                    oldId !in protectedWithoutInUse ||
+                        (successorSettingsPlans[oldId] ==
+                            SubscriptionPrune.SuccessorSettingsPlan.MIGRATE &&
+                            oldId !in protectedWithoutInUseAndHand)
+                }.toSet()
+            // 最终保护判定按迁移后形态算：计划内兄弟的可迁
+            // 种子摘掉、链引用改指合成 SS、已放行删除的接续
+            // 旧 SS 的兄弟边断掉；不可迁引用照常保护兄弟。
+            val plannedSiblingToMerged = shadowTlsMigrations
+                .associate { it.siblingId to it.mergedId }
+            val refsFinal = refs.map { ref ->
+                var frontId = ref.frontId
+                if (ref.id in successorReleased &&
+                    transitions.any {
+                        it.successorOld && it.sourceId == ref.id &&
+                            it.siblingId == frontId
+                    }
+                ) {
+                    frontId = 0L
+                }
+                val chainIds = plannedSiblingToMerged.entries
+                    .fold(ref.chainIds) { acc, (siblingId, mergedId) ->
+                        migrateChainIds(acc, siblingId, mergedId)
+                    }
+                ref.copy(frontId = frontId, chainIds = chainIds)
+            }
+            val plannedSiblingIds = plannedSiblingToMerged.keys
+            val seedsFinal = direct + handSettingIds +
+                (inUseSeeds - plannedSiblingIds) +
+                (migratableDirect - plannedSiblingIds)
+            SubscriptionPrune.protectedIds(
+                candidateIds, refsFinal, seedsFinal
+            ) - successorReleased
         }
         val toDelete = candidates.filter { entity ->
             entity.id !in protectedIds &&
@@ -987,10 +1287,41 @@ object RawUpdater : GroupUpdater() {
                 // 留着还会把名字记进缺失名单误报恢复。
                 (!shrinkBreaker || entity.id in unsafeCandidateIds ||
                     entity.id in successorByOldId ||
-                    entity.displayName() in confirmedNames)
+                    // ShadowTLS 兄弟消失是合成过渡的预期结果，
+                    // 合成 SS 就在新列表里，引用随删除迁移，
+                    // 不受熔断保留（同接续旧副本口径）。
+                    shadowTlsMigrations.any {
+                        it.siblingId == entity.id
+                    } ||
+                    runCatching { entity.displayName() }
+                        .getOrNull() in confirmedNames)
         }
         val toDeleteIds = toDelete.map { it.id }.toSet()
+        // 迁移执行以兄弟真删为门：兄弟仍被不可迁引用保护
+        // 保留时，引用一律不迁（迁走等于把仍在用的兄弟的
+        // 选中/规则/链/主节点全摘掉），也不报「已迁移」与
+        // 下面的「仍被引用已保留」自相矛盾。计划本身照算，
+        // 它是保护判定里摘可迁种子的依据。
+        val shadowTlsExecutableMigrations = shadowTlsMigrations
+            .filter { it.siblingId in toDeleteIds }
         val retainedEntities = candidates.filter { it.id !in toDeleteIds }
+        // ShadowTLS 兄弟迁不了/仍被不可迁引用保护时逐个明示
+        // 保留（名字+合成节点），不只报引用计数。
+        shadowTlsTransitionSiblings
+            .distinctBy { it.first }
+            .filter { (siblingId, _, _) ->
+                retainedEntities.any { it.id == siblingId }
+            }
+            .forEach { (_, siblingName, mergedName) ->
+                notices.add(
+                    "ShadowTLS 旧兄弟节点「$siblingName」仍被引用，" +
+                        "已保留未删除（合成节点「$mergedName」）"
+                )
+                Logs.w(
+                    "ShadowTLS sibling retained: $siblingName " +
+                        "(merged: $mergedName)"
+                )
+            }
         val retained = retainedEntities.size
         val protectedCount = candidates.count { it.id in protectedIds }
         if (protectedCount > 0) {
@@ -1024,7 +1355,10 @@ object RawUpdater : GroupUpdater() {
         // 场刚改的，不在上次缺失名单里）。
         val restored = (nameMap.keys.filter { it in lastMissing } +
             claimed.entries
-                .filter { it.value.displayName() in lastMissing }
+                .filter {
+                    runCatching { it.value.displayName() }
+                        .getOrNull() in lastMissing
+                }
                 .map { it.key }).distinct()
 
         Logs.d("toReplace profiles: ${toReplace.size}")
@@ -1054,10 +1388,14 @@ object RawUpdater : GroupUpdater() {
                 // 更新订阅，保留自定义覆写设置
                 bean.customOutboundJson = existsBean.customOutboundJson
                 bean.customConfigJson = existsBean.customConfigJson
-                // ShadowTLS 合成单节点（327）：旧双节点过渡到
-                // 合成层时清掉兄弟前置，防双套两层；兄弟节点
-                // 已在保护判定断边、本轮清理。已是合成节点时
-                // 手设前置不动（existsBean 已启用合成层）。
+                // ShadowTLS 合成单节点（327 审核）：本组本轮
+                // 匹配的旧双节点过渡到合成层时，兄弟前置的
+                // host/password/version 与合成层全一致才清
+                // front 防双套——兄弟本轮也匹配上或是手动节点
+                // 时同样清（它留作独立节点，不再挂在本节点
+                // 前面）；参数不同是手设的另一层，不动。已是
+                // 合成节点时手设前置不动（existsBean 已启用）。
+                var frontCleared = false
                 if (bean is ShadowsocksBean && bean.shadowTlsEnabled &&
                     existsBean is ShadowsocksBean &&
                     !existsBean.shadowTlsEnabled &&
@@ -1068,8 +1406,11 @@ object RawUpdater : GroupUpdater() {
                             .getById(entity.frontProxyId)
                             ?.requireBean()
                     }.getOrNull()
-                    if (frontBean is ShadowTLSBean) {
+                    if (frontBean is ShadowTLSBean &&
+                        shadowTlsLayerMatches(frontBean, bean)
+                    ) {
                         entity.frontProxyId = 0L
+                        frontCleared = true
                     }
                 }
                 when {
@@ -1120,6 +1461,15 @@ object RawUpdater : GroupUpdater() {
                         Logs.d("Ignored profile: $name")
                     }
                 }
+                // front 已清但节点本身没进 toUpdate（参数未变
+                // 被 Ignored 等）时补进去，否则清边只改内存
+                // 不落库，下轮又双套。
+                if (frontCleared &&
+                    toUpdate.none { it.id == entity.id }
+                ) {
+                    entity.putBean(bean)
+                    toUpdate.add(entity)
+                }
             } else {
                 changed++
                 toAdd.add(
@@ -1150,19 +1500,28 @@ object RawUpdater : GroupUpdater() {
             val oldBean = runCatching { old.requireBean() }.getOrNull()
                 ?: continue
             if (old.frontProxyId != 0L) {
-                // ShadowTLS 合成单节点（327）：旧双节点的兄弟
-                // 前置已被继任者的合成层取代，再继承 frontProxyId
-                // 会双套两层。旧前置是 ShadowTLS 节点且继任者
-                // 已启用合成层时不继承，兄弟节点本轮按未匹配
-                // 清理，列表只剩一个；手设的其它前置照常继承。
-                val successorBean0 = successor.requireBean()
-                val oldFrontBean = candidates
-                    .firstOrNull { it.id == old.frontProxyId }
-                    ?.let { runCatching { it.requireBean() }.getOrNull() }
+                // ShadowTLS 合成单节点（327 审核）：旧双节点的
+                // 兄弟前置已被继任者的合成层取代，再继承
+                // frontProxyId 会双套两层。兄弟按 id 查库（本轮
+                // 匹配上/手动/它组的兄弟不在候选池里，旧写法
+                // 只查候选会漏掉照样继承双套），且 host/
+                // password/version 与合成层全一致才不继承；
+                // 参数不同的手设前置照常继承。
+                val successorBean0 = runCatching {
+                    successor.requireBean()
+                }.getOrNull()
+                val oldFrontBean = runCatching {
+                    RiftDatabase.proxyDao
+                        .getById(old.frontProxyId)
+                        ?.requireBean()
+                }.getOrNull()
                 val replacedByMergedLayer =
                     oldFrontBean is ShadowTLSBean &&
                         successorBean0 is ShadowsocksBean &&
-                        successorBean0.shadowTlsEnabled
+                        successorBean0.shadowTlsEnabled &&
+                        shadowTlsLayerMatches(
+                            oldFrontBean, successorBean0
+                        )
                 if (!replacedByMergedLayer) {
                     successor.frontProxyId = old.frontProxyId
                 }
@@ -1198,7 +1557,10 @@ object RawUpdater : GroupUpdater() {
         // 误报「恢复」、熔断确认拿假缺失当证据）。熔断确认靠
         // 这份名单。
         val newMissing = SubscriptionPrune.recordedMissingNames(
-            retained = retainedEntities.map { it.id to it.displayName() },
+            retained = retainedEntities.mapNotNull { entity ->
+                runCatching { entity.displayName() }.getOrNull()
+                    ?.let { entity.id to it }
+            },
             successorOldIds = successorByOldId.keys,
             liveNames = nameMap.keys,
         )
@@ -1214,10 +1576,53 @@ object RawUpdater : GroupUpdater() {
         }
         // 删除计入 changed 并进 deleted 明示清单（弹窗「删除：」
         // 段，含不安全删除、同名去重），不静默删。
-        val deleted = toDelete.map { it.displayName() }.distinct()
+        val deleted = toDelete.map {
+            runCatching { it.displayName() }.getOrDefault("?")
+        }.distinct()
         if (toDelete.isNotEmpty()) {
             changed += toDelete.size
             Logs.i("Subscription prune deleted ${toDelete.size} profiles")
+        }
+
+        // ShadowTLS 兄弟引用迁移的落库准备（327 审核）：规则
+        // outbound 与链式成员改指合成 SS，与删除同一事务，
+        // 崩溃不留悬空引用。只执行兄弟真删的迁移（见
+        // shadowTlsExecutableMigrations）；兄弟保留时引用
+        // 原样不动。链实体优先改 toUpdate 里那份实例
+        // （保留/手动重排已在里面），不在的才查库取，
+        // 不拿旧实例整实体写回盖掉本轮更新。
+        val shadowTlsRuleUpdates = mutableListOf<RuleEntity>()
+        val shadowTlsChainUpdates = mutableListOf<ProxyEntity>()
+        for (migration in shadowTlsExecutableMigrations) {
+            if (migration.ruleCount > 0) {
+                RiftDatabase.rulesDao
+                    .getByOutbound(migration.siblingId)
+                    .forEach { rule ->
+                        rule.outbound = migration.mergedId
+                        shadowTlsRuleUpdates.add(rule)
+                    }
+            }
+            for (chainId in migration.chainIds) {
+                val entity = toUpdate.firstOrNull { it.id == chainId }
+                    ?: shadowTlsChainUpdates
+                        .firstOrNull { it.id == chainId }
+                    ?: RiftDatabase.proxyDao.getById(chainId)
+                    ?: continue
+                val chainBean = entity.chainBean ?: continue
+                val newIds = migrateChainIds(
+                    chainBean.proxies,
+                    migration.siblingId, migration.mergedId
+                )
+                if (newIds != chainBean.proxies) {
+                    chainBean.proxies = newIds
+                    entity.putBean(chainBean)
+                    if (toUpdate.none { it.id == chainId } &&
+                        shadowTlsChainUpdates.none { it.id == chainId }
+                    ) {
+                        shadowTlsChainUpdates.add(entity)
+                    }
+                }
+            }
         }
 
         // S-B2: the whole write — inserts, updates and the group's
@@ -1228,6 +1633,14 @@ object RawUpdater : GroupUpdater() {
         RiftDatabase.instance.runInTransaction {
             if (toAdd.isNotEmpty()) RiftDatabase.proxyDao.insert(toAdd)
             if (toUpdate.isNotEmpty()) RiftDatabase.proxyDao.updateProxy(toUpdate)
+            if (shadowTlsChainUpdates.isNotEmpty()) {
+                RiftDatabase.proxyDao
+                    .updateProxy(shadowTlsChainUpdates)
+            }
+            if (shadowTlsRuleUpdates.isNotEmpty()) {
+                RiftDatabase.rulesDao
+                    .updateRules(shadowTlsRuleUpdates)
+            }
             // 删除与本次写入同一事务，崩溃不留半截。规则引用的
             // 已被保护不删，orphanedRules 理论为 0，仍统计兜底
             // （判定与事务之间规则被改的竞态）。
@@ -1241,6 +1654,50 @@ object RawUpdater : GroupUpdater() {
         }
         // M6：入库事务提交后即时清换密钥节点的 warpMeta。
         warpMetaClearIds.forEach { DataStore.setWarpMeta(it, null) }
+        // ShadowTLS 兄弟引用迁移执行（327 审核）：选中/当前/
+        // 主节点/故障切换优先改指合成 SS，正在运行的是兄弟
+        // 时排重载（与接续同路，核心校验后统一发）。在自动
+        // 选首节点之前改，免得选中先被兜底逻辑换掉。只执行
+        // 兄弟真删的迁移；保留的兄弟引用不动、只报保留。
+        for (migration in shadowTlsExecutableMigrations) {
+            if (!migration.hasRefs) continue
+            if (DataStore.selectedProxy == migration.siblingId) {
+                DataStore.selectedProxy = migration.mergedId
+            }
+            if (DataStore.currentProfile == migration.siblingId) {
+                if (DataStore.serviceState.started) {
+                    shadowTlsReloadPending = true
+                }
+                DataStore.currentProfile = migration.mergedId
+            }
+            if (DataStore.groupPrimaryProfile(proxyGroup.id) ==
+                migration.siblingId
+            ) {
+                DataStore.setGroupPrimaryProfile(
+                    proxyGroup.id, migration.mergedId
+                )
+            }
+            if (DataStore.groupFailoverPreferred(proxyGroup.id) ==
+                migration.siblingId
+            ) {
+                DataStore.setGroupFailoverPreferred(
+                    proxyGroup.id, migration.mergedId
+                )
+            }
+            notices.add(
+                "ShadowTLS 旧兄弟节点「${migration.siblingName}」" +
+                    "的引用已迁移到合成节点「${migration.mergedName}」"
+            )
+            Logs.i(
+                "ShadowTLS sibling references migrated: " +
+                    "${migration.siblingId} -> ${migration.mergedId}"
+            )
+        }
+        if (shadowTlsRuleUpdates.isNotEmpty()) {
+            ProfileManager.ruleIterator {
+                shadowTlsRuleUpdates.forEach { onUpdated(it) }
+            }
+        }
         // 298 接续执行：入库事务已提交，改选中到继任者；正在
         // 运行的旧节点被接续时重载服务换到新节点参数。无唯一
         // 继任者的在用候选明示保留旧节点，不静默、不连错。
@@ -1318,7 +1775,15 @@ object RawUpdater : GroupUpdater() {
             // 无唯一继任者保留旧节点：同样分正在运行/仅选中，
             // 同名两份情形不同时各报一条不合并。
             val keptNotices = inUseCandidates
-                .filter { (oldId, _) -> oldId !in successorByOldId }
+                .filter { (oldId, _) ->
+                    oldId !in successorByOldId &&
+                        // ShadowTLS 兄弟真删且引用已迁到合成
+                        // SS，不再报「保留旧节点」；兄弟保留
+                        // 时引用没迁，照常报保留。
+                        shadowTlsExecutableMigrations.none {
+                            it.siblingId == oldId && it.hasRefs
+                        }
+                }
                 .map { (oldId, name) ->
                     val wasRunning = DataStore.serviceState.started &&
                         DataStore.currentProfile == oldId
@@ -1394,11 +1859,25 @@ object RawUpdater : GroupUpdater() {
         // sing-box detour / ss:// shadow-tls 插件），入库后按名解析成 id；
         // 解析不到的并进跳过清单，不静默丢。名字在 nameMap 里唯一，入库后
         // 按名反查 id；putBean 不动 frontProxyId，已有节点的前置保留。
+        // 325 审核：手动同名节点排在订阅节点之后，旧写法后写
+        // 覆盖 beanToId，前置会写到手动副本上、订阅节点挂不上。
+        // 手动节点不进 beanToId，已有映射不被同名保留副本覆盖
+        // （先到先得，订阅新节点 userOrder 在最前）。
+        val manualIds = manualProfiles.map { it.id }.toSet()
         val beanToId = java.util.IdentityHashMap<AbstractBean, Long>()
         RiftDatabase.proxyDao.getByGroup(proxyGroup.id).forEach { entity ->
-            nameMap[entity.displayName()]?.let { beanToId[it] = entity.id }
+            if (entity.id in manualIds) return@forEach
+            val entityName = runCatching { entity.displayName() }
+                .getOrNull() ?: return@forEach
+            nameMap[entityName]?.let { bean ->
+                if (!beanToId.containsKey(bean)) {
+                    beanToId[bean] = entity.id
+                }
+            }
         }
-        val linkSkipped = ProfileManager.applyFrontLinks(proxyGroup.id, frontLinks, beanToId)
+        val linkSkipped = ProfileManager.applyFrontLinks(
+            proxyGroup.id, frontLinks, beanToId, manualIds
+        )
         if (linkSkipped.isNotEmpty()) {
             skipped = (skipped + linkSkipped).take(20)
         }
@@ -1408,9 +1887,17 @@ object RawUpdater : GroupUpdater() {
 
         val existCount = RiftDatabase.proxyDao.countByGroup(proxyGroup.id).toInt()
 
-        // 期望计数 = 新列表 + 保留的缺失节点（熔断/保护）。
-        if (existCount != proxies.size + retained) {
-            Logs.e("Exist profiles: $existCount, new profiles: ${proxies.size}, retained: $retained")
+        // 期望计数 = 新列表 + 保留的缺失节点（熔断/保护）+
+        // 手动节点（325：手动节点在组内但不归订阅管，漏算
+        // 会每次更新都误报计数对不上）。
+        if (existCount != proxies.size + retained +
+            manualProfiles.size
+        ) {
+            Logs.e(
+                "Exist profiles: $existCount, new profiles: " +
+                    "${proxies.size}, retained: $retained, " +
+                    "manual: ${manualProfiles.size}"
+            )
         }
 
         finishUpdate(proxyGroup)
@@ -1475,7 +1962,9 @@ object RawUpdater : GroupUpdater() {
         // 重选出站，继任者那份出站还是更新前参数，选过去
         // 等于没接续；全量重建才按新参数建配置并落定
         // currentProfile。
-        if (successorReloadPending && !coreRejected) {
+        if ((successorReloadPending || shadowTlsReloadPending) &&
+            !coreRejected
+        ) {
             light.rift.RiftApp.reloadService(force = true)
         }
 
@@ -2748,14 +3237,10 @@ object RawUpdater : GroupUpdater() {
         val tag = entry.getStr("tag") ?: ""
         val label = tag.ifBlank { "masque-client" }
         val versionRaw = entry.opt("version")
-        val version = when (versionRaw) {
-            null, JSONObject.NULL -> 3
-            is Number -> versionRaw.toInt()
-                .takeIf { it in 0..3 }?.let { if (it == 0) 3 else it }
-            is String -> versionRaw.toIntOrNull()
-                .takeIf { it in 0..3 }?.let { if (it == 0) 3 else it }
-            else -> null
-        }
+        // 浮点 version（2.5）不截断成整数静默导入，点名跳过。
+        val version = parseMasqueVersion(
+            if (versionRaw == JSONObject.NULL) null else versionRaw
+        )
         if (version == null) {
             skipped.add("$label (masque version invalid: $versionRaw)")
             return null

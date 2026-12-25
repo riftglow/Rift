@@ -27,6 +27,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import com.jakewharton.processphoenix.ProcessPhoenix
 import light.rift.BuildConfig
+import light.rift.GroupType
 import light.rift.Key
 import light.rift.R
 import light.rift.RiftApp
@@ -1337,6 +1338,16 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 这一段（v3 旧备份/未导节点段），不动本机旁路；非 null
         // （含空 map）在写库后按覆盖/合并语义应用，见文末。
         var subscriptionExtras: Map<Long, JSONObject>? = null
+        // 手动节点标记（随节点段的 manualProfiles 段）：null =
+        // 备份里没有这一段（旧备份），此时回退读 settings 段
+        // 的 manualProfile_ 镜像（legacyManualProfileIds）；
+        // 非 null（含空集）以本段为准。两者都只在恢复节点段
+        // 时应用并校验目标（存在且在订阅组）；只恢复设置时
+        // 一律不应用——源机 id 撞上本机订阅节点会误标护住它、
+        // 订阅更新再也管不了。settings 段里的标记键在下面
+        // 统一剥离，不走 settings 写入路。
+        var manualProfileIds: Set<Long>? = null
+        var legacyManualProfileIds: Set<Long>? = null
         // H1：逐段记原始条数与解析跳过数，写库前过
         // BackupContainer.sectionLossIsSuspicious 守卫——整段
         // 损坏/未来版本全跳过时中止，不让覆盖 reset 清本机。
@@ -1395,6 +1406,50 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     sectionSkippedCounts[BackupContainer.SECTION_SUBSCRIPTION_EXTRAS] =
                         extras.skipped
                 }
+                // 手动标记段：items 是节点 id（数字，容忍数字
+                // 字符串）；坏条逐条跳过计数，同 v4 容忍口径。
+                // 段不存在（旧备份）留 null，走 settings 镜像
+                // 回退；段在但为空是空集，以本段为准不回退。
+                // 本段同过 H1 整段损坏守卫（下方 keptCounts）：
+                // 整段全坏时覆盖恢复会先清本机全部标记再重打
+                // 空集，等于静默丢保护，须中止保本机。
+                val manualItems = BackupContainer.sectionItems(
+                    content, BackupContent.SECTION_MANUAL_PROFILES
+                )
+                if (manualItems != null) {
+                    val ids = LinkedHashSet<Long>()
+                    var manualSkipped = 0
+                    for (i in 0 until manualItems.length()) {
+                        val id = when (val raw = manualItems.opt(i)) {
+                            // 浮点 id 不截断：1.5 截成 1 会误标
+                            // 另一个节点；超 Long 范围同样坏条。
+                            is Number -> {
+                                val d = raw.toDouble()
+                                if (d % 1.0 == 0.0 &&
+                                    d >= -9223372036854775808.0 &&
+                                    d < 9223372036854775808.0
+                                ) {
+                                    raw.toLong()
+                                } else {
+                                    null
+                                }
+                            }
+                            is String -> raw.trim().toLongOrNull()
+                            else -> null
+                        }
+                        if (id == null || id <= 0L) {
+                            skippedItems++
+                            manualSkipped++
+                        } else {
+                            ids.add(id)
+                        }
+                    }
+                    sectionRawCounts[BackupContent.SECTION_MANUAL_PROFILES] =
+                        manualItems.length()
+                    sectionSkippedCounts[BackupContent.SECTION_MANUAL_PROFILES] =
+                        manualSkipped
+                    manualProfileIds = ids
+                }
             }
         }
         if (rule) {
@@ -1411,6 +1466,22 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             // 181：备份密码同理丢掉（导出本就过滤，这里防手改备份）；
             // 本机密码在下面写设置时单独保留，合并模式不动它、
             // 覆盖模式 reset 后带回，恢复永远不静默清掉密码。
+            // 手动标记旧路回退：旧备份没有 manualProfiles 段，
+            // 标记只在 settings 镜像里——先把 id 摘出来留作
+            // 回退（仅恢复节点段时校验应用），键本身随下面
+            // 过滤剥离，永不走 settings 写入路（只恢复设置时
+            // 应用它会误标本机同 id 订阅节点）。
+            if (manualProfileIds == null) {
+                legacyManualProfileIds = settings
+                    ?.filter {
+                        it.key.startsWith(DataStore.MANUAL_PROFILE_PREFIX)
+                    }
+                    ?.mapNotNull {
+                        it.key.removePrefix(DataStore.MANUAL_PROFILE_PREFIX)
+                            .toLongOrNull()
+                    }
+                    ?.toSet()
+            }
             settings = settings?.filterNot {
                 it.key == Key.SUBSCRIPTION_HWID_UUID ||
                     it.key == Key.BACKUP_PASSPHRASE ||
@@ -1430,6 +1501,11 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     // WARP 元数据含 token，导出本就不带；手改备份
                     // 塞入的也丢弃，不认外来凭据。
                     it.key.startsWith(DataStore.WARP_META_PREFIX) ||
+                    // 手动标记只认节点段的 manualProfiles 段
+                    // （旧备份回退已在上面摘出 id）；settings
+                    // 里的镜像键一律剥离，覆盖/合并都不直写，
+                    // 防只恢复设置时误标本机订阅节点。
+                    it.key.startsWith(DataStore.MANUAL_PROFILE_PREFIX) ||
                     // 188：首启预设标记是设备本地状态，不跨机——源机
                     // pending/prompted 带过来会让新机授权引导永不弹、
                     // 补全覆盖恢复的名单。导入一律丢弃，写完设置后
@@ -1445,6 +1521,40 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                     // 的也丢弃——恢复不解锁，本机状态在覆盖
                     // 恢复时单独保留（见下面 warpUnlockedPair）。
                     it.key == Key.WARP_UNLOCKED
+            }
+        }
+        // 只恢复配置（不勾设置）的旧备份：标记只在 settings
+        // 段镜像里，设置不恢复也得把标记摘出来，否则手动
+        // 节点恢复回来却没了保护。只摘 manualProfile_ 键、
+        // 其余设置条目不解析不应用；坏条忽略（标记回退是
+        // 尽力而为，不让一条坏设置毁掉节点恢复）。
+        if (!setting && profiles != null && manualProfileIds == null &&
+            legacyManualProfileIds == null
+        ) {
+            val rawSettings = BackupContainer.sectionItems(
+                content, BackupContainer.SECTION_SETTINGS
+            )
+            if (rawSettings != null) {
+                val parsed = BackupContainer.parseItems(rawSettings) { encoded ->
+                    val data = Util.b64Decode(encoded)
+                    val parcel = Parcel.obtain()
+                    try {
+                        parcel.unmarshall(data, 0, data.size)
+                        parcel.setDataPosition(0)
+                        KeyValuePair.CREATOR.createFromParcel(parcel)
+                    } finally {
+                        parcel.recycle()
+                    }
+                }
+                legacyManualProfileIds = parsed.items
+                    .filter {
+                        it.key.startsWith(DataStore.MANUAL_PROFILE_PREFIX)
+                    }
+                    .mapNotNull {
+                        it.key.removePrefix(DataStore.MANUAL_PROFILE_PREFIX)
+                            .toLongOrNull()
+                    }
+                    .toSet()
             }
         }
         // A10 + v4 容忍：Dao.insert 无冲突策略，同段重复 id/key
@@ -1690,7 +1800,9 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 BackupContainer.SECTION_RULES to rules?.size,
                 BackupContainer.SECTION_SETTINGS to settings?.size,
                 BackupContainer.SECTION_SUBSCRIPTION_EXTRAS to
-                    subscriptionExtras?.size
+                    subscriptionExtras?.size,
+                BackupContent.SECTION_MANUAL_PROFILES to
+                    manualProfileIds?.size
             )
             for ((name, kept) in keptCounts) {
                 if (kept == null) continue
@@ -1826,6 +1938,62 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
         // 旧备份里若已带两个种子组（恢复前就重复了），上面原样写进去；
         // 开库自愈只在启动时跑，这里恢复完立即并一次，免得等到下次启动。
         if (groups != null) GroupManager.dedupUngroupedGroups(RiftDatabase.instance)
+        // 手动标记应用（紧跟节点段，同 warpMeta 清理的理由：
+        // 后段失败抛错时标记也不能错位留在已换掉的节点上）。
+        // 覆盖：先清全部旧标记再按备份重打——旧标记指向的
+        // 节点已被整表替换，留着会按 id 误护恢复进来的订阅
+        // 节点；备份无标记信息（旧配置档）也清，不赌撞 id。
+        // 合并：本机标记保留，只给本次新插入的节点打备份
+        // 标记——同 id 已存在被跳过的节点是本机原有节点，
+        // 给它打标等于把订阅节点误标成手动、更新再也管不了。
+        // 两种模式都校验目标：恢复后节点存在、且其分组是
+        // 订阅组（孤儿改到未分组/分组类型对不上的一律不打，
+        // 计入清理提示）；本机残留的无效标记顺手清掉。
+        // 只恢复设置/规则（profiles == null）不进这里：本机
+        // 标记原样保留，settings 覆盖路单独带回（见下）。
+        if (profiles != null) {
+            val finalProfiles = RiftDatabase.proxyDao.getAll()
+                .associateBy { it.id }
+            val subscriptionGroupIds = RiftDatabase.groupDao.allGroups()
+                .filter { it.type == GroupType.SUBSCRIPTION }
+                .map { it.id }
+                .toSet()
+            fun isValidManualTarget(id: Long): Boolean {
+                val target = finalProfiles[id] ?: return false
+                return target.groupId in subscriptionGroupIds
+            }
+            if (!merge) {
+                DataStore.clearManualProfiles()
+            } else {
+                for (id in DataStore.manualProfileIds()) {
+                    if (!isValidManualTarget(id)) {
+                        DataStore.unmarkManualProfile(id)
+                    }
+                }
+            }
+            val candidates = manualProfileIds ?: legacyManualProfileIds
+            if (candidates != null) {
+                val importedIds = profiles.map { it.id }.toSet()
+                var dropped = 0
+                for (id in candidates) {
+                    when {
+                        // 合并时同 id 本机已有、导入行被跳过：
+                        // 不打标也不计数，本机原标记状态为准。
+                        merge && id in existingProfileIds -> Unit
+                        id !in importedIds || !isValidManualTarget(id) ->
+                            dropped++
+                        else -> DataStore.markManualProfile(id)
+                    }
+                }
+                if (dropped > 0) {
+                    cleanedRefs += dropped
+                    Logs.w(
+                        "Backup import: dropped $dropped manual " +
+                            "profile mark(s) with missing/non-subscription target"
+                    )
+                }
+            }
+        }
         if (rules != null) {
             RiftDatabase.instance.runInTransaction {
                 if (merge) {
@@ -1955,6 +2123,34 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         } ?: return@filter false
                         WarpMetaIdentity.matches(pair.string, bean.privateKey)
                     }
+                // 手动标记同走保留路：导入 settings 里的标记键
+                // 已剥离，覆盖 reset 若不带回当前标记，只恢复
+                // 设置会把本机手动保护清光、节点+设置全恢复会
+                // 把刚按节点段校验打上的标记清光。当前标记此刻
+                // 已是最终态（节点段恢复时已清旧重打/合并校验，
+                // 未恢复节点段时是本机原标记），保留前再按
+                // 最终节点/分组校验一遍，孤儿与非订阅组目标
+                // 不带回。
+                val finalSubscriptionGroupIds =
+                    RiftDatabase.groupDao.allGroups()
+                        .filter { it.type == GroupType.SUBSCRIPTION }
+                        .map { it.id }
+                        .toSet()
+                val preservedManualPairs = PublicDatabase.kvPairDao.all()
+                    .filter { pair ->
+                        if (!pair.key.startsWith(
+                                DataStore.MANUAL_PROFILE_PREFIX
+                            )
+                        ) {
+                            return@filter false
+                        }
+                        val pid = pair.key
+                            .removePrefix(DataStore.MANUAL_PROFILE_PREFIX)
+                            .toLongOrNull() ?: return@filter false
+                        val target = finalProfilesById[pid]
+                            ?: return@filter false
+                        target.groupId in finalSubscriptionGroupIds
+                    }
                 val settingsToInsert = if (shouldRestore) {
                     // The settings transaction resets the whole table
                     // first, so "keep current" cannot mean "leave the keys
@@ -1967,7 +2163,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                         passphrasePair,
                         routeHistoryPair,
                         warpUnlockedPair
-                    ) + preservedExtrasPairs + preservedWarpMetaPairs
+                    ) + preservedExtrasPairs + preservedWarpMetaPairs + preservedManualPairs
                     settings.filterNot {
                         it.key == Key.WEBDAV_SERVER ||
                             it.key == Key.WEBDAV_USERNAME ||
@@ -1976,7 +2172,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
                 } else {
                     settings + listOfNotNull(
                         passphrasePair, routeHistoryPair, warpUnlockedPair
-                    ) + preservedExtrasPairs + preservedWarpMetaPairs
+                    ) + preservedExtrasPairs + preservedWarpMetaPairs + preservedManualPairs
                 }
                 PublicDatabase.instance.runInTransaction {
                     PublicDatabase.kvPairDao.reset()

@@ -131,7 +131,7 @@ fun parseClashNaive(proxy: Map<String, Any?>): NaiveBean {
                 } else {
                     "https"
                 }
-            else -> ""
+            else -> "invalid"
         }
         when (val raw = proxy["insecure-concurrency"]) {
             null -> Unit

@@ -306,6 +306,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err := validatePathRoot(maskPathRoot); err != nil {
 		return nil, err
 	}
+	if !disableMask {
+		if err := validateMaskHost(strings.TrimSpace(maskHost)); err != nil {
+			return nil, err
+		}
+	}
 
 	multiplex := strings.ToLower(strings.TrimSpace(options.Multiplex))
 	if strings.TrimSpace(maskMultiplex) != "" {
@@ -355,8 +360,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 
 // dialSession opens one sudoku session to the server: raw TCP via
 // the configured dialer (detour included), optional legacy HTTP
-// mask header, obfuscation + record layers, KIP handshake.
-func (h *Outbound) dialSession(ctx context.Context) (net.Conn, error) {
+// mask header, obfuscation + record layers, KIP handshake, and the
+// first KIP message (OpenTCP/StartUoT). The first message is written
+// inside the handshake's deadline and context watcher, so a peer
+// that stalls after the hello cannot hang the dial on that write.
+func (h *Outbound) dialSession(ctx context.Context, firstType byte, firstPayload []byte, firstCause string) (net.Conn, error) {
 	raw, err := h.dialer.DialContext(ctx, N.NetworkTCP, h.config.serverAddr)
 	if err != nil {
 		return nil, err
@@ -397,6 +405,10 @@ func (h *Outbound) dialSession(ctx context.Context) (net.Conn, error) {
 		raw.Close()
 		return nil, err
 	}
+	if err := writeKIPMessage(rc, firstType, firstPayload); err != nil {
+		raw.Close()
+		return nil, E.Cause(err, firstCause)
+	}
 	_ = raw.SetDeadline(time.Time{})
 	return rc, nil
 }
@@ -427,20 +439,13 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 			}
 			return h.v2.open(ctx, kindStream, addrBuf)
 		}
-		conn, err := h.dialSession(ctx)
-		if err != nil {
-			return nil, err
-		}
+		// Validate the target before dialing, as v2 does: a bad
+		// destination must not cost a session handshake.
 		addrBuf, err := encodeSocksaddr(destination)
 		if err != nil {
-			conn.Close()
 			return nil, err
 		}
-		if err := writeKIPMessage(conn, kipOpenTCP, addrBuf); err != nil {
-			conn.Close()
-			return nil, E.Cause(err, "sudoku: send target address")
-		}
-		return conn, nil
+		return h.dialSession(ctx, kipOpenTCP, addrBuf, "sudoku: send target address")
 	case N.NetworkUDP:
 		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 		packetConn, err := h.listenPacket(ctx)
@@ -464,13 +469,9 @@ func (h *Outbound) listenPacket(ctx context.Context) (net.PacketConn, error) {
 		}
 		return &v2PacketConn{stream: stream}, nil
 	}
-	conn, err := h.dialSession(ctx)
+	conn, err := h.dialSession(ctx, kipStartUoT, nil, "sudoku: start uot")
 	if err != nil {
 		return nil, err
-	}
-	if err := writeKIPMessage(conn, kipStartUoT, nil); err != nil {
-		conn.Close()
-		return nil, E.Cause(err, "sudoku: start uot")
 	}
 	return &uotPacketConn{conn: conn}, nil
 }

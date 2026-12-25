@@ -153,8 +153,13 @@ jobs:
       # 钉 manylinux x86_64 wheel 的 SHA-256（abi3 与 cp310
       # 两档，取自 PyPI 0.9.0 发布页；runner python 不在这
       # 两档/hash 对不上时装不上，只 warning、重压脚本回退
-      # zlib 9，不挡发版）。secret 只给 Gradle 步与下面真正
-      # 跑重压脚本的步。
+      # zlib 9，不挡发版）。secret 只给 Gradle 步与下面重压的
+      # 签名步；重压步（rewrite，import 第三方 deflate 原生
+      # 代码）不带任何 secret 环境变量，签名步纯标准库、
+      # 不 import deflate。口径说诚实：同 runner 两步拆进程
+      # 只防原生代码同进程顺手读 secret 环境变量，防不住
+      # 先行进程植入（keystore 此时已落盘）；主要防线是
+      # 上面的版本 + hash 钉死，拆步只是纵深。
       - name: Install libdeflate binding (no secrets, before keystore)
         run: |
           printf '%s\n' 'deflate==0.9.0 --hash=sha256:cfca14731727716ca0a112e26911a5a94998d31bb04eb5cc4bc268a5a308ba8a --hash=sha256:2386719167a0b2c483e66cb421cde1982a0238ad23e9e5fac670f58726bd0445' > /tmp/deflate-requirements.txt
@@ -192,12 +197,19 @@ jobs:
       # 322 包体压缩：321 加 NaiveProxy 后 arm64 包 25.1MB。
       # AGP 打包 deflate 约 6 级，条目用 libdeflate 12 级重压
       # （二进制实测再小约 4-5%）后 zipalign + 同 keystore 重签，
-      # 预计省约 1MB。脚本失败/没变小都保留原包（warning 可见），
-      # 不挡发版；下面的验签步对最终包照常把关。
-      - name: Recompress APK (libdeflate)
+      # 预计省约 1MB。拆两步：rewrite 步无 secret 环境变量、
+      # 只产未签名中间包（可 import 第三方 deflate）；sign 步
+      # 纯标准库、不 import deflate，才带 LOCAL_PROPERTIES
+      # secret，且期望 CRC 自读原包对照、不信 rewrite 清单。
+      # 任一步失败/没变小都保留原包（warning 可见），不挡发版；
+      # 中间包不以 .apk 结尾，不会被发布/验签的 *.apk 误收，
+      # 下面的验签步对全部 ABI 最终包照常把关。
+      - name: Recompress APK entries (libdeflate, no secrets)
+        run: python3 buildScript/recompress_apk.py rewrite "$APK_DIR"/*.apk
+      - name: Sign recompressed APK (stdlib only)
         env:
           LOCAL_PROPERTIES: ${{ secrets.LOCAL_PROPERTIES }}
-        run: python3 buildScript/recompress_apk.py "$APK_DIR"/*.apk
+        run: python3 buildScript/recompress_apk.py sign "$APK_DIR"/*.apk
       - name: Verify APK signature
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)

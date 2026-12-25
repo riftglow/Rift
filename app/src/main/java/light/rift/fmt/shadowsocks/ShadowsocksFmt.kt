@@ -92,7 +92,38 @@ private fun parseV2rayN(url: String): ShadowsocksBean {
     }
 }
 
+/**
+ * ShadowTLS 层导出回 plugin 串前的截断形检查：host/
+ * password 含 ';' 会被对方解析当分隔符截断，password
+ * 首尾空格会被对方 trim 掉，静默改凭据——导出时点名
+ * 拒绝。保存期不拦（合法凭据、核心能连，validateBean
+ * 只拦 host 含 ';'），Clash 导入拼接同口径拒绝
+ * （RawUpdater）。返回拒绝原因，null 表示可导出。
+ */
+fun ShadowsocksBean.shadowTlsPluginExportError(): String? {
+    if (!shadowTlsActive) return null
+    if (';' in shadowTlsHost) {
+        return "shadowtls host must not contain ';' to export"
+    }
+    if (';' in shadowTlsPassword) {
+        return "shadowtls password must not contain ';' to export"
+    }
+    if (shadowTlsPassword.isNotEmpty() &&
+        shadowTlsPassword != shadowTlsPassword.trim()
+    ) {
+        return "shadowtls password must not have " +
+            "leading/trailing spaces to export"
+    }
+    return null
+}
+
 fun ShadowsocksBean.toUri(): String {
+    // 截断形密码拒绝导出（见 shadowTlsPluginExportError）：
+    // 抛 IllegalArgumentException，分享/二维码调用方已
+    // 按非法链接给提示，不产出会被截断的坏链接。
+    shadowTlsPluginExportError()?.let {
+        throw IllegalArgumentException(it)
+    }
     val out = StringBuilder("ss://")
     out.append(Util.b64EncodeUrlSafe("${method.trim().lowercase()}:$password"))
         .append('@')

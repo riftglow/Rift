@@ -569,6 +569,13 @@ data class ProxyEntity(
         @Query("UPDATE proxy_entities SET dnsServer = :server WHERE id = :id")
         fun updateDnsServer(id: Long, server: String): Int
 
+        // 只写分组与组内顺序（审核 C1）：编辑页移动分组用这个，不用
+        // 整实体 @Update——同 updateFrontProxy 的理由，打开编辑页时
+        // 加载的旧快照整实体写回会盖掉期间库内的测速/流量/DNS/前置
+        // 等更新。
+        @Query("UPDATE proxy_entities SET groupId = :groupId, userOrder = :userOrder WHERE id = :id")
+        fun updateGroup(id: Long, groupId: Long, userOrder: Long): Int
+
         // 整组挪节点（2026-12-09，168：去重未分组种子组时，把多余行的节点
         // 并进保留行）。单条 UPDATE，不用逐实体读-改-写。
         @Query("UPDATE proxy_entities SET groupId = :toGroupId WHERE groupId = :fromGroupId")

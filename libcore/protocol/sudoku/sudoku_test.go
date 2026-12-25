@@ -3,9 +3,12 @@ package sudoku
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/netip"
+	"strings"
 	"testing"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -257,5 +260,120 @@ func TestResolvePadding(t *testing.T) {
 	}
 	if lo, hi := resolvePadding(intPtr(50), nil); lo != 50 || hi != 50 {
 		t.Fatalf("min only = %d/%d", lo, hi)
+	}
+}
+
+// The table cache is bounded: storing past the cap drops the whole
+// cache instead of growing without limit, and a key stored twice
+// keeps the first table.
+func TestTableCacheBound(t *testing.T) {
+	tableCacheMu.Lock()
+	saved := tableCache
+	tableCache = make(map[string]*table)
+	tableCacheMu.Unlock()
+	defer func() {
+		tableCacheMu.Lock()
+		tableCache = saved
+		tableCacheMu.Unlock()
+	}()
+	first := &table{}
+	if got := storeCachedTable("k0", first); got != first {
+		t.Fatal("storeCachedTable did not return the stored table")
+	}
+	if got := storeCachedTable("k0", &table{}); got != first {
+		t.Fatal("storeCachedTable replaced an existing entry")
+	}
+	for i := 1; i < maxCachedTables+8; i++ {
+		storeCachedTable(fmt.Sprintf("k%d", i), &table{})
+		tableCacheMu.Lock()
+		n := len(tableCache)
+		tableCacheMu.Unlock()
+		if n > maxCachedTables {
+			t.Fatalf("cache size = %d, want <= %d", n, maxCachedTables)
+		}
+	}
+}
+
+// custom_tables: duplicates build once, more than maxCustomTables
+// distinct patterns is a config error.
+func TestBuildClientTablesCustomLimit(t *testing.T) {
+	mode, err := parseTableMode("prefer_entropy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup := []string{"xpxvvpvv", " XPXVVPVV ", "xpxv vpvv", "vxpvxvvp"}
+	tables, err := buildClientTables("seed", mode, "", dup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tables) != 2 {
+		t.Fatalf("tables = %d, want 2 after dedup", len(tables))
+	}
+	many := make([]string, 0, maxCustomTables+1)
+	for i := 0; i < maxCustomTables+1; i++ {
+		many = append(many, fmt.Sprintf("pattern-%d", i))
+	}
+	if _, err := buildClientTables("seed", mode, "", many); err == nil ||
+		!strings.Contains(err.Error(), "at most") {
+		t.Fatalf("over-limit custom_tables err = %v, want at-most error", err)
+	}
+}
+
+// KIP and UoT length fields are uint16: 65535 fits, 65536 must be
+// rejected instead of truncating to 0.
+func TestPayloadLengthBounds(t *testing.T) {
+	var buf bytes.Buffer
+	if err := writeKIPMessage(&buf, kipOpenTCP, make([]byte, kipMaxPayload)); err != nil {
+		t.Fatalf("kip payload at cap: %v", err)
+	}
+	if buf.Len() != 6+kipMaxPayload {
+		t.Fatalf("kip frame = %d bytes, want %d", buf.Len(), 6+kipMaxPayload)
+	}
+	if err := writeKIPMessage(&buf, kipOpenTCP, make([]byte, kipMaxPayload+1)); err == nil {
+		t.Fatal("kip payload above cap accepted")
+	}
+
+	client, server := net.Pipe()
+	drained := make(chan int64, 1)
+	go func() {
+		n, _ := io.Copy(io.Discard, server)
+		drained <- n
+	}()
+	pc := &uotPacketConn{conn: client}
+	target := &net.UDPAddr{IP: net.ParseIP("8.8.8.8"), Port: 53}
+	if _, err := pc.WriteTo(make([]byte, maxUoTPayload+1), target); err == nil {
+		t.Fatal("uot payload above cap accepted")
+	}
+	n, err := pc.WriteTo(make([]byte, maxUoTPayload), target)
+	if err != nil || n != maxUoTPayload {
+		t.Fatalf("uot payload at cap = %d, %v", n, err)
+	}
+	client.Close()
+	// Frame: 4 header + 7 address + payload.
+	if got := <-drained; got != int64(4+7+maxUoTPayload) {
+		t.Fatalf("uot frame = %d bytes, want %d", got, 4+7+maxUoTPayload)
+	}
+	server.Close()
+}
+
+// A mask Host carrying CRLF (or other whitespace/control) is
+// rejected at validation and again at write time.
+func TestMaskHostValidation(t *testing.T) {
+	for _, host := range []string{"", "example.com", "example.com:8443", "[::1]:443"} {
+		if err := validateMaskHost(host); err != nil {
+			t.Fatalf("validateMaskHost(%q) = %v", host, err)
+		}
+	}
+	for _, host := range []string{"a\r\nInjected: x", "a\nb", "a\rb", "a b", "a\tb"} {
+		if err := validateMaskHost(host); err == nil {
+			t.Fatalf("validateMaskHost(%q) accepted", host)
+		}
+		var buf bytes.Buffer
+		if err := writeLegacyHTTPMask(&buf, host, ""); err == nil {
+			t.Fatalf("writeLegacyHTTPMask host %q accepted", host)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("writeLegacyHTTPMask host %q wrote %d bytes before failing", host, buf.Len())
+		}
 	}
 }

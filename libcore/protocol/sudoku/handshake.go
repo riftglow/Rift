@@ -29,7 +29,9 @@ const (
 	kipStartMux     = 0x11
 	kipStartUoT     = 0x12
 	kipKeepAlive    = 0x14
-	kipMaxPayload   = 64 * 1024
+	// The payload length field is uint16, so the cap is 65535:
+	// 65536 would truncate to 0.
+	kipMaxPayload   = 65535
 	kipUserHashSize = 8
 	kipNonceSize    = 16
 	kipPubSize      = 32
@@ -148,11 +150,28 @@ func handshakeClient(rc *recordConn, key, seed string, tableHint uint32, hasHint
 	return rc.rekey(c2s, s2c)
 }
 
+// validateMaskHost rejects a Host header value that could break out
+// of its header line (CRLF injection from node config) or is not a
+// plausible authority at all. Empty is allowed here; the caller
+// substitutes the server address, which passes through the same
+// check in writeLegacyHTTPMask.
+func validateMaskHost(host string) error {
+	for i := 0; i < len(host); i++ {
+		if host[i] <= ' ' || host[i] == 0x7f {
+			return fmt.Errorf("invalid httpmask host: contains whitespace or control character")
+		}
+	}
+	return nil
+}
+
 // writeLegacyHTTPMask writes a plausible HTTP/1.1 request header in
 // front of the sudoku stream. The server consumes the header and
 // then speaks sudoku on the same connection; it does not answer the
 // request.
 func writeLegacyHTTPMask(w io.Writer, host, pathRoot string) error {
+	if err := validateMaskHost(host); err != nil {
+		return err
+	}
 	rng := newCodecRand()
 	paths := []string{"/api/v1/upload", "/data/sync", "/uploads/raw", "/api/report", "/feed/update", "/v2/events", "/v1/telemetry", "/session", "/stream"}
 	agents := []string{

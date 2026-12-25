@@ -2233,25 +2233,31 @@ object RawUpdater : GroupUpdater() {
 
                         "ss" -> {
                             val ssPlugin = mutableListOf<String>()
+                            var ssSkipReason: String? = null
                             if (proxy.contains("plugin")) {
-                                val opts = proxy["plugin-opts"] as Map<String, Any?>
+                                val opts = proxy["plugin-opts"]
+                                    as? Map<String, Any?>
                                 when (proxy["plugin"]) {
                                     "obfs" -> {
+                                        val o = opts
+                                            ?: error("plugin-opts missing")
                                         ssPlugin.apply {
                                             add("obfs-local")
-                                            add("obfs=" + (opts["mode"]?.toString() ?: ""))
-                                            add("obfs-host=" + (opts["host"]?.toString() ?: ""))
+                                            add("obfs=" + (o["mode"]?.toString() ?: ""))
+                                            add("obfs-host=" + (o["host"]?.toString() ?: ""))
                                         }
                                     }
 
                                     "v2ray-plugin" -> {
+                                        val o = opts
+                                            ?: error("plugin-opts missing")
                                         ssPlugin.apply {
                                             add("v2ray-plugin")
-                                            add("mode=" + (opts["mode"]?.toString() ?: ""))
-                                            if (opts["mode"]?.toString() == "true") add("tls")
-                                            add("host=" + (opts["host"]?.toString() ?: ""))
-                                            add("path=" + (opts["path"]?.toString() ?: ""))
-                                            if (opts["mux"]?.toString() == "true") add("mux=8")
+                                            add("mode=" + (o["mode"]?.toString() ?: ""))
+                                            if (o["mode"]?.toString() == "true") add("tls")
+                                            add("host=" + (o["host"]?.toString() ?: ""))
+                                            add("path=" + (o["path"]?.toString() ?: ""))
+                                            if (o["mux"]?.toString() == "true") add("mux=8")
                                         }
                                     }
 
@@ -2259,32 +2265,97 @@ object RawUpdater : GroupUpdater() {
                                         // ShadowTLS Tier 2：不直通 plugin（Android 上没有
                                         // shadow-tls 二进制，SIP003 直通连不上）。记成
                                         // plugin 串，尾部统一合成单节点（327）。
-                                        // 没 host 等于没法伪装，留空串，尾部按缺 host
-                                        // 跳过该节点并记账。
-                                        opts["host"]?.toString()?.takeIf { it.isNotBlank() }?.let { host ->
-                                            ssPlugin.add("shadow-tls")
-                                            ssPlugin.add("host=$host")
-                                            opts["password"]?.toString()?.takeIf { it.isNotBlank() }?.let {
-                                                ssPlugin.add("password=$it")
-                                            }
-                                            opts["version"]?.toString()?.takeIf { it.isNotBlank() }?.let {
-                                                ssPlugin.add("version=$it")
-                                            }
-                                            opts["fingerprint"]?.toString()?.takeIf { it.isNotBlank() }?.let {
-                                                ssPlugin.add("fingerprint=$it")
-                                            }
+                                        // 无条件写 shadow-tls 标记（含缺/空
+                                        // host、缺 plugin-opts）：旧写法
+                                        // host 空就不写标记，节点静默成
+                                        // 普通 SS 导入；现尾部 merge 按
+                                        // 缺 host 跳过整节点并记账。
+                                        val o = opts ?: emptyMap()
+                                        val host = o["host"]?.toString() ?: ""
+                                        val stPassword =
+                                            o["password"]?.toString() ?: ""
+                                        val stVersion =
+                                            o["version"]?.toString() ?: ""
+                                        val stFingerprint =
+                                            o["fingerprint"]?.toString() ?: ""
+                                        // 拼接成 plugin 串前查截断形：
+                                        // 任一字段含 ';' 会在解析时被
+                                        // 当分隔符截断，密码首尾空格
+                                        // 会被解析 trim 掉——结构化
+                                        // 字段在此点名跳过，不拼坏串
+                                        // 进去静默改凭据。保存期不拦
+                                        // 这类密码（合法凭据、核心能
+                                        // 连），只有拼接路与导出路
+                                        // 拒绝（validateBean 只拦
+                                        // host 含 ';'）。
+                                        ssSkipReason = when {
+                                            listOf(
+                                                host, stPassword,
+                                                stVersion, stFingerprint,
+                                            ).any { ';' in it } ->
+                                                "shadow-tls field must " +
+                                                    "not contain ';'"
+                                            stPassword.isNotEmpty() &&
+                                                stPassword !=
+                                                stPassword.trim() ->
+                                                "shadow-tls password " +
+                                                    "must not have " +
+                                                    "leading/trailing spaces"
+                                            else -> null
+                                        }
+                                        ssPlugin.add("shadow-tls")
+                                        ssPlugin.add("host=$host")
+                                        if (stPassword.isNotBlank()) {
+                                            ssPlugin.add(
+                                                "password=$stPassword"
+                                            )
+                                        }
+                                        if (stVersion.isNotBlank()) {
+                                            ssPlugin.add(
+                                                "version=$stVersion"
+                                            )
+                                        }
+                                        if (stFingerprint.isNotBlank()) {
+                                            ssPlugin.add(
+                                                "fingerprint=$stFingerprint"
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        // 未知 plugin 名：旧写法
+                                        // 无 else 分支，节点静默
+                                        // 成普通 SS 导入（少了
+                                        // plugin 层多半连不上还
+                                        // 不自知）。点名跳过记
+                                        // skipped；plugin 写空
+                                        // 视同没写，照常导入。
+                                        val pluginName =
+                                            proxy["plugin"]?.toString()
+                                                ?.trim().orEmpty()
+                                        if (pluginName.isNotEmpty()) {
+                                            ssSkipReason =
+                                                "unsupported ss plugin: " +
+                                                    pluginName.take(32)
                                         }
                                     }
                                 }
                             }
-                            proxies.add(ShadowsocksBean().apply {
-                                serverAddress = proxy["server"] as String
-                                serverPort = proxy["port"].toString().toInt()
-                                password = proxy["password"]?.toString() ?: ""
-                                method = clashCipher(proxy["cipher"] as String)
-                                plugin = ssPlugin.joinToString(";")
-                                name = proxy["name"]?.toString() ?: ""
-                            })
+                            if (ssSkipReason != null) {
+                                skipped.add(
+                                    "${proxy["name"]?.toString() ?: "?"} " +
+                                        "(invalid: $ssSkipReason)"
+                                )
+                            } else {
+                                proxies.add(ShadowsocksBean().apply {
+                                    serverAddress = proxy["server"] as String
+                                    serverPort = proxy["port"].toString().toInt()
+                                    password = proxy["password"]?.toString() ?: ""
+                                    method = clashCipher(proxy["cipher"] as String)
+                                    plugin = ssPlugin.joinToString(";")
+                                    name = proxy["name"]?.toString() ?: ""
+                                })
+                            }
                         }
 
                         "vmess", "vless", "trojan" -> {
@@ -2681,7 +2752,9 @@ object RawUpdater : GroupUpdater() {
                         }
 
                         "naive" -> {
-                            proxies.add(parseClashNaive(proxy))
+                            // ech-opts/idle-timeout/tunnel-timeout
+                            // 存不下，非空记 skipped 明示丢弃。
+                            proxies.add(parseClashNaive(proxy, skipped))
                         }
 
                         "sudoku" -> {
@@ -2689,8 +2762,9 @@ object RawUpdater : GroupUpdater() {
                             // 即 v2，真解析成 SudokuBean；非法
                             // 值/跨版本字段由 parseClashSudoku
                             // 记 importError，尾部 validateBean
-                            // 点名跳过，不静默降级。
-                            proxies.add(parseClashSudoku(proxy))
+                            // 点名跳过，不静默降级；未知/拨号
+                            // 字段记 skipped 明示丢弃。
+                            proxies.add(parseClashSudoku(proxy, skipped))
                         }
 
                         "shadowtls" -> {
@@ -3240,6 +3314,11 @@ object RawUpdater : GroupUpdater() {
      * 非法值记 skipped 跳过（同 shadowtls 口径，不静默改写）；
      * Bean 存不下的字段（tls.alpn/certificate 等、顶层未知键）
      * 明示丢弃。detour 由调用方记 FrontLink。
+     * 已知字段类型错误（password 写数字、tls.insecure 写
+     * 字符串、tls 非对象、server_port 浮点等）逐个查类型，
+     * 错则整条 skipped 跳过——旧写法 getStr/optBoolean/
+     * getIntNya 静默丢弃或截断，节点带着错凭据/错端口
+     * 导入还查不出原因。
      */
     private fun parseMasqueEntry(
         entry: JSONObject,
@@ -3247,6 +3326,50 @@ object RawUpdater : GroupUpdater() {
     ): MasqueBean? {
         val tag = entry.getStr("tag") ?: ""
         val label = tag.ifBlank { "masque-client" }
+        fun invalidType(field: String): MasqueBean? {
+            skipped.add("$label (masque $field invalid type)")
+            return null
+        }
+        // 字符串字段：写了就须是字符串（null 视同没写）。
+        for (field in listOf(
+            "tag", "server", "username", "password", "path", "detour",
+        )) {
+            val raw = entry.opt(field)
+            if (raw != null && raw != JSONObject.NULL && raw !is String) {
+                return invalidType(field)
+            }
+        }
+        // server_port 须整数：浮点不截断、字符串不强转。
+        val portRaw = entry.opt("server_port")
+        if (portRaw != null && portRaw != JSONObject.NULL &&
+            (portRaw !is Number || portRaw.toDouble() % 1.0 != 0.0)
+        ) {
+            return invalidType("server_port")
+        }
+        val tlsRaw = entry.opt("tls")
+        if (tlsRaw != null && tlsRaw != JSONObject.NULL &&
+            tlsRaw !is JSONObject
+        ) {
+            return invalidType("tls")
+        }
+        val tls = tlsRaw as? JSONObject
+        if (tls != null) {
+            for (field in listOf("enabled", "insecure")) {
+                val raw = tls.opt(field)
+                if (raw != null && raw != JSONObject.NULL &&
+                    raw !is Boolean
+                ) {
+                    return invalidType("tls.$field")
+                }
+            }
+            val serverNameRaw = tls.opt("server_name")
+            if (serverNameRaw != null &&
+                serverNameRaw != JSONObject.NULL &&
+                serverNameRaw !is String
+            ) {
+                return invalidType("tls.server_name")
+            }
+        }
         val versionRaw = entry.opt("version")
         // 浮点 version（2.5）不截断成整数静默导入，点名跳过。
         val version = parseMasqueVersion(
@@ -3258,14 +3381,13 @@ object RawUpdater : GroupUpdater() {
         }
         val bean = MasqueBean().apply {
             serverAddress = entry.getStr("server") ?: ""
-            serverPort = entry.getIntNya("server_port") ?: 0
+            serverPort = (portRaw as? Number)?.toInt() ?: 0
             username = entry.getStr("username") ?: ""
             password = entry.getStr("password") ?: ""
             path = entry.getStr("path") ?: ""
             this.version = version
             name = tag
         }
-        val tls = entry.optJSONObject("tls")
         if (tls != null) {
             bean.serverName = tls.getStr("server_name") ?: ""
             bean.allowInsecure = tls.optBoolean("insecure", false)
@@ -3442,8 +3564,9 @@ object RawUpdater : GroupUpdater() {
                                 // 非法值/跨版本字段由
                                 // parseSingBoxSudoku 记
                                 // importError，validateAndInit
-                                // 点名跳过。
-                                val bean = parseSingBoxSudoku(entry)
+                                // 点名跳过；未知/拨号字段记
+                                // skipped 明示丢弃。
+                                val bean = parseSingBoxSudoku(entry, skipped)
                                 beans.add(bean)
                                 if (detourTag != null) {
                                     links.add(
@@ -3556,7 +3679,7 @@ object RawUpdater : GroupUpdater() {
                     // 或官方 server_address 形）真解析成
                     // SudokuBean（337/339，含 v2 server_key）。
                     if (json.getStr("type") == "sudoku") {
-                        val bean = parseSingBoxSudoku(json)
+                        val bean = parseSingBoxSudoku(json, skipped)
                         json.getStr("detour")?.let { detourTag ->
                             links.add(
                                 FrontLink(bean, FrontTarget.ByName(detourTag))

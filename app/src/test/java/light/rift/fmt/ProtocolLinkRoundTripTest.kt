@@ -20,6 +20,7 @@ import light.rift.fmt.sudoku.parseSudoku
 import light.rift.fmt.sudoku.toUri as sudokuToUri
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
+import light.rift.fmt.shadowsocks.shadowTlsPluginExportError
 import light.rift.fmt.shadowsocks.toUri
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
@@ -45,6 +46,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -892,6 +894,95 @@ class ProtocolLinkRoundTripTest {
     }
 
     @Test
+    fun shadowTlsMissingHostAndTruncationShapesRejected() {
+        // 审核 B M1：Clash shadow-tls 缺/空 host 现无条件
+        // 写标记进 plugin 串，尾部 merge 按缺 host 跳过
+        // 整节点并记账，不静默成普通 SS（Clash 全链需
+        // Android，此处验尾部记账机制本身）。
+        for (plugin in listOf(
+            "shadow-tls",
+            "shadow-tls;host=",
+            "shadow-tls;host=;password=fake-pass;version=3",
+            "shadow-tls;password=fake-pass",
+        )) {
+            val skipped = mutableListOf<String>()
+            assertFalse(
+                plugin,
+                mergeShadowTlsPlugin(ssBean(plugin), skipped),
+            )
+            assertTrue(
+                plugin,
+                skipped.any { it.contains("missing host") },
+            )
+        }
+        // 存量误杀收窄：password 含 ';'/首尾空格是合法
+        // 凭据、核心能连，validateBean 保存期不拦（只拦
+        // host 含 ';'）；只有拼 plugin 串的两处拒绝——
+        // Clash 导入拼接（RawUpdater，需 Android 不在此
+        // 验）与链接导出（shadowTlsPluginExportError）。
+        fun merged(host: String, password: String) =
+            ShadowsocksBean().apply {
+                name = "st"
+                serverAddress = "example.com"
+                serverPort = 8388
+                method = "aes-256-gcm"
+                this.password = "fake-ss-password"
+                shadowTlsEnabled = true
+                shadowTlsHost = host
+                shadowTlsPassword = password
+                shadowTlsVersion = 3
+                shadowTlsFingerprint = "chrome"
+            }
+        assertNull(
+            validateBean(merged("cdn.example.com", "fake-pass"))
+        )
+        assertNull(
+            merged("cdn.example.com", "fake-pass")
+                .shadowTlsPluginExportError()
+        )
+        val hostReason = validateBean(
+            merged("cdn.example.com;evil", "fake-pass")
+        )
+        assertNotNull(hostReason)
+        assertTrue(hostReason!!.contains("shadowtls"))
+        for (password in listOf(
+            "fake;pass", " fake-pass", "fake-pass ",
+        )) {
+            val bean = merged("cdn.example.com", password)
+            assertNull(password, validateBean(bean))
+            val exportError = bean.shadowTlsPluginExportError()
+            assertNotNull(password, exportError)
+            assertTrue(
+                password,
+                exportError!!.contains("shadowtls"),
+            )
+        }
+        // plugin 串里的密码首尾空格原样保留导入（合法
+        // 凭据不 trim 成另一个），导出时才拒绝。
+        val spacedPassword = ssBean(
+            "shadow-tls;host=cdn.example.com" +
+                ";password= fake-pass ;version=3"
+        )
+        assertTrue(
+            mergeShadowTlsPlugin(spacedPassword, mutableListOf())
+        )
+        assertEquals(" fake-pass ", spacedPassword.shadowTlsPassword)
+        assertNotNull(
+            spacedPassword.shadowTlsPluginExportError()
+        )
+        // 分隔符旁空格容忍：host/version/fingerprint trim。
+        val spaced = ssBean(
+            "shadow-tls; host=cdn.example.com" +
+                "; password=fake-pass; version=3" +
+                "; version=3; fingerprint=firefox"
+        )
+        assertTrue(mergeShadowTlsPlugin(spaced, mutableListOf()))
+        assertEquals("cdn.example.com", spaced.shadowTlsHost)
+        assertEquals("fake-pass", spaced.shadowTlsPassword)
+        assertEquals(3, spaced.shadowTlsVersion)
+    }
+
+    @Test
     fun socksRoundTrip() {
         val bean = parseSOCKS(
             "socks5://fake-user:fake-password@example.com:1080#golden-socks"
@@ -1289,10 +1380,21 @@ class ProtocolLinkRoundTripTest {
         assertEquals(bean.serverName, again.serverName)
         assertEquals(bean.name, again.name)
 
-        val v6 = parseMasque("masque://[2001:db8::2]:8443?version=9")
+        val v6 = parseMasque("masque://[2001:db8::2]:8443?version=2")
         assertEquals("2001:db8::2", v6.serverAddress)
         assertEquals(8443, v6.serverPort)
-        assertEquals(3, v6.version)
+        assertEquals(2, v6.version)
+        // version 非法点名报错，不 coerceIn 静默改写成 3；
+        // 0 = 核心默认 3（同 JSON 导入口径）。
+        assertEquals(
+            3,
+            parseMasque("masque://example.com:443?version=0").version,
+        )
+        for (bad in listOf("9", "-1", "abc", "2.5")) {
+            assertThrows(bad, IllegalStateException::class.java) {
+                parseMasque("masque://example.com:443?version=$bad")
+            }
+        }
         // 无凭据不写 userinfo 与 @，与旧版一致。
         assertTrue(v6.masqueToUri().contains("://[2001:db8::2]:8443"))
 

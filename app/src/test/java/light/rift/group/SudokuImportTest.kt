@@ -576,4 +576,231 @@ class SudokuImportTest {
         )
         assertTrue(beanReason!!.contains("table_type"))
     }
+
+    @Test
+    fun sudokuDroppedUnknownAndDialerFieldsNoted() {
+        // 审核 B M6：Clash/JSON 未知与拨号字段明示丢弃
+        // （同 MASQUE 口径），节点照常导入；已知/调用方
+        // 处理键（dialer-proxy/detour）不记账，null 不记。
+        val clashSkipped = mutableListOf<String>()
+        val clashBean = parseClashSudoku(
+            mapOf(
+                "name" to "s-dial",
+                "type" to "sudoku",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to "fake-key",
+                "interface-name" to "wlan0",
+                "routing-mark" to 1234,
+                "dialer-proxy" to "front",
+                "httpmask" to mapOf(
+                    "mode" to "ws",
+                    "unknown-sub" to true,
+                ),
+            ),
+            clashSkipped,
+        )
+        assertNull(validateBean(clashBean))
+        assertTrue(
+            clashSkipped.any {
+                it.contains("s-dial") &&
+                    it.contains("interface-name") &&
+                    it.contains("routing-mark") &&
+                    it.contains("httpmask.unknown-sub") &&
+                    it.contains("not imported")
+            }
+        )
+        assertTrue(
+            clashSkipped.none { it.contains("dialer-proxy") }
+        )
+
+        val jsonSkipped = mutableListOf<String>()
+        val jsonBean = parseSingBoxSudoku(
+            JSONObject(
+                """{"type":"sudoku","tag":"s-json",""" +
+                    """"server":"sudoku.example.com",""" +
+                    """"server_port":443,"key":"fake-key",""" +
+                    """"domain_resolver":"local",""" +
+                    """"bind_interface":"wlan0",""" +
+                    """"routing_mark":1234,"detour":"front",""" +
+                    """"network_strategy":null}"""
+            ),
+            jsonSkipped,
+        )
+        assertNull(validateBean(jsonBean))
+        assertTrue(
+            jsonSkipped.any {
+                it.contains("s-json") &&
+                    it.contains("domain_resolver") &&
+                    it.contains("bind_interface") &&
+                    it.contains("routing_mark") &&
+                    it.contains("not imported")
+            }
+        )
+        assertTrue(
+            jsonSkipped.none {
+                it.contains("detour") ||
+                    it.contains("network_strategy")
+            }
+        )
+    }
+
+    @Test
+    fun configBeanSudokuTypeValidation() {
+        // 审核 B M7：数字须整数、布尔须布尔、httpmask
+        // 须对象、key/padding 类型逐个点名。
+        fun config(extra: String) = ConfigBean().apply {
+            type = 1
+            config = """{"type":"sudoku","server":"example.com",""" +
+                """"server_port":443,"key":"fake-key"""" +
+                (if (extra.isEmpty()) "" else ",$extra") + "}"
+        }
+        assertNull(
+            validateBean(
+                config(
+                    """"padding_min":5,"padding_max":15,""" +
+                        """"enable_pure_downlink":false,""" +
+                        """"httpmask":{"disable":false,""" +
+                        """"mode":"ws","tls":true,""" +
+                        """"host":"cdn.example.com"}"""
+                )
+            )
+        )
+        for ((extra, field) in listOf(
+            """"padding_min":5.5""" to "padding_min",
+            """"padding_max":"15"""" to "padding_max",
+            """"enable_pure_downlink":"false"""" to
+                "enable_pure_downlink",
+            """"httpmask":"legacy"""" to "httpmask",
+            """"httpmask":{"disable":"true"}""" to
+                "httpmask.disable",
+            """"httpmask":{"tls":"true"}""" to "httpmask.tls",
+            """"httpmask":{"host":123}""" to "httpmask.host",
+            """"aead_method":123""" to "aead_method",
+            """"table_type":true""" to "table_type",
+        )) {
+            val reason = validateBean(config(extra))
+            assertNotNull(extra, reason)
+            assertTrue(extra, reason!!.contains(field))
+        }
+        // key 数字不转串当 v1 共享密钥；server_port 浮点
+        // 不截断。
+        val numericKey = ConfigBean().apply {
+            type = 1
+            config = """{"type":"sudoku","server":"example.com",""" +
+                """"server_port":443,"key":123456}"""
+        }
+        assertTrue(validateBean(numericKey)!!.contains("key"))
+        val floatPort = ConfigBean().apply {
+            type = 1
+            config = """{"type":"sudoku","server":"example.com",""" +
+                """"server_port":443.5,"key":"fake-key"}"""
+        }
+        assertTrue(
+            validateBean(floatPort)!!.contains("server_port")
+        )
+    }
+
+    @Test
+    fun sudokuCustomTablesDistinctLimitAndHttpmaskHost() {
+        // 17 个 distinct 合法 pattern：同 Go 上限 16，
+        // SudokuBean 与 ConfigBean 两分支都点名；重复
+        // pattern 不重复计数，16 个 distinct 放行。
+        val patterns17 = listOf(
+            "xxppvvvv", "xxpvpvvv", "xxpvvpvv", "xxpvvvpv",
+            "xxpvvvvp", "xxvppvvv", "xxvpvpvv", "xxvpvvpv",
+            "xxvpvvvp", "xxvvppvv", "xxvvpvpv", "xxvvpvvp",
+            "xxvvvppv", "xxvvvpvp", "xxvvvvpp", "xpxpvvvv",
+            "xpxvpvvv",
+        )
+        fun bean(tables: List<String>) = parseClashSudoku(
+            mapOf(
+                "name" to "s-tables",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to "fake-key",
+                "custom-tables" to tables,
+            )
+        )
+        val beanReason = validateBean(bean(patterns17))
+        assertNotNull(beanReason)
+        assertTrue(beanReason!!.contains("custom_tables"))
+        assertTrue(beanReason.contains("16"))
+        assertNull(validateBean(bean(patterns17.take(16))))
+        assertNull(
+            validateBean(
+                bean(patterns17.take(16) + patterns17.first())
+            )
+        )
+        fun config(tables: List<String>) = ConfigBean().apply {
+            type = 1
+            config = """{"type":"sudoku","server":"example.com",""" +
+                """"server_port":443,"key":"fake-key",""" +
+                """"custom_tables":[""" +
+                tables.joinToString(",") { "\"$it\"" } + "]}"
+        }
+        val configReason = validateBean(config(patterns17))
+        assertNotNull(configReason)
+        assertTrue(configReason!!.contains("custom_tables"))
+        assertNull(validateBean(config(patterns17.take(16))))
+        assertNull(
+            validateBean(
+                config(patterns17.take(16) + patterns17.first())
+            )
+        )
+
+        // httpmaskHost 内部空格/控制字符同 Go 点名；
+        // mask 关时存量值不拦。
+        fun maskBean(host: String, disable: Boolean) =
+            parseClashSudoku(
+                mapOf(
+                    "name" to "s-mask",
+                    "server" to "sudoku.example.com",
+                    "port" to 443,
+                    "key" to "fake-key",
+                    "httpmask" to mapOf(
+                        "disable" to disable,
+                        "host" to host,
+                    ),
+                )
+            )
+        for (host in listOf(
+            "bad host.example.com",
+            "cdn.example.com\r\nInjected: x",
+            "cdn\u0007.example.com",
+        )) {
+            val reason = validateBean(maskBean(host, false))
+            assertNotNull(host, reason)
+            assertTrue(host, reason!!.contains("httpmask host"))
+        }
+        assertNull(
+            validateBean(maskBean("bad host.example.com", true))
+        )
+        assertNull(
+            validateBean(maskBean("cdn.example.com", false))
+        )
+    }
+
+    @Test
+    fun clashSudokuGenericKeysNotNoted() {
+        // mihomo 通用节点键不记账噪声；拨号键照常明示
+        // （见 sudokuDroppedUnknownAndDialerFieldsNoted）。
+        val skipped = mutableListOf<String>()
+        val bean = parseClashSudoku(
+            mapOf(
+                "name" to "s-generic",
+                "type" to "sudoku",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to "fake-key",
+                "udp" to true,
+                "tfo" to true,
+                "mptcp" to false,
+                "ip-version" to "ipv4-prefer",
+            ),
+            skipped,
+        )
+        assertNull(validateBean(bean))
+        assertTrue(skipped.isEmpty())
+    }
 }

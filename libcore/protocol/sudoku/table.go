@@ -467,29 +467,73 @@ func newTable(key string, mode tableMode, customPattern string) (*table, error) 
 
 // Tables are immutable and moderately expensive to build; cache them
 // by seed/mode/pattern so several nodes sharing a key build once.
-var tableCache sync.Map // string -> *table
+// The cache is bounded: keys come from node configs (subscriptions
+// included), so an unbounded cache would pin every table ever built
+// for the life of the process. At the bound the whole cache is
+// dropped and rebuilt on demand; tables in use stay alive through
+// their owners' references.
+const maxCachedTables = 32
+
+var (
+	tableCacheMu sync.Mutex
+	tableCache   = make(map[string]*table)
+)
 
 func cachedTable(key string, mode tableMode, customPattern string) (*table, error) {
 	cacheKey := key + "\x00" + mode.canonical() + "\x00" + strings.ToLower(strings.TrimSpace(customPattern))
-	if cached, ok := tableCache.Load(cacheKey); ok {
-		return cached.(*table), nil
+	tableCacheMu.Lock()
+	cached := tableCache[cacheKey]
+	tableCacheMu.Unlock()
+	if cached != nil {
+		return cached, nil
 	}
 	built, err := newTable(key, mode, customPattern)
 	if err != nil {
 		return nil, err
 	}
-	actual, _ := tableCache.LoadOrStore(cacheKey, built)
-	return actual.(*table), nil
+	return storeCachedTable(cacheKey, built), nil
 }
 
+// storeCachedTable inserts built unless another goroutine stored the
+// same key first, and returns the table to use.
+func storeCachedTable(cacheKey string, built *table) *table {
+	tableCacheMu.Lock()
+	defer tableCacheMu.Unlock()
+	if cached := tableCache[cacheKey]; cached != nil {
+		return cached
+	}
+	if len(tableCache) >= maxCachedTables {
+		tableCache = make(map[string]*table)
+	}
+	tableCache[cacheKey] = built
+	return built
+}
+
+// maxCustomTables bounds custom_tables rotation: each pattern is a
+// full table build, and the list comes from node config.
+const maxCustomTables = 16
+
 // buildClientTables returns one table per custom pattern. A non-empty
-// customTables list overrides the single customTable.
+// customTables list overrides the single customTable. Duplicate
+// patterns (after the same normalization customLayout applies) build
+// once; more than maxCustomTables distinct patterns is a config
+// error rather than a silent truncation the server would not expect.
 func buildClientTables(seed string, mode tableMode, customTable string, customTables []string) ([]*table, error) {
 	patterns := make([]string, 0, len(customTables))
+	seen := make(map[string]bool, len(customTables))
 	for _, pattern := range customTables {
-		if strings.TrimSpace(pattern) != "" {
-			patterns = append(patterns, pattern)
+		if strings.TrimSpace(pattern) == "" {
+			continue
 		}
+		normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(pattern), " ", ""))
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		patterns = append(patterns, pattern)
+	}
+	if len(patterns) > maxCustomTables {
+		return nil, fmt.Errorf("sudoku: custom_tables supports at most %d tables, got %d", maxCustomTables, len(patterns))
 	}
 	if len(patterns) == 0 {
 		patterns = []string{customTable}

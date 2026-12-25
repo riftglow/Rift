@@ -1202,3 +1202,228 @@ func TestOutboundIdleKeeperWithoutPool(t *testing.T) {
 	out.CloseIdleConnections()
 	out.InterfaceUpdated(context.Background())
 }
+
+// A failed slot dial is shared: concurrent opens wait on the one
+// dial and all get its error, and an open right after gets the same
+// error from the negative cache instead of redialing at once. Once
+// the cache expires the next open dials again.
+func TestV2PoolDialFailureShared(t *testing.T) {
+	errDial := errors.New("dial boom")
+	release := make(chan struct{})
+	var dials atomic.Int32
+	pool := newV2Pool(nil, 1, func(ctx context.Context) (net.Conn, error) {
+		dials.Add(1)
+		<-release
+		return nil, errDial
+	})
+	addrBuf, _ := encodeSocksaddr(M.Socksaddr{Addr: netip.MustParseAddr("127.0.0.1"), Port: 80})
+	const opens = 8
+	errs := make(chan error, opens)
+	var wg sync.WaitGroup
+	for i := 0; i < opens; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := pool.open(context.Background(), kindStream, addrBuf)
+			errs <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for dials.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if dials.Load() != 1 {
+		t.Fatalf("dials while blocked = %d, want 1", dials.Load())
+	}
+	time.Sleep(50 * time.Millisecond) // let every open reach the wait
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if !errors.Is(err, errDial) {
+			t.Fatalf("open err = %v, want the shared dial error", err)
+		}
+	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials = %d, want 1 (failure shared, not serial redials)", got)
+	}
+	if _, err := pool.open(context.Background(), kindStream, addrBuf); !errors.Is(err, errDial) {
+		t.Fatalf("cached open err = %v, want the shared dial error", err)
+	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials after cached failure = %d, want 1", got)
+	}
+	// Expire the negative cache: the next open dials again.
+	slot := &pool.slots[0]
+	slot.mu.Lock()
+	slot.dialErrAt = time.Now().Add(-muxDialErrTTL - time.Second)
+	slot.mu.Unlock()
+	if _, err := pool.open(context.Background(), kindStream, addrBuf); !errors.Is(err, errDial) {
+		t.Fatalf("open after cache expiry err = %v", err)
+	}
+	if got := dials.Load(); got != 2 {
+		t.Fatalf("dials after cache expiry = %d, want 2", got)
+	}
+	pool.close()
+}
+
+// A network change (closeSessions) clears the negative cache: a
+// failure cached on the old network must not fail opens on the
+// new one without dialing, and a dial that fails across the
+// reset records nothing (its waiter redials on the new network
+// instead of sharing the old failure).
+func TestV2PoolDialFailureResetClearsCache(t *testing.T) {
+	errDial := errors.New("dial boom")
+	addrBuf, _ := encodeSocksaddr(M.Socksaddr{Addr: netip.MustParseAddr("127.0.0.1"), Port: 80})
+
+	var dials atomic.Int32
+	pool := newV2Pool(nil, 1, func(ctx context.Context) (net.Conn, error) {
+		dials.Add(1)
+		return nil, errDial
+	})
+	if _, err := pool.open(context.Background(), kindStream, addrBuf); !errors.Is(err, errDial) {
+		t.Fatalf("first open err = %v, want the dial error", err)
+	}
+	if _, err := pool.open(context.Background(), kindStream, addrBuf); !errors.Is(err, errDial) {
+		t.Fatalf("cached open err = %v, want the dial error", err)
+	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials = %d, want 1 (failure cached)", got)
+	}
+	pool.closeSessions()
+	if _, err := pool.open(context.Background(), kindStream, addrBuf); !errors.Is(err, errDial) {
+		t.Fatalf("open after reset err = %v, want the dial error", err)
+	}
+	if got := dials.Load(); got != 2 {
+		t.Fatalf("dials after reset = %d, want 2 (cache cleared, redialed)", got)
+	}
+	pool.close()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var dials2 atomic.Int32
+	var once sync.Once
+	pool2 := newV2Pool(nil, 1, func(ctx context.Context) (net.Conn, error) {
+		dials2.Add(1)
+		once.Do(func() { close(started) })
+		<-release
+		return nil, errDial
+	})
+	defer pool2.close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pool2.open(context.Background(), kindStream, addrBuf)
+		done <- err
+	}()
+	<-started
+	pool2.closeSessions()
+	close(release)
+	select {
+	case err := <-done:
+		if !errors.Is(err, errDial) {
+			t.Fatalf("open across reset err = %v, want the dial error", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("open across reset hung")
+	}
+	if got := dials2.Load(); got != 2 {
+		t.Fatalf("dials across reset = %d, want 2 (old failure not cached, waiter redialed)", got)
+	}
+}
+
+// The shared dial is detached from the caller that started it:
+// cancelling that caller only stops its wait, the dial runs on for
+// the next caller, which gets the dial's own outcome.
+func TestV2PoolDialDetachedFromCaller(t *testing.T) {
+	errDial := errors.New("dial boom")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var dials atomic.Int32
+	var once sync.Once
+	pool := newV2Pool(nil, 1, func(ctx context.Context) (net.Conn, error) {
+		dials.Add(1)
+		once.Do(func() { close(started) })
+		select {
+		case <-release:
+			return nil, errDial
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	addrBuf, _ := encodeSocksaddr(M.Socksaddr{Addr: netip.MustParseAddr("127.0.0.1"), Port: 80})
+	ctx, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() {
+		_, err := pool.open(ctx, kindStream, addrBuf)
+		first <- err
+	}()
+	<-started
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled caller err = %v, want context.Canceled", err)
+	}
+	// Give a wrongly-coupled dial time to abort before the second
+	// caller arrives; it would surface as a cached context error.
+	time.Sleep(100 * time.Millisecond)
+	second := make(chan error, 1)
+	go func() {
+		_, err := pool.open(context.Background(), kindStream, addrBuf)
+		second <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if err := <-second; !errors.Is(err, errDial) {
+		t.Fatalf("second caller err = %v, want the dial error", err)
+	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials = %d, want 1", got)
+	}
+	pool.close()
+}
+
+// An open whose context is already done fails without dialing.
+func TestV2PoolOpenCancelledContext(t *testing.T) {
+	var dials atomic.Int32
+	pool := newV2Pool(nil, 1, func(ctx context.Context) (net.Conn, error) {
+		dials.Add(1)
+		return nil, errors.New("must not dial")
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := pool.open(ctx, kindStream, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("open err = %v, want context.Canceled", err)
+	}
+	if got := dials.Load(); got != 0 {
+		t.Fatalf("dials = %d, want 0", got)
+	}
+	pool.close()
+}
+
+// A Window increment beyond window magnitude is a protocol error,
+// and credit outstanding is capped at the fixed window.
+func TestMuxWindowCreditBounds(t *testing.T) {
+	clientEnd, serverEnd := net.Pipe()
+	cs := newMuxSession(clientEnd)
+	ss := newMuxSessionMode(serverEnd, false)
+	defer cs.Close()
+	defer ss.Close()
+	st, err := cs.Open(kindStream, []byte{0x01, 127, 0, 0, 1, 0, 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload [4]byte
+	binary.BigEndian.PutUint32(payload[:], muxMaxWindowInc+1)
+	if err := cs.handle(frameWindow, st.id, payload[:]); !errors.Is(err, errMuxProtocol) {
+		t.Fatalf("oversize Window err = %v, want errMuxProtocol", err)
+	}
+	binary.BigEndian.PutUint32(payload[:], muxWindow)
+	if err := cs.handle(frameWindow, st.id, payload[:]); err != nil {
+		t.Fatalf("window-size Window err = %v", err)
+	}
+	st.mu.Lock()
+	credit := st.credit
+	st.mu.Unlock()
+	if credit != muxWindow {
+		t.Fatalf("credit = %d, want capped at %d", credit, muxWindow)
+	}
+}

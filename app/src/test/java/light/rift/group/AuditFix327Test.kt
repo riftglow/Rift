@@ -307,4 +307,166 @@ class AuditFix327Test {
         assertTrue(beans.isEmpty())
         assertTrue(skipped.any { it.contains("version") })
     }
+
+    @Test
+    fun clashNaiveDroppedFieldsNoted() {
+        // 审核 B M4：ech-opts/idle-timeout/tunnel-timeout
+        // 核心 naive 无对应字段，非空明示丢弃，节点照常导入。
+        val skipped = mutableListOf<String>()
+        val bean = parseClashNaive(
+            mapOf(
+                "name" to "n-ech",
+                "server" to "naive.example.com",
+                "port" to 443,
+                "ech-opts" to mapOf("enable" to true),
+                "idle-timeout" to 30,
+                "tunnel-timeout" to "60s",
+            ),
+            skipped,
+        )
+        assertNull(validateBean(bean))
+        assertTrue(
+            skipped.any {
+                it.contains("n-ech") && it.contains("ech-opts") &&
+                    it.contains("idle-timeout") &&
+                    it.contains("tunnel-timeout") &&
+                    it.contains("not imported")
+            }
+        )
+        // 空值视同没写，不记账。
+        val emptySkipped = mutableListOf<String>()
+        parseClashNaive(
+            mapOf(
+                "name" to "n-plain",
+                "server" to "naive.example.com",
+                "ech-opts" to emptyMap<String, Any?>(),
+                "idle-timeout" to "",
+                "tunnel-timeout" to null,
+            ),
+            emptySkipped,
+        )
+        assertTrue(emptySkipped.isEmpty())
+    }
+
+    @Test
+    fun naiveBeanHeadersCertSniValidation() {
+        fun naive(extra: NaiveBean.() -> Unit) = NaiveBean().apply {
+            serverAddress = "naive.example.com"
+            serverPort = 443
+            extra()
+        }
+        // extraHeaders 每行形：无冒号/头名非法点名；
+        // 重复头名是合法多值头，不拒绝（构建取舍保持）。
+        for (bad in listOf(
+            "X-No-Colon",
+            "Bad Key: value",
+            ": value",
+        )) {
+            val reason = validateBean(
+                naive { extraHeaders = bad }
+            )
+            assertNotNull(bad, reason)
+            assertTrue(bad, reason!!.contains("extra-headers"))
+        }
+        assertNull(
+            validateBean(
+                naive {
+                    extraHeaders = "X-One: 1\n\nAuthorization: Bearer x"
+                }
+            )
+        )
+        assertNull(
+            validateBean(
+                naive { extraHeaders = "X-One: 1\nx-one: 2" }
+            )
+        )
+        // certificates PEM 头尾：截断/体内垃圾点名，完整过。
+        val pem = "-----BEGIN CERTIFICATE-----\n" +
+            "Zm9vYmFy\n-----END CERTIFICATE-----"
+        assertNull(validateBean(naive { certificates = pem }))
+        assertNull(
+            validateBean(naive { certificates = "$pem\n$pem" })
+        )
+        for (bad in listOf(
+            "not a pem",
+            "-----BEGIN CERTIFICATE-----\nZm9v",
+            "-----BEGIN CERTIFICATE-----\n!!!\n" +
+                "-----END CERTIFICATE-----",
+            "-----END CERTIFICATE-----",
+        )) {
+            val reason = validateBean(
+                naive { certificates = bad }
+            )
+            assertNotNull(bad, reason)
+            assertTrue(bad, reason!!.contains("certificates"))
+        }
+        // sni host 归一落库；带端口/空格非法点名。
+        val normalized = naive { sni = "SNI.Example.COM." }
+        assertNull(validateBean(normalized))
+        assertEquals("sni.example.com", normalized.sni)
+        for (bad in listOf("sni.example.com:443", "bad host")) {
+            val reason = validateBean(naive { sni = bad })
+            assertNotNull(bad, reason)
+            assertTrue(bad, reason!!.contains("sni"))
+        }
+    }
+
+    @Test
+    fun configBeanNaiveTypeValidation() {
+        fun config(extra: String) = ConfigBean().apply {
+            type = 1
+            config = """{"type":"naive","tag":"n",""" +
+                """"server":"naive.example.com","server_port":443""" +
+                (if (extra.isEmpty()) "" else ",$extra") + "}"
+        }
+        assertNull(validateBean(config("")))
+        assertNull(
+            validateBean(
+                config(
+                    """"quic":true,"insecure_concurrency":2,""" +
+                        """"udp_over_tcp":{"enabled":true},""" +
+                        """"tls":{"enabled":true,""" +
+                        """"server_name":"sni.example.com"}"""
+                )
+            )
+        )
+        // 数字须整数、布尔须布尔、tls 须对象、凭据须字符串。
+        for ((extra, field) in listOf(
+            """"password":123456""" to "password",
+            """"insecure_concurrency":1.5""" to
+                "insecure_concurrency",
+            """"insecure_concurrency":-1""" to
+                "insecure_concurrency",
+            """"quic":"true"""" to "quic",
+            """"udp_over_tcp":"true"""" to "udp_over_tcp",
+            """"tls":"enabled"""" to "tls",
+            """"tls":{"enabled":"true"}""" to "tls.enabled",
+            """"tls":{"insecure":"false"}""" to "tls.insecure",
+            """"tls":{"server_name":123}""" to "tls.server_name",
+            """"tls":{"alpn":[123]}""" to "tls.alpn",
+            """"tls":{"certificate":[123]}""" to "tls.certificate",
+            """"tls":{"certificate":123}""" to "tls.certificate",
+        )) {
+            val reason = validateBean(config(extra))
+            assertNotNull(extra, reason)
+            assertTrue(extra, reason!!.contains(field))
+        }
+        // tls.certificate 是 Listable：字符串与字符串
+        // 数组都认（同 alpn）。
+        for (extra in listOf(
+            """"tls":{"certificate":"fake-pem"}""",
+            """"tls":{"certificate":["fake-pem-1","fake-pem-2"]}""",
+        )) {
+            assertNull(extra, validateBean(config(extra)))
+        }
+        // server_port 浮点不截断。
+        val floatPort = ConfigBean().apply {
+            type = 1
+            config = """{"type":"naive",""" +
+                """"server":"naive.example.com","server_port":443.5}"""
+        }
+        assertTrue(
+            validateBean(floatPort)!!.contains("server_port")
+        )
+    }
 }

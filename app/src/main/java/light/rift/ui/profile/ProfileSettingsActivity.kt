@@ -51,6 +51,7 @@ import light.rift.ui.showGlassMenu
 import light.rift.ui.SettingsCardItemDecoration
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.parcelize.Parcelize
 import kotlin.properties.Delegates
 
@@ -774,16 +775,24 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 R.drawable.ic_baseline_swap_horiz_24,
                 existing && host.showCustomOutboundAction,
             ) { editCustomJson(outbound = true) }
+            // 显隐判定各自隔离（审核 C5，同 frontSummary 口径）：
+            // canMoveProfile 读库/requireBean 解 bean 任一抛错只丢
+            // 自己这一行，不拖垮后面行、也不让整卡被外层
+            // runCatching 吞掉一半。
             actionRow(
                 "actionMove", R.string.move,
                 R.drawable.ic_baseline_rule_folder_24,
-                canMoveProfile(DataStore.editingId, DataStore.editingGroup),
+                runCatching {
+                    canMoveProfile(DataStore.editingId, DataStore.editingGroup)
+                }.onFailure { Logs.w(it) }.getOrDefault(false),
             ) { row -> showMoveDialog(row.anchor.attachedRow()) }
             actionRow(
                 "actionCustomConfigJson", R.string.custom_config_json,
                 R.drawable.ic_baseline_code_24,
-                existing && host.proxyEntity?.requireBean()
-                    ?.customConfigJson?.isNotBlank() == true,
+                existing && runCatching {
+                    host.proxyEntity?.requireBean()
+                        ?.customConfigJson?.isNotBlank() == true
+                }.onFailure { Logs.w(it) }.getOrDefault(false),
                 summary = getString(R.string.backup_passphrase_is_set),
             ) { editCustomJson(outbound = false) }
             if (rowCount == 0) screen.removePreference(actions)
@@ -890,6 +899,31 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
         }
 
+        // 移动/前置弹窗的异步读库写库兜底（审核 C6）：两弹窗都跑在
+        // GlobalScope（runOnDefaultDispatcher），裸抛会直接闪退。
+        // 包一层 runCatching 等价的 try/catch（块内有 suspend
+        // 调用，runCatching 的普通 lambda 装不下）：失败记日志 +
+        // Toast 明示，不静默、不闪退；取消异常照常重抛，不吞
+        // 结构化取消。Toast 用 application context，页面已走也
+        // 发得出去。
+        private suspend fun runPickerGuarded(
+            failureMessage: String,
+            block: suspend () -> Unit,
+        ) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w(e)
+                runOnMainDispatcher {
+                    Toast.makeText(
+                        RiftApp.application, failureMessage, Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
         // 移动分组（336）：同节点 ⋮ 菜单的磨砂紧凑款——锚在
         // 移动行上弹 GlassMenu（36dp 行、真半透明），不再是
         // 整页平铺的旧大卡列表（分组卡布局套进弹窗，每组一张
@@ -907,108 +941,119 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             val token = movePickerGuard.next()
             fun moveTo(newGroupId: Long) {
                 runOnDefaultDispatcher {
-                    val oldGroupId = entity.groupId
-                    // 点击时复核（弹窗打开期间状态可能已变）：
-                    // 目标仍是普通组，且源组资格仍成立（普通组，
-                    // 或订阅组手动节点）——订阅自己的节点不许
-                    // 借道移出。
-                    val target = RiftDatabase.groupDao.getById(newGroupId)
-                    if (target?.type != GroupType.BASIC ||
-                        !canMoveProfile(entity.id, oldGroupId)
-                    ) {
-                        onMainDispatcher {
-                            Toast.makeText(
-                                activity,
-                                "未移动：分组状态已变化",
-                                Toast.LENGTH_LONG
-                            ).show()
+                    runPickerGuarded("移动分组失败，请重试") {
+                        val oldGroupId = entity.groupId
+                        // 点击时复核（弹窗打开期间状态可能已变）：
+                        // 目标仍是普通组，且源组资格仍成立（普通组，
+                        // 或订阅组手动节点）——订阅自己的节点不许
+                        // 借道移出。
+                        val target = RiftDatabase.groupDao.getById(newGroupId)
+                        if (target?.type != GroupType.BASIC ||
+                            !canMoveProfile(entity.id, oldGroupId)
+                        ) {
+                            onMainDispatcher {
+                                Toast.makeText(
+                                    activity,
+                                    "未移动：分组状态已变化",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            return@runPickerGuarded
                         }
-                        return@runOnDefaultDispatcher
-                    }
-                    entity.groupId = newGroupId
-                    // 排到目标组末尾，不带旧组序号撞进目标组
-                    // 已有顺序。
-                    entity.userOrder =
-                        RiftDatabase.proxyDao.nextOrder(newGroupId) ?: 1
-                    ProfileManager.updateProfile(entity)
-                    // 移出订阅组后手动标记无意义（普通组节点
-                    // 本就不打标），清掉免得日后误护；原组主
-                    // 节点/故障切换优先指向它的一并清，不留
-                    // 悬空引用。
-                    DataStore.unmarkManualProfile(entity.id)
-                    if (DataStore.groupPrimaryProfile(oldGroupId) == entity.id) {
-                        DataStore.clearGroupPrimaryProfile(oldGroupId)
-                    }
-                    if (DataStore.groupFailoverPreferred(oldGroupId) == entity.id) {
-                        DataStore.setGroupFailoverPreferred(oldGroupId, 0L)
-                    }
-                    GroupManager.postUpdate(oldGroupId) // reload
-                    GroupManager.postUpdate(newGroupId)
-                    DataStore.editingGroup = newGroupId // post switch animation
-                    runOnMainDispatcher {
-                        activity.finish()
+                        // 列级写只改 groupId/userOrder 两列（审核 C1，
+                        // 排到目标组末尾、不带旧组序号撞进目标组已有
+                        // 顺序）：整实体 updateProfile 会把编辑页打开
+                        // 时加载的旧 ping/status/error/dnsServer/
+                        // frontProxyId 盖回库里，盖掉期间的并发写入
+                        // （同前置代理 updateFrontProxy 口径）。清
+                        // WARP meta/通知/AutoBackup 副作用由
+                        // ProfileManager 等价保留，内存实体亦由它同步。
+                        val userOrder =
+                            RiftDatabase.proxyDao.nextOrder(newGroupId) ?: 1
+                        ProfileManager.updateProfileGroup(
+                            entity, newGroupId, userOrder
+                        )
+                        // 移出订阅组后手动标记无意义（普通组节点
+                        // 本就不打标），清掉免得日后误护；原组主
+                        // 节点/故障切换优先指向它的一并清，不留
+                        // 悬空引用。
+                        DataStore.unmarkManualProfile(entity.id)
+                        if (DataStore.groupPrimaryProfile(oldGroupId) == entity.id) {
+                            DataStore.clearGroupPrimaryProfile(oldGroupId)
+                        }
+                        if (DataStore.groupFailoverPreferred(oldGroupId) == entity.id) {
+                            DataStore.setGroupFailoverPreferred(oldGroupId, 0L)
+                        }
+                        GroupManager.postUpdate(oldGroupId) // reload
+                        GroupManager.postUpdate(newGroupId)
+                        DataStore.editingGroup = newGroupId // post switch animation
+                        runOnMainDispatcher {
+                            activity.finish()
+                        }
                     }
                 }
             }
             runOnDefaultDispatcher {
-                val groups = RiftDatabase.groupDao.allGroups()
-                    .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
-                // 名字后台读好并兜底：损坏分组 displayName 抛错
-                // 只丢名字，不崩弹窗（同前置选择器口径）。
-                val names = groups.associate { group ->
-                    group.id to runCatching { group.displayName() }
-                        .getOrDefault("")
-                }
-                onMainDispatcher {
-                    if (!isAdded || !movePickerGuard.isCurrent(token)) {
-                        return@onMainDispatcher
+                runPickerGuarded("移动分组失败，请重试") {
+                    val groups = RiftDatabase.groupDao.allGroups()
+                        .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
+                    // 名字后台读好并兜底：损坏分组 displayName 抛错
+                    // 只丢名字，不崩弹窗（同前置选择器口径）。
+                    val names = groups.associate { group ->
+                        group.id to runCatching { group.displayName() }
+                            .getOrDefault("")
                     }
-                    // 异步加载期间状态可能已变（改了字段变 dirty、
-                    // 页面在 finishing）：弹前复核守卫，不通过不
-                    // 弹，不让选完 finish 静默丢未保存编辑。
-                    if (activity.isFinishing || activity.isDestroyed) {
-                        return@onMainDispatcher
-                    }
-                    when (MoreActionGate.decide(
-                        activity.finishActionsReady(), DataStore.dirty
-                    )) {
-                        MoreActionGate.Decision.NOT_READY -> {
-                            activity.onFinishActionsNotReady()
+                    onMainDispatcher {
+                        if (!isAdded || !movePickerGuard.isCurrent(token)) {
                             return@onMainDispatcher
                         }
-                        MoreActionGate.Decision.UNSAVED -> {
-                            UnsavedChangesDialogFragment().apply { key() }
-                                .show(parentFragmentManager, null)
+                        // 异步加载期间状态可能已变（改了字段变 dirty、
+                        // 页面在 finishing）：弹前复核守卫，不通过不
+                        // 弹，不让选完 finish 静默丢未保存编辑。
+                        if (activity.isFinishing || activity.isDestroyed) {
                             return@onMainDispatcher
                         }
-                        MoreActionGate.Decision.PROCEED -> Unit
+                        when (MoreActionGate.decide(
+                            activity.finishActionsReady(), DataStore.dirty
+                        )) {
+                            MoreActionGate.Decision.NOT_READY -> {
+                                activity.onFinishActionsNotReady()
+                                return@onMainDispatcher
+                            }
+                            MoreActionGate.Decision.UNSAVED -> {
+                                UnsavedChangesDialogFragment().apply { key() }
+                                    .show(parentFragmentManager, null)
+                                return@onMainDispatcher
+                            }
+                            MoreActionGate.Decision.PROCEED -> Unit
+                        }
+                        if (groups.isEmpty()) return@onMainDispatcher
+                        // 锚点行拿不到（菜单路/行已回收）退到工具栏，
+                        // 功能不丢；工具栏也不在窗口上说明页面已走，
+                        // 不弹。
+                        val anchorView = anchor?.takeIf { it.isAttachedToWindow }
+                            ?: activity.findViewById<View>(R.id.toolbar)
+                                ?.takeIf { it.isAttachedToWindow }
+                            ?: return@onMainDispatcher
+                        showGlassMenu(
+                            anchorView,
+                            listOf(
+                                GlassMenuSection(
+                                    getString(R.string.move),
+                                    groups.map { group ->
+                                        GlassMenuItem(
+                                            id = group.id.toInt(),
+                                            title = names[group.id].orEmpty(),
+                                            iconRes = R.drawable
+                                                .ic_baseline_rule_folder_24,
+                                            onClick = { moveTo(group.id) },
+                                        )
+                                    },
+                                )
+                            ),
+                            alignToAnchorEnd = true,
+                        ) { }
                     }
-                    if (groups.isEmpty()) return@onMainDispatcher
-                    // 锚点行拿不到（菜单路/行已回收）退到工具栏，
-                    // 功能不丢；工具栏也不在窗口上说明页面已走，
-                    // 不弹。
-                    val anchorView = anchor?.takeIf { it.isAttachedToWindow }
-                        ?: activity.findViewById<View>(R.id.toolbar)
-                            ?.takeIf { it.isAttachedToWindow }
-                        ?: return@onMainDispatcher
-                    showGlassMenu(
-                        anchorView,
-                        listOf(
-                            GlassMenuSection(
-                                getString(R.string.move),
-                                groups.map { group ->
-                                    GlassMenuItem(
-                                        id = group.id.toInt(),
-                                        title = names[group.id].orEmpty(),
-                                        iconRes = R.drawable
-                                            .ic_baseline_rule_folder_24,
-                                        onClick = { moveTo(group.id) },
-                                    )
-                                },
-                            )
-                        ),
-                        alignToAnchorEnd = true,
-                    ) { }
                 }
             }
         }
@@ -1030,115 +1075,125 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             val token = frontPickerGuard.next()
             fun setFront(frontId: Long) {
                 runOnDefaultDispatcher {
-                    // I8：列级写，只改 frontProxyId 一列，不再整实体
-                    // updateProfile——整实体写回会把编辑页打开时加载的旧
-                    // ping/status/error/dnsServer 盖回库里（与 DNS 对话框
-                    // 的 updateDnsServer 同路子）。内存同步保留。
-                    entity.frontProxyId = frontId
-                    RiftDatabase.proxyDao.updateFrontProxy(entity.id, frontId)
-                    runOnMainDispatcher {
-                        activity.finish()
+                    runPickerGuarded("前置代理设置失败，请重试") {
+                        // I8：列级写，只改 frontProxyId 一列，不再整实体
+                        // updateProfile——整实体写回会把编辑页打开时加载的旧
+                        // ping/status/error/dnsServer 盖回库里（与 DNS 对话框
+                        // 的 updateDnsServer 同路子）。内存同步保留。
+                        entity.frontProxyId = frontId
+                        RiftDatabase.proxyDao.updateFrontProxy(entity.id, frontId)
+                        runOnMainDispatcher {
+                            activity.finish()
+                        }
                     }
                 }
             }
             runOnDefaultDispatcher {
-                val groups = RiftDatabase.groupDao.allGroups()
-                val frontDeleted = entity.frontProxyId != 0L &&
-                    RiftDatabase.proxyDao.getById(entity.frontProxyId) == null
-                val profiles = RiftDatabase.proxyDao.getAll()
-                    // 不选自己；节点前置不再新选链节点（构建层对存量
-                    // 链展开兜底）：链滤掉，只留当前已选的存量链可见
-                    // 带勾。
-                    .filter {
-                        it.id != entity.id &&
-                            (it.type != ProxyEntity.TYPE_CHAIN ||
-                                it.id == entity.frontProxyId)
-                    }
-                    .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
-                // 同名副标题素材在后台读好（协议·地址），主线程只组装。
-                val subtitles = profiles.associate { profile ->
-                    profile.id to runCatching {
-                        if (profile.type == ProxyEntity.TYPE_CHAIN) {
-                            profile.displayType()
-                        } else {
-                            "${profile.displayType()} · " +
-                                profile.displayAddress()
+                runPickerGuarded("前置代理列表加载失败，请重试") {
+                    val groups = RiftDatabase.groupDao.allGroups()
+                    val frontDeleted = entity.frontProxyId != 0L &&
+                        RiftDatabase.proxyDao.getById(entity.frontProxyId) == null
+                    val profiles = RiftDatabase.proxyDao.getAll()
+                        // 不选自己；节点前置不再新选链节点（构建层对存量
+                        // 链展开兜底）：链滤掉，只留当前已选的存量链可见
+                        // 带勾。
+                        .filter {
+                            it.id != entity.id &&
+                                (it.type != ProxyEntity.TYPE_CHAIN ||
+                                    it.id == entity.frontProxyId)
                         }
-                    }.getOrDefault("")
-                }
-                // 名字也在后台读好并兜底：损坏节点 displayName 抛错
-                // 只丢名字，不崩弹窗（同副标题口径）。
-                val names = profiles.associate { profile ->
-                    profile.id to runCatching { profile.displayName() }
-                        .getOrDefault("")
-                }
-                onMainDispatcher {
-                    if (!isAdded || !frontPickerGuard.isCurrent(token)) {
-                        return@onMainDispatcher
+                        .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+                    // 同名副标题素材在后台读好（协议·地址），主线程只组装。
+                    val subtitles = profiles.associate { profile ->
+                        profile.id to runCatching {
+                            if (profile.type == ProxyEntity.TYPE_CHAIN) {
+                                profile.displayType()
+                            } else {
+                                "${profile.displayType()} · " +
+                                    profile.displayAddress()
+                            }
+                        }.getOrDefault("")
                     }
-                    // 异步加载期间状态可能已变（改了字段变 dirty、
-                    // 页面在 finishing）：弹前复核守卫，不通过不弹，
-                    // 不让选完 finish 静默丢未保存编辑（335 复审）。
-                    if (activity.isFinishing || activity.isDestroyed) {
-                        return@onMainDispatcher
+                    // 名字也在后台读好并兜底：损坏节点 displayName 抛错
+                    // 只丢名字，不崩弹窗（同副标题口径）。
+                    val names = profiles.associate { profile ->
+                        profile.id to runCatching { profile.displayName() }
+                            .getOrDefault("")
                     }
-                    when (MoreActionGate.decide(
-                        activity.finishActionsReady(), DataStore.dirty
-                    )) {
-                        MoreActionGate.Decision.NOT_READY -> {
-                            activity.onFinishActionsNotReady()
+                    // 分组名同理后台读好并兜底（审核 C6）：此前主线程
+                    // 组装时裸调 displayName()，损坏分组抛错直接崩弹窗。
+                    val groupNames = groups.associate { group ->
+                        group.id to runCatching { group.displayName() }
+                            .getOrDefault("")
+                    }
+                    onMainDispatcher {
+                        if (!isAdded || !frontPickerGuard.isCurrent(token)) {
                             return@onMainDispatcher
                         }
-                        MoreActionGate.Decision.UNSAVED -> {
-                            UnsavedChangesDialogFragment().apply { key() }
-                                .show(parentFragmentManager, null)
+                        // 异步加载期间状态可能已变（改了字段变 dirty、
+                        // 页面在 finishing）：弹前复核守卫，不通过不弹，
+                        // 不让选完 finish 静默丢未保存编辑（335 复审）。
+                        if (activity.isFinishing || activity.isDestroyed) {
                             return@onMainDispatcher
                         }
-                        MoreActionGate.Decision.PROCEED -> Unit
-                    }
-                    // 锚点行拿不到（菜单路/行已回收）退到工具栏，
-                    // 功能不丢；工具栏也不在窗口上说明页面已走，不弹。
-                    val anchorView = anchor?.takeIf { it.isAttachedToWindow }
-                        ?: activity.findViewById<View>(R.id.toolbar)
-                            ?.takeIf { it.isAttachedToWindow }
-                        ?: return@onMainDispatcher
-                    val grouped = groupProfilesForPicker(
-                        groups.map { it.id to it.displayName() },
-                        profiles.map {
-                            Triple(it.id, it.groupId, names[it.id].orEmpty())
-                        },
-                        getString(R.string.group_default),
-                        subtitles,
-                    )
-                    val leading = buildList {
-                        add(
-                            GlassMenuItem(
-                                id = -2,
-                                title = getString(R.string.front_proxy_none),
-                                checked = entity.frontProxyId == 0L,
-                                onClick = { setFront(0L) },
-                            )
+                        when (MoreActionGate.decide(
+                            activity.finishActionsReady(), DataStore.dirty
+                        )) {
+                            MoreActionGate.Decision.NOT_READY -> {
+                                activity.onFinishActionsNotReady()
+                                return@onMainDispatcher
+                            }
+                            MoreActionGate.Decision.UNSAVED -> {
+                                UnsavedChangesDialogFragment().apply { key() }
+                                    .show(parentFragmentManager, null)
+                                return@onMainDispatcher
+                            }
+                            MoreActionGate.Decision.PROCEED -> Unit
+                        }
+                        // 锚点行拿不到（菜单路/行已回收）退到工具栏，
+                        // 功能不丢；工具栏也不在窗口上说明页面已走，不弹。
+                        val anchorView = anchor?.takeIf { it.isAttachedToWindow }
+                            ?: activity.findViewById<View>(R.id.toolbar)
+                                ?.takeIf { it.isAttachedToWindow }
+                            ?: return@onMainDispatcher
+                        val grouped = groupProfilesForPicker(
+                            groups.map { it.id to groupNames[it.id].orEmpty() },
+                            profiles.map {
+                                Triple(it.id, it.groupId, names[it.id].orEmpty())
+                            },
+                            getString(R.string.group_default),
+                            subtitles,
                         )
-                        if (frontDeleted) {
+                        val leading = buildList {
                             add(
                                 GlassMenuItem(
-                                    id = -3,
-                                    title = getString(
-                                        R.string.route_profile_deleted
-                                    ),
-                                    checked = true,
+                                    id = -2,
+                                    title = getString(R.string.front_proxy_none),
+                                    checked = entity.frontProxyId == 0L,
                                     onClick = { setFront(0L) },
                                 )
                             )
+                            if (frontDeleted) {
+                                add(
+                                    GlassMenuItem(
+                                        id = -3,
+                                        title = getString(
+                                            R.string.route_profile_deleted
+                                        ),
+                                        checked = true,
+                                        onClick = { setFront(0L) },
+                                    )
+                                )
+                            }
                         }
+                        showGlassGroupedProfileMenu(
+                            anchorView,
+                            getString(R.string.service_map_profile_pick),
+                            grouped,
+                            entity.frontProxyId.takeIf { it != 0L },
+                            leadingItems = leading,
+                        ) { id -> setFront(id) }
                     }
-                    showGlassGroupedProfileMenu(
-                        anchorView,
-                        getString(R.string.service_map_profile_pick),
-                        grouped,
-                        entity.frontProxyId.takeIf { it != 0L },
-                        leadingItems = leading,
-                    ) { id -> setFront(id) }
                 }
             }
         }

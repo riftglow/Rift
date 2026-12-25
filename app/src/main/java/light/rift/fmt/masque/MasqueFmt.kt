@@ -46,8 +46,18 @@ fun parseMasque(url: String): MasqueBean {
         password = link.password
         name = link.fragment ?: ""
         link.queryParameter("path")?.let { path = it }
-        link.queryParameter("version")?.toIntOrNull()
-            ?.let { version = it.coerceIn(1, 3) }
+        // version 写了就须是 1–3（0 = 核心默认 3，同 JSON
+        // 导入 parseMasqueVersion 口径）；非法值点名报错，
+        // 不 coerceIn 静默改写成另一个协议版本导入。
+        link.queryParameter("version")?.trim()
+            ?.takeIf { it.isNotEmpty() }?.let { raw ->
+                val parsed = raw.toIntOrNull()
+                version = when {
+                    parsed == 0 -> 3
+                    parsed != null && parsed in 1..3 -> parsed
+                    else -> error("Invalid masque version: $raw")
+                }
+            }
         link.queryParameter("sni")?.let { serverName = it }
         link.queryParameter("allowInsecure")?.let {
             allowInsecure = it == "1" || it.equals("true", ignoreCase = true)

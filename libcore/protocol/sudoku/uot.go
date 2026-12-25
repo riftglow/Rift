@@ -75,8 +75,9 @@ func decodeSocksaddr(buf []byte) (M.Socksaddr, error) {
 
 // UoT framing: UDP datagrams ride the TCP session as
 // uint16 address length || uint16 payload length || address ||
-// payload, after a KIP StartUoT message.
-const maxUoTPayload = 64 * 1024
+// payload, after a KIP StartUoT message. The length fields are
+// uint16, so the payload cap is 65535: 65536 would truncate to 0.
+const maxUoTPayload = 65535
 
 type uotPacketConn struct {
 	conn    net.Conn

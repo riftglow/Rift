@@ -31,8 +31,11 @@ object SendLog {
 
     private val uuidRegex =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    // naive 导出恒写 naive+https:// / naive+quic://（NaiveFmt
+    // toUri），两种复合 scheme 必须排在裸 naive 前，否则
+    // naive 后跟 + 不匹配 ://，整条带凭据链接明文进导出日志。
     private val proxyLinkRegex =
-        Regex("(vmess|vless|trojan|ssr|ss|trojan-go|naive|sudoku|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|sn|clash)://\\S+")
+        Regex("(vmess|vless|trojan|ssr|ss|trojan-go|naive\\+https|naive\\+quic|naive|sudoku|masque|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|sn|clash)://\\S+")
     private val httpUrlRegex = Regex("https?://[^\\s\"'<>]+")
     private val ipv4Regex = Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b")
     private val ipv6Regex = Regex("\\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\\b")
@@ -45,8 +48,18 @@ object SendLog {
     // 掩盖——能标识具体服务器，排障不需要原文）与裸 key
     // （Sudoku 私钥/共享密钥）一并进掩盖；server[_-]?key
     // 排在 key 前，$1 捕获完整字段名。
+    // api[-_]?key / cookie 锚定：naive extra_headers 里的
+    // X-Api-Key、Cookie 头不带上面任何词干，旧表整行漏网；
+    // api[-_]?key 排在裸 key 前，$1 捕获完整字段名。
+    // 值前可带 Bearer/Basic 方案词（Authorization: Bearer xxx）：
+    // 只掩第一个词会把 token 本体留在后面，方案词一并吃掉。
     private val credentialRegex =
-        Regex("(?i)(password|passwd|pwd|token|secret|passphrase|auth|private|pre_?shared_?key|client_?key|client_?certificate|server[_-]?key|key)[\\w-]*\\s*[:=]\\s*[^\\s,;\"']+")
+        Regex("(?i)(password|passwd|pwd|token|secret|passphrase|auth|private|pre_?shared_?key|client_?key|client_?certificate|server[_-]?key|api[-_]?key|cookie|key)[\\w-]*\\s*[:=]\\s*(?:(?:Bearer|Basic)\\s+)?[^\\s,;\"']+")
+    // Cookie 平铺形是分号分隔的多对（Cookie: a=b; c=d），
+    // credentialRegex 的值在第一个分号就停，第二对起明文；
+    // 整串掩盖，先于 credentialRegex 跑。
+    private val cookieRegex =
+        Regex("(?i)(\\bcookie\\s*[:=]\\s*)[^\\s,;\"']+(?:\\s*;\\s*[^\\s,;\"']+)*")
     // JSON 形式凭证："password": "xxx" / "secret": "..." —— 上面那条
     // 要求 key 后直接跟 : 或 =，撞上 key 与冒号之间的引号就匹配不上，
     // 而 rift.log 里的 [ProxyInstance] 配置转储正是 JSON 形式，Hysteria2
@@ -59,7 +72,25 @@ object SendLog {
         // 337：裸 "key" 是 Sudoku 出站的私钥/共享密钥字段，
         // 配置转储里必须掩盖；误掩其它 key 字段无排障损失。
         // 339：server[_-]?key（v2 公钥）同掩盖，理由同上。
-        Regex("(?i)(\"(?:password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|server[_-]?key|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
+        // [^"]*(?:api[-_]?key|cookie) 兜 X-Api-Key / session_cookie
+        // 这类带前缀的头名（词干不在引号后第一位）。
+        Regex("(?i)(\"(?:[^\"]*(?:api[-_]?key|cookie)|password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|server[_-]?key|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
+
+    // naive extra_headers 整体掩盖：配置转储里是字符串→字符串
+    // 的对象，头名任意（Authorization / X-Api-Key / Cookie /
+    // 自定义签名头），逐个锚定词干总有漏的，对象整体掩盖；
+    // 字符串形（extraHeaders 多行文本转储）同样整段掩盖。
+    // 对象形按 JSON 字符串结构匹配（"键":"值" 逐对，转义
+    // 认 \\.）：值里含花括号（签名头常见）不会在第一个 }
+    // 截断把后半截明文留下，旧 [^{}]* 写法正是这么漏的。
+    // 先于 jsonCredentialRegex 跑。
+    private val extraHeadersRegex =
+        Regex(
+            "(?i)(\"(?:extra_headers|extra-headers|extraHeaders)\"\\s*:\\s*)" +
+                "(?:\\{(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
+                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\}" +
+                "|\"(?:\\\\.|[^\"\\\\])*\")"
+        )
 
     // 日志脱敏：掩盖公网 IP、UUID、节点链接与带凭证的 URL；内网 / Fake-IP 段与回环保留（排障要看 DNS 走了哪段）。
     // 保留时间戳、级别、错误信息、协议名与出口标签，脱敏后的日志照样能定位问题。
@@ -88,7 +119,9 @@ object SendLog {
                 "***"
             }
         }
+        redacted = extraHeadersRegex.replace(redacted, "$1***")
         redacted = jsonCredentialRegex.replace(redacted, "$1***$2")
+        redacted = cookieRegex.replace(redacted, "$1***")
         redacted = credentialRegex.replace(redacted, "$1=***")
         return redacted
     }

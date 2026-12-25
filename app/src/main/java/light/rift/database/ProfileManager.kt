@@ -197,6 +197,24 @@ object ProfileManager {
         AutoBackup.schedule()
     }
 
+    // 只改分组与组内顺序（审核 C1）：移动分组列级写，不走整实体
+    // updateProfile——编辑页实体是打开时加载的旧快照，整实体写回
+    // 会盖掉期间库内的测速/流量/DNS/前置等更新。clearWarpMeta/
+    // onUpdated 通知/AutoBackup 与 updateProfile 等价保留；内存
+    // 实体同步新组与序号，通知监听方读到的是新值。
+    suspend fun updateProfileGroup(
+        profile: ProxyEntity,
+        groupId: Long,
+        userOrder: Long,
+    ) {
+        RiftDatabase.proxyDao.updateGroup(profile.id, groupId, userOrder)
+        profile.groupId = groupId
+        profile.userOrder = userOrder
+        clearWarpMetaIfIdentityChanged(profile)
+        iterator { onUpdated(profile, false) }
+        AutoBackup.schedule()
+    }
+
     /**
      * Resolve front-proxy links recorded during an import (share links,
      * Clash subscriptions, sing-box JSON) after the beans have been

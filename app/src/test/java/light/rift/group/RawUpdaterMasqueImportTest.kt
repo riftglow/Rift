@@ -129,4 +129,68 @@ class RawUpdaterMasqueImportTest {
             skipped.any { it.contains("tls.enabled=false") }
         )
     }
+
+    @Test
+    fun masqueKnownFieldTypeErrorsSkipped() {
+        // 审核 B M5：已知字段类型错误逐个点名跳过整条，
+        // 不静默丢弃/截断（password 数字、tls.insecure
+        // 字符串、tls 非对象、server_port 浮点等）。
+        fun entry(extra: String) =
+            """{"type":"masque-client","tag":"bad",""" +
+                """"server":"m.example.com","server_port":443""" +
+                (if (extra.isEmpty()) "" else ",$extra") + "}"
+        for ((extra, field) in listOf(
+            """"password":123456""" to "password",
+            """"username":123""" to "username",
+            """"path":123""" to "path",
+            """"detour":123""" to "detour",
+            """"tls":"enabled"""" to "tls",
+            """"tls":{"insecure":"true"}""" to "tls.insecure",
+            """"tls":{"enabled":"true"}""" to "tls.enabled",
+            """"tls":{"server_name":123}""" to "tls.server_name",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(extra)}]}"""),
+                skipped,
+            )
+            assertTrue(extra, beans.isEmpty())
+            assertTrue(
+                extra,
+                skipped.any {
+                    it.contains("bad") && it.contains(field) &&
+                        it.contains("invalid type")
+                },
+            )
+        }
+        // server_port 浮点/字符串不截断不强转。
+        for (port in listOf("443.5", "\"443\"")) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject(
+                    """{"endpoints":[{"type":"masque-client",""" +
+                        """"tag":"bad","server":"m.example.com",""" +
+                        """"server_port":$port}]}"""
+                ),
+                skipped,
+            )
+            assertTrue(port, beans.isEmpty())
+            assertTrue(
+                port,
+                skipped.any { it.contains("server_port") },
+            )
+        }
+        // 类型正确照常导入（null 视同没写）。
+        val okSkipped = mutableListOf<String>()
+        val okBeans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[${entry(
+                    """"password":null,"tls":{"insecure":true}"""
+                )}]}"""
+            ),
+            okSkipped,
+        )
+        assertEquals(1, okBeans.size)
+        assertTrue((okBeans[0] as MasqueBean).allowInsecure)
+    }
 }

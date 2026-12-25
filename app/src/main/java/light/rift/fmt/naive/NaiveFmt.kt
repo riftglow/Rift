@@ -89,8 +89,15 @@ fun NaiveBean.toUri(): String {
  * 未加引号的数字标量）：Map/List/Boolean 这类非字符串
  * 不 toString 成垃圾串进库，置空后由 validateBean 点名
  * （server 空、protocol 非法等）。
+ * mihomo 的 ech-opts / idle-timeout / tunnel-timeout
+ * 核心 naive 出站没有对应字段，Bean 存不下：非空时记
+ * [skipped] 明示丢弃（同 MASQUE dropped 口径），节点
+ * 照常导入，不静默当没写过。
  */
-fun parseClashNaive(proxy: Map<String, Any?>): NaiveBean {
+fun parseClashNaive(
+    proxy: Map<String, Any?>,
+    skipped: MutableList<String>? = null,
+): NaiveBean {
     fun boolValue(raw: Any?): Boolean? = when (raw) {
         is Boolean -> raw
         is String -> when (raw.trim().lowercase()) {
@@ -109,6 +116,28 @@ fun parseClashNaive(proxy: Map<String, Any?>): NaiveBean {
             is Number -> if (allowNumber) raw.toString() else ""
             else -> ""
         }
+    if (skipped != null) {
+        // 空值（null/空串/空 Map/空 List）视同没写，不记账；
+        // 非空明示丢弃，标签用节点名、没有用 naive。
+        val dropped = listOf(
+            "ech-opts", "idle-timeout", "tunnel-timeout",
+        ).filter { field ->
+            when (val raw = proxy[field]) {
+                null -> false
+                is String -> raw.isNotBlank()
+                is Map<*, *> -> raw.isNotEmpty()
+                is List<*> -> raw.isNotEmpty()
+                else -> true
+            }
+        }
+        if (dropped.isNotEmpty()) {
+            val label = stringValue(proxy["name"], allowNumber = true)
+                .ifBlank { "naive" }
+            skipped.add(
+                "$label ${dropped.joinToString("/")} (not imported)"
+            )
+        }
+    }
     return NaiveBean().apply {
         name = stringValue(proxy["name"], allowNumber = true)
         serverAddress = if (proxy["server"] != null && proxy["server"] !is String) "invalid host" else stringValue(proxy["server"])

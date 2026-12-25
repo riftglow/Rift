@@ -1,8 +1,8 @@
 name: Compile Check
-# 2026-12-16：稳是第一。push main 自动验 Kotlin 编译+单元测试，
-# 不打包、不发布、不占预览构建次数；每批推仓先在这里变绿，
-# 再攒齐出一个预览包。201 首个预览就是攒六批未编译、一次挂
-# 13 条编译错的教训。
+# 2026-12-16：稳是第一。push main 自动验 Kotlin 编译+单元测试
+# 与 Go 层测试（下方 gotest 作业），不打包、不发布、不占预览
+# 构建次数；每批推仓先在这里变绿，再攒齐出一个预览包。201
+# 首个预览就是攒六批未编译、一次挂 13 条编译错的教训。
 on:
   push:
     branches:
@@ -82,3 +82,32 @@ jobs:
             grep -E "^(e: |FAILURE|.*error:|.*FAILED)" /tmp/compile.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
           fi
           exit $code
+  # Go 层推仓即验：此前 go test 只在 preview/release 的 gotest
+  # 作业跑，Go 改动推仓后要等出预览才暴露。本作业照 preview.yml
+  # gotest 口径（不走 libcore 缓存：每次重新 get_source 克隆
+  # 官方 tag、打全部补丁、跑打后 grep 断言，再查 go.mod 对齐），
+  # 同标签（含 with_naive_outbound/with_purego）跑 libcore 全部
+  # 测试；另对 protocol/sudoku 加一轮 -race（并发 mux/record
+  # 路径的数据竞争普通 go test 查不出来）。ubuntu-latest 是
+  # linux/amd64 且预装 gcc，Go race detector 在此工具链可用，
+  # 无需退回普通 go test。与 compile 作业并行，互不阻塞。
+  gotest:
+    name: Go Tests (LibCore)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Golang
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+      - name: Get sing-box source and apply patches
+        run: bash buildScript/lib/core/get_source.sh
+      - name: Check go.mod alignment
+        run: python3 buildScript/lib/core/check_go_mod_alignment.py ../sing-box
+      - name: Go test
+        working-directory: libcore
+        run: go test -tags 'with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego' ./...
+      - name: Go test -race (sudoku)
+        working-directory: libcore
+        run: go test -race -tags 'with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_naive_outbound,with_purego' ./protocol/sudoku/

@@ -68,6 +68,12 @@ const (
 	muxPongTimeout = 30 * time.Second // ping unanswered this long: peer is gone
 	muxSilentPing  = 2 * time.Minute  // silence after which a session is pinged anyway
 	muxRetireAfter = time.Minute      // idle/empty session takes no new streams
+	muxDialTimeout = 15 * time.Second // bound on one shared session dial
+	muxDialErrTTL  = 2 * time.Second  // dial failure shared with later opens this long
+	// A Window increment returns credit for bytes the peer read; it
+	// cannot exceed the window plus one update batch of slop (a
+	// receiver may batch the last partial update into the frame).
+	muxMaxWindowInc = muxWindow + muxWindowUpdate
 )
 
 var (
@@ -429,7 +435,11 @@ func (s *muxSession) handle(typ byte, id uint32, payload []byte) error {
 		if len(payload) != 4 {
 			return errMuxProtocol
 		}
-		st.addCredit(int(binary.BigEndian.Uint32(payload)))
+		inc := binary.BigEndian.Uint32(payload)
+		if inc > muxMaxWindowInc {
+			return errMuxProtocol
+		}
+		st.addCredit(int(inc))
 	case frameDgram:
 		if st.kind == kindDatagram {
 			st.receiveDgram(payload)
@@ -811,8 +821,10 @@ func (st *muxStream) receiveFin() {
 func (st *muxStream) addCredit(n int) {
 	st.mu.Lock()
 	st.credit += n
-	if st.credit > 256<<20 {
-		st.credit = 256 << 20
+	// Credit outstanding never exceeds the fixed window: the peer
+	// can only return credit for bytes it received.
+	if st.credit > muxWindow {
+		st.credit = muxWindow
 	}
 	pending := len(st.out) > 0
 	st.mu.Unlock()
@@ -1002,11 +1014,17 @@ var errPoolReset = errors.New("sudoku: v2 pool reset while dialing")
 // retired sessions still draining.
 //
 // Dialing never holds a lock: one goroutine per slot dials while
-// others wait on the slot's dialing channel, so a slow dial blocks
-// neither opens on other slots nor closeSessions. A dial that
-// finishes after close or closeSessions ran does not resurrect a
-// session: close is checked at install time, and closeSessions
-// bumps gen, which the dial captured when it started.
+// callers wait on the slot's dialing channel, so a slow dial blocks
+// neither opens on other slots nor closeSessions. The dial runs on
+// a context detached from every caller (bounded by muxDialTimeout),
+// so the first caller going away does not abort a dial the waiters
+// still need; each caller only stops waiting. A failed dial is
+// shared: waiters and opens arriving within muxDialErrTTL get the
+// same error instead of redialing one after another against a dead
+// server. A dial that finishes after close or closeSessions ran
+// does not resurrect a session: close is checked at install time,
+// and closeSessions bumps gen, which the dial captured when it
+// started.
 type v2Pool struct {
 	cfg   *v2Config
 	dial  func(ctx context.Context) (net.Conn, error)
@@ -1022,9 +1040,11 @@ type v2Pool struct {
 }
 
 type v2Slot struct {
-	mu      sync.Mutex
-	sess    *muxSession
-	dialing chan struct{} // closed when the in-flight dial finishes
+	mu        sync.Mutex
+	sess      *muxSession
+	dialing   chan struct{} // closed when the in-flight dial finishes
+	dialErr   error         // last dial failure, shared for muxDialErrTTL
+	dialErrAt time.Time
 }
 
 func newV2Pool(cfg *v2Config, conns int, dial func(ctx context.Context) (net.Conn, error)) *v2Pool {
@@ -1044,6 +1064,9 @@ func newV2Pool(cfg *v2Config, conns int, dial func(ctx context.Context) (net.Con
 // bad session does not fail the open while another slot can serve
 // it; the caller's context ending stops the walk at once.
 func (p *v2Pool) open(ctx context.Context, kind byte, addr []byte) (*muxStream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if p.closed.Load() {
 		return nil, errMuxClosed
 	}
@@ -1090,12 +1113,20 @@ func (p *v2Pool) openOnSlot(ctx context.Context, slot *v2Slot, kind byte, addr [
 
 // slotSession returns the slot's session, dialing one if the slot
 // is empty, its session ended, or replace names the session to
-// evict. Concurrent callers share one dial. No lock is held while
-// dialing or waiting.
+// evict. Concurrent callers share one dial and its outcome: a
+// failure is handed to every waiter (and, for muxDialErrTTL, to
+// later arrivals) instead of each waiter redialing in turn. No lock
+// is held while dialing or waiting, and a caller whose context ends
+// only stops waiting; the shared dial runs on.
 func (p *v2Pool) slotSession(ctx context.Context, slot *v2Slot, replace *muxSession) (*muxSession, error) {
+	waited := false // this call already waited on a dial
+	resets := 0
 	for {
 		if p.closed.Load() {
 			return nil, errMuxClosed
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		slot.mu.Lock()
 		if sess := slot.sess; sess != nil && sess != replace && !muxChanClosed(sess.done) {
@@ -1105,58 +1136,116 @@ func (p *v2Pool) slotSession(ctx context.Context, slot *v2Slot, replace *muxSess
 		if slot.dialing != nil {
 			done := slot.dialing
 			slot.mu.Unlock()
+			waited = true
 			select {
 			case <-done:
-				continue // installed, or the dial failed: retry
+				continue // installed, failed, or rejected: re-check
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
 		}
-		// Become this slot's dialer. Evict the dead or replaced
+		if slot.sess == nil && slot.dialErr != nil && time.Since(slot.dialErrAt) < muxDialErrTTL {
+			err := slot.dialErr
+			slot.mu.Unlock()
+			return nil, err
+		}
+		if waited {
+			// A dial this call waited on finished without leaving
+			// a usable session or recording a failure: the pool
+			// was reset (or closed, handled above) under it and
+			// the session was discarded, or the new session died
+			// before this call could take it. Redial, but not
+			// forever.
+			resets++
+			if resets > 4 {
+				err := errPoolReset
+				if slot.sess != nil && muxChanClosed(slot.sess.done) {
+					err = slot.sess.Err()
+				}
+				slot.mu.Unlock()
+				return nil, err
+			}
+			waited = false
+		}
+		// Start this slot's dial. Evict the dead or replaced
 		// session from the slot; live still tracks it.
 		done := make(chan struct{})
 		slot.dialing = done
 		slot.sess = nil
+		slot.dialErr = nil
 		slot.mu.Unlock()
 
 		p.mu.Lock()
 		gen := p.gen
 		p.mu.Unlock()
 
-		sess, err := p.dialSession(ctx)
+		go p.dialSlot(ctx, slot, done, gen)
+		waited = true
+		select {
+		case <-done:
+			continue
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
 
-		slot.mu.Lock()
-		slot.dialing = nil
-		close(done)
-		if err != nil {
-			slot.mu.Unlock()
-			return nil, err
-		}
-		// Install only if the pool was neither closed nor reset
-		// while dialing; otherwise the session belongs to a dead
-		// pool or the old network and must not come back to life.
-		// closeIdle is read under p.mu, pairing with
-		// setKeepIdleConnections, so no installed session misses
-		// the flag.
+// dialSlot runs one shared dial for a slot and publishes its
+// outcome under slot.mu before closing done, so every waiter wakes
+// to the same result. The dial context is detached from the caller
+// that started it (values kept, cancellation dropped) and bounded
+// by muxDialTimeout.
+func (p *v2Pool) dialSlot(baseCtx context.Context, slot *v2Slot, done chan struct{}, gen uint64) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), muxDialTimeout)
+	defer cancel()
+	sess, err := p.dialSession(ctx)
+
+	slot.mu.Lock()
+	slot.dialing = nil
+	if err != nil {
+		// Record the failure only if the pool was neither
+		// closed nor reset while dialing: a failure on the
+		// old network must not poison opens on the new one
+		// for muxDialErrTTL after a network change (the
+		// same gen check the install path below makes).
+		// Waiters then see an empty slot and redial, bounded
+		// by the reset count in slotSession.
 		p.mu.Lock()
-		switch {
-		case p.closed.Load():
-			err = errMuxClosed
-		case p.gen != gen:
-			err = errPoolReset
-		default:
-			sess.closeWhenEmpty.Store(p.closeIdle.Load())
-			p.pruneLiveLocked()
-			p.live[sess] = struct{}{}
-			slot.sess = sess
-		}
+		current := !p.closed.Load() && p.gen == gen
 		p.mu.Unlock()
-		slot.mu.Unlock()
-		if err != nil {
-			sess.Close()
-			return nil, err
+		if current {
+			slot.dialErr = err
+			slot.dialErrAt = time.Now()
 		}
-		return sess, nil
+		close(done)
+		slot.mu.Unlock()
+		return
+	}
+	// Install only if the pool was neither closed nor reset while
+	// dialing; otherwise the session belongs to a dead pool or the
+	// old network and must not come back to life. closeIdle is read
+	// under p.mu, pairing with setKeepIdleConnections, so no
+	// installed session misses the flag. A rejected install records
+	// no dialErr: waiters see the empty slot and redial (bounded by
+	// the reset count in slotSession) instead of sharing an error
+	// that says nothing about the new network.
+	p.mu.Lock()
+	installed := false
+	switch {
+	case p.closed.Load():
+	case p.gen != gen:
+	default:
+		sess.closeWhenEmpty.Store(p.closeIdle.Load())
+		p.pruneLiveLocked()
+		p.live[sess] = struct{}{}
+		slot.sess = sess
+		installed = true
+	}
+	p.mu.Unlock()
+	close(done)
+	slot.mu.Unlock()
+	if !installed {
+		sess.Close()
 	}
 }
 
@@ -1200,6 +1289,13 @@ func (p *v2Pool) clearSlots() {
 		slot := &p.slots[i]
 		slot.mu.Lock()
 		slot.sess = nil
+		// The cached dial failure belongs to the network
+		// the reset is leaving; keeping it would fail
+		// opens on the new network for muxDialErrTTL
+		// without dialing. A dial still in flight records
+		// nothing either (gen check in dialSlot).
+		slot.dialErr = nil
+		slot.dialErrAt = time.Time{}
 		slot.mu.Unlock()
 	}
 }

@@ -73,6 +73,60 @@ private fun formatPaddingRate(rate: Double): String =
         rate.toString()
     }
 
+// 导入明示丢弃（同 MASQUE dropped 口径）：Bean 存不下的
+// 未知/拨号字段（Clash 的 interface-name/routing-mark、
+// sing-box JSON 的 domain_resolver/bind_interface/
+// routing_mark 等 DialerOptions）非空出现时记 skipped
+// 明示，节点照常导入，不静默丢弃改拨号语义。已知集 =
+// 本文件实际消费的键 + 调用方处理键（type/dialer-proxy/
+// detour，分别由 RawUpdater 分发/记 FrontLink）。
+private val CLASH_SUDOKU_KNOWN_KEYS = setOf(
+    "name", "type", "server", "port", "key",
+    "server-key", "server_key", "aead-method", "aead",
+    "table-type", "ascii", "custom-table", "custom-tables",
+    "padding-min", "padding-max", "enable-pure-downlink",
+    "multiplex", "padding-rate", "padding_rate",
+    "udp-mode", "udp_mode", "conns",
+    "httpmask", "http-mask", "disable-http-mask",
+    "http-mask-mode", "http-mask-tls", "http-mask-host",
+    "path-root", "http-mask-path-root",
+    "dialer-proxy",
+    // mihomo 通用节点键（每个 Clash 节点都可能带）：
+    // sudoku 出站不消费，写了也不改语义，不记账噪声。
+    // interface-name/routing-mark 这类拨号键不在此列，
+    // 丢了会改拨号语义，照常明示。
+    "udp", "tfo", "mptcp", "ip-version",
+)
+private val CLASH_HTTPMASK_KNOWN_KEYS = setOf(
+    "disable", "mode", "tls", "host",
+    "path-root", "path_root", "multiplex",
+)
+private val JSON_SUDOKU_KNOWN_KEYS = setOf(
+    "name", "n", "tag", "type", "mode", "detour",
+    "server_address", "server", "server_port", "key",
+    "server_key", "server-key", "aead_method", "aead",
+    "table_type", "ascii", "custom_table", "custom_tables",
+    "padding_min", "padding_max", "enable_pure_downlink",
+    "multiplex", "padding_rate", "udp_mode", "conns",
+    "httpmask", "http_mask",
+)
+private val JSON_HTTPMASK_KNOWN_KEYS = setOf(
+    "disable", "enabled", "mode", "tls", "host",
+    "path_root", "path-root", "multiplex",
+)
+
+private fun noteDroppedSudokuFields(
+    label: String,
+    fields: List<String>,
+    skipped: MutableList<String>?,
+) {
+    if (skipped != null && fields.isNotEmpty()) {
+        skipped.add(
+            "$label ${fields.joinToString("/")} (not imported)"
+        )
+    }
+}
+
 /** 枚举形：空串视同没写走默认；非字符串置哨兵点名。 */
 private fun enumValue(raw: Any?, default: String): String = when (raw) {
     null -> default
@@ -294,8 +348,13 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
  * 或任一旧平铺键在场即 httpmaskPresent（v2 缺席即关）。
  * 不调 initializeDefaultValues：缺 server/port 要让
  * validateBean 点名，不能先默认成 127.0.0.1:443。
+ * 未知/拨号字段非空记 [skipped] 明示丢弃（见文件头
+ * CLASH_SUDOKU_KNOWN_KEYS 口径）。
  */
-fun parseClashSudoku(proxy: Map<String, Any?>): SudokuBean {
+fun parseClashSudoku(
+    proxy: Map<String, Any?>,
+    skipped: MutableList<String>? = null,
+): SudokuBean {
     val f = mutableMapOf<String, Any?>()
     f["name"] = proxy["name"]
     f["server"] = proxy["server"]
@@ -349,6 +408,21 @@ fun parseClashSudoku(proxy: Map<String, Any?>): SudokuBean {
         null -> Unit
         else -> f["httpmaskDisable"] = mask
     }
+    if (skipped != null) {
+        val dropped = proxy.keys
+            .filter { it !in CLASH_SUDOKU_KNOWN_KEYS && proxy[it] != null }
+            .toMutableList()
+        (proxy["httpmask"] as? Map<*, *>)?.keys
+            ?.filterIsInstance<String>()
+            ?.filter { it !in CLASH_HTTPMASK_KNOWN_KEYS }
+            ?.forEach { dropped.add("httpmask.$it") }
+        noteDroppedSudokuFields(
+            stringValue(proxy["name"], allowNumber = true)
+                .ifBlank { "sudoku" },
+            dropped,
+            skipped,
+        )
+    }
     return buildSudokuBean(f)
 }
 
@@ -388,9 +462,15 @@ private fun splitHostPort(address: String): Pair<String, Int?> {
  * 且 enabled 没写 = 关，与 extended 文档一致）、官方
  * 配置的 aead/ascii 别名与 server_address（host:port）
  * 形，短链 JSON 也走这里。detour 由调用方记 FrontLink，
- * 不在此处理。
+ * 不在此处理。未知/拨号字段（domain_resolver/
+ * bind_interface/routing_mark 等 DialerOptions）非空记
+ * [skipped] 明示丢弃（同 MASQUE dropped 口径）；短链
+ * 导入无记账通道，不传 skipped。
  */
-fun parseSingBoxSudoku(entry: JSONObject): SudokuBean {
+fun parseSingBoxSudoku(
+    entry: JSONObject,
+    skipped: MutableList<String>? = null,
+): SudokuBean {
     val f = mutableMapOf<String, Any?>()
     f["name"] = entry.opt("name")?.takeIf { it != JSONObject.NULL }
         ?: entry.opt("n")?.takeIf { it != JSONObject.NULL }
@@ -461,6 +541,28 @@ fun parseSingBoxSudoku(entry: JSONObject): SudokuBean {
         bean.importError.isEmpty()
     ) {
         bean.importError = "sudoku server config not importable"
+    }
+    if (skipped != null) {
+        val dropped = entry.keys().asSequence()
+            .filter {
+                it !in JSON_SUDOKU_KNOWN_KEYS &&
+                    entry.opt(it) != JSONObject.NULL
+            }
+            .toMutableList()
+        listOf("httpmask", "http_mask").forEach { maskKey ->
+            entry.optJSONObject(maskKey)?.keys()?.asSequence()
+                ?.filter {
+                    it !in JSON_HTTPMASK_KNOWN_KEYS &&
+                        entry.optJSONObject(maskKey)?.opt(it) !=
+                        JSONObject.NULL
+                }
+                ?.forEach { dropped.add("$maskKey.$it") }
+        }
+        noteDroppedSudokuFields(
+            bean.name.ifBlank { "sudoku" },
+            dropped,
+            skipped,
+        )
     }
     return bean
 }

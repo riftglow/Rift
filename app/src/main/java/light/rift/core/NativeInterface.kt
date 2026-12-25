@@ -126,11 +126,18 @@ class NativeInterface : BoxPlatformInterface, RiftInterface {
         listener: InterfaceUpdateListener,
         gate: SeedGate,
     ) {
-        synchronized(gate) {
-            // tracker 已报过（含报无网络）：种子不覆盖。
-            if (gate.trackerNotified) return
-            seedCurrentDefaultInterfaceLocked(listener)
-        }
+        // 种子只是抢跑的临时注入（审核 C2）：读系统网络/上报任一步
+        // 抛错（网络切换竞态下 SecurityException 等）只记日志吞掉，
+        // 降级等 tracker 的 onAvailable 权威回调，不让异常沿
+        // startDefaultInterfaceMonitor 上抛打断内核启动。闸逻辑不变。
+        runCatching {
+            synchronized(gate) {
+                // tracker 已报过（含报无网络）：种子不覆盖。
+                if (!gate.trackerNotified) {
+                    seedCurrentDefaultInterfaceLocked(listener)
+                }
+            }
+        }.onFailure { Logs.w(it) }
     }
 
     private fun seedCurrentDefaultInterfaceLocked(

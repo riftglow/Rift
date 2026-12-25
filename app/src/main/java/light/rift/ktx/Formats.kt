@@ -245,6 +245,51 @@ private val VALID_CONFIG_OUTBOUND_TYPES = setOf(
     "snell", "naive", "sudoku"
 )
 
+/** JSON 字段原值：缺失与显式 null 都返回 null（视同没写）。 */
+private fun JSONObject.rawField(name: String): Any? =
+    opt(name)?.takeIf { it != JSONObject.NULL }
+
+/** 整数形数字：浮点（443.5）/NaN/Infinity 都不是。 */
+private fun isIntegralNumber(raw: Any?): Boolean =
+    raw is Number && raw.toDouble().isFinite() &&
+        raw.toDouble() % 1.0 == 0.0
+
+/**
+ * PEM 证书形校验（NaiveBean.certificates）：至少一对
+ * BEGIN/END CERTIFICATE 且严格交替（可多张拼接），
+ * 每段体内非空且只含 base64 字符与空白；标记外的
+ * 文本容忍（Go AppendCertsFromPEM 同口径）。
+ */
+private fun isValidCertificatePem(text: String): Boolean {
+    val begin = "-----BEGIN CERTIFICATE-----"
+    val end = "-----END CERTIFICATE-----"
+    var index = 0
+    var count = 0
+    while (true) {
+        val beginAt = text.indexOf(begin, index)
+        val endAt = text.indexOf(end, index)
+        if (beginAt < 0) {
+            // 没有下一张：也不许留着没配对的 END。
+            return count > 0 && endAt < 0
+        }
+        if (endAt in 0 until beginAt) return false
+        val bodyStart = beginAt + begin.length
+        val bodyEnd = text.indexOf(end, bodyStart)
+        if (bodyEnd < 0) return false
+        val body = text.substring(bodyStart, bodyEnd)
+        if (body.isBlank() || !body.all {
+                it.isWhitespace() || it in 'A'..'Z' ||
+                    it in 'a'..'z' || it in '0'..'9' ||
+                    it == '+' || it == '/' || it == '='
+            }
+        ) {
+            return false
+        }
+        count++
+        index = bodyEnd + end.length
+    }
+}
+
 fun validateBean(bean: AbstractBean): String? {
     // 审核 #15：ConfigBean 以前零校验，坏条目（未知 type、缺
     // server/port）进组后整组连不上且不点名。导入期按白名单验，
@@ -311,12 +356,96 @@ fun validateBean(bean: AbstractBean): String? {
                 return "ssh password or private key required"
             }
             "naive" -> {
+                // 类型校验（审核 B M7）：数字须整数、布尔须
+                // 布尔、tls 须对象、字符串字段须字符串。
+                // optString/optInt/optBoolean 的强转会把
+                // server_port 浮点截断、password 数字转串、
+                // tls 写字符串静默吞掉，核心拿到整份配置
+                // 起不来或连错端口，导入期逐个点名。
+                if (json.rawField("server") !is String) {
+                    return "invalid naive server"
+                }
+                if (!isIntegralNumber(json.rawField("server_port"))) {
+                    return "invalid naive server_port"
+                }
+                for (field in listOf("username", "password")) {
+                    val raw = json.rawField(field)
+                    if (raw != null && raw !is String) {
+                        return "invalid naive $field"
+                    }
+                }
+                val concurrencyRaw =
+                    json.rawField("insecure_concurrency")
+                if (concurrencyRaw != null &&
+                    (!isIntegralNumber(concurrencyRaw) ||
+                        (concurrencyRaw as Number).toInt() < 0)
+                ) {
+                    return "invalid naive insecure_concurrency"
+                }
+                val quicRaw = json.rawField("quic")
+                if (quicRaw != null && quicRaw !is Boolean) {
+                    return "invalid naive quic"
+                }
+                when (val uotRaw = json.rawField("udp_over_tcp")) {
+                    null, is Boolean -> Unit
+                    is JSONObject -> {
+                        val enabledRaw = uotRaw.rawField("enabled")
+                        if (enabledRaw != null &&
+                            enabledRaw !is Boolean
+                        ) {
+                            return "invalid naive udp_over_tcp.enabled"
+                        }
+                        val versionRaw = uotRaw.rawField("version")
+                        if (versionRaw != null &&
+                            !isIntegralNumber(versionRaw)
+                        ) {
+                            return "invalid naive udp_over_tcp.version"
+                        }
+                    }
+                    else -> return "invalid naive udp_over_tcp"
+                }
+                val tlsRaw = json.rawField("tls")
+                if (tlsRaw != null && tlsRaw !is JSONObject) {
+                    return "invalid naive tls: expected object"
+                }
+                val tls = tlsRaw as? JSONObject
+                if (tls != null) {
+                    for (field in listOf(
+                        "enabled", "insecure", "disable_sni",
+                    )) {
+                        val raw = tls.rawField(field)
+                        if (raw != null && raw !is Boolean) {
+                            return "invalid naive tls.$field"
+                        }
+                    }
+                    val serverNameRaw = tls.rawField("server_name")
+                    if (serverNameRaw != null &&
+                        serverNameRaw !is String
+                    ) {
+                        return "invalid naive tls.server_name"
+                    }
+                    // certificate/alpn 都是核心 Listable 字段：
+                    // 字符串或字符串数组都认（同 alpn 口径），
+                    // 数组元素非字符串才点名。
+                    for (field in listOf("certificate", "alpn")) {
+                        when (val raw = tls.rawField(field)) {
+                            null, is String -> Unit
+                            is JSONArray -> {
+                                for (i in 0 until raw.length()) {
+                                    if (raw.opt(i) !is String) {
+                                        return "invalid naive tls.$field"
+                                    }
+                                }
+                            }
+                            else -> return "invalid naive tls.$field"
+                        }
+                    }
+                }
                 // 核心 naive 出站（Cronet）拒绝这四个 TLS 字段：
                 // insecure/disable_sni 为 true、alpn 非空、utls
                 // 对象存在（哪怕 enabled=false，核心按非空判）
                 // 都整份配置起不来。导入期点名跳过该节点，
                 // 不让它进组拖垮整组连接；false/空值照常导入。
-                val tls = json.optJSONObject("tls")
                 if (tls != null) {
                     fun truthy(field: String): Boolean {
                         val raw = tls.opt(field)
@@ -362,6 +491,60 @@ fun validateBean(bean: AbstractBean): String? {
                 }
                 val serverKey = (serverKeyRaw as? String)?.trim() ?: ""
                 val isV2 = serverKey.isNotEmpty()
+                // 类型校验（审核 B M7，同 naive 口径）：key
+                // 数字会被 optString 转成 "123" 当 v1 共享
+                // 密钥导入、padding 浮点被 optInt 截断、
+                // httpmask 写字符串被 optJSONObject 吞掉，
+                // 逐个查类型点名，不静默强转。
+                if (json.rawField("server") !is String) {
+                    return "invalid sudoku server"
+                }
+                if (!isIntegralNumber(json.rawField("server_port"))) {
+                    return "invalid sudoku server_port"
+                }
+                val keyRawField = json.rawField("key")
+                if (keyRawField != null && keyRawField !is String) {
+                    return "invalid sudoku key: expected string"
+                }
+                for (field in listOf(
+                    "aead_method", "table_type", "multiplex",
+                    "custom_table", "udp_mode",
+                )) {
+                    val raw = json.rawField(field)
+                    if (raw != null && raw !is String) {
+                        return "invalid sudoku $field"
+                    }
+                }
+                for (field in listOf("padding_min", "padding_max")) {
+                    val raw = json.rawField(field)
+                    if (raw != null && !isIntegralNumber(raw)) {
+                        return "invalid sudoku $field"
+                    }
+                }
+                val pureRaw = json.rawField("enable_pure_downlink")
+                if (pureRaw != null && pureRaw !is Boolean) {
+                    return "invalid sudoku enable_pure_downlink"
+                }
+                val maskRawField = json.rawField("httpmask")
+                if (maskRawField != null &&
+                    maskRawField !is JSONObject
+                ) {
+                    return "invalid sudoku httpmask: expected object"
+                }
+                if (maskRawField is JSONObject) {
+                    for (field in listOf("disable", "tls")) {
+                        val raw = maskRawField.rawField(field)
+                        if (raw != null && raw !is Boolean) {
+                            return "invalid sudoku httpmask.$field"
+                        }
+                    }
+                    for (field in listOf("mode", "host", "path_root")) {
+                        val raw = maskRawField.rawField(field)
+                        if (raw != null && raw !is String) {
+                            return "invalid sudoku httpmask.$field"
+                        }
+                    }
+                }
                 if (blank("key")) return "sudoku key required"
                 if (isV2) {
                     val keyRaw = json.opt("key")
@@ -419,6 +602,23 @@ fun validateBean(bean: AbstractBean): String? {
                             })
                     ) {
                         return "invalid sudoku custom_tables"
+                    }
+                    if (customTables is JSONArray) {
+                        // 同 Go buildClientTables 口径：按归一
+                        // （trim/小写/去空格）后的 distinct
+                        // pattern 计，上限 16，超了核心整份
+                        // 配置起不来，导入期点名。
+                        val distinct = (0 until customTables.length())
+                            .map {
+                                (customTables.opt(it) as String)
+                                    .trim().lowercase()
+                                    .replace(" ", "")
+                            }
+                            .distinct().size
+                        if (distinct > 16) {
+                            return "invalid sudoku custom_tables: " +
+                                "at most 16 tables, got $distinct"
+                        }
                     }
                     val maskMode = json.optJSONObject("httpmask")
                         ?.optString("mode")?.trim()?.lowercase() ?: ""
@@ -590,6 +790,16 @@ fun validateBean(bean: AbstractBean): String? {
             if (bean.shadowTlsHost.isBlank()) {
                 return "shadowtls host required"
             }
+            // host 含 ';' 不是合法伪装域名，在此点名。
+            // password 含 ';'/首尾空格是合法凭据、核心
+            // 能连，保存期不硬拦（存量误杀收窄）：只有
+            // 拼 plugin 串的两处才拒绝——Clash 导入拼接
+            // （RawUpdater）与链接导出（ShadowsocksFmt
+            // toUri），那两处 ';' 会被当分隔符截断、
+            // 首尾空格会被对方解析 trim 掉。
+            if (';' in bean.shadowTlsHost) {
+                return "shadowtls host must not contain ';'"
+            }
             if (bean.shadowTlsVersion !in 1..3) {
                 return "unsupported shadowtls version: ${bean.shadowTlsVersion}"
             }
@@ -644,6 +854,46 @@ fun validateBean(bean: AbstractBean): String? {
         if ((bean.insecureConcurrency ?: 0) < 0) {
             return "invalid naive insecure-concurrency"
         }
+        // sni host 归一（同 server 一把尺子）：大小写/尾点/
+        // punycode 归一落库，带端口/空格/通配符这类非法
+        // host 点名，不原样发给核心握手失败。
+        if (!bean.sni.isNullOrBlank()) {
+            bean.sni = normalizeHostForExport(bean.sni)
+                ?: return "invalid naive sni"
+        }
+        // extraHeaders 每行须是 "Key: Value" 形：无冒号/
+        // 头名含非法字符的行构建期会被静默丢弃，编辑
+        // 保存与导入在此点名，不让坏行进库。空行容忍
+        // （多行输入常见）。重复头名是合法多值头，不
+        // 拒绝（存量误杀收窄）；构建期 Map 取舍保持
+        // 现状（后写覆盖，见 NaiveBuildConfig）。
+        for (line in bean.extraHeaders.orEmpty().lineSequence()) {
+            if (line.isBlank()) continue
+            val colon = line.indexOf(':')
+            val key = if (colon > 0) {
+                line.substring(0, colon).trim()
+            } else {
+                ""
+            }
+            if (key.isEmpty() ||
+                !key.all {
+                    it in 'a'..'z' || it in 'A'..'Z' ||
+                        it in '0'..'9' || it in "!#\$%&'*+-.^_`|~"
+                }
+            ) {
+                return "invalid naive extra-headers line: " +
+                    line.trim().take(32)
+            }
+        }
+        // certificates 非空须是完整 PEM：BEGIN/END 成对
+        // 交替、体内只含 base64 与空白。截断/粘错的证书
+        // 原样发给核心整份配置起不来，导入/保存期点名。
+        if (!bean.certificates.isNullOrBlank()) {
+            if (!isValidCertificatePem(bean.certificates)) {
+                return "invalid naive certificates: " +
+                    "expected PEM certificate"
+            }
+        }
     }
     if (bean is SudokuBean) {
         // 导入期记下的非法输入（v2 带非默认 v1 字段、布尔
@@ -692,6 +942,16 @@ fun validateBean(bean: AbstractBean): String? {
             .orEmpty()
         if (!isV2 && tables.any { !isValidSudokuCustomTable(it) }) {
             return "invalid sudoku custom_tables"
+        }
+        if (!isV2) {
+            // 同 Go buildClientTables 口径：distinct
+            // pattern（已 trim/小写）上限 16，超了核心
+            // 整份配置起不来，保存/导入期点名。
+            val distinct = tables.distinct().size
+            if (distinct > 16) {
+                return "invalid sudoku custom_tables: " +
+                    "at most 16 tables, got $distinct"
+            }
         }
         // 归一回一行一个，与编辑页/出站构建同口径。
         bean.customTables = tables.joinToString("\n")
@@ -742,6 +1002,16 @@ fun validateBean(bean: AbstractBean): String? {
             return "invalid sudoku httpmask tls"
         }
         bean.httpmaskHost = bean.httpmaskHost?.trim() ?: ""
+        // 同 Go validateMaskHost 口径：内部空格/控制字符
+        // 能冲出 Host 头行（CRLF 注入），核心连接期才
+        // 报错，保存/导入期点名。mask 关时 host 不下发、
+        // 存量值保留不拦（同 Go 只在启用时验）。
+        if (bean.httpmaskDisable != true &&
+            bean.httpmaskHost.any { it <= ' ' || it == '\u007f' }
+        ) {
+            return "invalid sudoku httpmask host: " +
+                "contains whitespace or control character"
+        }
         bean.httpmaskPathRoot = bean.httpmaskPathRoot?.trim() ?: ""
     }
     if (bean is SSHBean) {
@@ -822,7 +1092,12 @@ fun linkHint(link: String): String {
  * Parse an SS `shadow-tls` plugin string (`shadow-tls;host=..;password=..;
  * version=..[;fingerprint=..]`, SIP002 plugin shape) into its options,
  * or null when the plugin is not shadow-tls. Values keep everything after
- * the first `=` (a base64 password may itself contain `=`).
+ * the first `=` (a base64 password may itself contain `=`) and are NOT
+ * trimmed: a password with leading/trailing spaces is a legal
+ * credential and must land in the bean intact, not be silently
+ * trimmed into a different one (merge trims host/version/
+ * fingerprint explicitly). Only re-export to a plugin string
+ * rejects such a password (ShadowsocksFmt.toUri).
  */
 fun parseShadowTlsPluginOpts(plugin: String): Map<String, String>? {
     val parts = plugin.split(';')
@@ -830,7 +1105,7 @@ fun parseShadowTlsPluginOpts(plugin: String): Map<String, String>? {
     val opts = HashMap<String, String>()
     for (part in parts.drop(1)) {
         val key = part.substringBefore('=').trim()
-        val value = part.substringAfter('=', "").trim()
+        val value = part.substringAfter('=', "")
         if (key.isNotEmpty()) opts[key] = value
     }
     return opts
@@ -853,14 +1128,17 @@ fun mergeShadowTlsPlugin(
     skipped: MutableList<String>
 ): Boolean {
     val opts = parseShadowTlsPluginOpts(ssBean.plugin) ?: return false
-    val host = opts["host"].orEmpty()
+    // host/version/fingerprint 容忍分隔符旁的空格（手写
+    // plugin 串常见），显式 trim；password 原样保留
+    // （首尾空格是合法凭据，见 parse 注释）。
+    val host = opts["host"].orEmpty().trim()
     if (host.isBlank()) {
         skipped.add("${ssBean.displayName()} (shadow-tls plugin: missing host)")
         return false
     }
     // I9：version 缺省才默认 2；写了非法值（非数字、1–3 之外）
     // 不静默改写，记 skipped、整节点跳过。
-    val versionRaw = opts["version"]?.takeIf { it.isNotBlank() }
+    val versionRaw = opts["version"]?.trim()?.takeIf { it.isNotBlank() }
     val version = when {
         versionRaw == null -> 2
         versionRaw.toIntOrNull()?.takeIf { it in 1..3 } != null ->
@@ -878,7 +1156,8 @@ fun mergeShadowTlsPlugin(
     ssBean.shadowTlsPassword = opts["password"].orEmpty()
     ssBean.shadowTlsVersion = version
     ssBean.shadowTlsFingerprint =
-        opts["fingerprint"]?.takeIf { it.isNotBlank() } ?: "chrome"
+        opts["fingerprint"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: "chrome"
     val reason = validateBean(ssBean)
     if (reason != null) {
         skipped.add(

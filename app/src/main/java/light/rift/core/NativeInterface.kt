@@ -88,11 +88,49 @@ class NativeInterface : BoxPlatformInterface, RiftInterface {
         if (listener == null) return
         // 必须同步注册：内核拨号时 DefaultInterface()==nil 会报 no available network interface，
         // 所以 start 要等首次回调（Go 侧 updateDefaultInterface）完成才返回。
+        var notified = false
         runBlocking {
             DefaultNetworkListener.start(listener) { network ->
+                notified = true
                 reportDefaultInterface(listener, network)
             }
         }
+        // 329 启动竞态：本进程第一个监听者注册时 tracker 还不知道
+        // 当前网络，onAvailable 回调经 mainHandler 异步到达，
+        // start 先返回、内核随即拨号撞 missing default interface
+        // （MASQUE endpoint 首拨直接失败）。注册后还没收到回调
+        // 就同步把系统当前默认网络注入一次；稍后 onAvailable
+        // 报同一接口时 Go 侧按 name+index 去重，不重复 Reset。
+        if (!notified) seedCurrentDefaultInterface(listener)
+    }
+
+    /** 同步注入当前默认（非 VPN）网络，见 startDefaultInterfaceMonitor。 */
+    private fun seedCurrentDefaultInterface(listener: InterfaceUpdateListener) {
+        val connectivity = RiftApp.connectivity
+        @Suppress("DEPRECATION") val candidates = connectivity.allNetworks.filter { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network)
+            capabilities != null &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+        // 系统默认优先（VPN 未起时 activeNetwork 就是底层网；
+        // 已起时它是 VPN 网、不在候选里）；否则按已验证、
+        // 非计量挑最像默认网的一个。
+        val best = connectivity.activeNetwork?.takeIf { it in candidates }
+            ?: candidates.maxByOrNull { network ->
+                val capabilities = connectivity.getNetworkCapabilities(network)
+                var score = 0
+                if (capabilities?.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                    ) == true
+                ) score += 2
+                if (capabilities?.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                    ) == true
+                ) score += 1
+                score
+            }
+        if (best != null) reportDefaultInterface(listener, best)
     }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {

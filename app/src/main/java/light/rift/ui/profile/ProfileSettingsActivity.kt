@@ -627,6 +627,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 key = "moreActionsCategory"
                 title = getString(R.string.more_actions)
             }
+            // 329：分类先挂到 screen 再往里加行。游离的
+            // PreferenceGroup.preferenceManager 为 null，
+            // addPreference 取 getNextId 直接 NPE（真机日志证实，
+            // 此前被 runCatching 吞掉、整卡不出）。行加完若
+            // 一行都没有再摘掉，不留空卡。
+            screen.addPreference(actions)
             fun actionRow(
                 key: String,
                 titleRes: Int,
@@ -676,7 +682,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 "actionCustomConfigJson", R.string.custom_config_json,
                 R.drawable.ic_baseline_code_24, existing,
             ) { editCustomJson(outbound = false) }
-            if (actions.preferenceCount > 0) screen.addPreference(actions)
+            if (actions.preferenceCount == 0) screen.removePreference(actions)
         }
 
         private fun appendDeleteCard() {
@@ -685,6 +691,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 val deleteCategory = PreferenceCategory(requireContext()).apply {
                     key = "deleteCategory"
                 }
+                // 同 appendMoreActions：先挂 screen 再加行，
+                // 游离分类 addPreference 会 NPE。
+                screen.addPreference(deleteCategory)
                 deleteCategory.addPreference(Preference(requireContext()).apply {
                     key = "deleteNode"
                     title = getString(R.string.delete_this_node)
@@ -700,7 +709,6 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         true
                     }
                 })
-                screen.addPreference(deleteCategory)
             }
         }
 

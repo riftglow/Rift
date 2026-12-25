@@ -16,7 +16,8 @@ import java.net.Socket
  * 2026-11-23 -64：主源换 ipinfo.io/json（HTTPS、无 token，匿名每天 1,000 次），
  * 回退 ipwho.is（现用，保留），最后兜底 Cloudflare trace（只回 IP + 国家码）。
  * 每源 3 秒超时；链本身覆盖了 -56 的重试（首包抖动导致第一源失败时，
- * 下一源接着试），不再整链重试一次。全部失败返回 null／抛错，
+ * 下一源接着试）。329 例外：连接状态下整链快速失败（endpoint
+ * 未就绪）退避 1.8 秒整链重试一次，慢失败不重试。全部失败返回 null／抛错，
  * 界面显示“获取失败”，绝不顶旧 IP（-56/-63 已保证）。
  *
  * 之前用 ip-api.com 免费接口，只支持 HTTP（HTTPS 报 403，SSL 需付费版），
@@ -77,6 +78,41 @@ object EgressIp {
                 error(app.getString(R.string.egress_check_mixed_unready))
             }
         }
+        val startedAt = System.currentTimeMillis()
+        try {
+            return queryChain(connected)
+        } catch (e: Exception) {
+            // 329：MASQUE 等 endpoint 节点握手比普通出站晚约 1 秒，
+            // 连上瞬间首轮探测撞 endpoint is not ready yet，三源
+            // 立刻 EOF 全灭，出口 IP 要等下一轮定时刷新才出来。
+            // 整链快速失败（见 shouldRetryAfterFastFailure）就退避
+            // 1.8 秒整链重试一次；慢失败不重试，节点真不通时不
+            // 把等待翻倍。重试仍失败抛重试的错，不顶旧 IP。
+            if (!shouldRetryAfterFastFailure(connected, System.currentTimeMillis() - startedAt)) {
+                throw e
+            }
+            try {
+                Thread.sleep(RETRY_DELAY_MS)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw e
+            }
+            return queryChain(connected)
+        }
+    }
+
+    /** 首轮整链快速失败的退避间隔：盖住 endpoint 约 1 秒的握手。 */
+    const val RETRY_DELAY_MS = 1800L
+
+    /**
+     * 是否退避重试：仅连接状态且整链在 2 秒内全灭才算
+     * endpoint 未就绪的快速失败；未连接（直连查询）与慢失败
+     * （源超时，节点真不通）不重试。纯函数，单测钉住。
+     */
+    fun shouldRetryAfterFastFailure(connected: Boolean, elapsedMs: Long): Boolean =
+        connected && elapsedMs < 2000
+
+    private fun queryChain(connected: Boolean): JSONObject {
         var lastError: Exception? = null
         for (query in listOf(::queryIpinfo, ::queryIpwho, ::queryCloudflare)) {
             try {

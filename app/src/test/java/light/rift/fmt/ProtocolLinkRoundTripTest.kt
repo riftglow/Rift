@@ -757,6 +757,15 @@ class ProtocolLinkRoundTripTest {
         assertEquals(v6.token, v6Again.token)
     }
 
+    private fun ssBean(plugin: String) = ShadowsocksBean().apply {
+        name = "golden-ss"
+        serverAddress = "example.com"
+        serverPort = 8388
+        method = "aes-256-gcm"
+        password = "fake-ss-password"
+        this.plugin = plugin
+    }
+
     @Test
     fun shadowTlsPluginMergeGolden() {
         // 无 shadowtls:// 标准链接，只测 SS 插件串解析与合成
@@ -772,14 +781,6 @@ class ProtocolLinkRoundTripTest {
         assertEquals("firefox", opts?.get("fingerprint"))
         assertNull(parseShadowTlsPluginOpts("obfs-local;obfs=http"))
 
-        fun ssBean(plugin: String) = ShadowsocksBean().apply {
-            name = "golden-ss"
-            serverAddress = "example.com"
-            serverPort = 8388
-            method = "aes-256-gcm"
-            password = "fake-ss-password"
-            this.plugin = plugin
-        }
 
         // host/password/version/fingerprint 并入同一节点，
         // version 缺省 2、fingerprint 缺省 chrome、plugin 清空。
@@ -797,6 +798,14 @@ class ProtocolLinkRoundTripTest {
         assertEquals("", merged.shadowTlsFingerprint) // 空=生成配置时默认 chrome
         assertEquals("", merged.plugin)
 
+    }
+
+    @Test
+    fun shadowTlsExplicitAndRoundTrip() {
+        val merged = ssBean(
+            "shadow-tls;host=cdn.example.com;password=fake-password"
+        )
+        assertTrue(mergeShadowTlsPlugin(merged, mutableListOf()))
         // version / fingerprint 显式值照单全收。
         val explicit = ssBean(
             "shadow-tls;host=cdn.example.com;password=Zm9v==" +
@@ -818,6 +827,10 @@ class ProtocolLinkRoundTripTest {
         assertEquals("cdn.example.com", reparsed.shadowTlsHost)
         assertEquals(2, reparsed.shadowTlsVersion)
 
+    }
+
+    @Test
+    fun shadowTlsRejectsBadPlugin() {
         // version 非法（越界/非数字）拒绝并记 skipped。
         val badSkipped = mutableListOf<String>()
         assertFalse(

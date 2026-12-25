@@ -9,7 +9,11 @@
             app:key="connectionTestURL"
             app:title="@string/connection_test_url"
             app:useSimpleSummaryProvider="true" />
-        <EditTextPreference
+        <!-- 下载测速与订阅链接同组件同 TIL 弹窗（330）：
+             此前原生 EditTextPreference 框架布局光标细，
+             统一 LinkOrContentPreference，样式/光标/校验
+             与分组设置订阅链接一致。类名写全路径。 -->
+        <light.rift.widget.LinkOrContentPreference
             app:defaultValue="https://speed.cloudflare.com/__down?bytes=5000000"
             app:icon="@drawable/ic_baseline_download_24"
             app:key="downloadTestURL"

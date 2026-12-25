@@ -111,35 +111,50 @@ constructor(
             }
             validate()
             field.addTextChangedListener { validate() }
-            // 长文本细光标（329 复测对照）：分组名长中文滚
-            // 到右光标仍粗，只有订阅链接细——长文本/贴右缘
-            // 不是根源。两处差异：分组名是普通 EditText-
-            // Preference、普通 text；订阅链接是 TIL 内的
-            // TextInputEditText、布局写死 textUri。只给这
-            // 一处改普通 text（延后设，压过中央
+            // 长文本细光标（329/330）：订阅链接与下载测速
+            // 同走本组件。延后设普通 text（压过中央
             // applyEnglishInput 把 normal 转回 URI），并
             // 显式再指定粗光标；paddingEnd 24dp 保留，
-            // clipToPadding 默认 true 不动。中央不动。
+            // clipToPadding 默认 true 不动。330 再去
+            // singleLine：布局已改 maxLines=1，但中央
+            // DialogGlass/EditTextPan 仍 setSingleLine(true)
+            // 回写，这里延后改回非 singleLine 口径
+            // （maxLines=1 + 横滚 + ltr），避开老单行
+            // 横滚测量分支。setSingleLine(false) 会重置
+            // maxLines/横滚，须在其后重申。中央不动。
             val widenEndPadding = {
                 val density = field.resources.displayMetrics.density
                 field.setPaddingRelative(
                     field.paddingStart, field.paddingTop,
                     (24f * density + 0.5f).toInt(), field.paddingBottom,
                 )
+                val selectionStart = field.selectionStart
+                val selectionEnd = field.selectionEnd
                 if (field.inputType and InputType.TYPE_MASK_VARIATION ==
                     InputType.TYPE_TEXT_VARIATION_URI
                 ) {
-                    val selectionStart = field.selectionStart
-                    val selectionEnd = field.selectionEnd
                     field.inputType = InputType.TYPE_CLASS_TEXT or
                         InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    field.setSingleLine(true)
-                    if (selectionStart >= 0 && selectionEnd >= selectionStart) {
-                        field.setSelection(
-                            selectionStart.coerceAtMost(field.text.length),
-                            selectionEnd.coerceAtMost(field.text.length),
-                        )
-                    }
+                }
+                if (field.isSingleLine) field.setSingleLine(false)
+                // setSingleLine(false) 会给 inputType 加回
+                // MULTI_LINE flag，回车会换行；摘掉保单行
+                // 输入口径（同中央 302）。
+                if (field.inputType and
+                    InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+                ) {
+                    field.inputType = field.inputType and
+                        InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+                }
+                field.maxLines = 1
+                field.setHorizontallyScrolling(true)
+                field.textDirection =
+                    android.view.View.TEXT_DIRECTION_LTR
+                if (selectionStart >= 0 && selectionEnd >= selectionStart) {
+                    field.setSelection(
+                        selectionStart.coerceAtMost(field.text.length),
+                        selectionEnd.coerceAtMost(field.text.length),
+                    )
                 }
                 field.applyRiftCursor()
             }

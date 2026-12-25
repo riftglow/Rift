@@ -111,7 +111,7 @@ fun parseClashNaive(proxy: Map<String, Any?>): NaiveBean {
         }
     return NaiveBean().apply {
         name = stringValue(proxy["name"], allowNumber = true)
-        serverAddress = stringValue(proxy["server"])
+        serverAddress = if (proxy["server"] != null && proxy["server"] !is String) "invalid host" else stringValue(proxy["server"])
         serverPort = (proxy["port"] as? Number)?.toInt()
             ?: (proxy["port"] as? String)?.trim()?.toIntOrNull() ?: 443
         username = stringValue(proxy["username"], allowNumber = true)

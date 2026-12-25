@@ -218,7 +218,7 @@ class AuditFix327Test {
             )
         )
         assertEquals("", garbage.name)
-        assertEquals("", garbage.serverAddress)
+        assertEquals("invalid host", garbage.serverAddress)
         assertEquals("invalid", garbage.proto)
         assertNotNull(validateBean(garbage))
         // YAML 未加引号的数字密码是合法标量，保留。

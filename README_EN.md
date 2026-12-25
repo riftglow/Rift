@@ -69,7 +69,7 @@
 
 * **Complete the feature set, polish the details.**
 * **Bundled Rule Sets with Safe Updates**: Rule sets ship inside the APK, check for updates daily by default, download only on change, take effect on the next connection, and are verified before replacement with the previous version kept for rollback (manual update remains in Resources).
-* **Tested on Real Devices**: VLESS, VMess, Shadowsocks, Trojan, SOCKS, HTTP, Hysteria2, AnyTLS, TUIC, Snell, Naive, MASQUE, ShadowTLS, WireGuard, and Sudoku (incl. v2) have been tested on real devices (including REALITY, XHTTP, and chained proxies); SSH relies on framework and core support and has not been device-tested.
+* **Tested on Real Devices**: All supported protocols except **SSH** (which relies on framework and core support and has not been device-tested) have been tested on real devices, including REALITY, XHTTP, and chained proxies.
 
 ---
 

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 全软件统一光标（325/326）：2dp 暖琥珀。TIL/Material 弹窗
+<!-- 全软件统一光标（325/326，331 加粗）：3dp 暖琥珀。
+     2dp 在 3.25x 密度屏上落亚像素边缘，长链接末尾光标
+     粗细跳变、发细（330 真机仍细）；3dp 避开亚像素。
+     TIL/Material 弹窗
      自带光标特别细，与普通 EditTextPreference 不一致
      （2026-12-25 真机订阅链接）；主题 textCursorDrawable +
      DialogGlass/EditTextPan 中央都指它，粗细颜色一处定。
@@ -10,7 +13,7 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <size
-        android:width="2dp"
+        android:width="3dp"
         android:height="24dp" />
     <solid android:color="@color/color_rift_accent" />
 </shape>

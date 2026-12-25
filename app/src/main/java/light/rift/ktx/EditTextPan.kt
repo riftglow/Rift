@@ -77,7 +77,7 @@ internal fun shouldCollapseSelectionOnTap(
         abs(dx) <= touchSlop && abs(dy) <= touchSlop
 
 /**
- * 全软件统一粗光标（327）：2dp 暖琥珀。326 真机三处弹窗
+ * 全软件统一粗光标（327，331 加粗）：3dp 暖琥珀。326 真机三处弹窗
  * 两细一粗（订阅链接/下载测速约 1px、连接测试约 5px，
  * 粗为标准）——资源 shape drawable 经主题/DialogGlass/
  * EditTextPan 三路下发，个别字段吃到的是系统默认细光标
@@ -85,7 +85,9 @@ internal fun shouldCollapseSelectionOnTap(
  * 改程序化新鲜 GradientDrawable、尺寸按 density 现算，
  * 每字段一份不共享；DialogGlass 在 post 与 OnShow 再钉
  * 一次，重置也盖得回来。主题 textCursorDrawable 仍指
- * cursor_rift.xml 作多行/页面字段兜底，同 2dp 口径。
+ * cursor_rift.xml 作多行/页面字段兜底，同 3dp 口径。
+ * 331：2dp 在 3.25x 密度屏落亚像素边缘，长链接末尾
+ * 光标粗细跳变发细（330 真机仍细），加粗到 3dp 避开。
  */
 fun android.widget.EditText.applyRiftCursor() {
     isCursorVisible = true
@@ -95,7 +97,7 @@ fun android.widget.EditText.applyRiftCursor() {
         return
     }
     val density = resources.displayMetrics.density
-    val widthPx = (2f * density + 0.5f).toInt().coerceAtLeast(2)
+    val widthPx = (3f * density + 0.5f).toInt().coerceAtLeast(3)
     val heightPx = (24f * density + 0.5f).toInt().coerceAtLeast(widthPx)
     textCursorDrawable =
         android.graphics.drawable.GradientDrawable().apply {

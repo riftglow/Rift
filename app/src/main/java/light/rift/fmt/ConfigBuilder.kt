@@ -43,6 +43,7 @@ import light.rift.core.proxy.anytls.buildSingBoxOutboundAnyTLSBean
 import light.rift.core.proxy.config.ConfigBean
 import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.core.proxy.shadowtls.buildSingBoxOutboundShadowTLSBean
+import light.rift.core.proxy.shadowtls.buildSingBoxOutboundShadowTlsLayer
 import light.rift.core.utils.JavaUtil.gson
 import light.rift.core.utils.SecurityHardening
 import light.rift.core.utils.Util
@@ -936,6 +937,43 @@ fun buildConfig(
                 }
                 chainOutbounds.add(currentOutbound)
                 pastOutbound = currentOutbound
+                // ShadowTLS 合成单节点（327）：SS 出站后内部再挂
+                // 一份 shadowtls 出站，SS 的 detour 指它；链的下一
+                // 跳（前置/分组前置）由下一轮把 detour 注到这份
+                // shadowtls 出站上（pastOutbound 换成它），与旧
+                // 双节点 SS→兄弟→前置的 detour 链等价。tag 本链
+                // 内唯一（菱形复用同节点两份各一份层）。
+                if (bean is ShadowsocksBean && bean.shadowTlsActive &&
+                    !proxyEntity.needExternal()
+                ) {
+                    var layerTag = "$tagOut-shadowtls"
+                    var suffix = 2
+                    while (layerTag in usedTags) {
+                        layerTag = "$tagOut-shadowtls-$suffix"
+                        suffix++
+                    }
+                    usedTags.add(layerTag)
+                    val layerOutbound =
+                        buildSingBoxOutboundShadowTlsLayer(bean)
+                    layerOutbound._hack_config_map["tag"] = layerTag
+                    if (findField(
+                            layerOutbound.javaClass, "domain_strategy",
+                        ) != null
+                    ) {
+                        layerOutbound._hack_config_map["domain_strategy"] =
+                            if (forTest) "" else defaultServerDomainStrategy
+                        layerOutbound._hack_config_map["tcp_keep_alive"] =
+                            "45s"
+                    }
+                    if (nodeDnsServers.containsKey(proxyEntity.id)) {
+                        layerOutbound._hack_config_map["domain_resolver"] =
+                            "dns-node-${proxyEntity.id}"
+                    }
+                    currentOutbound._hack_config_map["detour"] = layerTag
+                    outbounds?.add(layerOutbound)
+                    chainOutbounds.add(layerOutbound)
+                    pastOutbound = layerOutbound
+                }
                 pastEntity = proxyEntity
             }
 

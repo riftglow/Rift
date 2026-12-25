@@ -3,6 +3,7 @@ package light.rift.core.proxy.shadowtls
 import light.rift.core.SingBoxOptions
 import light.rift.core.utils.listByLineOrComma
 import light.rift.database.DataStore
+import light.rift.fmt.shadowsocks.ShadowsocksBean
 
 /**
  * ShadowTLS 出站构建（Rift 自有实现，去 NekoBox 化阶段 2）。
@@ -23,6 +24,28 @@ fun buildSingBoxOutboundShadowTLSBean(bean: ShadowTLSBean): SingBoxOptions.Outbo
     options.password = bean.password
     options.tls = buildShadowTlsOutboundTLS(bean)
     return options
+}
+
+/**
+ * SS 合成单节点的 ShadowTLS 层出站（327）：server/port 与 SS
+ * 节点同址，host 作 SNI、fingerprint 空时默认 chrome（与旧
+ * 兄弟节点构建同口径）。ConfigBuilder 把它挂在 SS 出站的
+ * detour 后面，列表里仍只一个节点。
+ */
+fun buildSingBoxOutboundShadowTlsLayer(
+    bean: ShadowsocksBean,
+): SingBoxOptions.Outbound_ShadowTLSOptions {
+    val layer = ShadowTLSBean().apply {
+        initializeDefaultValues()
+        serverAddress = bean.serverAddress
+        serverPort = bean.serverPort
+        password = bean.shadowTlsPassword
+        version = bean.shadowTlsVersion
+        sni = bean.shadowTlsHost
+        utlsFingerprint = bean.shadowTlsFingerprint
+            .takeIf { it.isNotBlank() } ?: "chrome"
+    }
+    return buildSingBoxOutboundShadowTLSBean(layer)
 }
 
 private fun buildShadowTlsOutboundTLS(bean: ShadowTLSBean): SingBoxOptions.OutboundTLSOptions? {

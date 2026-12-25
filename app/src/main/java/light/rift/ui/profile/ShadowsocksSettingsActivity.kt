@@ -28,6 +28,11 @@ class ShadowsocksSettingsActivity : ProfileSettingsActivity<ShadowsocksBean>() {
     private val pluginConfig =
         pbm.add(PreferenceBinding(Type.Text, "pluginConfig").apply { disable = true })
     private val sUoT = bind(Type.Bool, "sUoT")
+    // ShadowTLS 合成层（327）：与 bean 附加字段同名绑定。
+    private val shadowTlsEnabled = bind(Type.Bool, "shadowTlsEnabled")
+    private val shadowTlsHost = bind(Type.Text, "shadowTlsHost")
+    private val shadowTlsPassword = bind(Type.Text, "shadowTlsPassword")
+    private val shadowTlsVersion = bind(Type.TextToInt, "shadowTlsVersion")
 
     override fun ShadowsocksBean.init() {
         pbm.writeToCacheAll(this)
@@ -58,6 +63,24 @@ class ShadowsocksSettingsActivity : ProfileSettingsActivity<ShadowsocksBean>() {
         (serverPort.preference as EditTextPreference)
             .setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
         (password.preference as EditTextPreference).summaryProvider = PasswordSummaryProvider
+        (shadowTlsPassword.preference as EditTextPreference)
+            .summaryProvider = PasswordSummaryProvider
+
+        // ShadowTLS 关时折叠 host/password/version 三行
+        // （327，同插件折叠口径），存值保留。
+        fun updateShadowTlsFold(enabled: Boolean) {
+            shadowTlsHost.preference.isVisible = enabled
+            shadowTlsPassword.preference.isVisible = enabled
+            shadowTlsVersion.preference.isVisible = enabled
+        }
+        updateShadowTlsFold(
+            DataStore.profileCacheStore.getBoolean("shadowTlsEnabled")
+                ?: false
+        )
+        shadowTlsEnabled.preference.setOnPreferenceChangeListener { _, newValue ->
+            updateShadowTlsFold(newValue as Boolean)
+            true
+        }
 
         // 插件未选时折叠插件配置行（2026-12-21），存值保留。
         fun updatePluginFold(plugin: String) {

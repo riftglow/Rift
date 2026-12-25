@@ -314,6 +314,9 @@ object BackupContent {
                 bean.password = ""
                 // 插件串「名;参数」，参数可带密码，只留插件名。
                 bean.plugin = bean.plugin.substringBefore(";")
+                // ShadowTLS 合成层密码同抹（327），host/version
+                // 是伪装参数非凭据，保留结构。
+                bean.shadowTlsPassword = ""
             }
             is SOCKSBean -> {
                 bean.username = ""

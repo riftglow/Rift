@@ -130,10 +130,11 @@ data class ParseResult(val profiles: List<AbstractBean>, val skipped: List<Strin
 
 /**
  * A node-level front proxy (ShadowTLS Tier 2): the node [FrontLink.bean]
- * dials through another node. [Sibling] is a ShadowTLS node created in the
- * same import batch (ss:// shadow-tls plugin split); [ByName] is a front
- * named by a subscription (Clash dialer-proxy / sing-box detour), resolved
- * to an id after insert.
+ * dials through another node. [Sibling] is a front node created in the
+ * same import batch; [ByName] is a front named by a subscription
+ * (Clash dialer-proxy / sing-box detour), resolved to an id after
+ * insert. (327 起 ss shadow-tls plugin 合成单节点，不再产生
+ * Sibling 前置；旧双节点数据走 frontProxyId 照常。）
  */
 sealed class FrontTarget {
     data class Sibling(val bean: AbstractBean) : FrontTarget()
@@ -400,6 +401,28 @@ fun validateBean(bean: AbstractBean): String? {
         if (bean.method != "none" && bean.password.isBlank()) {
             return "password required"
         }
+        // ShadowTLS 合成层（327）：启用时 host 必填（无伪装
+        // 域名层建不出来）、version 1–3、v2/v3 密码必填、
+        // fingerprint 同 uTLS 白名单。编辑页手填与导入合并
+        // 同一把尺子，坏值点名进 skipped 不入库。
+        if (bean.shadowTlsEnabled) {
+            if (bean.shadowTlsHost.isBlank()) {
+                return "shadowtls host required"
+            }
+            if (bean.shadowTlsVersion !in 1..3) {
+                return "unsupported shadowtls version: ${bean.shadowTlsVersion}"
+            }
+            if (bean.shadowTlsVersion in 2..3 &&
+                bean.shadowTlsPassword.isBlank()
+            ) {
+                return "shadowtls password required"
+            }
+            bean.shadowTlsFingerprint =
+                bean.shadowTlsFingerprint.trim().lowercase()
+            if (bean.shadowTlsFingerprint !in VALID_UTLS_FINGERPRINTS) {
+                return "unsupported utls fingerprint: ${bean.shadowTlsFingerprint}"
+            }
+        }
     }
     if (bean is TuicBean) {
         if (bean.uuid.isBlank()) return "uuid required"
@@ -534,96 +557,87 @@ fun parseShadowTlsPluginOpts(plugin: String): Map<String, String>? {
 }
 
 /**
- * Build the sibling ShadowTLS node for an SS bean whose plugin is shadow-tls.
- * The sibling reuses the SS node's server/port; host becomes the SNI,
- * fingerprint becomes the uTLS fingerprint (default chrome), version
- * defaults to 2 when absent or out of range (mihomo default). Returns null
- * (with the reason appended to [skipped]) when the plugin opts cannot form
- * a usable ShadowTLS node — no host means no camouflage, so the SS node
- * must be skipped too, never imported with a dangling plugin.
- * The sibling name is the SS name + " (ShadowTLS)", de-duplicated against
- * [existingNames] (batch names must be unique for the insert-time lookup).
+ * Merge an SS bean's `shadow-tls` plugin into the bean itself (327):
+ * host/password/version/fingerprint land in the bean's shadowTls*
+ * fields and the plugin string is cleared, so the list shows ONE node
+ * (the old split into SS + sibling ShadowTLS node made users pick the
+ * sibling layer by mistake and fail). Host becomes the camouflage
+ * SNI, fingerprint defaults to chrome, version defaults to 2 when
+ * absent (mihomo default). Returns false (reason appended to
+ * [skipped]) when the opts cannot form a usable layer — no host
+ * means no camouflage, so the SS node must be skipped too, never
+ * imported with a dangling plugin.
  */
-fun buildShadowTlsSibling(
+fun mergeShadowTlsPlugin(
     ssBean: ShadowsocksBean,
-    existingNames: Set<String>,
     skipped: MutableList<String>
-): ShadowTLSBean? {
-    val opts = parseShadowTlsPluginOpts(ssBean.plugin) ?: return null
+): Boolean {
+    val opts = parseShadowTlsPluginOpts(ssBean.plugin) ?: return false
     val host = opts["host"].orEmpty()
     if (host.isBlank()) {
         skipped.add("${ssBean.displayName()} (shadow-tls plugin: missing host)")
-        return null
+        return false
     }
-    val sibling = ShadowTLSBean()
-    sibling.initializeDefaultValues()
-    sibling.serverAddress = ssBean.serverAddress
-    sibling.serverPort = ssBean.serverPort
-    sibling.password = opts["password"].orEmpty()
-    // I9：version 缺省才默认 2；写了非法值（非数字、1–3 之外）不静默
-    // 改写，记 skipped、兄弟建不出来（SS 节点一并跳过）。
+    // I9：version 缺省才默认 2；写了非法值（非数字、1–3 之外）
+    // 不静默改写，记 skipped、整节点跳过。
     val versionRaw = opts["version"]?.takeIf { it.isNotBlank() }
-    sibling.version = when {
+    val version = when {
         versionRaw == null -> 2
-        versionRaw.toIntOrNull()?.takeIf { it in 1..3 } != null -> versionRaw.toInt()
+        versionRaw.toIntOrNull()?.takeIf { it in 1..3 } != null ->
+            versionRaw.toInt()
         else -> {
-            skipped.add("${ssBean.displayName()} (shadow-tls version invalid: $versionRaw)")
-            return null
+            skipped.add(
+                "${ssBean.displayName()} " +
+                    "(shadow-tls version invalid: $versionRaw)"
+            )
+            return false
         }
     }
-    sibling.sni = host
-    sibling.utlsFingerprint = opts["fingerprint"]?.takeIf { it.isNotBlank() } ?: "chrome"
-    val reason = validateBean(sibling)
+    ssBean.shadowTlsEnabled = true
+    ssBean.shadowTlsHost = host
+    ssBean.shadowTlsPassword = opts["password"].orEmpty()
+    ssBean.shadowTlsVersion = version
+    ssBean.shadowTlsFingerprint =
+        opts["fingerprint"]?.takeIf { it.isNotBlank() } ?: "chrome"
+    val reason = validateBean(ssBean)
     if (reason != null) {
-        skipped.add("${ssBean.displayName()} (shadow-tls front invalid: $reason)")
-        return null
+        skipped.add(
+            "${ssBean.displayName()} (shadow-tls layer invalid: $reason)"
+        )
+        return false
     }
-    var name = "${ssBean.displayName()} (ShadowTLS)"
-    var index = 2
-    val taken = existingNames.toMutableSet()
-    while (name in taken) {
-        name = "${ssBean.displayName()} (ShadowTLS $index)"
-        index++
-    }
-    sibling.name = name
-    return sibling
+    ssBean.plugin = ""
+    return true
 }
 
 /**
- * Expand every SS bean carrying a `shadow-tls` plugin into the SS bean
- * (plugin cleared) plus a sibling ShadowTLS bean, linked by a FrontLink.
+ * Merge every SS bean carrying a `shadow-tls` plugin into a single
+ * node (327; previously expanded into SS + sibling ShadowTLS node).
  * Runs after validation in every import path (share links, Clash
  * subscriptions, sing-box JSON). The plugin must never reach config
- * generation: sing-box 1.15 implements SS `plugin` as SIP003 (spawns a
- * plugin binary at dial time) and Android has no shadow-tls binary, so
- * passthrough can never connect — the split is the only working form.
- * A sibling that cannot be built drops its SS bean too, with a skipped
- * line. A dialer-proxy / detour link already recorded for the SS node is
- * retargeted to the sibling: the SS node's front is the sibling, and the
- * dialer-proxy becomes the sibling's front (entry→exit: dialer-proxy,
- * sibling, SS).
+ * generation: sing-box 1.15 implements SS `plugin` as SIP003 (spawns
+ * a plugin binary at dial time) and Android has no shadow-tls
+ * binary, so passthrough can never connect — config generation
+ * splits the merged node back into ss + shadowtls outbounds joined
+ * by detour. A layer that cannot be built drops its SS bean too,
+ * with a skipped line. A dialer-proxy / detour link recorded for
+ * the SS node stays on the merged node: it becomes the front of
+ * the whole node (entry→exit: dialer-proxy, shadowtls, SS).
+ * Old dual-node data already in the database is untouched and
+ * keeps working through the node-level front.
  */
 fun expandShadowTlsFronts(
     beans: MutableList<AbstractBean>,
     links: MutableList<FrontLink>,
     skipped: MutableList<String>
 ) {
-    val names = beans.map { it.displayName() }.toMutableSet()
     val ssBeans = beans.filterIsInstance<ShadowsocksBean>()
         .filter { parseShadowTlsPluginOpts(it.plugin) != null }
     for (ssBean in ssBeans) {
-        val sibling = buildShadowTlsSibling(ssBean, names, skipped)
-        if (sibling == null) {
+        if (!mergeShadowTlsPlugin(ssBean, skipped)) {
             beans.removeAll { it === ssBean }
-            continue
+            links.removeAll { it.bean === ssBean }
         }
-        ssBean.plugin = ""
-        names.add(sibling.displayName())
-        beans.add(sibling)
-        for (i in links.indices) {
-            if (links[i].bean === ssBean) links[i] = links[i].copy(bean = sibling)
-        }
-        links.add(FrontLink(ssBean, FrontTarget.Sibling(sibling)))
     }
 }
 

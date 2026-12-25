@@ -18,6 +18,7 @@ import light.rift.fmt.naive.parseNaive
 import light.rift.fmt.naive.toUri as naiveToUri
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
+import light.rift.fmt.shadowsocks.toUri
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.parseSnell
 import light.rift.fmt.snell.toUri as snellToUri
@@ -34,7 +35,7 @@ import light.rift.fmt.tuic.toUri as tuicToUri
 import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.parseV2RayStd
 import light.rift.fmt.v2ray.toUri as vlessToUri
-import light.rift.ktx.buildShadowTlsSibling
+import light.rift.ktx.mergeShadowTlsPlugin
 import light.rift.ktx.parseShadowTlsPluginOpts
 import light.rift.ktx.validateBean
 import org.json.JSONObject
@@ -757,12 +758,12 @@ class ProtocolLinkRoundTripTest {
     }
 
     @Test
-    fun shadowTlsPluginSiblingGolden() {
-        // 无 shadowtls:// 标准链接，只测 SS 插件串解析与兄弟
-        // 节点构建（validateBean 在 JVM 可跑，纯字段校验）。
+    fun shadowTlsPluginMergeGolden() {
+        // 无 shadowtls:// 标准链接，只测 SS 插件串解析与合成
+        // 单节点合并（327，validateBean 在 JVM 可跑）。
         val opts = parseShadowTlsPluginOpts(
-            "shadow-tls;host=cdn.example.com;password=Zm9v==;version=3" +
-                ";fingerprint=firefox"
+            "shadow-tls;host=cdn.example.com;password=Zm9v==" +
+                ";version=3;fingerprint=firefox"
         )
         assertEquals("cdn.example.com", opts?.get("host"))
         // 值保留第一个 = 之后全部（base64 密码可带 =）。
@@ -775,67 +776,81 @@ class ProtocolLinkRoundTripTest {
             name = "golden-ss"
             serverAddress = "example.com"
             serverPort = 8388
+            method = "aes-256-gcm"
+            password = "fake-ss-password"
             this.plugin = plugin
         }
 
-        // host→sni、version 缺省 2、fingerprint 缺省 chrome。
+        // host/password/version/fingerprint 并入同一节点，
+        // version 缺省 2、fingerprint 缺省 chrome、plugin 清空。
         val skipped = mutableListOf<String>()
-        val sibling = buildShadowTlsSibling(
-            ssBean("shadow-tls;host=cdn.example.com;password=fake-password"),
-            emptySet(),
-            skipped
+        val merged = ssBean(
+            "shadow-tls;host=cdn.example.com;password=fake-password"
         )
+        assertTrue(mergeShadowTlsPlugin(merged, skipped))
         assertTrue(skipped.isEmpty())
-        assertEquals("example.com", sibling?.serverAddress)
-        assertEquals(8388, sibling?.serverPort)
-        assertEquals("fake-password", sibling?.password)
-        assertEquals(2, sibling?.version)
-        assertEquals("cdn.example.com", sibling?.sni)
-        assertEquals("tls", sibling?.security)
-        assertEquals("chrome", sibling?.utlsFingerprint)
-        assertEquals("golden-ss (ShadowTLS)", sibling?.name)
+        assertTrue(merged.shadowTlsEnabled)
+        assertTrue(merged.shadowTlsActive)
+        assertEquals("cdn.example.com", merged.shadowTlsHost)
+        assertEquals("fake-password", merged.shadowTlsPassword)
+        assertEquals(2, merged.shadowTlsVersion)
+        assertEquals("chrome", merged.shadowTlsFingerprint)
+        assertEquals("", merged.plugin)
 
         // version / fingerprint 显式值照单全收。
-        val explicit = buildShadowTlsSibling(
-            ssBean(
-                "shadow-tls;host=cdn.example.com;password=fake-password" +
-                    ";version=3;fingerprint=firefox"
-            ),
-            emptySet(),
-            mutableListOf()
+        val explicit = ssBean(
+            "shadow-tls;host=cdn.example.com;password=fake-password" +
+                ";version=3;fingerprint=firefox"
         )
-        assertEquals(3, explicit?.version)
-        assertEquals("firefox", explicit?.utlsFingerprint)
+        assertTrue(mergeShadowTlsPlugin(explicit, mutableListOf()))
+        assertEquals(3, explicit.shadowTlsVersion)
+        assertEquals("firefox", explicit.shadowTlsFingerprint)
 
-        // version 非法（越界/非数字）拒绝并记 skipped，不静默改写。
+        // 序列化往返（v3 尾部字段）与链接导出往返不丢层。
+        val cloned = merged.clone()
+        assertTrue(cloned.shadowTlsEnabled)
+        assertEquals("cdn.example.com", cloned.shadowTlsHost)
+        assertEquals("fake-password", cloned.shadowTlsPassword)
+        val exported = merged.toUri()
+        assertTrue(exported.contains("plugin="))
+        val reparsed = parseShadowsocks(exported)
+        assertTrue(mergeShadowTlsPlugin(reparsed, mutableListOf()))
+        assertEquals("cdn.example.com", reparsed.shadowTlsHost)
+        assertEquals(2, reparsed.shadowTlsVersion)
+
+        // version 非法（越界/非数字）拒绝并记 skipped。
         val badSkipped = mutableListOf<String>()
-        assertNull(
-            buildShadowTlsSibling(
+        assertFalse(
+            mergeShadowTlsPlugin(
                 ssBean(
                     "shadow-tls;host=cdn.example.com" +
                         ";password=fake-password;version=9"
                 ),
-                emptySet(),
                 badSkipped
             )
         )
         assertEquals(1, badSkipped.size)
-        assertNull(
-            buildShadowTlsSibling(
+        assertFalse(
+            mergeShadowTlsPlugin(
                 ssBean(
                     "shadow-tls;host=cdn.example.com" +
-                        ";password=fake-password;version=abc"
+                        ";password=fake-password;version=x"
                 ),
-                emptySet(),
                 mutableListOf()
             )
         )
 
-        // 缺 host 建不出兄弟节点（无伪装域名）。
-        assertNull(
-            buildShadowTlsSibling(
-                ssBean("shadow-tls;password=fake-password;version=3"),
-                emptySet(),
+        // 缺 host 合并不了（无伪装域名），整节点跳过。
+        assertFalse(
+            mergeShadowTlsPlugin(
+                ssBean("shadow-tls;password=fake-password"),
+                mutableListOf()
+            )
+        )
+        // v2 缺密码同样拒绝。
+        assertFalse(
+            mergeShadowTlsPlugin(
+                ssBean("shadow-tls;host=cdn.example.com"),
                 mutableListOf()
             )
         )

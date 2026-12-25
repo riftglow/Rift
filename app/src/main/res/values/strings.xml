@@ -985,6 +985,7 @@
     <string name="landing_proxy">Landing Proxy</string>
     <string name="action_shadowtls" translatable="false">ShadowTLS</string>
     <string name="protocol_version">Protocol Version</string>
+    <string name="shadowtls_host">ShadowTLS Host</string>
     <string name="share_subscription">Share Subscription</string>
     <string name="show_group_in_notification">Show group name in notification</string>
     <string name="reset_connections">Reset</string>

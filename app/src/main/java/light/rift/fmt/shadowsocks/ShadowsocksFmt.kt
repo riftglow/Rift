@@ -98,8 +98,26 @@ fun ShadowsocksBean.toUri(): String {
         .append('@')
     out.append(hostForLink(serverAddress)).append(':')
         .append(requireLinkPort(serverPort))
-    if (plugin.isNotBlank()) {
-        out.append("?plugin=").append(encodeQueryValue(plugin))
+    // ShadowTLS 合成层导出回 shadow-tls plugin 串（327）：
+    // 对方客户端/重新导入都能还原单节点。plugin 字段同时
+    // 有其它插件时链接形只能带一个，ShadowTLS 优先（丢了
+    // 整层连不上，obfs 类丢了只是少伪装）。
+    val exportPlugin = if (shadowTlsActive) {
+        buildString {
+            append("shadow-tls;host=").append(shadowTlsHost)
+            if (shadowTlsPassword.isNotBlank()) {
+                append(";password=").append(shadowTlsPassword)
+            }
+            append(";version=").append(shadowTlsVersion)
+            if (shadowTlsFingerprint.isNotBlank()) {
+                append(";fingerprint=").append(shadowTlsFingerprint)
+            }
+        }
+    } else {
+        plugin
+    }
+    if (exportPlugin.isNotBlank()) {
+        out.append("?plugin=").append(encodeQueryValue(exportPlugin))
     }
     if (name.isNotBlank()) out.append('#').append(name.urlSafe())
     return out.toString()

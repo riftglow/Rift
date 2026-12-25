@@ -940,6 +940,7 @@
     <string name="node_dns_invalid">DNS 服务器格式不正确</string>
     <string name="landing_proxy">落地代理</string>
     <string name="protocol_version">协议版本</string>
+    <string name="shadowtls_host">ShadowTLS 伪装域名</string>
     <string name="share_subscription">分享订阅</string>
     <string name="show_group_in_notification">在通知中显示组名</string>
     <string name="reset_connections">重置</string>

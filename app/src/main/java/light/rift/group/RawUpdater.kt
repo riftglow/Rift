@@ -847,10 +847,29 @@ object RawUpdater : GroupUpdater() {
                     direct.add(entity.id)
                 }
             }
-            val refs = RiftDatabase.proxyDao.getAll().map { entity ->
+            // ShadowTLS 合成单节点（327）：旧双节点的 SS 本轮按名
+            // 对上合成新节点时，兄弟前置已被合成层取代——引用边
+            // 断掉，兄弟节点不再受前置引用保护，本轮按未匹配
+            // 清理，列表只剩一个；手设的其它前置边不动。
+            val mergedSsNames = proxies
+                .filterIsInstance<ShadowsocksBean>()
+                .filter { it.shadowTlsEnabled }
+                .map { it.displayName() }
+                .toSet()
+            val allEntities = RiftDatabase.proxyDao.getAll()
+            val entityById = allEntities.associateBy { it.id }
+            val refs = allEntities.map { entity ->
+                val frontBean = entityById[entity.frontProxyId]
+                    ?.let {
+                        runCatching { it.requireBean() }.getOrNull()
+                    }
+                val replacedByMergedLayer =
+                    entity.displayName() in mergedSsNames &&
+                        frontBean is ShadowTLSBean
                 SubscriptionPrune.Ref(
                     entity.id,
-                    entity.frontProxyId,
+                    if (replacedByMergedLayer) 0L
+                    else entity.frontProxyId,
                     entity.chainBean?.proxies ?: emptyList()
                 )
             }
@@ -1035,6 +1054,24 @@ object RawUpdater : GroupUpdater() {
                 // 更新订阅，保留自定义覆写设置
                 bean.customOutboundJson = existsBean.customOutboundJson
                 bean.customConfigJson = existsBean.customConfigJson
+                // ShadowTLS 合成单节点（327）：旧双节点过渡到
+                // 合成层时清掉兄弟前置，防双套两层；兄弟节点
+                // 已在保护判定断边、本轮清理。已是合成节点时
+                // 手设前置不动（existsBean 已启用合成层）。
+                if (bean is ShadowsocksBean && bean.shadowTlsEnabled &&
+                    existsBean is ShadowsocksBean &&
+                    !existsBean.shadowTlsEnabled &&
+                    entity.frontProxyId != 0L
+                ) {
+                    val frontBean = runCatching {
+                        RiftDatabase.proxyDao
+                            .getById(entity.frontProxyId)
+                            ?.requireBean()
+                    }.getOrNull()
+                    if (frontBean is ShadowTLSBean) {
+                        entity.frontProxyId = 0L
+                    }
+                }
                 when {
                     existsBean != bean -> {
                         changed++
@@ -1113,7 +1150,22 @@ object RawUpdater : GroupUpdater() {
             val oldBean = runCatching { old.requireBean() }.getOrNull()
                 ?: continue
             if (old.frontProxyId != 0L) {
-                successor.frontProxyId = old.frontProxyId
+                // ShadowTLS 合成单节点（327）：旧双节点的兄弟
+                // 前置已被继任者的合成层取代，再继承 frontProxyId
+                // 会双套两层。旧前置是 ShadowTLS 节点且继任者
+                // 已启用合成层时不继承，兄弟节点本轮按未匹配
+                // 清理，列表只剩一个；手设的其它前置照常继承。
+                val successorBean0 = successor.requireBean()
+                val oldFrontBean = candidates
+                    .firstOrNull { it.id == old.frontProxyId }
+                    ?.let { runCatching { it.requireBean() }.getOrNull() }
+                val replacedByMergedLayer =
+                    oldFrontBean is ShadowTLSBean &&
+                        successorBean0 is ShadowsocksBean &&
+                        successorBean0.shadowTlsEnabled
+                if (!replacedByMergedLayer) {
+                    successor.frontProxyId = old.frontProxyId
+                }
             }
             if (old.dnsServer.isNotBlank()) {
                 successor.dnsServer = old.dnsServer
@@ -1715,7 +1767,7 @@ object RawUpdater : GroupUpdater() {
                                     "shadow-tls" -> {
                                         // ShadowTLS Tier 2：不直通 plugin（Android 上没有
                                         // shadow-tls 二进制，SIP003 直通连不上）。记成
-                                        // plugin 串，尾部统一转成 ShadowTLS 兄弟节点。
+                                        // plugin 串，尾部统一合成单节点（327）。
                                         // 没 host 等于没法伪装，留空串，尾部按缺 host
                                         // 跳过该节点并记账。
                                         opts["host"]?.toString()?.takeIf { it.isNotBlank() }?.let { host ->
@@ -2299,8 +2351,8 @@ object RawUpdater : GroupUpdater() {
                     // ShadowTLS Tier 2：Clash dialer-proxy——本节点之外前面
                     // 还要挂一跳。只记链接，入库后再按名解析成 id；解析不到
                     // 的进跳过，不静默丢。ss+shadow-tls 插件的情形下，尾部
-                    // expand 会把这条链接改指到兄弟 ShadowTLS 节点上
-                    // （SS 的前置是兄弟，dialer-proxy 是兄弟的前置）。
+                    // 合成单节点后链接留在 SS 节点上，dialer-proxy
+                    // 是整节点的前置（327）。
                     proxy["dialer-proxy"]?.toString()
                         ?.takeIf { it.isNotBlank() }?.let { frontName ->
                             if (proxies.size > sizeBefore) {
@@ -2362,8 +2414,9 @@ object RawUpdater : GroupUpdater() {
                         }
                     }
                 }
-                // ShadowTLS Tier 2：ss:// shadow-tls 插件拆成兄弟节点
-                // （验证之后拆，兄弟本身在 expand 里验；拆失败的 SS 节点
+                // ShadowTLS 合成单节点（327）：ss:// shadow-tls
+                // 插件并入 SS 节点附加字段（验证之后合并，合并
+                // 失败的 SS 节点
                 // 一并跳过并记账）。
                 expandShadowTlsFronts(proxies, frontLinks, skipped)
                 Logs.d("subparse branch=clash ok=${proxies.size} skipped=${skipped.size}")

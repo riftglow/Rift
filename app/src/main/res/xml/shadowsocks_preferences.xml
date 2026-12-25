@@ -37,6 +37,33 @@
             app:title="@string/password" />
     </PreferenceCategory>
 
+    <!-- ShadowTLS 合成单节点（327）：开关/host/password/version
+         与 SS 同页，关时折叠三行、存值保留。 -->
+    <PreferenceCategory
+        app:title="@string/action_shadowtls">
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="shadowTlsEnabled"
+            app:title="@string/action_shadowtls" />
+        <EditTextPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="shadowTlsHost"
+            app:title="@string/shadowtls_host"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_settings_password"
+            app:key="shadowTlsPassword"
+            app:title="@string/password" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:entries="@array/shadowtls_version_value"
+            app:entryValues="@array/shadowtls_version_value"
+            app:icon="@drawable/ic_baseline_update_24"
+            app:key="shadowTlsVersion"
+            app:title="@string/protocol_version"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
     <PreferenceCategory
         app:title="@string/advanced_options">
         <light.rift.core.ui.SimpleMenuPreference

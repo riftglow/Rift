@@ -794,7 +794,7 @@ class ProtocolLinkRoundTripTest {
         assertEquals("cdn.example.com", merged.shadowTlsHost)
         assertEquals("fake-password", merged.shadowTlsPassword)
         assertEquals(2, merged.shadowTlsVersion)
-        assertEquals("chrome", merged.shadowTlsFingerprint)
+        assertEquals("", merged.shadowTlsFingerprint) // 空=生成配置时默认 chrome
         assertEquals("", merged.plugin)
 
         // version / fingerprint 显式值照单全收。

@@ -44,8 +44,8 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     override val appendTemplateDelete: Boolean = false
 
     // 更多操作死项隐藏：剪贴板解析无 ChainBean 分支（粘贴套用
-    // 永远类型不符），链不生成出站（自定义出站 JSON 永不生效）；
-    // 自定义配置 JSON 保留。节点编辑页不受影响。
+    // 永远类型不符），链不生成出站（自定义出站 JSON 永不生效），
+    // 链页更多操作只剩前置代理一项。节点编辑页不受影响。
     override val showPasteAction: Boolean = false
     override val showCustomOutboundAction: Boolean = false
 
@@ -61,7 +61,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     private var entitiesById: Map<Long, ProxyEntity> = emptyMap()
     private var chainMembers: Map<Long, List<Long>> = emptyMap()
 
-    // 移动分组/前置代理选完直接 finish：数据未加载完不给选，
+    // 前置代理选完直接 finish：数据未加载完不给选，
     // 明示稍候（与删除/保存同口径）；dirty 守卫在基类统一弹
     // 未保存提示。
     override fun finishActionsReady(): Boolean = dataLoaded

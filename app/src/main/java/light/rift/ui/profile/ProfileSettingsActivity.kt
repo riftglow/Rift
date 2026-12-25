@@ -1,25 +1,21 @@
 package light.rift.ui.profile
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.component1
 import androidx.activity.result.component2
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.LayoutRes
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.preference.EditTextPreference
@@ -28,24 +24,28 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceDataStore
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceViewHolder
 import androidx.preference.SwitchPreference
 import light.rift.core.ui.Empty
+import light.rift.core.ui.RowAnchor
 import light.rift.core.ui.AlertDialogFragment
 import light.rift.*
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.database.DataStore
-import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
-import light.rift.databinding.LayoutGroupItemBinding
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.ktx.*
+import light.rift.ui.GenerationGuard
+import light.rift.ui.GlassMenuItem
 import light.rift.ui.RuleTransferDialog
+import light.rift.ui.groupProfilesForPicker
+import light.rift.ui.showGlassGroupedProfileMenu
 import light.rift.ui.SettingsCardItemDecoration
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
@@ -53,10 +53,10 @@ import kotlinx.parcelize.Parcelize
 import kotlin.properties.Delegates
 
 /**
- * 「更多操作」里选完直接 finish 的两项（移动分组/前置代理）点击
- * 守卫纯逻辑：页面数据未就绪先明示稍候（链页加载中），有未保存
- * 改动先弹未保存提示（保存退出/放弃退出/取消留页，与顶栏 ✕
- * 同口径），都不静默丢编辑；两者皆无才打开选择弹窗。
+ * 「更多操作」里选完直接 finish 的前置代理点击守卫纯逻辑：
+ * 页面数据未就绪先明示稍候（链页加载中），有未保存改动先弹
+ * 未保存提示（保存退出/放弃退出/取消留页，与顶栏 ✕ 同口径），
+ * 都不静默丢编辑；两者皆无才打开选择弹窗。
  */
 internal object MoreActionGate {
     enum class Decision { NOT_READY, UNSAVED, PROCEED }
@@ -69,22 +69,39 @@ internal object MoreActionGate {
 }
 
 /**
- * 「移动分组」入口显隐：普通组节点照旧可移；订阅组里只有
- * 手动节点（manualProfile_ 标记）可移出到普通组——订阅
- * 自己的节点移走后下次更新会被重新拉回来一份、原组那份
- * 还可能被清理对不上，不放行。目标只列普通组（见
- * showMoveDialogInner），故须至少有一个非当前组的普通组
- * 可落（未分组种子组也算）。
+ * 「更多操作」动作行：弱引用记住最后绑定的行 view，前置代理
+ * 分组弹窗锚到这一行（同服务分流锚胶囊）；行被回收/离开窗口
+ * 时 attachedRow 返回 null，调用方退到工具栏锚点。
  */
-internal fun canMoveProfile(editingId: Long, groupId: Long): Boolean {
-    if (editingId == 0L) return false
-    val source = RiftDatabase.groupDao.getById(groupId) ?: return false
-    val sourceOk = source.type == GroupType.BASIC ||
-        (source.type == GroupType.SUBSCRIPTION &&
-            DataStore.isManualProfile(editingId))
-    if (!sourceOk) return false
-    return RiftDatabase.groupDao.allGroups().any {
-        it.type == GroupType.BASIC && it.id != groupId
+private class AnchoredActionPreference(context: Context) : Preference(context) {
+    val anchor = RowAnchor()
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        anchor.bind(holder.itemView)
+    }
+}
+
+/**
+ * 「更多操作」标题行（334 默认收起）：点开/收起下面三项，
+ * 右侧箭头展开时转 90° 朝下、收起朝右（同服务分流标题箭头）。
+ * 箭头是 widget 区的 chevron，绑定时记住、切换时直接转，
+ * 不靠整行重绑（重绑会闪一下图标块）。
+ */
+private class MoreActionsTogglePreference(context: Context) : Preference(context) {
+    var expanded = false
+    private var chevron: View? = null
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        chevron = holder.itemView
+            .findViewById<ViewGroup>(android.R.id.widget_frame)
+            ?.getChildAt(0)
+        refreshChevron()
+    }
+
+    fun refreshChevron() {
+        chevron?.rotation = if (expanded) 90f else 0f
     }
 }
 
@@ -155,7 +172,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
     abstract fun T.serialize()
 
     // 节点编辑卡片模板（2026-12-21）：圆角卡片分组、顶栏只留 ✕+✓、
-    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。自定义配置已套模板。
+    // 删除挪底部、原 ⋮ 功能迁入「更多操作」卡。
     open val useCardTemplate: Boolean = true
 
     // 链设置图形化（2026-12-21）：「更多操作」卡与节点编辑页同口径
@@ -166,11 +183,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
     // 「更多操作」死项显隐（2026-12-21 复核）：链页剪贴板解析无
     // ChainBean 分支、链不生成出站，粘贴套用与自定义出站 JSON 在
-    // 链页永不生效，隐藏；自定义配置 JSON 保留。节点页默认全显。
+    // 链页永不生效，隐藏。节点页默认全显。
     open val showPasteAction: Boolean = true
     open val showCustomOutboundAction: Boolean = true
 
-    // 移动分组/前置代理选完直接 finish 的就绪守卫：节点页无异步
+    // 前置代理选完直接 finish 的就绪守卫：节点页无异步
     // 加载阶段（更多操作卡在 init 后才挂载），默认就绪；链页数据
     // 未加载完返回 false 并明示稍候，不让选择绕过加载状态。
     open fun finishActionsReady(): Boolean = true
@@ -384,18 +401,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             return true
         }
         menuInflater.inflate(R.menu.profile_config_menu, menu)
-        // move: existing profile in a basic group, or a manual
-        // profile in a subscription group (canMoveProfile), with
-        // a basic target group available
-        // (the menu items start hidden, so assigning the condition directly is enough)
-        menu.findItem(R.id.action_move)?.isVisible =
-            canMoveProfile(DataStore.editingId, DataStore.editingGroup)
-        // shortcut: Android 8+ only, and only for an existing profile
-        menu.findItem(R.id.action_create_shortcut)?.isVisible =
-            Build.VERSION.SDK_INT >= 26 && DataStore.editingId != 0L
         // shared menu items（死项显隐与更多操作卡同口径，链页隐藏两项）
         menu.findItem(R.id.action_custom_outbound_json)?.isVisible = showCustomOutboundAction
-        menu.findItem(R.id.action_custom_config_json)?.isVisible = true
         // 粘贴套用只对已有节点：新建节点页没有可套用的实体，新建走列表页剪贴板导入。
         menu.findItem(R.id.action_paste_link)?.isVisible =
             DataStore.editingId != 0L && showPasteAction
@@ -529,6 +536,21 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
         var activity: ProfileSettingsActivity<*>? = null
 
+        // 「更多操作」展开态：旋转重建不打回默认收起（用户刚点开
+        // 转个屏又收起像点了没反应）；首次进页默认收起。
+        private var moreActionsExpanded = false
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            moreActionsExpanded =
+                savedInstanceState?.getBoolean("moreActionsExpanded") ?: false
+        }
+
+        override fun onSaveInstanceState(outState: Bundle) {
+            super.onSaveInstanceState(outState)
+            outState.putBoolean("moreActionsExpanded", moreActionsExpanded)
+        }
+
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceManager.preferenceDataStore = DataStore.profileCacheStore
             try {
@@ -593,38 +615,22 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // 改动静默丢失。ConfigEditActivity 保存时写 DataStore
         // 对应 key，取消时 key 仍是启动前种下的原值，读回
         // 应用等于没改，不误伤。
-        val resultCallbackCustom = registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { (_, _) ->
-            applyCustomJsonResult(outbound = false)
-        }
-
         val resultCallbackCustomOutbound = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { (_, _) ->
-            applyCustomJsonResult(outbound = true)
+            applyCustomJsonResult()
         }
 
-        private fun applyCustomJsonResult(outbound: Boolean) {
+        private fun applyCustomJsonResult() {
             val host = runCatching {
                 requireActivity() as ProfileSettingsActivity<*>
             }.getOrNull() ?: activity ?: return
             val bean = host.proxyEntity?.requireBean() ?: return
-            val value = if (outbound) {
-                DataStore.serverCustomOutbound
-            } else {
-                DataStore.serverCustom
+            val value = DataStore.serverCustomOutbound
+            if (bean.customOutboundJson != value) {
+                bean.customOutboundJson = value
+                DataStore.dirty = true
             }
-            val changed = if (outbound) {
-                (bean.customOutboundJson != value).also {
-                    bean.customOutboundJson = value
-                }
-            } else {
-                (bean.customConfigJson != value).also {
-                    bean.customConfigJson = value
-                }
-            }
-            if (changed) DataStore.dirty = true
         }
 
         @SuppressLint("CheckResult")
@@ -653,27 +659,12 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
 
             R.id.action_custom_outbound_json -> {
-                editCustomJson(outbound = true)
-                true
-            }
-
-            R.id.action_custom_config_json -> {
-                editCustomJson(outbound = false)
-                true
-            }
-
-            R.id.action_create_shortcut -> {
-                createShortcut()
-                true
-            }
-
-            R.id.action_move -> {
-                showMoveDialog()
+                editCustomJson()
                 true
             }
 
             R.id.action_front_proxy -> {
-                showFrontProxyDialog()
+                showFrontProxyDialog(null)
                 true
             }
 
@@ -681,11 +672,16 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         }
 
         // 节点编辑卡片模板（2026-12-21）：原顶栏垃圾桶与 ⋮ 功能迁入页面。
-        // 「更多操作」卡收粘贴套用/移动分组/前置代理/创建快捷方式/自定义
-        // JSON，显隐条件与原菜单一致（自定义 JSON 原菜单新建时也显示但
-        // 点了无实体可写、是死项，这里新建时隐藏）；删除独立一卡在最底，
-        // 新建节点隐藏，点击走原二次确认（含规则转移）。链页复用更多
-        // 操作卡、删除卡自放页面底部（appendTemplateDelete=false）。
+        // 「更多操作」默认收起（2026-12-25 定）：平时碰得少，标题行
+        // 点开才显三项——前置代理/从剪贴板粘贴/自定义出站 JSON，
+        // 显隐条件与原菜单一致（新建节点无实体可套用/可设前置，
+        // 整卡不出；链页粘贴与自定义出站是死项，只剩前置一项）。
+        // 创建快捷方式已删（点了桌面不生成、要申请权限，用的人少）；
+        // 节点页自定义配置入口已删（全局自定义配置在设置里，节点里
+        // 再放一份易误改；存量 customConfigJson 数据与合并逻辑不动）。
+        // 删除独立一卡在最底，新建节点隐藏，点击走原二次确认
+        // （含规则转移）。链页复用更多操作卡、删除卡自放页面底部
+        // （appendTemplateDelete=false）。
         private fun appendMoreActions() {
             val screen = preferenceScreen ?: return
             val existing = DataStore.editingId != 0L
@@ -694,7 +690,6 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             val host = requireActivity() as ProfileSettingsActivity<*>
             val actions = PreferenceCategory(requireContext()).apply {
                 key = "moreActionsCategory"
-                title = getString(R.string.more_actions)
             }
             // 329：分类先挂到 screen 再往里加行。游离的
             // PreferenceGroup.preferenceManager 为 null，
@@ -702,55 +697,61 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             // 此前被 runCatching 吞掉、整卡不出）。行加完若
             // 一行都没有再摘掉，不留空卡。
             screen.addPreference(actions)
+            val rows = mutableListOf<Preference>()
+            // 标题行在最前面：点开/收起三项，箭头随状态转 90°。
+            // 点击时 rows 已填好（监听在点击时才读）。
+            actions.addPreference(
+                MoreActionsTogglePreference(requireContext()).apply {
+                    key = "moreActionsToggle"
+                    title = getString(R.string.more_actions)
+                    setIcon(R.drawable.ic_baseline_more_vert_24)
+                    expanded = moreActionsExpanded
+                    setOnPreferenceClickListener {
+                        expanded = !expanded
+                        moreActionsExpanded = expanded
+                        rows.forEach { it.isVisible = expanded }
+                        refreshChevron()
+                        true
+                    }
+                }
+            )
             fun actionRow(
                 key: String,
                 titleRes: Int,
                 iconRes: Int,
                 visible: Boolean,
-                onClick: () -> Unit,
+                onClick: (AnchoredActionPreference) -> Unit,
             ) {
                 if (!visible) return
-                actions.addPreference(Preference(requireContext()).apply {
+                val row = AnchoredActionPreference(requireContext()).apply {
                     this.key = key
                     title = getString(titleRes)
                     setIcon(iconRes)
+                    // 默认收起：点标题行才展开（旋转恢复展开态除外）。
+                    isVisible = moreActionsExpanded
                     setOnPreferenceClickListener {
-                        onClick()
+                        onClick(this)
                         true
                     }
-                })
+                }
+                actions.addPreference(row)
+                rows += row
             }
+            actionRow(
+                "actionFrontProxy", R.string.front_proxy,
+                R.drawable.ic_baseline_link_24, existing,
+            ) { row -> showFrontProxyDialog(row.anchor.attachedRow()) }
             actionRow(
                 "actionPasteLink", R.string.paste_from_clipboard,
                 R.drawable.ic_baseline_content_paste_24,
                 existing && host.showPasteAction,
             ) { activity?.pasteLinkToCurrent() }
             actionRow(
-                "actionMove", R.string.move,
-                R.drawable.ic_baseline_rule_folder_24,
-                // 普通组节点、或订阅组里的手动节点可移出
-                // （canMoveProfile 与顶栏菜单同口径）。
-                canMoveProfile(DataStore.editingId, DataStore.editingGroup),
-            ) { showMoveDialog() }
-            actionRow(
-                "actionFrontProxy", R.string.front_proxy,
-                R.drawable.ic_baseline_link_24, existing,
-            ) { showFrontProxyDialog() }
-            actionRow(
-                "actionCreateShortcut", R.string.create_shortcut,
-                R.drawable.ic_baseline_bolt_24,
-                Build.VERSION.SDK_INT >= 26 && existing,
-            ) { createShortcut() }
-            actionRow(
                 "actionCustomOutboundJson", R.string.custom_outbound_json,
                 R.drawable.ic_baseline_swap_horiz_24,
                 existing && host.showCustomOutboundAction,
-            ) { editCustomJson(outbound = true) }
-            actionRow(
-                "actionCustomConfigJson", R.string.custom_config_json,
-                R.drawable.ic_baseline_code_24, existing,
-            ) { editCustomJson(outbound = false) }
-            if (actions.preferenceCount == 0) screen.removePreference(actions)
+            ) { editCustomJson() }
+            if (rows.isEmpty()) screen.removePreference(actions)
         }
 
         private fun appendDeleteCard() {
@@ -791,7 +792,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         pref is PreferenceCategory -> {
                             pref.layoutResource =
                                 if (pref.key == "nameCategory" ||
-                                    pref.key == "deleteCategory"
+                                    pref.key == "deleteCategory" ||
+                                    pref.key == "moreActionsCategory"
                                 ) {
                                     R.layout.preference_category_header_hidden
                                 } else {
@@ -814,52 +816,21 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             preferenceScreen?.let { walk(it) }
         }
 
-        private fun createShortcut() {
-            val activity = requireActivity() as ProfileSettingsActivity<*>
-            val entity = activity.proxyEntity ?: return
-            val shortcut = ShortcutInfoCompat.Builder(activity, "shortcut-profile-${entity.id}")
-                .setShortLabel(entity.displayName())
-                .setLongLabel(entity.displayName())
-                .setIcon(
-                    IconCompat.createWithResource(
-                        activity, R.drawable.ic_qu_shadowsocks_launcher
-                    )
-                ).setIntent(Intent(
-                    context, QuickToggleShortcut::class.java
-                ).apply {
-                    action = Intent.ACTION_MAIN
-                    putExtra("profile", entity.id)
-                }).build()
-            ShortcutManagerCompat.requestPinShortcut(activity, shortcut, null)
-        }
-
-        private fun editCustomJson(outbound: Boolean) {
+        private fun editCustomJson() {
             activity?.proxyEntity?.apply {
-                val bean = requireBean()
-                if (outbound) {
-                    DataStore.serverCustomOutbound = bean.customOutboundJson
-                    resultCallbackCustomOutbound.launch(
-                        Intent(
-                            requireContext(),
-                            ConfigEditActivity::class.java
-                        ).apply {
-                            putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
-                        })
-                } else {
-                    DataStore.serverCustom = bean.customConfigJson
-                    resultCallbackCustom.launch(
-                        Intent(
-                            requireContext(),
-                            ConfigEditActivity::class.java
-                        ).apply {
-                            putExtra("key", Key.SERVER_CUSTOM)
-                        })
-                }
+                DataStore.serverCustomOutbound = requireBean().customOutboundJson
+                resultCallbackCustomOutbound.launch(
+                    Intent(
+                        requireContext(),
+                        ConfigEditActivity::class.java
+                    ).apply {
+                        putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
+                    })
             }
         }
 
-        // 移动分组/前置代理选完直接 finish：点击先过守卫——数据未
-        // 就绪明示稍候（链页加载中），有未保存改动先弹未保存提示
+        // 前置代理选完直接 finish：点击先过守卫——数据未就绪
+        // 明示稍候（链页加载中），有未保存改动先弹未保存提示
         // （保存退出/放弃退出/取消留页，与顶栏 ✕ 同口径，弹窗不
         // 打开），不静默丢编辑。节点页与链页同走此守卫。
         private fun guardFinishAction(action: () -> Unit) {
@@ -873,108 +844,21 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
         }
 
-        // lists the other basic groups and moves this profile into the tapped one
-        private fun showMoveDialog() = guardFinishAction { showMoveDialogInner() }
-
-        private fun showMoveDialogInner() {
-            val activity = requireActivity() as ProfileSettingsActivity<*>
-            val entity = activity.proxyEntity!!
-            val list = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-
-                RiftDatabase.groupDao.allGroups()
-                    .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
-                    .forEach { group ->
-                        LayoutGroupItemBinding.inflate(layoutInflater, this, true).apply {
-                            edit.isVisible = false
-                            options.isVisible = false
-                            groupName.text = group.displayName()
-                            groupUpdate.text = getString(R.string.move)
-                            groupUpdate.setOnClickListener {
-                                runOnDefaultDispatcher {
-                                    val oldGroupId = entity.groupId
-                                    val newGroupId = group.id
-                                    // 点击时复核（弹窗打开期间状态
-                                    // 可能已变）：目标仍是普通组，
-                                    // 且源组资格仍成立（普通组，
-                                    // 或订阅组手动节点）——订阅
-                                    // 自己的节点不许借道移出。
-                                    val target = RiftDatabase.groupDao
-                                        .getById(newGroupId)
-                                    if (target?.type != GroupType.BASIC ||
-                                        !canMoveProfile(entity.id, oldGroupId)
-                                    ) {
-                                        onMainDispatcher {
-                                            Toast.makeText(
-                                                activity,
-                                                "未移动：分组状态已变化",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-                                        return@runOnDefaultDispatcher
-                                    }
-                                    entity.groupId = newGroupId
-                                    // 排到目标组末尾，不带旧组序号
-                                    // 撞进目标组已有顺序。
-                                    entity.userOrder =
-                                        RiftDatabase.proxyDao
-                                            .nextOrder(newGroupId) ?: 1
-                                    ProfileManager.updateProfile(entity)
-                                    // 移出订阅组后手动标记无意义
-                                    // （普通组节点本就不打标），
-                                    // 清掉免得日后误护；原组主节点/
-                                    // 故障切换优先指向它的一并清，
-                                    // 不留悬空引用。
-                                    DataStore.unmarkManualProfile(entity.id)
-                                    if (DataStore.groupPrimaryProfile(
-                                            oldGroupId
-                                        ) == entity.id
-                                    ) {
-                                        DataStore.clearGroupPrimaryProfile(
-                                            oldGroupId
-                                        )
-                                    }
-                                    if (DataStore.groupFailoverPreferred(
-                                            oldGroupId
-                                        ) == entity.id
-                                    ) {
-                                        DataStore.setGroupFailoverPreferred(
-                                            oldGroupId, 0L
-                                        )
-                                    }
-                                    GroupManager.postUpdate(oldGroupId) // reload
-                                    GroupManager.postUpdate(newGroupId)
-                                    DataStore.editingGroup = newGroupId // post switch animation
-                                    runOnMainDispatcher {
-                                        activity.finish()
-                                    }
-                                }
-                            }
-                        }
-                    }
-            }
-            val scrollView = ScrollView(context).apply {
-                addView(list)
-            }
-            RiftAlertDialogBuilder(activity).setView(scrollView).show()
-        }
-
         // 节点级前置代理（ShadowTLS Tier 2）：选另一节点作前置（出站经
-        // detour 走它），或选“无”清除；不选自己。目标被删后这里显示
-        // “节点已删除”，点它可清除悬空指针。改完直接写库（与移动分组
-        // 同路子，不走 serialize/保存断言——frontProxyId 不是 bean 字段），
-        // 下次连接生效。
-        private fun showFrontProxyDialog() = guardFinishAction { showFrontProxyDialogInner() }
+        // detour 走它），或选“无”清除；不选自己。目标被删后首行显示
+        // “节点已删除”，点它可清除悬空指针。改完直接写库（frontProxyId
+        // 不是 bean 字段，不走 serialize/保存断言），下次连接生效。
+        // 弹窗同服务分流选节点（334）：先分组（组名 · 个数 ›）、
+        // 点分组再看组内节点，不再整页平铺全部节点。
+        private val frontPickerGuard = GenerationGuard()
 
-        private fun showFrontProxyDialogInner() {
+        private fun showFrontProxyDialog(anchor: View?) =
+            guardFinishAction { showFrontProxyDialogInner(anchor) }
+
+        private fun showFrontProxyDialogInner(anchor: View?) {
             val activity = requireActivity() as ProfileSettingsActivity<*>
-            val entity = activity.proxyEntity!!
-            val currentFront = RiftDatabase.proxyDao.getById(entity.frontProxyId)
-            val frontDeleted = entity.frontProxyId != 0L && currentFront == null
-            val groupNames = RiftDatabase.groupDao.allGroups().associate { it.id to it.displayName() }
-            val list = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-            }
+            val entity = activity.proxyEntity ?: return
+            val token = frontPickerGuard.next()
             fun setFront(frontId: Long) {
                 runOnDefaultDispatcher {
                     // I8：列级写，只改 frontProxyId 一列，不再整实体
@@ -988,57 +872,80 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     }
                 }
             }
-            fun addRow(label: String, sub: String, checked: Boolean, onPick: () -> Unit) {
-                LayoutGroupItemBinding.inflate(layoutInflater, list, true).apply {
-                    edit.isVisible = false
-                    options.isVisible = false
-                    groupName.text = if (checked) "✓ $label" else label
-                    groupUpdate.text = sub
-                    root.setOnClickListener { onPick() }
-                }
-            }
-            addRow(getString(R.string.front_proxy_none), "", entity.frontProxyId == 0L) {
-                setFront(0L)
-            }
-            if (frontDeleted) {
-                addRow(getString(R.string.route_profile_deleted), "", true) {
-                    setFront(0L)
-                }
-            }
-            RiftDatabase.proxyDao.getAll()
-                // 节点前置不再新选链节点（构建层对存量链展开
-                // 兜底）：链滤掉，只留当前已选的存量链可见带勾。
-                .filter {
-                    it.id != entity.id &&
-                        (it.type != ProxyEntity.TYPE_CHAIN ||
-                            it.id == entity.frontProxyId)
-                }
-                .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
-                .forEach { target ->
-                    // 副标题分组·协议·地址：同名节点分得清谁是谁。
-                    val subtitle = listOfNotNull(
-                        groupNames[target.groupId]?.takeIf { it.isNotBlank() },
-                        runCatching {
-                            if (target.type == ProxyEntity.TYPE_CHAIN) {
-                                target.displayType()
-                            } else {
-                                "${target.displayType()} · " +
-                                    target.displayAddress()
-                            }
-                        }.getOrNull(),
-                    ).joinToString(" · ")
-                    addRow(
-                        target.displayName(),
-                        subtitle,
-                        target.id == entity.frontProxyId
-                    ) {
-                        setFront(target.id)
+            runOnDefaultDispatcher {
+                val groups = RiftDatabase.groupDao.allGroups()
+                val frontDeleted = entity.frontProxyId != 0L &&
+                    RiftDatabase.proxyDao.getById(entity.frontProxyId) == null
+                val profiles = RiftDatabase.proxyDao.getAll()
+                    // 不选自己；节点前置不再新选链节点（构建层对存量
+                    // 链展开兜底）：链滤掉，只留当前已选的存量链可见
+                    // 带勾。
+                    .filter {
+                        it.id != entity.id &&
+                            (it.type != ProxyEntity.TYPE_CHAIN ||
+                                it.id == entity.frontProxyId)
                     }
+                    .sortedWith(compareBy({ it.groupId }, { it.userOrder }))
+                // 同名副标题素材在后台读好（协议·地址），主线程只组装。
+                val subtitles = profiles.associate { profile ->
+                    profile.id to runCatching {
+                        if (profile.type == ProxyEntity.TYPE_CHAIN) {
+                            profile.displayType()
+                        } else {
+                            "${profile.displayType()} · " +
+                                profile.displayAddress()
+                        }
+                    }.getOrDefault("")
                 }
-            val scrollView = ScrollView(context).apply {
-                addView(list)
+                onMainDispatcher {
+                    if (!isAdded || !frontPickerGuard.isCurrent(token)) {
+                        return@onMainDispatcher
+                    }
+                    // 锚点行拿不到（菜单路/行已回收）退到工具栏，
+                    // 功能不丢；工具栏也不在窗口上说明页面已走，不弹。
+                    val anchorView = anchor?.takeIf { it.isAttachedToWindow }
+                        ?: activity.findViewById<View>(R.id.toolbar)
+                            ?.takeIf { it.isAttachedToWindow }
+                        ?: return@onMainDispatcher
+                    val grouped = groupProfilesForPicker(
+                        groups.map { it.id to it.displayName() },
+                        profiles.map {
+                            Triple(it.id, it.groupId, it.displayName())
+                        },
+                        getString(R.string.group_default),
+                        subtitles,
+                    )
+                    val leading = buildList {
+                        add(
+                            GlassMenuItem(
+                                id = -2,
+                                title = getString(R.string.front_proxy_none),
+                                checked = entity.frontProxyId == 0L,
+                                onClick = { setFront(0L) },
+                            )
+                        )
+                        if (frontDeleted) {
+                            add(
+                                GlassMenuItem(
+                                    id = -3,
+                                    title = getString(
+                                        R.string.route_profile_deleted
+                                    ),
+                                    checked = true,
+                                    onClick = { setFront(0L) },
+                                )
+                            )
+                        }
+                    }
+                    showGlassGroupedProfileMenu(
+                        anchorView,
+                        getString(R.string.service_map_profile_pick),
+                        grouped,
+                        entity.frontProxyId.takeIf { it != 0L },
+                        leadingItems = leading,
+                    ) { id -> setFront(id) }
+                }
             }
-            RiftAlertDialogBuilder(activity).setTitle(R.string.front_proxy).setView(scrollView).show()
         }
 
         override fun onDisplayPreferenceDialog(preference: Preference) {

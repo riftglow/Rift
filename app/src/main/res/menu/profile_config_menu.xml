@@ -18,23 +18,11 @@
         android:title="@string/paste_from_clipboard"
         app:showAsAction="never" />
     <item
-        android:id="@+id/action_create_shortcut"
-        android:title="@string/create_shortcut"
-        android:visible="false" />
-    <item
-        android:id="@+id/action_move"
-        android:title="@string/move"
-        android:visible="false" />
-    <item
         android:id="@+id/action_front_proxy"
         android:title="@string/front_proxy"
         android:visible="false" />
     <item
         android:id="@+id/action_custom_outbound_json"
         android:title="@string/custom_outbound_json"
-        android:visible="false" />
-    <item
-        android:id="@+id/action_custom_config_json"
-        android:title="@string/custom_config_json"
         android:visible="false" />
 </menu>

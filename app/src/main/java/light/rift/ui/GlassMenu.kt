@@ -723,8 +723,11 @@ fun groupProfilesForPicker(
  * 分组节点选择（295）：先弹分组列表（组名 · 个数 ›，已选节点
  * 所在分组带 ✓），点分组换一层组内节点（标题为组名、首行
  * 返回、已选 ✓+加粗），点节点回调 id。不再整页铺开全部节点
- * （服务分流选节点、分组前置/落地共用）。取消（点外/返回键）
- * 走 [onDismiss]，点选与进出层级不算取消。
+ * （服务分流选节点、分组前置/落地、节点前置代理共用）。
+ * [leadingItems] 排在分组列表最前面（如前置代理的「无」/
+ * 「节点已删除」），自带 onClick 与 ✓，id 须避开分组下标与
+ * 返回行 -1。取消（点外/返回键）走 [onDismiss]，点选与进出
+ * 层级不算取消。
  */
 fun showGlassGroupedProfileMenu(
     anchor: View,
@@ -732,10 +735,11 @@ fun showGlassGroupedProfileMenu(
     groups: List<GlassProfileGroup>,
     selectedId: Long?,
     anchorHighlightInsets: IntArray? = null,
+    leadingItems: List<GlassMenuItem> = emptyList(),
     onDismiss: (() -> Unit)? = null,
     onSelect: (Long) -> Unit,
 ) {
-    if (groups.isEmpty()) {
+    if (groups.isEmpty() && leadingItems.isEmpty()) {
         onDismiss?.invoke()
         return
     }
@@ -743,7 +747,7 @@ fun showGlassGroupedProfileMenu(
     fun groupSections(): List<GlassMenuSection> = listOf(
         GlassMenuSection(
             header,
-            groups.mapIndexed { index, group ->
+            leadingItems + groups.mapIndexed { index, group ->
                 GlassMenuItem(
                     id = index,
                     title = "${group.name} · ${group.profiles.size}",

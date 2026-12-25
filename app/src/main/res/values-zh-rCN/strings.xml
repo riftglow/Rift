@@ -902,7 +902,6 @@
     <string name="packet_encoding">包编码</string>
     <string name="action_switch">换节点</string>
     <string name="acquire_wake_lock">获取唤醒锁</string>
-    <string name="move">移动</string>
     <string name="subscription_expire">过期: %s</string>
     <string name="update_all_subscription">更新所有订阅</string>
     <string name="clean_dead_subscriptions">清理失效订阅</string>
@@ -910,7 +909,6 @@
     <string name="clean_dead_subscriptions_title">删除失效订阅</string>
     <string name="dead_subscription_no_nodes">无节点</string>
     <string name="dead_subscription_expired">已过期</string>
-    <string name="create_shortcut">创建快捷方式</string>
     <string name="app_tls_version">订阅最低 TLS 版本</string>
     <string name="hop_interval">端口跳跃间隔(秒)</string>
     <string name="hysteria_hop_ports">端口跳跃</string>
@@ -923,7 +921,6 @@
     <string name="tuic_udp_relay_mode">UDP 转发模式</string>
     <string name="menu_dashboard">sing-box 仪表板</string>
     <string name="custom_outbound_json">自定义出站 JSON</string>
-    <string name="custom_config_json">自定义配置 JSON</string>
     <string name="is_outbound_only">设置的 JSON 是出站</string>
     <string name="set_panel_url">设置面板 URL</string>
     <string name="enable_clash_api">启用 Clash API</string>

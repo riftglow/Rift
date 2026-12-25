@@ -1,103 +1,99 @@
-<div align="center">
+<p align="center">
+  <a href="https://github.com/riftglow/Rift">
+    <img src="docs/banner.png?v=3" alt="Rift — 基于 sing-box 的 Android 代理客户端" width="100%" />
+  </a>
+</p>
 
-<img src="docs/banner.png?v=3" alt="Rift — sing-box Android 代理客户端" width="100%">
+<h1 align="center">Rift</h1>
 
-# 🌌 Rift
+<p align="center">
+  <strong>好用、好看、防泄露的 Android 代理客户端</strong><br />
+  基于 sing-box 内核，支持 VLESS（REALITY / XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、Naive、Sudoku（含 v2 server-key）、WireGuard
+</p>
 
-**好用、好看、防泄露的 Android 代理客户端**
+<p align="center">
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg" alt="Platform Android 10+" /></a>
+  <a href="https://github.com/riftglow/Rift/releases"><img src="https://img.shields.io/github/v/release/riftglow/Rift" alt="Latest Release" /></a>
+  <a href="https://github.com/SagerNet/sing-box"><img src="https://img.shields.io/badge/sing--box-1.15-orange.svg" alt="sing-box 1.15" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-green.svg" alt="License GPL-3.0" /></a>
+</p>
 
-Rift 是一款基于 sing-box 内核的 Android 代理客户端，从 NekoBoxForAndroid 分叉而来。支持 VLESS（REALITY、XHTTP）、Hysteria2、AnyTLS、WireGuard 等协议，带分应用代理、规则分流、故障切换与泄露检测。
-
-An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria2 support, forked from NekoBoxForAndroid.
-
-[![Platform](https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg)](https://developer.android.com)
-[![Latest Release](https://img.shields.io/github/v/release/riftglow/Rift)](https://github.com/riftglow/Rift/releases)
-[![sing-box](https://img.shields.io/badge/sing--box-1.15-orange.svg)](https://github.com/SagerNet/sing-box)
-[![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
-
-</div>
-
----
-
-## ✨ 为什么用 Rift
-
-* **一键预设**：首次打开选「应用推荐预设」，常用国外应用走代理、其余与局域网直连、WebRTC STUN 拦截一次配好；之后新装的国内应用会自动归入直连名单，不用自己维护。想自己配也可以跳过。
-* **分组自动选节点**：分组可设为自动选择最优（自动测速选最快）、自动故障切换（拨号失败自动换下一个节点重试一次）或负载均衡，主节点断了不用手动换。
-* **服务分流**：21 个海外全家桶（Google、Meta、TikTok、Telegram、Discord 等）各一行，点一下把整个全家桶指到指定分组 / 节点 / 直连 / 拦截。
-* **跟手**：按应用勾选是最省事的日常用法；订阅卡两行紧凑版；状态卡常驻，连接开关就在状态卡右侧，随时点测速。
-
-| 首页 | 服务分流 |
-| --- | --- |
-| ![Rift 首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流](docs/screenshots/service-routing.png?v=3) |
-
-| 抽屉菜单 | 泄露检测 |
-| --- | --- |
-| ![Rift 抽屉菜单](docs/screenshots/drawer.png?v=3) | ![Rift 泄露检测](docs/screenshots/leak-check.png?v=4) |
+<p align="center">
+  <b>简体中文</b> · <a href="README_EN.md">English</a>
+  <br />
+  <a href="https://github.com/riftglow/Rift/releases">下载 APK</a> ·
+  <a href="#核心特性">核心特性</a> ·
+  <a href="#支持协议">支持协议</a> ·
+  <a href="#下载与快速上手">快速上手</a> ·
+  <a href="https://github.com/riftglow/Rift/issues">反馈问题</a>
+</p>
 
 ---
 
-## ✨ 核心特性
+**Rift** 是一款基于 [sing-box](https://github.com/SagerNet/sing-box) 内核的开源 Android 代理客户端，从 [NekoBoxForAndroid](https://github.com/MatsuriDayo/NekoBoxForAndroid) 分叉而来。内置分应用代理、规则分流、自动故障切换与泄露检测，专注于把日常使用中的细节打磨到位。
 
-* **泄露检测**：DNS / WebRTC / IPv6 / 出口 IP 四张卡一页看清；每次连接后自动做一次 DNS 自检，通过不打扰、异常才通知。DoT（853 端口）默认强制走代理，系统流量不被直连名单带偏。
-* **订阅管理**：支持自动或手动更新订阅，可用过滤正则在更新时自动排除不需要的节点；流量消耗与到期时间直观显示在订阅卡片上。
-* **代理分流**：支持 规则 / 全局 / 直连 模式；支持按应用分流（分应用代理）；内置绕过中国大陆规则集（内置于包内，免去额外下载）；支持自定义直连、代理、屏蔽规则及广告拦截。
-* **用量统计**：提供今日、本期（自定义结算日）、最近 30 天的流量统计，以及每个节点的详细流量消耗明细。
-* **常驻通知**：通知栏实时显示当前网速、本次与今日流量，支持在通知栏直接切换分流模式，无需频繁打开 App。
-* **自动备份**：支持 WebDAV 手动上传，或在配置修改 5 分钟后自动同步备份，默认保留最近 5 份；可设口令加密备份文件。
-* **连接与日志**：支持实时查看每一条活跃连接，内核日志可在侧边抽屉菜单中随时调阅。
-* **双模运行**：支持标准的 VPN 模式，或仅开启本地代理端口（不接管整机流量）。
-* **快捷磁贴**：支持下拉菜单快捷开关，点一下连接，再点一下断开。
-* **节点导入**：支持订阅链接复制、扫描二维码、剪贴板粘贴等多种便捷导入方式。
+## 为什么选 Rift
 
----
+* **一键预设**：首次打开选择「应用推荐预设」，常用国外应用走代理、其余与局域网直连、WebRTC STUN 拦截一次配好；之后新装的国内应用自动归入直连名单，省去手动维护。想自行配置也可以跳过。
+* **分组自动选节点**：分组可设为自动选择最优（测速选最快）、自动故障切换（拨号失败自动换下一个节点重试）或负载均衡，主节点断开时无需手动切换。
+* **服务分流**：21 个海外常用服务全家桶（Google、Meta、TikTok、Telegram、Discord 等）各占一行，一键指定整个服务走特定分组、节点、直连或拦截。
+* **跟手高效**：按应用勾选是最省心的日常用法；订阅卡片采用紧凑两行布局；状态卡常驻，连接开关就在右侧，随时点击测速。
 
-## 🛠 支持协议
-
-* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、Naive、Sudoku（含 v2 server-key）、WireGuard。
-* **WireGuard**：以 endpoint 形态支持，可导入 .conf、Clash、sing-box 格式的节点。
+| 首页 | 服务分流 | 抽屉菜单 | 泄露检测 |
+| :---: | :---: | :---: | :---: |
+| ![Rift Android 代理客户端首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流设置](docs/screenshots/service-routing.png?v=3) | ![Rift 侧边抽屉菜单](docs/screenshots/drawer.png?v=3) | ![Rift DNS 与 WebRTC 泄露检测](docs/screenshots/leak-check.png?v=4) |
 
 ---
 
-## 🎯 我们的取舍（图什么）
+## 核心特性
 
-* **我们的取舍：功能补齐，细节打磨到位！**
-* 规则集内置于安装包，默认每天自动检查更新，变了才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚。手动更新仍在资源页。
+* **泄露检测**：DNS / WebRTC / IPv6 / 出口 IP 四张卡片一页看清；每次连接后自动执行 DNS 自检，通过不打扰、异常才通知。DoT（853 端口）默认强制走代理，避免系统流量被直连名单带偏。
+* **订阅管理**：支持自动或手动更新订阅，可在更新时通过过滤正则自动排除不需要的节点；流量消耗与到期时间直观展示在订阅卡片上。
+* **代理分流**：支持规则 / 全局 / 直连模式与分应用代理；内置绕过中国大陆规则集（随包内置，免额外下载），支持自定义直连、代理、屏蔽及广告拦截规则。
+* **用量统计**：提供今日、本期（可自定义结算日）、最近 30 天的流量统计，以及每个节点的详细消耗明细。
+* **常驻通知与快捷磁贴**：通知栏实时显示当前网速、本次与今日流量，支持直接切换分流模式；下拉快捷磁贴一键连接 / 断开。
+* **自动备份**：支持 WebDAV 手动上传，或在配置修改 5 分钟后自动同步备份（默认保留最近 5 份），支持口令加密。
+* **连接与日志**：实时查看每一条活跃连接，内核日志可在侧边抽屉菜单随时调阅。
+* **双模运行与便捷导入**：支持标准 VPN 模式或仅开启本地代理端口（不接管整机流量）；支持订阅链接、扫描二维码、剪贴板粘贴快速导入节点。
+
+---
+
+## 支持协议
+
+* **原生支持**：**VLESS**（REALITY / XHTTP） · **VMess** · **Trojan** · **Shadowsocks** · **SOCKS** · **HTTP** · **SSH** · **ShadowTLS** · **AnyTLS** · **Hysteria2** · **TUIC** · **Snell** · **MASQUE** · **Naive** · **Sudoku**（含 v2 server-key） · **WireGuard**
+* **WireGuard**：以 endpoint 形态支持，可导入 `.conf`、Clash、sing-box 格式配置。
+
+---
+
+## 设计取舍
+
+* **功能补齐，细节打磨到位**。
+* **内置规则集与安全更新**：规则集内置于安装包，默认每天自动检查更新，有变化才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚（手动更新入口仍在资源页）。
 * **真机实测**：VLESS、VMess、Shadowsocks、Trojan、SOCKS、HTTP、Hysteria2、AnyTLS、TUIC、Snell、Naive、MASQUE、ShadowTLS、WireGuard、Sudoku（含 v2）均经过真机实测（含 REALITY、XHTTP 与链式代理）；SSH 协议主要依赖框架与核心层支持，未做测试。
 
 ---
 
-## 📥 下载
+## 下载与快速上手
 
-* 正式版在 [Releases](releases) 页面获取，具体变更请参考对应的 Release 说明。
-* 预览版为测试构建，直接发给测试者，不在 Releases 页面保留。
+前往 [GitHub Releases](https://github.com/riftglow/Rift/releases) 获取最新正式版 APK（预览版为内部测试构建，不在此页保留）。
 
----
+1. 首次打开选择「应用推荐预设」，一次配好常用分流与拦截规则（或选择「自己设置」跳过）。
+2. 点击右上角 **「+」**，通过订阅链接、二维码或剪贴板导入节点。
+3. 选中节点后点击 **「重测」** 检查当前延迟。
+4. 点击状态卡右侧的圆形连接按钮建立连接（首次使用需授予 VPN 权限）。
+5. **未用预设时的日常建议**：将分流切至「规则」并开启「绕过中国大陆」；如需仅代理特定应用，前往路由设置按需勾选。
 
-## 🚀 快速上手
-
-1. 首次打开选「应用推荐预设」，常用国外应用走代理、其余与局域网直连一次配好；想自己配也可以选「自己设置」跳过。
-2. 点击右上角 **「+」**，通过订阅链接、二维码或剪贴板将节点导入。
-3. 点击选中一个节点，点击 **「重测」** 检查当前延迟。
-4. 点击状态卡右侧的圆形连接按钮建立连接（首次使用会请求 VPN 权限）。
-5. **日常配置建议（未用预设时）**：
-   * **国内直连**：将分流切至「规则」，并开启「绕过中国大陆」。
-   * **部分代理**：若只想让特定应用走代理，请前往路由设置中按需勾选。
+> **注意事项**：部分机场的订阅链接存在极短时间失效的限制，若因此导致更新失败，属于服务端限制而非 Rift 问题。
 
 ---
 
-## ⚠️ 注意事项
+## 反馈问题
 
-部分机场的订阅链接存在几分钟极速失效的限制。若遇到订阅过期导致更新失败，属于机场侧限制，并非 Rift 的问题。
-
----
-
-## 💬 反馈问题
-
-Rift 还在打磨中，遇到 bug、连不上、界面别扭，或者有想要的功能，欢迎到 [GitHub Issues](https://github.com/riftglow/Rift/issues) 提一提——说清现象和复现步骤就行，导出的日志已自动隐藏敏感信息，可以放心附上。每一条反馈都会看。
+Rift 仍在持续打磨中。遇到 bug、连不上、界面别扭或有功能建议，欢迎到 [GitHub Issues](https://github.com/riftglow/Rift/issues) 反馈，说明现象与复现步骤即可。导出的日志已自动隐藏敏感信息，可放心附上。
 
 ---
 
-## 🙏 鸣谢
+## 鸣谢
 
 感谢以下优秀开源项目，请同时尊重其许可证与原作者署名：
 
@@ -114,8 +110,8 @@ Rift 还在打磨中，遇到 bug、连不上、界面别扭，或者有想要�
 
 ---
 
-## 📄 许可证
+## 许可证
 
-本项目采用 [GPL-3.0](LICENSE) 许可证。
+本项目采用 [GPL-3.0](LICENSE) 许可证开源。
 
 本软件由 AI 与作者人机合作完成。

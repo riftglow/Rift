@@ -964,6 +964,8 @@
     <string name="glass_effect">Glass effect</string>
     <string name="utls_fingerprint">uTLS fingerprint</string>
     <string name="custom_outbound_json">Custom outbound JSON</string>
+    <string name="custom_config_json">Custom config JSON</string>
+    <string name="move">Move</string>
     <string name="is_outbound_only">The JSON set is outbound</string>
     <string name="set_panel_url">Set panel URL</string>
     <string name="enable_clash_api">Enable Clash API</string>

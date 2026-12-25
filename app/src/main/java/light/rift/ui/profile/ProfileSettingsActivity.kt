@@ -9,6 +9,8 @@ import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.component1
 import androidx.activity.result.component2
@@ -31,10 +33,12 @@ import light.rift.core.ui.AlertDialogFragment
 import light.rift.*
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.database.DataStore
+import light.rift.database.GroupManager
 import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
+import light.rift.databinding.LayoutGroupItemBinding
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
@@ -64,6 +68,27 @@ internal object MoreActionGate {
         !ready -> Decision.NOT_READY
         dirty -> Decision.UNSAVED
         else -> Decision.PROCEED
+    }
+}
+
+/**
+ * 「移动分组」入口显隐（335 复审恢复）：334 收三项时连带删了它，
+ * 普通组节点没法换组、订阅组手动节点被困在订阅组。平时不占位，
+ * 只有可移时才在更多操作里多一行：普通组节点照旧可移；订阅组
+ * 里只有手动节点（manualProfile_ 标记）可移出到普通组——订阅
+ * 自己的节点移走后下次更新会被重新拉回来一份、原组那份还可能
+ * 被清理对不上，不放行。目标只列普通组，故须至少有一个非当前
+ * 组的普通组可落（未分组种子组也算）。
+ */
+internal fun canMoveProfile(editingId: Long, groupId: Long): Boolean {
+    if (editingId == 0L) return false
+    val source = RiftDatabase.groupDao.getById(groupId) ?: return false
+    val sourceOk = source.type == GroupType.BASIC ||
+        (source.type == GroupType.SUBSCRIPTION &&
+            DataStore.isManualProfile(editingId))
+    if (!sourceOk) return false
+    return RiftDatabase.groupDao.allGroups().any {
+        it.type == GroupType.BASIC && it.id != groupId
     }
 }
 
@@ -384,6 +409,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             DataStore.editingId != 0L && showPasteAction
         // 前置代理只对已有节点：新建节点页没有可设前置的实体。
         menu.findItem(R.id.action_front_proxy)?.isVisible = DataStore.editingId != 0L
+        // 移动分组只在可移时出现（canMoveProfile 与更多操作卡同口径）。
+        menu.findItem(R.id.action_move)?.isVisible =
+            canMoveProfile(DataStore.editingId, DataStore.editingGroup)
+        // 节点自定义配置入口已删；存量非空时才露一行供查看/清空，
+        // 否则已设的值仍在合并生效却无处可清（335 复审）。
+        menu.findItem(R.id.action_custom_config_json)?.isVisible =
+            proxyEntity?.requireBean()?.customConfigJson?.isNotBlank() == true
         return true
     }
 
@@ -579,19 +611,36 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         val resultCallbackCustomOutbound = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { (_, _) ->
-            applyCustomJsonResult()
+            applyCustomJsonResult(outbound = true)
         }
 
-        private fun applyCustomJsonResult() {
+        // 存量节点自定义配置（入口已删、非空才露行）的编辑结果。
+        val resultCallbackCustom = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { (_, _) ->
+            applyCustomJsonResult(outbound = false)
+        }
+
+        private fun applyCustomJsonResult(outbound: Boolean) {
             val host = runCatching {
                 requireActivity() as ProfileSettingsActivity<*>
             }.getOrNull() ?: activity ?: return
             val bean = host.proxyEntity?.requireBean() ?: return
-            val value = DataStore.serverCustomOutbound
-            if (bean.customOutboundJson != value) {
-                bean.customOutboundJson = value
-                DataStore.dirty = true
+            val value = if (outbound) {
+                DataStore.serverCustomOutbound
+            } else {
+                DataStore.serverCustom
             }
+            val changed = if (outbound) {
+                (bean.customOutboundJson != value).also {
+                    bean.customOutboundJson = value
+                }
+            } else {
+                (bean.customConfigJson != value).also {
+                    bean.customConfigJson = value
+                }
+            }
+            if (changed) DataStore.dirty = true
         }
 
         @SuppressLint("CheckResult")
@@ -620,7 +669,17 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
 
             R.id.action_custom_outbound_json -> {
-                editCustomJson()
+                editCustomJson(outbound = true)
+                true
+            }
+
+            R.id.action_custom_config_json -> {
+                editCustomJson(outbound = false)
+                true
+            }
+
+            R.id.action_move -> {
+                showMoveDialog()
                 true
             }
 
@@ -639,7 +698,9 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         // 整卡不出；链页粘贴与自定义出站是死项，只剩前置一项）。
         // 创建快捷方式已删（点了桌面不生成、要申请权限，用的人少）；
         // 节点页自定义配置入口已删（全局自定义配置在设置里，节点里
-        // 再放一份易误改；存量 customConfigJson 数据与合并逻辑不动）。
+        // 再放一份易误改）；存量 customConfigJson 非空时才露一行供
+        // 查看/清空，否则它仍合并生效却无处可清（335 复审）。
+        // 移动分组同理只在可移时多一行，平时仍是三项。
         // 删除独立一卡在最底，新建节点隐藏，点击走原二次确认
         // （含规则转移）。链页复用更多操作卡、删除卡自放页面底部
         // （appendTemplateDelete=false）。
@@ -691,8 +752,11 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 val frontId = host.proxyEntity?.frontProxyId ?: 0L
                 when {
                     frontId == 0L -> getString(R.string.front_proxy_none)
-                    else -> RiftDatabase.proxyDao.getById(frontId)
-                        ?.displayName()
+                    // 摘要读库失败只丢摘要，不拖垮整卡（appendMoreActions
+                    // 外层 runCatching 会把整卡吞掉）。
+                    else -> runCatching {
+                        RiftDatabase.proxyDao.getById(frontId)?.displayName()
+                    }.getOrNull()
                         ?: getString(R.string.route_profile_deleted)
                 }
             }
@@ -710,7 +774,19 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 "actionCustomOutboundJson", R.string.custom_outbound_json,
                 R.drawable.ic_baseline_swap_horiz_24,
                 existing && host.showCustomOutboundAction,
-            ) { editCustomJson() }
+            ) { editCustomJson(outbound = true) }
+            actionRow(
+                "actionMove", R.string.move,
+                R.drawable.ic_baseline_rule_folder_24,
+                canMoveProfile(DataStore.editingId, DataStore.editingGroup),
+            ) { showMoveDialog() }
+            actionRow(
+                "actionCustomConfigJson", R.string.custom_config_json,
+                R.drawable.ic_baseline_code_24,
+                existing && host.proxyEntity?.requireBean()
+                    ?.customConfigJson?.isNotBlank() == true,
+                summary = getString(R.string.backup_passphrase_is_set),
+            ) { editCustomJson(outbound = false) }
             if (rowCount == 0) screen.removePreference(actions)
         }
 
@@ -775,16 +851,28 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             preferenceScreen?.let { walk(it) }
         }
 
-        private fun editCustomJson() {
+        private fun editCustomJson(outbound: Boolean) {
             activity?.proxyEntity?.apply {
-                DataStore.serverCustomOutbound = requireBean().customOutboundJson
-                resultCallbackCustomOutbound.launch(
-                    Intent(
-                        requireContext(),
-                        ConfigEditActivity::class.java
-                    ).apply {
-                        putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
-                    })
+                val bean = requireBean()
+                if (outbound) {
+                    DataStore.serverCustomOutbound = bean.customOutboundJson
+                    resultCallbackCustomOutbound.launch(
+                        Intent(
+                            requireContext(),
+                            ConfigEditActivity::class.java
+                        ).apply {
+                            putExtra("key", Key.SERVER_CUSTOM_OUTBOUND)
+                        })
+                } else {
+                    DataStore.serverCustom = bean.customConfigJson
+                    resultCallbackCustom.launch(
+                        Intent(
+                            requireContext(),
+                            ConfigEditActivity::class.java
+                        ).apply {
+                            putExtra("key", Key.SERVER_CUSTOM)
+                        })
+                }
             }
         }
 
@@ -801,6 +889,91 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         .show(parentFragmentManager, null)
                 MoreActionGate.Decision.PROCEED -> action()
             }
+        }
+
+        private fun showMoveDialog() = guardFinishAction { showMoveDialogInner() }
+
+        private fun showMoveDialogInner() {
+            val activity = requireActivity() as ProfileSettingsActivity<*>
+            val entity = activity.proxyEntity!!
+            val list = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+
+                RiftDatabase.groupDao.allGroups()
+                    .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
+                    .forEach { group ->
+                        LayoutGroupItemBinding.inflate(layoutInflater, this, true).apply {
+                            edit.isVisible = false
+                            options.isVisible = false
+                            groupName.text = group.displayName()
+                            groupUpdate.text = getString(R.string.move)
+                            groupUpdate.setOnClickListener {
+                                runOnDefaultDispatcher {
+                                    val oldGroupId = entity.groupId
+                                    val newGroupId = group.id
+                                    // 点击时复核（弹窗打开期间状态
+                                    // 可能已变）：目标仍是普通组，
+                                    // 且源组资格仍成立（普通组，
+                                    // 或订阅组手动节点）——订阅
+                                    // 自己的节点不许借道移出。
+                                    val target = RiftDatabase.groupDao
+                                        .getById(newGroupId)
+                                    if (target?.type != GroupType.BASIC ||
+                                        !canMoveProfile(entity.id, oldGroupId)
+                                    ) {
+                                        onMainDispatcher {
+                                            Toast.makeText(
+                                                activity,
+                                                "未移动：分组状态已变化",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                        return@runOnDefaultDispatcher
+                                    }
+                                    entity.groupId = newGroupId
+                                    // 排到目标组末尾，不带旧组序号
+                                    // 撞进目标组已有顺序。
+                                    entity.userOrder =
+                                        RiftDatabase.proxyDao
+                                            .nextOrder(newGroupId) ?: 1
+                                    ProfileManager.updateProfile(entity)
+                                    // 移出订阅组后手动标记无意义
+                                    // （普通组节点本就不打标），
+                                    // 清掉免得日后误护；原组主节点/
+                                    // 故障切换优先指向它的一并清，
+                                    // 不留悬空引用。
+                                    DataStore.unmarkManualProfile(entity.id)
+                                    if (DataStore.groupPrimaryProfile(
+                                            oldGroupId
+                                        ) == entity.id
+                                    ) {
+                                        DataStore.clearGroupPrimaryProfile(
+                                            oldGroupId
+                                        )
+                                    }
+                                    if (DataStore.groupFailoverPreferred(
+                                            oldGroupId
+                                        ) == entity.id
+                                    ) {
+                                        DataStore.setGroupFailoverPreferred(
+                                            oldGroupId, 0L
+                                        )
+                                    }
+                                    GroupManager.postUpdate(oldGroupId) // reload
+                                    GroupManager.postUpdate(newGroupId)
+                                    DataStore.editingGroup = newGroupId // post switch animation
+                                    runOnMainDispatcher {
+                                        activity.finish()
+                                    }
+                                }
+                            }
+                        }
+                    }
+            }
+            val scrollView = ScrollView(context).apply {
+                addView(list)
+            }
+            RiftAlertDialogBuilder(activity).setView(scrollView).show()
         }
 
         // 节点级前置代理（ShadowTLS Tier 2）：选另一节点作前置（出站经
@@ -856,9 +1029,35 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         }
                     }.getOrDefault("")
                 }
+                // 名字也在后台读好并兜底：损坏节点 displayName 抛错
+                // 只丢名字，不崩弹窗（同副标题口径）。
+                val names = profiles.associate { profile ->
+                    profile.id to runCatching { profile.displayName() }
+                        .getOrDefault("")
+                }
                 onMainDispatcher {
                     if (!isAdded || !frontPickerGuard.isCurrent(token)) {
                         return@onMainDispatcher
+                    }
+                    // 异步加载期间状态可能已变（改了字段变 dirty、
+                    // 页面在 finishing）：弹前复核守卫，不通过不弹，
+                    // 不让选完 finish 静默丢未保存编辑（335 复审）。
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        return@onMainDispatcher
+                    }
+                    when (MoreActionGate.decide(
+                        activity.finishActionsReady(), DataStore.dirty
+                    )) {
+                        MoreActionGate.Decision.NOT_READY -> {
+                            activity.onFinishActionsNotReady()
+                            return@onMainDispatcher
+                        }
+                        MoreActionGate.Decision.UNSAVED -> {
+                            UnsavedChangesDialogFragment().apply { key() }
+                                .show(parentFragmentManager, null)
+                            return@onMainDispatcher
+                        }
+                        MoreActionGate.Decision.PROCEED -> Unit
                     }
                     // 锚点行拿不到（菜单路/行已回收）退到工具栏，
                     // 功能不丢；工具栏也不在窗口上说明页面已走，不弹。
@@ -869,7 +1068,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     val grouped = groupProfilesForPicker(
                         groups.map { it.id to it.displayName() },
                         profiles.map {
-                            Triple(it.id, it.groupId, it.displayName())
+                            Triple(it.id, it.groupId, names[it.id].orEmpty())
                         },
                         getString(R.string.group_default),
                         subtitles,

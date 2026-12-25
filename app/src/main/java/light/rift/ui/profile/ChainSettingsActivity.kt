@@ -45,7 +45,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
 
     // 更多操作死项隐藏：剪贴板解析无 ChainBean 分支（粘贴套用
     // 永远类型不符），链不生成出站（自定义出站 JSON 永不生效），
-    // 链页更多操作只剩前置代理一项。节点编辑页不受影响。
+    // 链页更多操作剩前置代理（移动分组/存量自定义配置条件行同节点页）。
     override val showPasteAction: Boolean = false
     override val showCustomOutboundAction: Boolean = false
 

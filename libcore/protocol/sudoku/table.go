@@ -488,7 +488,7 @@ func buildClientTables(seed string, mode tableMode, customTable string, customTa
 	patterns := make([]string, 0, len(customTables))
 	for _, pattern := range customTables {
 		if strings.TrimSpace(pattern) != "" {
-			patterns = append(pattern, pattern)
+			patterns = append(patterns, pattern)
 		}
 	}
 	if len(patterns) == 0 {

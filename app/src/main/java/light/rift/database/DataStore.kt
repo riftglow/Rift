@@ -179,8 +179,29 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     fun nodeEgressCountry(nodeId: Long): String? =
         configurationStore.getString("nodeEgressCountry_$nodeId", "")?.takeIf { it.isNotBlank() }
 
-    fun setNodeEgressCountry(nodeId: Long, countryCode: String) =
+    // 342 优化：记住出口的版本号。列表快照记下它读表时的版本，
+    // 切页回来版本变了才整表重读，没变走轻量刷新——别组记下的
+    // 出口不会在本组快照里 stale 到断开后旗丢失。
+    @Volatile
+    var nodeEgressVersion = 0
+        private set
+
+    fun setNodeEgressCountry(nodeId: Long, countryCode: String) {
         configurationStore.putString("nodeEgressCountry_$nodeId", countryCode)
+        nodeEgressVersion++
+    }
+
+    /** 342 优化：记住出口整表一次批量读，供列表 bind 快照。 */
+    fun nodeEgressCountries(): Map<Long, String> {
+        val raw = configurationStore.getStringsByPrefix("nodeEgressCountry_")
+        val out = HashMap<Long, String>(raw.size)
+        for ((key, value) in raw) {
+            if (value.isBlank()) continue
+            key.removePrefix("nodeEgressCountry_").toLongOrNull()
+                ?.let { out[it] = value }
+        }
+        return out
+    }
 
     // B2(b)：订阅更新后“恢复的节点”检测——上次更新缺失的节点名集合，
     // 按组存；下次更新时新列表里又出现的名字就是“恢复了”。

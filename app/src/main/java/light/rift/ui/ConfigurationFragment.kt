@@ -243,6 +243,22 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 读一次当初始样本，之后 live 样本接着往后加；清过流量后重置。
     private var sparklineSeeded = false
 
+    // 342 优化：状态卡整卡数据缓存。每秒速度回调只改速度/累计
+    // 数字，不再每秒查节点库与 KV；整卡重查只发生在事件驱动的
+    // refreshStatusCard()（状态/节点/出口/回首页/点按清除等）、
+    // 列表侧节点变更标记 dirty 后的下一次速度回调，或 10 秒
+    // 安全复核到期时（兜住别组改名/测速等无事件路径，旧值最多
+    // 滞后 10 秒）。pingTesting 不进缓存判定：重测开始/结束都
+    // 有显式刷新（setPingTesting / MainActivity 回调）。
+    private var statusCardDirty = true
+    private var statusCardCachedAt = 0L
+    private var statusCardConnected = false
+
+    /** 列表侧节点增删改时标记：下一次速度回调整卡重查一次。 */
+    internal fun invalidateStatusCard() {
+        statusCardDirty = true
+    }
+
     // 状态卡数据缓存放 companion（268）：切页是 replace 新建
     // ConfigurationFragment，实例字段每次回首页全清零——出口行先
     // 消失、等重查几秒才回来，网速/已用流量归零重跳，看着像掉线。
@@ -316,13 +332,14 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 出口国家；连着时列表优先用出口画旗，断开或不是当前节点时返回 null，走
     // 名字/入口那套。不能用 lastNodeId——它只在列表里点节点时才设，电源开关/
     // 通知栏切换/重启后已连着的连接都不会设它，永远是 -1。
-    internal fun exitCountryForCurrentNode(nodeId: Long): String? =
-        // 268：缓存跨实例保留后要认节点标识，别页换了节点时旧
-        // 国家不能画到新节点行上（状态卡刷新也会清，这里先挡住）。
-        // 断开未被观测到时缓存可能还在，断开态不画旧出口旗。
+    // 342 优化：出口国家只在列表快照刷新时算一次（selectedId /
+    // failoverId 由快照传入），bind 只读快照，不再每行查库重算。
+    // 语义不变：268 缓存跨实例保留后要认节点标识，别页换了节点时
+    // 旧国家不能画到新节点行上；断开态不画旧出口旗。行侧只对
+    // id == 快照 selectedId 的行应用这面旗。
+    internal fun exitCountryForSnapshot(failoverId: Long): String? =
         if (DataStore.serviceState.connected &&
-            nodeId == DataStore.selectedProxy &&
-            cachedExitNodeId == failoverDisplayNodeId(activity)
+            cachedExitNodeId == failoverId
         ) {
             cachedExitCountry
         } else {
@@ -730,7 +747,64 @@ class ConfigurationFragment @JvmOverloads constructor(
             seedSparklineFromHistory()
             sparkline.addSample(rxRate)
         }
-        refreshStatusCard()
+        refreshStatusSpeed()
+    }
+
+    /**
+     * 342 优化：每秒速度回调的轻量路。缓存有效且连接态没变时只
+     * 改速度/累计数字（纯内存 + setText），不查库；dirty、连接态
+     * 变化、出口待查/待复核到期、或 10 秒安全复核到期时才整卡
+     * 重查一次。出口重试节流语义不变：空白且距上次尝试满 30 秒
+     * 才整卡刷新去触发 fetchExitIpIfNeeded。
+     */
+    private fun refreshStatusSpeed() {
+        if (!isAdded || !::statusNode.isInitialized) {
+            refreshStatusCard()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val connected = DataStore.serviceState.connected
+        val exitDue = connected && (
+            (cachedExitIp.isNullOrBlank() && now - lastExitIpAttemptAt >= 30_000) ||
+                (!cachedExitIp.isNullOrBlank() &&
+                    now - cachedExitCheckedAt > 5 * 60_000L)
+            )
+        if (statusCardDirty || connected != statusCardConnected || exitDue ||
+            now - statusCardCachedAt >= 10_000L
+        ) {
+            refreshStatusCard()
+            return
+        }
+        renderStatusSpeed(connected)
+    }
+
+    /** 速度/累计数字渲染：整卡刷新与每秒轻量路共用，只读内存缓存。 */
+    private fun renderStatusSpeed(connected: Boolean) {
+        val rxText = getString(R.string.speed, Formatter.formatFileSize(requireContext(), lastRxRate))
+        if (statusRx.text.toString() != rxText) statusRx.text = rxText
+        // 速度为 0 时变淡（2026-11-13，0.2.23 -6）：空闲不喊“0 B/s”；有流量时恢复主色。
+        val rxColor = requireContext().getColorAttr(
+            if (lastRxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
+        )
+        if (statusRx.currentTextColor != rxColor) statusRx.setTextColor(rxColor)
+        val txText = getString(R.string.speed, Formatter.formatFileSize(requireContext(), lastTxRate))
+        if (statusTx.text.toString() != txText) statusTx.text = txText
+        val txColor = requireContext().getColorAttr(
+            if (lastTxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
+        )
+        if (statusTx.currentTextColor != txColor) statusTx.setTextColor(txColor)
+        // 已用流量（201 第6批）：本次连接累计下行/上行；未连且无累计隐藏。
+        val usedText = if (connected || lastRxTotal > 0 || lastTxTotal > 0) {
+            getString(
+                R.string.home_status_used_traffic,
+                Formatter.formatFileSize(requireContext(), lastRxTotal),
+                Formatter.formatFileSize(requireContext(), lastTxTotal),
+            )
+        } else {
+            ""
+        }
+        if (statusUsed.text.toString() != usedText) statusUsed.text = usedText
+        statusUsed.visibility = if (usedText.isBlank()) View.GONE else View.VISIBLE
     }
 
     // 连接状态变化（MainActivity 转发）：电源开关底色/进度环跟上，
@@ -750,6 +824,14 @@ class ConfigurationFragment @JvmOverloads constructor(
             clearExitCache()
         }
         refreshStatusCard()
+        // 342 优化：连接态翻转时列表快照的出口旗要跟上（断开不画
+        // 旧出口旗）；中间态不重复通知重绑。
+        getCurrentGroupFragment()?.adapter?.let { adapter ->
+            if (adapter.bindSnapshot.connected != state.connected) {
+                adapter.refreshBindSnapshot(refreshMaps = false)
+                adapter.notifyDataSetChanged()
+            }
+        }
     }
 
     // 延时重测进行中标记：徽章写“测速中…”，每秒 refreshStatusCard
@@ -793,6 +875,13 @@ class ConfigurationFragment @JvmOverloads constructor(
             clearExitCache()
         }
         refreshStatusCard()
+        // 342 优化：failover 首次发现实际成员时旧成员 postUpdate
+        // 不存在，列表高亮靠这里轻量刷快照跟过去。
+        getCurrentGroupFragment()?.adapter?.let {
+            if (it.refreshBindSnapshot(refreshMaps = false)) {
+                it.notifyDataSetChanged()
+            }
+        }
     }
 
     /**
@@ -862,7 +951,12 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 出口缓存变了（到货/断开清掉）：状态卡 + 列表都要刷，当前节点的行才变旗。
     private fun onExitCacheChanged() {
         refreshStatusCard()
-        getCurrentGroupFragment()?.adapter?.notifyDataSetChanged()
+        // 342 优化：先刷 bind 快照（出口国家 + 刚记下的记住出口），
+        // 再通知重绑，bind 只读快照。
+        getCurrentGroupFragment()?.adapter?.apply {
+            refreshBindSnapshot()
+            notifyDataSetChanged()
+        }
     }
 
     // 通知栏切分流后刷新选中态（2026-11-12，0.2.21）。
@@ -928,24 +1022,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 clearExitCache()
             }
         }
-        val name = ProfileManager.getProfile(displayId)?.displayName()
-        val nodeText = name ?: getString(R.string.home_status_node_none)
+        // 342 优化：显示节点整卡只查一次（名/延时/所属分组共用），
+        // 此前三处各查一遍、连 bean 一起反序列化。
+        val displayProfile = ProfileManager.getProfile(displayId)
+        val nodeText = displayProfile?.displayName()
+            ?: getString(R.string.home_status_node_none)
         if (statusNode.text.toString() != nodeText) statusNode.text = nodeText
-        // 速度（2026-11-12 首页重设计）：左右两个大数字，下载在左、上传在右，
-        // 各自只在变化时写（防闪），与原来同一套 guard。
-        val rxText = getString(R.string.speed, Formatter.formatFileSize(requireContext(), lastRxRate))
-        if (statusRx.text.toString() != rxText) statusRx.text = rxText
-        // 速度为 0 时变淡（2026-11-13，0.2.23 -6）：空闲不喊“0 B/s”；有流量时恢复主色。
-        val rxColor = requireContext().getColorAttr(
-            if (lastRxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
-        )
-        if (statusRx.currentTextColor != rxColor) statusRx.setTextColor(rxColor)
-        val txText = getString(R.string.speed, Formatter.formatFileSize(requireContext(), lastTxRate))
-        if (statusTx.text.toString() != txText) statusTx.text = txText
-        val txColor = requireContext().getColorAttr(
-            if (lastTxRate == 0L) android.R.attr.textColorSecondary else android.R.attr.textColorPrimary
-        )
-        if (statusTx.currentTextColor != txColor) statusTx.setTextColor(txColor)
+        renderStatusSpeed(connected)
         // 出口 IP 行（201 第6批）：国旗 + IP + 国家 + 城市。数据走现有
         // 出口自检通路（EgressIp 经 mixed 入站查，App 自身流量不进
         // TUN、绝不直连查），缓存同时供节点列表画旗
@@ -1008,18 +1091,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             statusWarning.visibility =
                 if (warningText.isBlank()) View.GONE else View.VISIBLE
         }
-        // 已用流量（201 第6批）：本次连接累计下行/上行；未连且无累计隐藏。
-        val usedText = if (connected || lastRxTotal > 0 || lastTxTotal > 0) {
-            getString(
-                R.string.home_status_used_traffic,
-                Formatter.formatFileSize(requireContext(), lastRxTotal),
-                Formatter.formatFileSize(requireContext(), lastTxTotal),
-            )
-        } else {
-            ""
-        }
-        if (statusUsed.text.toString() != usedText) statusUsed.text = usedText
-        statusUsed.visibility = if (usedText.isBlank()) View.GONE else View.VISIBLE
+        // 已用流量在 renderStatusSpeed 里与速度数字一起刷。
         // 卡顶状态行：绿“已连接”（未连接时灰“未连接”）+ 节点名 +
         // 延时徽章。延时读当前节点的 ping（批量测速/徽章重测会写回
         // 它），每秒速度回调都会顺带刷一次；已连但没测过时徽章写
@@ -1031,7 +1103,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             if (connected) requireContext().getColor(R.color.color_rift_success)
             else requireContext().getColor(android.R.color.tertiary_text_light)
         )
-        val ping = ProfileManager.getProfile(displayId)?.ping ?: 0
+        val ping = displayProfile?.ping ?: 0
         val pingText = when {
             !connected -> ""
             pingTesting -> getString(R.string.connection_test_testing)
@@ -1055,7 +1127,14 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.color.color_rift_danger -> R.drawable.bg_ping_pill_danger
             else -> R.drawable.bg_amber_outline_pill
         })
-        syncConnectedGroupDot(connected, displayId)
+        syncConnectedGroupDot(
+            connected, displayId,
+            connectedGroupId = displayProfile?.groupId ?: -1L,
+        )
+        // 342 优化：整卡数据已新鲜，每秒速度回调走轻量路。
+        statusCardDirty = false
+        statusCardConnected = connected
+        statusCardCachedAt = SystemClock.elapsedRealtime()
     }
 
     // 当前连接节点所属分组的标签旁常亮橘黄小点（2026-12-13 用户提出：
@@ -1068,15 +1147,18 @@ class ConfigurationFragment @JvmOverloads constructor(
         connected: Boolean,
         displayId: Long,
         currentIndexOverride: Int? = null,
+        connectedGroupId: Long? = null,
     ) {
         // detach 后切页回调/post 落地时 requireContext 会抛
         // （312 审核）；取色改 tabLayout.context 双保险。
         if (!isAdded) return
         if (!::tabLayout.isInitialized || !::adapter.isInitialized) return
-        val connectedGroupId = if (connected) {
-            ProfileManager.getProfile(displayId)?.groupId ?: -1L
-        } else {
-            -1L
+        // 342 优化：状态卡整卡刷新已查过显示节点，所属分组直接
+        // 传入不重查；切页回调没传时才现查一次。
+        val connectedGroupId = when {
+            !connected -> -1L
+            connectedGroupId != null -> connectedGroupId
+            else -> ProfileManager.getProfile(displayId)?.groupId ?: -1L
         }
         val currentIndex = currentIndexOverride ?: tabLayout.selectedTabPosition
         for ((index, group) in adapter.groupList.withIndex()) {
@@ -4052,6 +4134,17 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else if (!::configurationListView.isInitialized) {
                 onViewCreated(requireView(), null)
             }
+            // 342 优化：切页/回前台时快照轻量对一次最新状态（别组
+            // 选了节点、连接态/出口变了），变了才通知重绑；出口/
+            // 国旗两张表在重载与出口事件时刷新，不在切页时整表查。
+            adapter?.let {
+                if (it.refreshBindSnapshot(
+                        refreshMaps = it.bindSnapshotMapsStale()
+                    )
+                ) {
+                    it.notifyDataSetChanged()
+                }
+            }
             checkOrderMenu()
             configurationListView.requestFocus()
         }
@@ -4361,6 +4454,23 @@ class ConfigurationFragment @JvmOverloads constructor(
             undoManager.flush()
         }
 
+        // 342 优化：bind 快照数据（放 GroupFragment 层，inner
+        // 适配器内不能声明 data class）。
+        data class BindSnapshot(
+            val primaryId: Long = 0L,
+            val highlightId: Long = 0L,
+            val selectedId: Long = 0L,
+            val connected: Boolean = false,
+            val exitCountry: String? = null,
+            val egressCountries: Map<Long, String> = emptyMap(),
+            val flagCountries: Map<String, String> = emptyMap(),
+            // 两张表读入时的版本号（-1 = 从未读表），切页回来
+            // 版本变了才整表重读。
+            val egressVersion: Int = -1,
+            val flagVersion: Int = -1,
+        )
+
+
         inner class ConfigurationAdapter : RecyclerView.Adapter<ConfigurationHolder>(),
             ProfileManager.Listener,
             GroupManager.Listener,
@@ -4386,6 +4496,85 @@ class ConfigurationFragment @JvmOverloads constructor(
             var queryText = ""
 
             fun isSearching(): Boolean = queryText.isNotEmpty()
+
+            // 342 优化：bind 快照。此前每行 bind 在主线程同步查库
+            // 2–3 次（主节点标记、记住的出口国家、国旗缓存整表解析）
+            // 还每行启协程算选中态。改为快照刷新时一次算好（整组
+            // 出口国家一条批量查询、国旗整表一次解析），bind 只读
+            // 内存。刷新时机：reloadProfiles、节点增删改、出口缓存
+            // 变化、设主节点——覆盖选中/主标记/旗的全部变化路径；
+            // 流量更新不刷快照（只改流量文字）。
+            @Volatile
+            var bindSnapshot = BindSnapshot()
+                private set
+
+            // 快照刷新串行化：后台整表刷新与主线程轻量刷新并发时，
+            // 先算后到的旧快照不许覆盖新值（审查中危）。
+            private val bindSnapshotLock = Any()
+
+            /** 两张表是否已 stale（别组记了出口/查了国旗）。 */
+            fun bindSnapshotMapsStale(): Boolean {
+                val cur = bindSnapshot
+                return cur.egressVersion != DataStore.nodeEgressVersion ||
+                    cur.flagVersion != NodeFlag.cacheVersion
+            }
+
+            /**
+             * 重算 bind 快照。[refreshMaps] 为 true 时整表重读出口/
+             * 国旗两张表（前缀批量查询 + JSON 一次解析，不迭代
+             * configurationList，避开并发修改）；轻量路只重算 id
+             * 类字段。任意线程可调，锁内串行，bind 读 volatile
+             * 引用永远是完整一份。
+             */
+            fun refreshBindSnapshot(refreshMaps: Boolean = true): Boolean {
+                synchronized(bindSnapshotLock) {
+                    val selectedId = DataStore.selectedProxy
+                    val failoverId = failoverDisplayNodeId(activity)
+                    val cur = bindSnapshot
+                    val next = BindSnapshot(
+                        primaryId = DataStore.groupPrimaryProfile(proxyGroup.id),
+                        highlightId = selectedItem?.id ?: failoverId,
+                        selectedId = selectedId,
+                        connected = DataStore.serviceState.connected,
+                        exitCountry = (parentFragment as? ConfigurationFragment)
+                            ?.exitCountryForSnapshot(failoverId),
+                        egressCountries = if (refreshMaps) {
+                            DataStore.nodeEgressCountries()
+                        } else {
+                            cur.egressCountries
+                        },
+                        flagCountries = if (refreshMaps) {
+                            NodeFlag.cachedCountryCodes()
+                        } else {
+                            cur.flagCountries
+                        },
+                        egressVersion = if (refreshMaps) {
+                            DataStore.nodeEgressVersion
+                        } else {
+                            cur.egressVersion
+                        },
+                        flagVersion = if (refreshMaps) {
+                            NodeFlag.cacheVersion
+                        } else {
+                            cur.flagVersion
+                        },
+                    )
+                    bindSnapshot = next
+                    return next != cur
+                }
+            }
+
+            /** 新查到的服务器归属国家即时并入快照，不等下次刷新。 */
+            fun noteFlagCountry(server: String, countryCode: String) {
+                synchronized(bindSnapshotLock) {
+                    val cur = bindSnapshot
+                    if (cur.flagCountries[server] == countryCode) return
+                    bindSnapshot = cur.copy(
+                        flagCountries = cur.flagCountries + (server to countryCode),
+                        flagVersion = NodeFlag.cacheVersion,
+                    )
+                }
+            }
 
             fun exitSelectionMode() {
                 if (!selectionMode && selectedIds.isEmpty()) return
@@ -4518,6 +4707,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         val at = index.coerceIn(0, configurationIdList.size)
                         configurationList[item.id] = item
                         configurationIdList.add(at, item.id)
+                        // 342 优化：undo 窗口内选中可能已切走，恢复
+                        // 行 bind 前轻量刷快照，弧不回到非选中节点。
+                        refreshBindSnapshot(refreshMaps = false)
                         notifyItemInserted(at)
                     }
                 }
@@ -4569,6 +4761,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                         undoManager.flush()
                     }
                     configurationList[profile.id] = profile
+                    // 342 优化：新增节点若成了选中节点才轻量刷
+                    // 快照（订阅导入逐个新增时不逐个查库；出口
+                    // 国家表随下一次重载补齐）。
+                    if (DataStore.selectedProxy != bindSnapshot.selectedId) {
+                        refreshBindSnapshot(refreshMaps = false)
+                    }
+                    (parentFragment as? ConfigurationFragment)
+                        ?.invalidateStatusCard()
                     if (isSearching()) {
                         // 搜索中新节点不一定匹配查询词，重算一遍，不直插。
                         applySearchFilter()
@@ -4583,6 +4783,19 @@ class ConfigurationFragment @JvmOverloads constructor(
             override suspend fun onUpdated(profile: ProxyEntity, noTraffic: Boolean) {
                 if (profile.groupId != proxyGroup.id) return
                 configurationListView.post {
+                    // 342 优化：只有更新的是当前高亮/选中行时才轻量
+                    // 刷快照（选中/failover 切换必经旧行 postUpdate；
+                    // 批量测速逐节点回结果不逐个查库）。放在 index
+                    // 判定之前：搜索过滤掉新成员时可见旧行也要去弧。
+                    // 状态卡标记 dirty，下一次速度回调整卡重查。
+                    val snap = bindSnapshot
+                    if (profile.id == snap.highlightId ||
+                        profile.id == snap.selectedId
+                    ) {
+                        refreshBindSnapshot(refreshMaps = false)
+                    }
+                    (parentFragment as? ConfigurationFragment)
+                        ?.invalidateStatusCard()
                     // 审核 #19：index 在 post 里重算（193 模式），排队
                     // 期间的增删不让 notifyItemChanged 打错行。
                     val index = configurationIdList.indexOf(profile.id)
@@ -4620,13 +4833,23 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             override suspend fun onUpdated(data: TrafficData) {
                 try {
+                    // 342 优化：流量每秒更新只改流量文字，不再整行
+                    // bind（此前把每行查库+启协程整套重跑一遍）。
+                    // 不碰 configurationList（后台线程与主线程增删
+                    // 并发改 HashMap 不安全），实体流量在主线程
+                    // 回调里随行一起更新。
                     val index = configurationIdList.indexOf(data.id)
                     if (index != -1) {
                         val holder = layoutManager.findViewByPosition(index)
                             ?.let { configurationListView.getChildViewHolder(it) } as ConfigurationHolder?
-                        if (holder != null) {
+                        if (holder != null && holder.entity.id == data.id) {
                             onMainDispatcher {
-                                holder.bind(holder.entity, data)
+                                // 回主线程前 holder 可能已复用给别的行。
+                                if (holder.entity.id == data.id) {
+                                    holder.entity.rx = data.rx
+                                    holder.entity.tx = data.tx
+                                    holder.bindTrafficOnly(data)
+                                }
                             }
                         }
                     }
@@ -4644,6 +4867,17 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 2026-12-13: index 78 == length 78).
                     val index = configurationIdList.indexOf(profileId)
                     configurationList.remove(profileId)
+                    // 342 优化：删掉的是高亮/选中/主节点时才轻量
+                    // 刷快照；状态卡下一次速度回调重查。
+                    val snap = bindSnapshot
+                    if (profileId == snap.highlightId ||
+                        profileId == snap.selectedId ||
+                        profileId == snap.primaryId
+                    ) {
+                        refreshBindSnapshot(refreshMaps = false)
+                    }
+                    (parentFragment as? ConfigurationFragment)
+                        ?.invalidateStatusCard()
                     if (index >= 0) {
                         configurationIdList.removeAt(index)
                         notifyItemRemoved(index)
@@ -4696,6 +4930,11 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                 configurationList.clear()
                 configurationList.putAll(newProfiles.associateBy { it.id })
+                // 342 优化：重载时一次算好 bind 快照（整组出口国家
+                // 批量查、国旗整表解析），post 到主线程重绑时每行
+                // 只读内存。reloadProfiles 多在后台跑，这里的查询
+                // 不占主线程；主线程调用时也只是一次批量查询。
+                refreshBindSnapshot()
                 val newProfileIds = newProfiles.map { it.id }
 
                 var selectedProfileIndex = -1
@@ -4749,15 +4988,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 只刷延时/流量：测速完成（payload）时调用。两行卡（2026-11-13，0.2.23 -4）：
             // 第一行右边是延时（测过才显示，20sp，按延时着色），第二行右边是流量；
             // 地址行已删，不再把流量挪进延时位。
-            private fun bindStatusTraffic(proxyEntity: ProxyEntity, trafficData: TrafficData? = null) {
-                var rx = proxyEntity.rx
-                var tx = proxyEntity.tx
-                if (trafficData != null) {
-                    // use new data
-                    tx = trafficData.tx
-                    rx = trafficData.rx
-                }
+            /** 342 优化：每秒流量更新只走这里，只改流量文字。 */
+            fun bindTrafficOnly(data: TrafficData) {
+                bindTrafficText(data.rx, data.tx)
+            }
 
+            private fun bindTrafficText(rx: Long, tx: Long) {
                 val showTraffic = rx + tx != 0L
                 trafficText.isVisible = showTraffic
                 if (showTraffic) {
@@ -4767,6 +5003,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                         Formatter.formatFileSize(view.context, rx)
                     )
                 }
+            }
+
+            private fun bindStatusTraffic(proxyEntity: ProxyEntity, trafficData: TrafficData? = null) {
+                bindTrafficText(
+                    trafficData?.rx ?: proxyEntity.rx,
+                    trafficData?.tx ?: proxyEntity.tx,
+                )
 
                 // 下载速度（同行批第 4 项）：测过且当前可用才显示一位小数 Mbps；
                 // 失败/未测不显示旧值（与延时行一致：status != 1 时不显示旧值）。
@@ -4824,13 +5067,16 @@ class ConfigurationFragment @JvmOverloads constructor(
             // 再读缓存，最后后台查服务器 IP 归属（只查一次、记缓存）；
             // 查不到就不显示。holder 复用后只认 entity.id，别把旧结果
             // 刷到别的节点上。
-            private fun bindFlag(proxyEntity: ProxyEntity) {
-                // 列表旗优先用出口（2026-11-17，PRE -23）：正连着且这行就是当前
-                // 节点、出口国家已查到时，用出口画旗；断开或没查到时走下面
-                // 名字/入口那套。
-                if (DataStore.serviceState.connected) {
-                    val exitCountry = (parentFragment as? ConfigurationFragment)
-                        ?.exitCountryForCurrentNode(proxyEntity.id)
+            private fun bindFlag(
+                proxyEntity: ProxyEntity,
+                snapshot: BindSnapshot,
+            ) {
+                // 342 优化：出口/记住出口/国旗缓存全读 bind 快照，
+                // 不再每行查库。列表旗优先用出口（2026-11-17，
+                // PRE -23）：正连着且这行就是当前节点、出口国家
+                // 已查到时用出口画旗；断开或没查到时走下面那套。
+                if (snapshot.connected && proxyEntity.id == snapshot.selectedId) {
+                    val exitCountry = snapshot.exitCountry
                     if (exitCountry != null) {
                         setFlag(exitCountry)
                         return
@@ -4838,7 +5084,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 // 记住的出口（PRE -24）：以前连过这台、记下了出口国家，断开也
                 // 显示真实出口；重连会刷新。
-                val recorded = DataStore.nodeEgressCountry(proxyEntity.id)
+                val recorded = snapshot.egressCountries[proxyEntity.id]
                 if (recorded != null) {
                     setFlag(recorded)
                     return
@@ -4858,7 +5104,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     profileFlag.isGone = true
                     return
                 }
-                val cached = NodeFlag.cachedCountryCode(server)
+                val cached = snapshot.flagCountries[server]
                 if (cached != null) {
                     setFlag(cached)
                     return
@@ -4871,6 +5117,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                     NodeFlag.unmarkFetching(server)
                     if (code != null) {
                         onMainDispatcher {
+                            // 新国家并入快照，后续行 bind 直接命中，
+                            // 不等下次快照刷新。
+                            adapter?.noteFlagCountry(server, code)
                             if (entity.id == proxyEntity.id) setFlag(code)
                         }
                     }
@@ -4936,6 +5185,10 @@ class ConfigurationFragment @JvmOverloads constructor(
                 if (parentFragment !is ConfigurationFragment) return
 
                 entity = proxyEntity
+                // 342 优化：整行只读这一份快照（主标记/国旗/选中），
+                // bind 内不再查库、不再启协程。
+                val snapshot = adapter?.bindSnapshot
+                    ?: BindSnapshot()
 
                 view.setOnClickListener {
                     if (adapter?.selectionMode == true) {
@@ -4968,8 +5221,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 )
                 profileType.text = proxyEntity.displayType()
                 // 主备组（2026-11-17，PRE -22）：本组主节点显示“主”标记。
-                profilePrimary.isVisible =
-                    DataStore.groupPrimaryProfile(proxyGroup.id) == proxyEntity.id
+                profilePrimary.isVisible = snapshot.primaryId == proxyEntity.id
                 // -115 A10：无加密/明文节点打红色标记，文案就是原因本身；
                 // holder 复用要每行重算，不 insecure 的行徽标一定隐藏。
                 // 选择模式与跨分组模式下都显示（它是节点属性，不是选中态）。
@@ -4984,7 +5236,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     }
                     else -> profileInsecure.isGone = true
                 }
-                bindFlag(proxyEntity)
+                bindFlag(proxyEntity, snapshot)
 
                 // Multi-select checkbox (step ②): always re-set on bind — holder
                 // reuse would otherwise carry a stale checked state to another row.
@@ -5017,24 +5269,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 overflowButton.isGone = select
                 overflowButton.setOnClickListener { showItemMenu(it, proxyEntity) }
 
-                // 2026-12-07：跟 view 生命周期走，切页/退出销毁 view 即取消，
-                // 不再让 GlobalScope 协程在 detach 后回主线程刷死 view。
-                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-                    // -145：failover 分组时高亮实际在跑的成员，不是选中的节点；
-                    // 选节点模式（select）下仍按 selectedItem 高亮。
-                    // Holder 在 GroupFragment 里，GroupFragment 是静态嵌套类
-                    // （无 inner），够不着 ConfigurationFragment 的实例方法，
-                    // 故调顶层函数并把 GroupFragment 的 activity 传进去
-                    // （-146 构建 #139/#140 的 this@ConfigurationFragment
-                    // 就是这么报 Unresolved label 的）。
-                    val displayId = selectedItem?.id
-                        ?: failoverDisplayNodeId(this@GroupFragment.activity)
-                    val selected = displayId == proxyEntity.id
-                    onMainDispatcher {
-                        (view as? ProfileCardView)?.selectedArc = selected
-                        applySelectedCard(selected)
-                    }
-                }
+                // 342 优化：选中态同步算（快照 highlightId 已含
+                // -145 failover 实际成员 / select 模式 selectedItem
+                // 口径），不再每行启协程查库再回主线程涂卡——
+                // holder 复用时也不会有旧协程晚到涂错行。
+                val selected = snapshot.highlightId == proxyEntity.id
+                (view as? ProfileCardView)?.selectedArc = selected
+                applySelectedCard(selected)
             }
 
             private fun highlightQuery(name: String, query: String): CharSequence {
@@ -5211,6 +5452,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                                     Toast.makeText(
                                         view.context, R.string.primary_set, Toast.LENGTH_SHORT
                                     ).show()
+                                    // 342 优化：主标记在快照里，先刷再重绑。
+                                    adapter?.refreshBindSnapshot(refreshMaps = false)
                                     adapter?.notifyDataSetChanged()
                                 }
                             }

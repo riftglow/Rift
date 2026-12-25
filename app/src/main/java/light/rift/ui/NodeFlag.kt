@@ -89,11 +89,34 @@ object NodeFlag {
         return code.ifBlank { null }?.takeIf { it.length == 2 }
     }
 
+    /**
+     * 342 优化：整表缓存一次读出（一次 KV 查询 + 一次 JSON 解析），
+     * 供列表 bind 快照在内存里查；此前每行未命中都重读 KV 并整表
+     * 解析。快照刷新时机由列表侧控制（重载/出口变化），新查到的
+     * 国家由列表侧即时并入快照，不等下次刷新。
+     */
+    fun cachedCountryCodes(): Map<String, String> {
+        val json = readCache()
+        val out = HashMap<String, String>()
+        for (key in json.keys()) {
+            val code = json.optString(key)
+            if (code.length == 2) out[key] = code
+        }
+        return out
+    }
+
+    // 342 优化：国旗缓存版本号，列表快照据此判断整表是否 stale
+    // （别组查到缓存的 server，本组切回来补表，不重复外网查询）。
+    @Volatile
+    var cacheVersion = 0
+        private set
+
     fun cacheCountryCode(serverAddress: String, countryCode: String) {
         try {
             val json = readCache()
             json.put(serverAddress, countryCode.uppercase())
             DataStore.nodeFlagJson = json.toString()
+            cacheVersion++
         } catch (_: Exception) {
             // 缓存写失败不影响显示，下次再查。
         }

@@ -147,6 +147,14 @@ class KeyValuePair() : Parcelable {
         @Query("SELECT * FROM `KeyValuePair` WHERE `key` = :key")
         operator fun get(key: String): KeyValuePair?
 
+        // 342 优化：前缀批量读（substr 精确匹配，不用 LIKE 免
+        // 下划线通配），列表快照整表取出口国家代替每行一次 get。
+        @Query(
+            "SELECT * FROM `KeyValuePair` " +
+                "WHERE substr(`key`, 1, length(:prefix)) = :prefix"
+        )
+        fun getByPrefix(prefix: String): List<KeyValuePair>
+
         @Insert(onConflict = OnConflictStrategy.REPLACE)
         fun put(value: KeyValuePair): Long
 

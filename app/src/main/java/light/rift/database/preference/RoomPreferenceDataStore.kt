@@ -20,6 +20,7 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
     fun getInt(key: String) = read(key)?.long?.toInt()
     fun getLong(key: String) = read(key)?.long
     fun getString(key: String) = read(key)?.string
+
     fun getStringSet(key: String): Set<String>? {
         val pair = read(key) ?: return null
         val set = pair.stringSet
@@ -39,6 +40,15 @@ open class RoomPreferenceDataStore(private val kvPairDao: KeyValuePair.Dao) :
     fun tryAcquireTestMutex(
         key: String, newValue: String, blockingPrefix: String, nowMs: Long, ttlMs: Long
     ): Boolean = kvPairDao.tryAcquireTestMutex(key, newValue, blockingPrefix, nowMs, ttlMs)
+
+    /** 342 优化：按前缀批量读字符串键（出口国家整表快照用）。 */
+    fun getStringsByPrefix(prefix: String): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (pair in kvPairDao.getByPrefix(prefix)) {
+            pair.string?.let { out[pair.key] = it }
+        }
+        return out
+    }
 
     fun reset() {
         kvPairDao.reset()

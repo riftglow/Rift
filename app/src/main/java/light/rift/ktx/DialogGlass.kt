@@ -399,6 +399,41 @@ private fun styleDialogContent(
                     if (night) 0x24FFFFFF else 0x1A2C2218
                 )
                 view.dividerHeight = context.dp(0.75f)
+                // 列表选择弹窗（setItems/单选/多选）行高收紧
+                // 到玻璃菜单同档 36dp（336 全软件扫旧大卡：
+                // 移动分组已改锚定 GlassMenu，余下居中列表
+                // 弹窗的系统行高约 56dp 与菜单语言不一致，
+                // 中央一并统一，不逐个调用点改）。行是
+                // adapter 滚动回收现造的，挂 hierarchy 监听
+                // 新行入列即收紧；已在列的行当场收紧。
+                fun compactRow(child: View) {
+                    if (child.getTag(R.id.dialog_list_row_styled) == true) return
+                    child.setTag(R.id.dialog_list_row_styled, true)
+                    val row = child as? TextView ?: return
+                    val fontScale = context.resources.configuration.fontScale
+                    row.minHeight = maxOf(
+                        context.dp(36f), context.dp(36f * fontScale)
+                    )
+                    row.textSize = 15f
+                    row.includeFontPadding = false
+                    row.gravity = android.view.Gravity.CENTER_VERTICAL or
+                        android.view.Gravity.START
+                    // 单选/多选的勾选框 drawable 在行尾/行首，
+                    // 左右留白同菜单 16dp，不顶边。
+                    row.setPaddingRelative(
+                        maxOf(context.dp(16f), row.paddingStart), 0,
+                        maxOf(context.dp(16f), row.paddingEnd), 0
+                    )
+                }
+                for (i in 0 until view.childCount) compactRow(view.getChildAt(i))
+                view.setOnHierarchyChangeListener(
+                    object : ViewGroup.OnHierarchyChangeListener {
+                        override fun onChildViewAdded(parent: View, child: View) =
+                            compactRow(child)
+                        override fun onChildViewRemoved(parent: View, child: View) =
+                            Unit
+                    }
+                )
             }
             is TextView -> {
                 // 标题近黑、正文次要色；列表项等普通文本同正文色，

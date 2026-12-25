@@ -9,8 +9,6 @@ import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.component1
 import androidx.activity.result.component2
@@ -38,7 +36,6 @@ import light.rift.database.ProfileManager
 import light.rift.database.ProxyEntity
 import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
-import light.rift.databinding.LayoutGroupItemBinding
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
 import light.rift.fmt.hysteria.HysteriaBean
@@ -47,8 +44,10 @@ import light.rift.ktx.*
 import light.rift.ui.GenerationGuard
 import light.rift.ui.GlassMenuItem
 import light.rift.ui.RuleTransferDialog
+import light.rift.ui.GlassMenuSection
 import light.rift.ui.groupProfilesForPicker
 import light.rift.ui.showGlassGroupedProfileMenu
+import light.rift.ui.showGlassMenu
 import light.rift.ui.SettingsCardItemDecoration
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
@@ -679,7 +678,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
 
             R.id.action_move -> {
-                showMoveDialog()
+                showMoveDialog(null)
                 true
             }
 
@@ -779,7 +778,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 "actionMove", R.string.move,
                 R.drawable.ic_baseline_rule_folder_24,
                 canMoveProfile(DataStore.editingId, DataStore.editingGroup),
-            ) { showMoveDialog() }
+            ) { row -> showMoveDialog(row.anchor.attachedRow()) }
             actionRow(
                 "actionCustomConfigJson", R.string.custom_config_json,
                 R.drawable.ic_baseline_code_24,
@@ -891,89 +890,127 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
         }
 
-        private fun showMoveDialog() = guardFinishAction { showMoveDialogInner() }
+        // 移动分组（336）：同节点 ⋮ 菜单的磨砂紧凑款——锚在
+        // 移动行上弹 GlassMenu（36dp 行、真半透明），不再是
+        // 整页平铺的旧大卡列表（分组卡布局套进弹窗，每组一张
+        // 高白卡，与全软件菜单语言不一致，真机圈出）。
+        // 分组后台加载 + 代次守卫 + 弹前复核守卫，同前置代理
+        // 选择器口径；选完直接写库 finish，下次连接生效。
+        private val movePickerGuard = GenerationGuard()
 
-        private fun showMoveDialogInner() {
+        private fun showMoveDialog(anchor: View?) =
+            guardFinishAction { showMoveDialogInner(anchor) }
+
+        private fun showMoveDialogInner(anchor: View?) {
             val activity = requireActivity() as ProfileSettingsActivity<*>
-            val entity = activity.proxyEntity!!
-            val list = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-
-                RiftDatabase.groupDao.allGroups()
-                    .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
-                    .forEach { group ->
-                        LayoutGroupItemBinding.inflate(layoutInflater, this, true).apply {
-                            edit.isVisible = false
-                            options.isVisible = false
-                            groupName.text = group.displayName()
-                            groupUpdate.text = getString(R.string.move)
-                            groupUpdate.setOnClickListener {
-                                runOnDefaultDispatcher {
-                                    val oldGroupId = entity.groupId
-                                    val newGroupId = group.id
-                                    // 点击时复核（弹窗打开期间状态
-                                    // 可能已变）：目标仍是普通组，
-                                    // 且源组资格仍成立（普通组，
-                                    // 或订阅组手动节点）——订阅
-                                    // 自己的节点不许借道移出。
-                                    val target = RiftDatabase.groupDao
-                                        .getById(newGroupId)
-                                    if (target?.type != GroupType.BASIC ||
-                                        !canMoveProfile(entity.id, oldGroupId)
-                                    ) {
-                                        onMainDispatcher {
-                                            Toast.makeText(
-                                                activity,
-                                                "未移动：分组状态已变化",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-                                        return@runOnDefaultDispatcher
-                                    }
-                                    entity.groupId = newGroupId
-                                    // 排到目标组末尾，不带旧组序号
-                                    // 撞进目标组已有顺序。
-                                    entity.userOrder =
-                                        RiftDatabase.proxyDao
-                                            .nextOrder(newGroupId) ?: 1
-                                    ProfileManager.updateProfile(entity)
-                                    // 移出订阅组后手动标记无意义
-                                    // （普通组节点本就不打标），
-                                    // 清掉免得日后误护；原组主节点/
-                                    // 故障切换优先指向它的一并清，
-                                    // 不留悬空引用。
-                                    DataStore.unmarkManualProfile(entity.id)
-                                    if (DataStore.groupPrimaryProfile(
-                                            oldGroupId
-                                        ) == entity.id
-                                    ) {
-                                        DataStore.clearGroupPrimaryProfile(
-                                            oldGroupId
-                                        )
-                                    }
-                                    if (DataStore.groupFailoverPreferred(
-                                            oldGroupId
-                                        ) == entity.id
-                                    ) {
-                                        DataStore.setGroupFailoverPreferred(
-                                            oldGroupId, 0L
-                                        )
-                                    }
-                                    GroupManager.postUpdate(oldGroupId) // reload
-                                    GroupManager.postUpdate(newGroupId)
-                                    DataStore.editingGroup = newGroupId // post switch animation
-                                    runOnMainDispatcher {
-                                        activity.finish()
-                                    }
-                                }
-                            }
+            val entity = activity.proxyEntity ?: return
+            val token = movePickerGuard.next()
+            fun moveTo(newGroupId: Long) {
+                runOnDefaultDispatcher {
+                    val oldGroupId = entity.groupId
+                    // 点击时复核（弹窗打开期间状态可能已变）：
+                    // 目标仍是普通组，且源组资格仍成立（普通组，
+                    // 或订阅组手动节点）——订阅自己的节点不许
+                    // 借道移出。
+                    val target = RiftDatabase.groupDao.getById(newGroupId)
+                    if (target?.type != GroupType.BASIC ||
+                        !canMoveProfile(entity.id, oldGroupId)
+                    ) {
+                        onMainDispatcher {
+                            Toast.makeText(
+                                activity,
+                                "未移动：分组状态已变化",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
+                        return@runOnDefaultDispatcher
                     }
+                    entity.groupId = newGroupId
+                    // 排到目标组末尾，不带旧组序号撞进目标组
+                    // 已有顺序。
+                    entity.userOrder =
+                        RiftDatabase.proxyDao.nextOrder(newGroupId) ?: 1
+                    ProfileManager.updateProfile(entity)
+                    // 移出订阅组后手动标记无意义（普通组节点
+                    // 本就不打标），清掉免得日后误护；原组主
+                    // 节点/故障切换优先指向它的一并清，不留
+                    // 悬空引用。
+                    DataStore.unmarkManualProfile(entity.id)
+                    if (DataStore.groupPrimaryProfile(oldGroupId) == entity.id) {
+                        DataStore.clearGroupPrimaryProfile(oldGroupId)
+                    }
+                    if (DataStore.groupFailoverPreferred(oldGroupId) == entity.id) {
+                        DataStore.setGroupFailoverPreferred(oldGroupId, 0L)
+                    }
+                    GroupManager.postUpdate(oldGroupId) // reload
+                    GroupManager.postUpdate(newGroupId)
+                    DataStore.editingGroup = newGroupId // post switch animation
+                    runOnMainDispatcher {
+                        activity.finish()
+                    }
+                }
             }
-            val scrollView = ScrollView(context).apply {
-                addView(list)
+            runOnDefaultDispatcher {
+                val groups = RiftDatabase.groupDao.allGroups()
+                    .filter { it.type == GroupType.BASIC && it.id != entity.groupId }
+                // 名字后台读好并兜底：损坏分组 displayName 抛错
+                // 只丢名字，不崩弹窗（同前置选择器口径）。
+                val names = groups.associate { group ->
+                    group.id to runCatching { group.displayName() }
+                        .getOrDefault("")
+                }
+                onMainDispatcher {
+                    if (!isAdded || !movePickerGuard.isCurrent(token)) {
+                        return@onMainDispatcher
+                    }
+                    // 异步加载期间状态可能已变（改了字段变 dirty、
+                    // 页面在 finishing）：弹前复核守卫，不通过不
+                    // 弹，不让选完 finish 静默丢未保存编辑。
+                    if (activity.isFinishing || activity.isDestroyed) {
+                        return@onMainDispatcher
+                    }
+                    when (MoreActionGate.decide(
+                        activity.finishActionsReady(), DataStore.dirty
+                    )) {
+                        MoreActionGate.Decision.NOT_READY -> {
+                            activity.onFinishActionsNotReady()
+                            return@onMainDispatcher
+                        }
+                        MoreActionGate.Decision.UNSAVED -> {
+                            UnsavedChangesDialogFragment().apply { key() }
+                                .show(parentFragmentManager, null)
+                            return@onMainDispatcher
+                        }
+                        MoreActionGate.Decision.PROCEED -> Unit
+                    }
+                    if (groups.isEmpty()) return@onMainDispatcher
+                    // 锚点行拿不到（菜单路/行已回收）退到工具栏，
+                    // 功能不丢；工具栏也不在窗口上说明页面已走，
+                    // 不弹。
+                    val anchorView = anchor?.takeIf { it.isAttachedToWindow }
+                        ?: activity.findViewById<View>(R.id.toolbar)
+                            ?.takeIf { it.isAttachedToWindow }
+                        ?: return@onMainDispatcher
+                    showGlassMenu(
+                        anchorView,
+                        listOf(
+                            GlassMenuSection(
+                                getString(R.string.move),
+                                groups.map { group ->
+                                    GlassMenuItem(
+                                        id = group.id.toInt(),
+                                        title = names[group.id].orEmpty(),
+                                        iconRes = R.drawable
+                                            .ic_baseline_rule_folder_24,
+                                        onClick = { moveTo(group.id) },
+                                    )
+                                },
+                            )
+                        ),
+                        alignToAnchorEnd = true,
+                    ) { }
+                }
             }
-            RiftAlertDialogBuilder(activity).setView(scrollView).show()
         }
 
         // 节点级前置代理（ShadowTLS Tier 2）：选另一节点作前置（出站经

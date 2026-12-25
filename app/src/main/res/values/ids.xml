@@ -3,4 +3,6 @@
     <!-- EditTextPan 已装标记 tag key：setTag(int, Object) 的 key
          必须是资源 id，generateViewId 的值会被运行时拒绝抛异常。 -->
     <item name="edit_text_pan_installed" type="id" />
+    <!-- DialogGlass 列表行已收紧标记 tag key（同上，须资源 id）。 -->
+    <item name="dialog_list_row_styled" type="id" />
 </resources>

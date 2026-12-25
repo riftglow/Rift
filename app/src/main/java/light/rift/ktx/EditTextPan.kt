@@ -87,7 +87,7 @@ internal fun shouldCollapseSelectionOnTap(
  * 一次，重置也盖得回来。主题 textCursorDrawable 仍指
  * cursor_rift.xml 作多行/页面字段兜底，同 2dp 口径。
  */
-fun android.widget.EditText.applyRiftCursor(widthDp: Float = 2f) {
+fun android.widget.EditText.applyRiftCursor() {
     isCursorVisible = true
     if (android.os.Build.VERSION.SDK_INT <
         android.os.Build.VERSION_CODES.Q
@@ -95,9 +95,7 @@ fun android.widget.EditText.applyRiftCursor(widthDp: Float = 2f) {
         return
     }
     val density = resources.displayMetrics.density
-    // widthDp 默认 2 全软件统一；329 订阅链接/下载测速长
-    // 文本光标贴右缘渲染发细，只给那两处传 3 加粗一档补偿。
-    val widthPx = (widthDp * density + 0.5f).toInt().coerceAtLeast(2)
+    val widthPx = (2f * density + 0.5f).toInt().coerceAtLeast(2)
     val heightPx = (24f * density + 0.5f).toInt().coerceAtLeast(widthPx)
     textCursorDrawable =
         android.graphics.drawable.GradientDrawable().apply {

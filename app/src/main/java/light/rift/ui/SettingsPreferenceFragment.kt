@@ -396,20 +396,28 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             else getString(R.string.auto_speed_test_never)
         }
 
-        // 长文本细光标（328 再钉、329 加粗）：下载测速地址
-        // 打开已横滚到尾、光标贴右缘，真机仍比其它弹窗细
-        // 一截（328 同宽再钉没盖住，是贴边渲染发细）。只给
-        // 这一个 key 加粗一档 3dp 补偿；延后 60ms 钉，压过
-        // 中央 DialogGlass post 的 2dp 再钉，中央逻辑与
-        // 其它弹窗不动。子页无此项时 findPreference 为
-        // null，跳过。
+        // 长文本细光标根源（329 更正）：下载测速地址打开
+        // 已横滚到末尾，光标贴右缘被裁掉一半，看着细；
+        // 不是光标本身细，加粗补偿不对症。只给这一个 key
+        // paddingEnd 在中央 16dp 上再加 8dp（共 24dp），
+        // 光标离右缘留足整宽；clipToPadding 保持默认
+        // true，文本不钻进右内边距。延后 60ms 设，压过
+        // 中央 DialogGlass post 的 applyFrame 回写
+        // padding；中央逻辑与其它弹窗不动。子页无此项时
+        // findPreference 为 null，跳过。
         findPreference<EditTextPreference>(Key.DOWNLOAD_TEST_URL)
             ?.setOnBindEditTextListener { field ->
-                field.postDelayed({ field.applyRiftCursor(3f) }, 60)
+                val widenEndPadding = {
+                    val density = field.resources.displayMetrics.density
+                    field.setPaddingRelative(
+                        field.paddingStart, field.paddingTop,
+                        (24f * density + 0.5f).toInt(), field.paddingBottom,
+                    )
+                    field.applyRiftCursor()
+                }
+                field.postDelayed(widenEndPadding, 60)
                 field.setOnFocusChangeListener { _, hasFocus ->
-                    if (hasFocus) {
-                        field.postDelayed({ field.applyRiftCursor(3f) }, 60)
-                    }
+                    if (hasFocus) field.postDelayed(widenEndPadding, 60)
                 }
             }
 

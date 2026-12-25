@@ -110,17 +110,25 @@ constructor(
             }
             validate()
             field.addTextChangedListener { validate() }
-            // 长文本细光标（328 再钉、329 加粗）：订阅链接
-            // 打开已横滚到尾、光标贴右缘，真机仍比其它弹窗
-            // 细一截（328 同宽再钉没盖住，是贴边渲染发细）。
-            // 只给这一处加粗一档 3dp 补偿；延后 60ms 钉，
-            // 压过中央 DialogGlass post 的 2dp 再钉，中央
-            // 逻辑与其它弹窗不动。
-            field.postDelayed({ field.applyRiftCursor(3f) }, 60)
+            // 长文本细光标根源（329 更正）：订阅链接打开已
+            // 横滚到末尾，光标贴右缘被裁掉一半，看着细；
+            // 不是光标本身细，加粗补偿不对症。只给这一处
+            // paddingEnd 在中央 16dp 上再加 8dp（共 24dp），
+            // 光标离右缘留足整宽；clipToPadding 保持默认
+            // true，文本不钻进右内边距。延后 60ms 设，压过
+            // 中央 DialogGlass post 的 applyFrame 回写
+            // padding；中央逻辑与其它弹窗不动。
+            val widenEndPadding = {
+                val density = field.resources.displayMetrics.density
+                field.setPaddingRelative(
+                    field.paddingStart, field.paddingTop,
+                    (24f * density + 0.5f).toInt(), field.paddingBottom,
+                )
+                field.applyRiftCursor()
+            }
+            field.postDelayed(widenEndPadding, 60)
             field.setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) {
-                    field.postDelayed({ field.applyRiftCursor(3f) }, 60)
-                }
+                if (hasFocus) field.postDelayed(widenEndPadding, 60)
             }
         }
     }

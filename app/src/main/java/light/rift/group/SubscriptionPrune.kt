@@ -12,6 +12,17 @@ package light.rift.group
  */
 object SubscriptionPrune {
 
+    /**
+     * 325：订阅组内手动导入/新建的节点不归订阅管。更新前先
+     * 分池——手动节点不进认领/覆盖/清理池（同名也不被订阅
+     * 节点顶掉），熔断分母只算订阅自己的节点。返回
+     * （手动， 订阅管理）两池，各保持原顺序。
+     */
+    fun <T> partitionManual(
+        items: List<T>,
+        isManual: (T) -> Boolean,
+    ): Pair<List<T>, List<T>> = items.partition(isManual)
+
     /** 一个已入库节点的出边引用：前置 + 链式成员。 */
     data class Ref(val id: Long, val frontId: Long, val chainIds: List<Long>)
 

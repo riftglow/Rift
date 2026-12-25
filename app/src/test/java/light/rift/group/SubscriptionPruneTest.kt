@@ -309,4 +309,21 @@ class SubscriptionPruneTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun partitionManual_manualNodesLeaveSubscriptionPool() {
+        // 325：手动导入进订阅组的节点（2、4）分出订阅池，
+        // 更新认领/覆盖/清理与熔断分母都只看订阅自己的节点；
+        // 两池各保持原顺序。无手动节点时订阅池原样。
+        val (manual, managed) = SubscriptionPrune.partitionManual(
+            listOf(1L, 2L, 3L, 4L)
+        ) { it == 2L || it == 4L }
+        assertEquals(listOf(2L, 4L), manual)
+        assertEquals(listOf(1L, 3L), managed)
+        val (none, all) = SubscriptionPrune.partitionManual(
+            listOf(1L, 2L)
+        ) { false }
+        assertTrue(none.isEmpty())
+        assertEquals(listOf(1L, 2L), all)
+    }
 }

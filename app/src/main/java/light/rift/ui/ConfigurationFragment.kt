@@ -1573,8 +1573,8 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     private fun createWarpProfile() {
         if (!isAdded || warpBusyFeedback()) return
-        // 274：落组在点击时定死（当前组，订阅组按导入口径
-        // 退到第一个普通组），生成/扫描期间切标签不串组。
+        // 274：落组在点击时定死（当前组，325 起订阅组也落
+        // 当前组），生成/扫描期间切标签不串组。
         val targetGroupId = DataStore.selectedGroupForImport()
         warpKind = WARP_OP_CREATE
         warpJob = runOnDefaultDispatcher {

@@ -4,7 +4,6 @@ import android.os.Binder
 import androidx.preference.PreferenceDataStore
 import light.rift.CONNECTION_TEST_URL
 import light.rift.DOWNLOAD_TEST_URL
-import light.rift.GroupType
 import light.rift.IPv6Mode
 import light.rift.Key
 import light.rift.TunImplementation
@@ -322,6 +321,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     fun removeNodeKeys(nodeId: Long) {
         configurationStore.remove("nodeEgressCountry_$nodeId")
         configurationStore.remove("$WARP_META_PREFIX$nodeId")
+        configurationStore.remove("$MANUAL_PROFILE_PREFIX$nodeId")
     }
 
     // 主节点被删时清掉指向它的主节点 key（缺省即 0 = 无主节点）。
@@ -329,12 +329,27 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         configurationStore.remove("groupPrimaryProfile_$groupId")
     }
 
-    fun selectedGroupForImport(): Long {
-        val current = currentGroup()
-        if (current.type == GroupType.BASIC) return current.id
-        val groups = RiftDatabase.groupDao.allGroups()
-        return groups.find { it.type == GroupType.BASIC }?.id ?: current.id
+    // 325：导入/新建/WARP 一律落当前分组，订阅组也不改道——
+    // 此前当前组是订阅组时退到第一个普通组，用户在订阅组里
+    // 导入 MASQUE 落到了改名过的种子组，看着像丢了。手动进
+    // 订阅组的节点由 manualProfile_ 标记护住，订阅更新不认领、
+    // 不覆盖、不清理（见 ProfileManager.createProfile 与
+    // RawUpdater 的 exists 分池）。
+    fun selectedGroupForImport(): Long = currentGroup().id
+
+    // 手动节点标记：经 ProfileManager.createProfile 入库（导入/
+    // 新建/扫码/深链/WARP）且落订阅组的节点打此标记，订阅
+    // 更新只管订阅自己拉来的节点。完整备份随 settings 带走
+    // （恢复保留节点 id，标记对得上），匿名档白名单不放行。
+    const val MANUAL_PROFILE_PREFIX = "manualProfile_"
+
+    fun markManualProfile(profileId: Long) {
+        configurationStore.putString("$MANUAL_PROFILE_PREFIX$profileId", "1")
     }
+
+    fun isManualProfile(profileId: Long): Boolean =
+        configurationStore.getString("$MANUAL_PROFILE_PREFIX$profileId", "")
+            ?.isNotBlank() == true
 
     var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION) { "1.2" }
     // 2026-11-07：与 settings_misc.xml 默认值 "1.2" 对齐（此前代码默认 ""）。

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import light.rift.GroupType
 import light.rift.R
 import light.rift.aidl.TrafficData
 import light.rift.fmt.AbstractBean
@@ -115,6 +116,15 @@ object ProfileManager {
             userOrder = RiftDatabase.proxyDao.nextOrder(groupId) ?: 1
         }
         profile.id = RiftDatabase.proxyDao.addProxy(profile)
+        // 325：本函数是全部手动入库路（导入/新建/扫码/深链/
+        // WARP）的唯一入口，订阅更新走 proxyDao.insert 不经
+        // 这里。落订阅组的手动节点打标记，订阅更新分池时排除，
+        // 不被认领覆盖、也不被清理删掉。
+        if (RiftDatabase.groupDao.getById(groupId)?.type ==
+            GroupType.SUBSCRIPTION
+        ) {
+            DataStore.markManualProfile(profile.id)
+        }
         // 187：还没有选中节点时自动选中刚创建的这个（首启导入/新建后
         // 不用再手动点选才能连）。已有选中永不覆盖；批量创建时只有
         // 第一个进来时 selectedProxy 为 0，自然只有它被选中。放在

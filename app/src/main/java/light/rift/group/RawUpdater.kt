@@ -523,7 +523,12 @@ object RawUpdater : GroupUpdater() {
 
         if (subscription.forceResolve) forceResolve(proxies, proxyGroup.id)
 
-        val exists = RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
+        // 325：手动导入/新建进订阅组的节点（manualProfile_ 标记）
+        // 不归订阅管——不进认领/覆盖/清理池，熔断分母也不算它，
+        // 更新后原样保留（顺序在下方重排到订阅节点之后）。
+        val (manualProfiles, exists) = SubscriptionPrune.partitionManual(
+            RiftDatabase.proxyDao.getByGroup(proxyGroup.id)
+        ) { DataStore.isManualProfile(it.id) }
         val duplicate = ArrayList<String>()
         if (subscription.deduplication) {
             Logs.d("Before deduplication: ${proxies.size}")
@@ -1146,6 +1151,12 @@ object RawUpdater : GroupUpdater() {
             liveNames = nameMap.keys,
         )
         for (entity in retainedEntities) {
+            entity.userOrder = userOrder++
+            toUpdate.add(entity)
+        }
+        // 325：手动节点同样重排到订阅节点之后，免得旧 userOrder
+        // 与新列表 1..N 撞车、顺序由 SQLite 平局决定。
+        for (entity in manualProfiles) {
             entity.userOrder = userOrder++
             toUpdate.add(entity)
         }

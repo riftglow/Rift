@@ -396,6 +396,20 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             else getString(R.string.auto_speed_test_never)
         }
 
+        // 长文本细光标（328）：下载测速地址打开已横滚到尾、
+        // 光标贴右缘，框架滚动定位发生在中央 DialogGlass
+        // 最后一次钉光标之后，真机光标成系统细样（其它短
+        // 文本弹窗粗、正常）。只给这一个 key 在打开/聚焦后
+        // post 再钉一次粗光标；中央逻辑不动。子页无此项时
+        // findPreference 为 null，跳过。
+        findPreference<EditTextPreference>(Key.DOWNLOAD_TEST_URL)
+            ?.setOnBindEditTextListener { field ->
+                field.post { field.applyRiftCursor() }
+                field.setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus) field.post { field.applyRiftCursor() }
+                }
+            }
+
         // 用户手动改端口：记为非自动分配，之后端口冲突时 BaseService 不会
         // 静默把它打回默认（随机端口才自动重置）。
         mixedPort?.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ ->

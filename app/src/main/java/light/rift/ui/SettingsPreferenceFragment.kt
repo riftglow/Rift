@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -396,30 +397,47 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             else getString(R.string.auto_speed_test_never)
         }
 
-        // 长文本细光标根源（329 更正）：下载测速地址打开
-        // 已横滚到末尾，光标贴右缘被裁掉一半，看着细；
-        // 不是光标本身细，加粗补偿不对症。只给这一个 key
-        // paddingEnd 在中央 16dp 上再加 8dp（共 24dp），
-        // 光标离右缘留足整宽；clipToPadding 保持默认
-        // true，文本不钻进右内边距。延后 60ms 设，压过
-        // 中央 DialogGlass post 的 applyFrame 回写
-        // padding；中央逻辑与其它弹窗不动。子页无此项时
-        // findPreference 为 null，跳过。
-        findPreference<EditTextPreference>(Key.DOWNLOAD_TEST_URL)
-            ?.setOnBindEditTextListener { field ->
-                val widenEndPadding = {
+        // 下载测速细光标（330）：与订阅链接对比，右余量
+        // 一样、纯 URL，订阅粗、下载细——不是裁剪。差异
+        // 在组件：订阅是 layout_urltest_preference_dialog
+        // 的 TIL TextInputEditText 且 329 改普通 text；下载
+        // 此前是框架默认 EditTextPreference 布局，中央
+        // applyEnglishInput 还把普通 text 转 URI。统一到
+        // 订阅同款：同 dialog 布局、同普通 text 转换、
+        // 同 paddingEnd 24dp、同 applyRiftCursor 粗光标。
+        // 中央与其它弹窗不动。子页无此项时判空跳过。
+        findPreference<EditTextPreference>(Key.DOWNLOAD_TEST_URL)?.let { pref ->
+            pref.dialogLayoutResource = R.layout.layout_urltest_preference_dialog
+            pref.setOnBindEditTextListener { field ->
+                val unifyWithSubscription = {
                     val density = field.resources.displayMetrics.density
                     field.setPaddingRelative(
                         field.paddingStart, field.paddingTop,
                         (24f * density + 0.5f).toInt(), field.paddingBottom,
                     )
+                    if (field.inputType and InputType.TYPE_MASK_VARIATION ==
+                        InputType.TYPE_TEXT_VARIATION_URI
+                    ) {
+                        val selectionStart = field.selectionStart
+                        val selectionEnd = field.selectionEnd
+                        field.inputType = InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                        field.setSingleLine(true)
+                        if (selectionStart >= 0 && selectionEnd >= selectionStart) {
+                            field.setSelection(
+                                selectionStart.coerceAtMost(field.text.length),
+                                selectionEnd.coerceAtMost(field.text.length),
+                            )
+                        }
+                    }
                     field.applyRiftCursor()
                 }
-                field.postDelayed(widenEndPadding, 60)
+                field.postDelayed(unifyWithSubscription, 60)
                 field.setOnFocusChangeListener { _, hasFocus ->
-                    if (hasFocus) field.postDelayed(widenEndPadding, 60)
+                    if (hasFocus) field.postDelayed(unifyWithSubscription, 60)
                 }
             }
+        }
 
         // 用户手动改端口：记为非自动分配，之后端口冲突时 BaseService 不会
         // 静默把它打回默认（随机端口才自动重置）。

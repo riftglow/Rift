@@ -665,12 +665,14 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 titleRes: Int,
                 iconRes: Int,
                 visible: Boolean,
+                summary: String? = null,
                 onClick: (AnchoredActionPreference) -> Unit,
             ) {
                 if (!visible) return
                 val row = AnchoredActionPreference(requireContext()).apply {
                     this.key = key
                     title = getString(titleRes)
+                    this.summary = summary
                     setIcon(iconRes)
                     setOnPreferenceClickListener {
                         onClick(this)
@@ -680,9 +682,24 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 actions.addPreference(row)
                 rowCount++
             }
+            // 前置行摘要显已选节点名，未选显「无」、目标已删显
+            // 「节点已删除」——不点开也看得出当前链式怎么走。
+            // 选完直接 finish 回列表，下次进页摘要自然是新值。
+            val frontSummary = if (!existing) {
+                null
+            } else {
+                val frontId = host.proxyEntity?.frontProxyId ?: 0L
+                when {
+                    frontId == 0L -> getString(R.string.front_proxy_none)
+                    else -> RiftDatabase.proxyDao.getById(frontId)
+                        ?.displayName()
+                        ?: getString(R.string.route_profile_deleted)
+                }
+            }
             actionRow(
                 "actionFrontProxy", R.string.front_proxy,
                 R.drawable.ic_baseline_link_24, existing,
+                summary = frontSummary,
             ) { row -> showFrontProxyDialog(row.anchor.attachedRow()) }
             actionRow(
                 "actionPasteLink", R.string.paste_from_clipboard,

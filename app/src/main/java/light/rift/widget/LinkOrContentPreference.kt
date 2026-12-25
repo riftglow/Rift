@@ -110,15 +110,17 @@ constructor(
             }
             validate()
             field.addTextChangedListener { validate() }
-            // 长文本细光标（328）：订阅链接打开已横滚到尾、
-            // 光标贴右缘，框架滚动定位发生在中央 DialogGlass
-            // 最后一次钉光标之后，真机光标被换回/重绘成系统
-            // 细样（其它短文本弹窗粗、正常）。只给这一处在
-            // 打开/聚焦后 post 再钉一次粗光标，时机压到框架
-            // 滚动定位之后；中央逻辑不动。
-            field.post { field.applyRiftCursor() }
+            // 长文本细光标（328 再钉、329 加粗）：订阅链接
+            // 打开已横滚到尾、光标贴右缘，真机仍比其它弹窗
+            // 细一截（328 同宽再钉没盖住，是贴边渲染发细）。
+            // 只给这一处加粗一档 3dp 补偿；延后 60ms 钉，
+            // 压过中央 DialogGlass post 的 2dp 再钉，中央
+            // 逻辑与其它弹窗不动。
+            field.postDelayed({ field.applyRiftCursor(3f) }, 60)
             field.setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) field.post { field.applyRiftCursor() }
+                if (hasFocus) {
+                    field.postDelayed({ field.applyRiftCursor(3f) }, 60)
+                }
             }
         }
     }

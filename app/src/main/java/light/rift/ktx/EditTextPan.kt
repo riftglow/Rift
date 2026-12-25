@@ -77,6 +77,40 @@ internal fun shouldCollapseSelectionOnTap(
         abs(dx) <= touchSlop && abs(dy) <= touchSlop
 
 /**
+ * 全软件统一粗光标（327）：2dp 暖琥珀。326 真机三处弹窗
+ * 两细一粗（订阅链接/下载测速约 1px、连接测试约 5px，
+ * 粗为标准）——资源 shape drawable 经主题/DialogGlass/
+ * EditTextPan 三路下发，个别字段吃到的是系统默认细光标
+ * （时序上被框架/TIL 后绑定重置，或共享 drawable 状态）。
+ * 改程序化新鲜 GradientDrawable、尺寸按 density 现算，
+ * 每字段一份不共享；DialogGlass 在 post 与 OnShow 再钉
+ * 一次，重置也盖得回来。主题 textCursorDrawable 仍指
+ * cursor_rift.xml 作多行/页面字段兜底，同 2dp 口径。
+ */
+fun android.widget.EditText.applyRiftCursor() {
+    isCursorVisible = true
+    if (android.os.Build.VERSION.SDK_INT <
+        android.os.Build.VERSION_CODES.Q
+    ) {
+        return
+    }
+    val density = resources.displayMetrics.density
+    val widthPx = (2f * density + 0.5f).toInt().coerceAtLeast(2)
+    val heightPx = (24f * density + 0.5f).toInt().coerceAtLeast(widthPx)
+    textCursorDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            setSize(widthPx, heightPx)
+            setColor(
+                androidx.core.content.ContextCompat.getColor(
+                    context, R.color.color_rift_accent,
+                )
+            )
+            alpha = 0xFF
+        }
+}
+
+/**
  * 给单行输入框装手指横滑。装之前先统一单行横滚口径
  * （同弹窗 303/304：不折行、内容可横滚），页面字段
  * （搜索/WebDAV/路由查询等）长文本也不再折两行撑高。
@@ -90,27 +124,9 @@ fun EditText.enableFingerPanScroll() {
     // 分词），不是两套逻辑；显式关 selectAllOnFocus 防主题/
     // 框架弹窗默认带上全选，全软件单行框同一口径。
     setSelectAllOnFocus(false)
-    // 光标恒可见，不吃主题/布局的 cursorVisible 关（同类
-    // 弹窗扫查 2026-12-25：没光标不正常）。
-    isCursorVisible = true
-    // 光标粗细/颜色全软件统一（325）：2dp 暖琥珀自有
-    // drawable，盖过 Material/TIL 的细光标；主题
-    // textCursorDrawable 同指它，多行字段靠主题。
-    // 326 同 DialogGlass 钉 tint 与 alpha，防透明看不见。
-    if (android.os.Build.VERSION.SDK_INT >=
-        android.os.Build.VERSION_CODES.Q
-    ) {
-        textCursorDrawable = androidx.core.content.ContextCompat
-            .getDrawable(context, R.drawable.cursor_rift)?.mutate()
-            ?.apply {
-                setTint(
-                    androidx.core.content.ContextCompat.getColor(
-                        context, R.color.color_rift_accent,
-                    )
-                )
-                alpha = 0xFF
-            }
-    }
+    // 光标恒可见 + 粗细统一（327 程序化新鲜 drawable，
+    // 见 applyRiftCursor）。
+    applyRiftCursor()
     setSingleLine(true)
     setHorizontallyScrolling(true)
     maxLines = 1

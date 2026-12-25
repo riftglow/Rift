@@ -92,6 +92,9 @@ fun Dialog.applyRiftGlass() {
             window?.decorView?.let { root ->
                 fun moveCursorToEnd(view: View) {
                     if (view is EditText) {
+                        // 粗光标再钉一次（327）：显示前钉的可能
+                        // 被框架/TIL 后绑定重置成系统细光标。
+                        view.applyRiftCursor()
                         view.setSelection(view.text?.length ?: 0)
                     }
                     if (view is ViewGroup) {
@@ -462,22 +465,14 @@ private fun styleDialogEditText(
     // 全软件弹窗输入框同款，不逐个弹窗改。
     field.highlightColor = androidx.core.content.ContextCompat
         .getColor(context, R.color.color_rift_text_highlight)
-    // 光标恒可见（326）：多行字段不走 EditTextPan，这里
-    // 中央钉死，不吃主题/布局的 cursorVisible 关。
-    field.isCursorVisible = true
+    // 光标恒可见 + 粗细统一（327）：程序化新鲜 2dp 暖琥珀
+    // drawable（applyRiftCursor），多行字段不走 EditTextPan
+    // 也在这里中央钉死。326 真机两细一粗，post 再钉一次
+    // 兜框架/TIL 后绑定重置成系统细光标的时序。
+    field.applyRiftCursor()
+    field.post { field.applyRiftCursor() }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val accent = if (night) 0xFFE8A33D.toInt() else 0xFFD97706.toInt()
-        // 光标粗细统一（325）：只给原光标上色不够——TIL 的
-        // Material 光标本身特别细，与普通弹窗不一致。换自有
-        // 2dp 暖琥珀 drawable，全弹窗同款。326 再钉 tint 与
-        // alpha：325 真机光标透明看不见（drawable 固有高
-        // 已补），tint/alpha 不留给主题与闪烁动画残留状态。
-        field.textCursorDrawable = androidx.core.content.ContextCompat
-            .getDrawable(context, R.drawable.cursor_rift)?.mutate()
-            ?.apply {
-                setTint(accent)
-                alpha = 0xFF
-            }
         // 选柄属性只读（无 setter），mutate 后原地上色即可。
         field.textSelectHandleLeft?.mutate()?.setTint(accent)
         field.textSelectHandleRight?.mutate()?.setTint(accent)

@@ -795,7 +795,7 @@ class ProtocolLinkRoundTripTest {
         assertEquals("cdn.example.com", merged.shadowTlsHost)
         assertEquals("fake-password", merged.shadowTlsPassword)
         assertEquals(2, merged.shadowTlsVersion)
-        assertEquals("", merged.shadowTlsFingerprint) // 空=生成配置时默认 chrome
+        assertEquals("chrome", merged.shadowTlsFingerprint)
         assertEquals("", merged.plugin)
 
     }
@@ -815,11 +815,28 @@ class ProtocolLinkRoundTripTest {
         assertEquals(3, explicit.shadowTlsVersion)
         assertEquals("firefox", explicit.shadowTlsFingerprint)
 
-        // 序列化往返（v3 尾部字段）与链接导出往返不丢层。
+    }
+
+    @Test
+    fun shadowTlsCloneRoundTrip() {
+        val merged = ssBean(
+            "shadow-tls;host=cdn.example.com;password=fake-password"
+        )
+        assertTrue(mergeShadowTlsPlugin(merged, mutableListOf()))
+        // 序列化往返（v3 尾部字段）不丢层。
         val cloned = merged.clone()
         assertTrue(cloned.shadowTlsEnabled)
         assertEquals("cdn.example.com", cloned.shadowTlsHost)
         assertEquals("fake-password", cloned.shadowTlsPassword)
+    }
+
+    @Test
+    fun shadowTlsLinkRoundTrip() {
+        val merged = ssBean(
+            "shadow-tls;host=cdn.example.com;password=fake-password"
+        )
+        assertTrue(mergeShadowTlsPlugin(merged, mutableListOf()))
+        // 链接导出往返不丢层。
         val exported = merged.toUri()
         assertTrue(exported.contains("plugin="))
         val reparsed = parseShadowsocks(exported)

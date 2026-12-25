@@ -341,8 +341,9 @@ class OutboundConfigGoldenTest {
         assertFalse(defaultsJson.contains("padding_rate"))
         assertFalse(defaultsJson.contains("httpmask"))
 
-        // v1 输出与 338 逐字节一致（rate=0 不写新字段），
-        // 整串锁定防字段顺序/默认值漂移。
+        // v1 输出与 338 一致（rate=0 不写新字段）。不断言
+        // 整串：Gson 反射字段序（子类在前、父类 type 在后）
+        // 不是线格式的一部分，生产路径经 serializer 转 Map。
         val v1Defaults = buildSingBoxOutboundSudokuBean(
             SudokuBean().apply {
                 serverAddress = "example.com"
@@ -350,16 +351,28 @@ class OutboundConfigGoldenTest {
                 key = "fake-key"
             }
         )
-        assertEquals(
-            "{\"type\":\"sudoku\",\"server\":\"example.com\"," +
-                "\"server_port\":443,\"key\":\"fake-key\"," +
-                "\"aead_method\":\"chacha20-poly1305\"," +
-                "\"table_type\":\"prefer_entropy\"," +
-                "\"padding_min\":10,\"padding_max\":30," +
-                "\"enable_pure_downlink\":true,\"multiplex\":\"off\"," +
-                "\"httpmask\":{\"disable\":false,\"mode\":\"legacy\"}}",
-            Gson().toJson(v1Defaults),
-        )
+        val v1Json = Gson().toJson(v1Defaults)
+        for (present in listOf(
+            "\"type\":\"sudoku\"",
+            "\"server\":\"example.com\"",
+            "\"server_port\":443",
+            "\"key\":\"fake-key\"",
+            "\"aead_method\":\"chacha20-poly1305\"",
+            "\"table_type\":\"prefer_entropy\"",
+            "\"padding_min\":10",
+            "\"padding_max\":30",
+            "\"enable_pure_downlink\":true",
+            "\"multiplex\":\"off\"",
+            "\"httpmask\":{\"disable\":false,\"mode\":\"legacy\"}",
+        )) {
+            assertTrue(present, v1Json.contains(present))
+        }
+        for (absent in listOf(
+            "server_key", "padding_rate", "udp_mode", "conns",
+            "custom_table", "custom_tables",
+        )) {
+            assertFalse(absent, v1Json.contains(absent))
+        }
 
         // v1 rate>0：只写 padding_rate，不写 min/max。
         val v1Rate = buildSingBoxOutboundSudokuBean(

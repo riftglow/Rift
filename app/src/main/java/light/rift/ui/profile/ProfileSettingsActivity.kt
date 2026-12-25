@@ -338,7 +338,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         Logs.w("saveAndExit: refusing to save, $reason")
         onMainDispatcher {
             Toast.makeText(
-                this, "未保存：$reason", Toast.LENGTH_LONG
+                this@ProfileSettingsActivity, "未保存：$reason", Toast.LENGTH_LONG
             ).show()
         }
     }

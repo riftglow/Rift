@@ -799,7 +799,7 @@ class ProtocolLinkRoundTripTest {
 
         // version / fingerprint 显式值照单全收。
         val explicit = ssBean(
-            "shadow-tls;host=cdn.example.com;password=fake-password" +
+            "shadow-tls;host=cdn.example.com;password=Zm9v==" +
                 ";version=3;fingerprint=firefox"
         )
         assertTrue(mergeShadowTlsPlugin(explicit, mutableListOf()))

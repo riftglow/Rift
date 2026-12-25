@@ -20,6 +20,7 @@ import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.buildSingBoxOutboundStandardV2RayBean
 import light.rift.fmt.v2ray.buildSingBoxOutboundStreamSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -251,6 +252,130 @@ class OutboundConfigGoldenTest {
         assertNull(defaults.httpmask?.tls)
         assertNull(defaults.httpmask?.host)
         assertNull(defaults.httpmask?.path_root)
+    }
+
+    @Test
+    fun sudokuV2OutboundFields() {
+        val v2Key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        val v2ServerKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        // v1 专属字段故意填非默认值：v2 出站一个不写。
+        val outbound = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 8443
+                key = v2Key
+                serverKey = v2ServerKey
+                aeadMethod = "none"
+                tableType = "prefer_entropy"
+                customTable = "xpxvvpvv"
+                customTables = "xpxvvpvv"
+                paddingMin = 5
+                paddingMax = 15
+                paddingRate = 0.25
+                enablePureDownlink = false
+                multiplex = "on"
+                udpMode = "force"
+                conns = 4
+                httpmaskDisable = false
+                httpmaskMode = "ws"
+                httpmaskTls = "true"
+                httpmaskHost = "cdn.example.com"
+                httpmaskPathRoot = "aabbcc"
+            }
+        )
+        assertEquals("sudoku", outbound.type)
+        assertEquals(v2Key, outbound.key)
+        assertEquals(v2ServerKey, outbound.server_key)
+        assertEquals("prefer_entropy", outbound.table_type)
+        assertEquals(0.25, outbound.padding_rate!!, 0.0)
+        assertEquals("force", outbound.udp_mode)
+        assertEquals(4, outbound.conns)
+        // httpmask 开时只写 tls/host。
+        assertNull(outbound.httpmask?.disable)
+        assertNull(outbound.httpmask?.mode)
+        assertEquals(true, outbound.httpmask?.tls)
+        assertEquals("cdn.example.com", outbound.httpmask?.host)
+        assertNull(outbound.httpmask?.path_root)
+        // 不写清单：v1 专属字段全 null，JSON 里也不出现。
+        assertNull(outbound.aead_method)
+        assertNull(outbound.custom_table)
+        assertNull(outbound.custom_tables)
+        assertNull(outbound.padding_min)
+        assertNull(outbound.padding_max)
+        assertNull(outbound.enable_pure_downlink)
+        assertNull(outbound.multiplex)
+        val json = Gson().toJson(outbound)
+        assertTrue(json.contains("\"server_key\":\"$v2ServerKey\""))
+        assertTrue(json.contains("\"padding_rate\":0.25"))
+        assertTrue(json.contains("\"udp_mode\":\"force\""))
+        assertTrue(json.contains("\"conns\":4"))
+        for (absent in listOf(
+            "aead_method", "custom_table", "custom_tables",
+            "padding_min", "padding_max", "enable_pure_downlink",
+            "multiplex", "path_root", "\"mode\"", "\"disable\"",
+        )) {
+            assertFalse(absent, json.contains(absent))
+        }
+
+        // v2 默认：udp/conns 显式写（含默认 on/2），rate=0
+        // 不写，伪装关整个 httpmask 不写。
+        val defaults = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                key = v2Key
+                serverKey = v2ServerKey
+                tableType = "prefer_ascii"
+                httpmaskDisable = true
+                httpmaskMode = ""
+            }
+        )
+        assertEquals("prefer_ascii", defaults.table_type)
+        assertNull(defaults.padding_rate)
+        assertEquals("on", defaults.udp_mode)
+        assertEquals(2, defaults.conns)
+        assertNull(defaults.httpmask)
+        val defaultsJson = Gson().toJson(defaults)
+        assertTrue(defaultsJson.contains("\"udp_mode\":\"on\""))
+        assertTrue(defaultsJson.contains("\"conns\":2"))
+        assertFalse(defaultsJson.contains("padding_rate"))
+        assertFalse(defaultsJson.contains("httpmask"))
+
+        // v1 输出与 338 逐字节一致（rate=0 不写新字段），
+        // 整串锁定防字段顺序/默认值漂移。
+        val v1Defaults = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                key = "fake-key"
+            }
+        )
+        assertEquals(
+            "{\"type\":\"sudoku\",\"server\":\"example.com\"," +
+                "\"server_port\":443,\"key\":\"fake-key\"," +
+                "\"aead_method\":\"chacha20-poly1305\"," +
+                "\"table_type\":\"prefer_entropy\"," +
+                "\"padding_min\":10,\"padding_max\":30," +
+                "\"enable_pure_downlink\":true,\"multiplex\":\"off\"," +
+                "\"httpmask\":{\"disable\":false,\"mode\":\"legacy\"}}",
+            Gson().toJson(v1Defaults),
+        )
+
+        // v1 rate>0：只写 padding_rate，不写 min/max。
+        val v1Rate = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                key = "fake-key"
+                paddingRate = 0.5
+            }
+        )
+        assertEquals(0.5, v1Rate.padding_rate!!, 0.0)
+        assertNull(v1Rate.padding_min)
+        assertNull(v1Rate.padding_max)
+        assertNull(v1Rate.server_key)
+        assertNull(v1Rate.udp_mode)
+        assertNull(v1Rate.conns)
     }
 
     @Test

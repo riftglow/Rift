@@ -24,8 +24,11 @@ import light.rift.fmt.sudoku.SUDOKU_AEAD_METHODS
 import light.rift.fmt.sudoku.SUDOKU_HTTPMASK_MODES
 import light.rift.fmt.sudoku.SUDOKU_MULTIPLEX_MODES
 import light.rift.fmt.sudoku.SUDOKU_TABLE_TYPES
+import light.rift.fmt.sudoku.SUDOKU_TABLE_TYPES_V2
+import light.rift.fmt.sudoku.SUDOKU_UDP_MODES
 import light.rift.fmt.sudoku.SudokuBean
 import light.rift.fmt.sudoku.isValidSudokuCustomTable
+import light.rift.fmt.sudoku.isValidSudokuV2KeyFormat
 import light.rift.fmt.sudoku.parseSudoku
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
@@ -344,43 +347,138 @@ fun validateBean(bean: AbstractBean): String? {
                 }
             }
             "sudoku" -> {
-                // 自定义 JSON 形 sudoku 出站（337）：v2 的
-                // server_key 明确拒绝不静默当 v1，key 必填，
-                // 枚举/数值与 SudokuBean 同一把尺子。
-                if (json.has("server_key") &&
-                    json.opt("server_key") != JSONObject.NULL &&
-                    json.optString("server_key").isNotBlank()
-                ) {
-                    return "sudoku v2 (server-key) not supported"
+                // 自定义 JSON 形 sudoku 出站（337/339）：有
+                // server_key 即 v2，与 SudokuBean 分支镜像
+                // 校验——table 版本分集、rate/udp/conns 同
+                // 一把尺子，v1 专属字段（aead/custom/
+                // multiplex/padding_min/max）v2 跳过拦截。
+                // server_key 须先查类型：optString 会把数字
+                // 123 转成 "123" 误判 v2，非字符串直接点名。
+                val serverKeyRaw = json.opt("server_key")
+                    ?.takeIf { it != JSONObject.NULL }
+                if (serverKeyRaw != null && serverKeyRaw !is String) {
+                    return "invalid sudoku server_key: " +
+                        "expected 43-char base64url (32 bytes)"
                 }
+                val serverKey = (serverKeyRaw as? String)?.trim() ?: ""
+                val isV2 = serverKey.isNotEmpty()
                 if (blank("key")) return "sudoku key required"
-                val aead = json.optString("aead_method")
-                    .trim().lowercase()
-                if (aead.isNotEmpty() && aead !in SUDOKU_AEAD_METHODS) {
-                    return "unsupported sudoku aead_method: $aead"
+                if (isV2) {
+                    val keyRaw = json.opt("key")
+                    if (keyRaw !is String ||
+                        !isValidSudokuV2KeyFormat(keyRaw)
+                    ) {
+                        return "invalid sudoku v2 key: " +
+                            "expected 43-char base64url (32 bytes)"
+                    }
+                    if (!isValidSudokuV2KeyFormat(serverKey)) {
+                        return "invalid sudoku server_key: " +
+                            "expected 43-char base64url (32 bytes)"
+                    }
+                    if (serverKeyRaw != serverKey) {
+                        // 两端空白归一写回（同 server 归一口径），
+                        // 不让带空格的公钥原样进核心被拒。
+                        json.put("server_key", serverKey)
+                        bean.config = json.toString()
+                    }
+                }
+                if (!isV2) {
+                    val aead = json.optString("aead_method")
+                        .trim().lowercase()
+                    if (aead.isNotEmpty() && aead !in SUDOKU_AEAD_METHODS) {
+                        return "unsupported sudoku aead_method: $aead"
+                    }
                 }
                 val table = json.optString("table_type")
                     .trim().lowercase()
-                if (table.isNotEmpty() && table !in SUDOKU_TABLE_TYPES) {
+                val tableTypes =
+                    if (isV2) SUDOKU_TABLE_TYPES_V2 else SUDOKU_TABLE_TYPES
+                if (table.isNotEmpty() && table !in tableTypes) {
                     return "unsupported sudoku table_type: $table"
                 }
-                val mux = json.optString("multiplex")
-                    .trim().lowercase()
-                if (mux.isNotEmpty() && mux !in SUDOKU_MULTIPLEX_MODES) {
-                    return "unsupported sudoku multiplex: $mux"
+                if (!isV2) {
+                    val mux = json.optString("multiplex")
+                        .trim().lowercase()
+                    if (mux.isNotEmpty() && mux !in SUDOKU_MULTIPLEX_MODES) {
+                        return "unsupported sudoku multiplex: $mux"
+                    }
+                    val customTable = json.optString("custom_table").trim()
+                    if (customTable.isNotEmpty() &&
+                        !isValidSudokuCustomTable(customTable)
+                    ) {
+                        return "invalid sudoku custom_table"
+                    }
+                    val customTables = json.opt("custom_tables")
+                        ?.takeIf { it != JSONObject.NULL }
+                    if (customTables != null &&
+                        (customTables !is JSONArray ||
+                            (0 until customTables.length()).any { i ->
+                                val entry = customTables.opt(i)
+                                entry !is String ||
+                                    !isValidSudokuCustomTable(entry)
+                            })
+                    ) {
+                        return "invalid sudoku custom_tables"
+                    }
+                    val maskMode = json.optJSONObject("httpmask")
+                        ?.optString("mode")?.trim()?.lowercase() ?: ""
+                    if (maskMode.isNotEmpty() &&
+                        maskMode !in SUDOKU_HTTPMASK_MODES
+                    ) {
+                        return "unsupported sudoku httpmask mode: $maskMode"
+                    }
+                    val paddingMin = json.optInt("padding_min", 10)
+                    val paddingMax = json.optInt("padding_max", 30)
+                    if (paddingMin !in 0..100 || paddingMax !in 0..100 ||
+                        paddingMax < paddingMin
+                    ) {
+                        return "invalid sudoku padding"
+                    }
                 }
-                val customTable = json.optString("custom_table").trim()
-                if (customTable.isNotEmpty() &&
-                    !isValidSudokuCustomTable(customTable)
-                ) {
-                    return "invalid sudoku custom_table"
+                val rateRaw = json.opt("padding_rate")
+                    ?.takeIf { it != JSONObject.NULL }
+                if (rateRaw != null) {
+                    val rate = (rateRaw as? Number)?.toDouble()
+                    if (rate == null || rate.isNaN() ||
+                        rate !in 0.0..1.0
+                    ) {
+                        return "invalid sudoku padding_rate: $rateRaw"
+                    }
                 }
-                val paddingMin = json.optInt("padding_min", 10)
-                val paddingMax = json.optInt("padding_max", 30)
-                if (paddingMin !in 0..100 || paddingMax !in 0..100 ||
-                    paddingMax < paddingMin
+                // udp_mode/conns 是 v2 字段：自定义 JSON 原样
+                // 进核心，核心按字段在场拒绝无 server_key 的
+                // 节点（udp_mode 非空串、conns 非 null，默认
+                // 值 on/2 也不例外），导入期同口径点名，不
+                // 等连接时整组起不来。Bean 导入路容忍默认值
+                // 是因出站构建会省略默认，与此不矛盾。
+                val udpRaw = json.opt("udp_mode")
+                    ?.takeIf { it != JSONObject.NULL }
+                if (!isV2 && udpRaw != null &&
+                    !(udpRaw is String && udpRaw.isEmpty())
                 ) {
-                    return "invalid sudoku padding"
+                    return "sudoku udp_mode requires server_key (v2)"
+                }
+                val connsRaw = json.opt("conns")
+                    ?.takeIf { it != JSONObject.NULL }
+                if (!isV2 && connsRaw != null) {
+                    return "sudoku conns requires server_key (v2)"
+                }
+                if (udpRaw != null) {
+                    val udp = (udpRaw as? String)?.trim()?.lowercase()
+                    if (udp == null ||
+                        (udp.isNotEmpty() && udp !in SUDOKU_UDP_MODES)
+                    ) {
+                        return "unsupported sudoku udp_mode: $udpRaw"
+                    }
+                }
+                if (connsRaw != null) {
+                    val connsValue = (connsRaw as? Number)?.toDouble()
+                    if (connsValue == null ||
+                        connsValue % 1.0 != 0.0 ||
+                        connsValue.toInt() !in 1..64
+                    ) {
+                        return "invalid sudoku conns: $connsRaw"
+                    }
                 }
             }
         }
@@ -548,22 +646,42 @@ fun validateBean(bean: AbstractBean): String? {
         }
     }
     if (bean is SudokuBean) {
-        // 导入期记下的非法输入（v2 server-key、布尔字段
-        // 写了非法值等）先点名，不让它被后面的默认值盖掉。
+        // 导入期记下的非法输入（v2 带非默认 v1 字段、布尔
+        // 字段写了非法值等）先点名，不让它被后面的默认值
+        // 盖掉。版本感知（339）：有 server_key 即 v2，table
+        // 只认 prefer_ascii/prefer_entropy（up_* 仍拒），
+        // aead/custom/multiplex/httpmaskMode/padding_min/max
+        // 是 v1 专属，v2 跳过拦截（存量值保留、切回 v1 还在，
+        // 出站/导出不带）；rate/udp/conns 两版同尺子。
         if (bean.importError.isNotEmpty()) return bean.importError
         if (bean.key.isNullOrBlank()) return "sudoku key required"
+        bean.serverKey = bean.serverKey?.trim() ?: ""
+        val isV2 = bean.isV2
+        if (isV2) {
+            if (!isValidSudokuV2KeyFormat(bean.key)) {
+                return "invalid sudoku v2 key: " +
+                    "expected 43-char base64url (32 bytes)"
+            }
+            if (!isValidSudokuV2KeyFormat(bean.serverKey)) {
+                return "invalid sudoku server_key: " +
+                    "expected 43-char base64url (32 bytes)"
+            }
+        }
         bean.aeadMethod = bean.aeadMethod?.trim()?.lowercase()
             ?.takeIf { it.isNotEmpty() } ?: "chacha20-poly1305"
-        if (bean.aeadMethod !in SUDOKU_AEAD_METHODS) {
+        if (!isV2 && bean.aeadMethod !in SUDOKU_AEAD_METHODS) {
             return "unsupported sudoku aead_method: ${bean.aeadMethod}"
         }
         bean.tableType = bean.tableType?.trim()?.lowercase()
-            ?.takeIf { it.isNotEmpty() } ?: "prefer_entropy"
-        if (bean.tableType !in SUDOKU_TABLE_TYPES) {
+            ?.takeIf { it.isNotEmpty() }
+            ?: if (isV2) "prefer_ascii" else "prefer_entropy"
+        val tableTypes =
+            if (isV2) SUDOKU_TABLE_TYPES_V2 else SUDOKU_TABLE_TYPES
+        if (bean.tableType !in tableTypes) {
             return "unsupported sudoku table_type: ${bean.tableType}"
         }
         bean.customTable = bean.customTable?.trim()?.lowercase() ?: ""
-        if (bean.customTable.isNotEmpty() &&
+        if (!isV2 && bean.customTable.isNotEmpty() &&
             !isValidSudokuCustomTable(bean.customTable)
         ) {
             return "invalid sudoku custom_table"
@@ -572,27 +690,51 @@ fun validateBean(bean: AbstractBean): String? {
             ?.map { it.trim().lowercase() }
             ?.filter { it.isNotEmpty() }
             .orEmpty()
-        if (tables.any { !isValidSudokuCustomTable(it) }) {
+        if (!isV2 && tables.any { !isValidSudokuCustomTable(it) }) {
             return "invalid sudoku custom_tables"
         }
         // 归一回一行一个，与编辑页/出站构建同口径。
         bean.customTables = tables.joinToString("\n")
-        if ((bean.paddingMin ?: -1) !in 0..100 ||
-            (bean.paddingMax ?: -1) !in 0..100
-        ) {
-            return "invalid sudoku padding"
+        if (!isV2) {
+            if ((bean.paddingMin ?: -1) !in 0..100 ||
+                (bean.paddingMax ?: -1) !in 0..100
+            ) {
+                return "invalid sudoku padding"
+            }
+            if ((bean.paddingMax ?: 0) < (bean.paddingMin ?: 0)) {
+                return "invalid sudoku padding: max < min"
+            }
         }
-        if ((bean.paddingMax ?: 0) < (bean.paddingMin ?: 0)) {
-            return "invalid sudoku padding: max < min"
+        // padding_rate 两版通用：0..1 且非 NaN（哨兵 -1.0
+        // 与编辑页非法输入同落这里点名）。
+        bean.paddingRate = bean.paddingRate ?: 0.0
+        if (bean.paddingRate.isNaN() ||
+            bean.paddingRate !in 0.0..1.0
+        ) {
+            return "invalid sudoku padding_rate: ${bean.paddingRate}"
         }
         bean.multiplex = bean.multiplex?.trim()?.lowercase()
             ?.takeIf { it.isNotEmpty() } ?: "off"
-        if (bean.multiplex !in SUDOKU_MULTIPLEX_MODES) {
+        if (!isV2 && bean.multiplex !in SUDOKU_MULTIPLEX_MODES) {
             return "unsupported sudoku multiplex: ${bean.multiplex}"
         }
+        // udp/conns 只 v2 写出，但枚举/区间两版都验：v1 存量
+        // 非默认值（编辑切回）不拦，非法值不进库。
+        // force + v2 httpmask 启用核心会明确报错，应用层
+        // 不拦截（保存/写出照常，报错留给核心明示）。
+        bean.udpMode = bean.udpMode?.trim()?.lowercase()
+            ?.takeIf { it.isNotEmpty() } ?: "on"
+        if (bean.udpMode !in SUDOKU_UDP_MODES) {
+            return "unsupported sudoku udp_mode: ${bean.udpMode}"
+        }
+        bean.conns = bean.conns ?: 2
+        if (bean.conns !in 1..64) {
+            return "invalid sudoku conns: ${bean.conns}"
+        }
         bean.httpmaskMode = bean.httpmaskMode?.trim()?.lowercase()
-            ?.takeIf { it.isNotEmpty() } ?: "legacy"
-        if (bean.httpmaskMode !in SUDOKU_HTTPMASK_MODES) {
+            ?.takeIf { it.isNotEmpty() }
+            ?: if (isV2) "" else "legacy"
+        if (!isV2 && bean.httpmaskMode !in SUDOKU_HTTPMASK_MODES) {
             return "unsupported sudoku httpmask mode: ${bean.httpmaskMode}"
         }
         bean.httpmaskTls = bean.httpmaskTls?.trim()?.lowercase() ?: ""

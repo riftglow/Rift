@@ -1,7 +1,10 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <!-- Sudoku v1（337）：卡片分组口径同 naive_preferences；
-         自定义 Preference 类名写全路径（2026-11-25 教训）。 -->
+    <!-- Sudoku v1+v2（337/339）：卡片分组口径同
+         naive_preferences；自定义 Preference 类名写全路径
+         （2026-11-25 教训）。手动新建默认仍 v1 形态
+         （serverKey 空），填 serverKey 后编辑页显隐切 v2；
+         既有行默认值不动，udpMode 默认 on。 -->
     <PreferenceCategory app:key="nameCategory">
         <EditTextPreference
             app:icon="@drawable/ic_baseline_label_24"
@@ -27,6 +30,12 @@
             app:icon="@drawable/ic_settings_password"
             app:key="key"
             app:title="@string/sudoku_key" />
+        <!-- serverKey 是服务端公钥，普通文本不用密码框。 -->
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_vpn_key_24"
+            app:key="serverKey"
+            app:title="@string/sudoku_server_key"
+            app:useSimpleSummaryProvider="true" />
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="chacha20-poly1305"
             app:entries="@array/sudoku_aead_entry"
@@ -66,6 +75,24 @@
             app:icon="@drawable/ic_baseline_legend_toggle_24"
             app:key="paddingMax"
             app:title="@string/sudoku_padding_max"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_legend_toggle_24"
+            app:key="paddingRate"
+            app:title="@string/sudoku_padding_rate"
+            app:useSimpleSummaryProvider="true" />
+        <light.rift.core.ui.SimpleMenuPreference
+            app:defaultValue="on"
+            app:entries="@array/sudoku_udp_mode_entry"
+            app:entryValues="@array/sudoku_udp_mode_value"
+            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:key="udpMode"
+            app:title="@string/sudoku_udp_mode"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_hash_24"
+            app:key="conns"
+            app:title="@string/sudoku_conns"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:defaultValue="true"

@@ -41,8 +41,12 @@ object SendLog {
     // 这类带后缀的 key 漏网——ProxyInstance 每建一次实例就把整份配
     // 置 JSON 打进日志，口令明文外泄。后缀用 [\w-]* 而不用 .*，避免
     // 吞掉后面的冒号；替换仍是 "$1=***"（$1 只含 key 的词干）。
+    // 339：server[_-]?key（v2 服务端公钥，备份保留但日志
+    // 掩盖——能标识具体服务器，排障不需要原文）与裸 key
+    // （Sudoku 私钥/共享密钥）一并进掩盖；server[_-]?key
+    // 排在 key 前，$1 捕获完整字段名。
     private val credentialRegex =
-        Regex("(?i)(password|passwd|pwd|token|secret|passphrase|auth|private|pre_?shared_?key|client_?key|client_?certificate)[\\w-]*\\s*[:=]\\s*[^\\s,;\"']+")
+        Regex("(?i)(password|passwd|pwd|token|secret|passphrase|auth|private|pre_?shared_?key|client_?key|client_?certificate|server[_-]?key|key)[\\w-]*\\s*[:=]\\s*[^\\s,;\"']+")
     // JSON 形式凭证："password": "xxx" / "secret": "..." —— 上面那条
     // 要求 key 后直接跟 : 或 =，撞上 key 与冒号之间的引号就匹配不上，
     // 而 rift.log 里的 [ProxyInstance] 配置转储正是 JSON 形式，Hysteria2
@@ -54,7 +58,8 @@ object SendLog {
     private val jsonCredentialRegex =
         // 337：裸 "key" 是 Sudoku 出站的私钥/共享密钥字段，
         // 配置转储里必须掩盖；误掩其它 key 字段无排障损失。
-        Regex("(?i)(\"(?:password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
+        // 339：server[_-]?key（v2 公钥）同掩盖，理由同上。
+        Regex("(?i)(\"(?:password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|server[_-]?key|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
 
     // 日志脱敏：掩盖公网 IP、UUID、节点链接与带凭证的 URL；内网 / Fake-IP 段与回环保留（排障要看 DNS 走了哪段）。
     // 保留时间戳、级别、错误信息、协议名与出口标签，脱敏后的日志照样能定位问题。

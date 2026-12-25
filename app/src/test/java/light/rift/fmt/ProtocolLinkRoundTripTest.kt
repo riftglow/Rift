@@ -1138,6 +1138,108 @@ class ProtocolLinkRoundTripTest {
     }
 
     @Test
+    fun sudokuV2QueryRoundTrip() {
+        val v2Key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        val v2ServerKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        // query 形 server_key 必须读（339 修静默降级 bug）：
+        // 在场即 v2，httpmask 参数在场即伪装开。
+        val bean = parseSudoku(
+            "sudoku://$v2Key@example.com:8443" +
+                "?server_key=$v2ServerKey" +
+                "&table_type=prefer_entropy&padding_rate=0.25" +
+                "&udp_mode=force&conns=4" +
+                "&httpmask_tls=true&httpmask_host=cdn.example.com" +
+                "#golden-sudoku-v2"
+        )
+        assertTrue(bean.isV2)
+        assertEquals(v2ServerKey, bean.serverKey)
+        assertEquals("prefer_entropy", bean.tableType)
+        assertEquals(0.25, bean.paddingRate, 0.0)
+        assertEquals("force", bean.udpMode)
+        assertEquals(4, bean.conns)
+        assertFalse(bean.httpmaskDisable)
+        assertEquals("", bean.httpmaskMode)
+        assertEquals("true", bean.httpmaskTls)
+        assertEquals("cdn.example.com", bean.httpmaskHost)
+        assertNull(validateBean(bean))
+
+        val uri = bean.sudokuToUri()
+        assertTrue(uri.contains("server_key=$v2ServerKey"))
+        assertTrue(uri.contains("table_type=prefer_entropy"))
+        assertTrue(uri.contains("padding_rate=0.25"))
+        assertTrue(uri.contains("udp_mode=force"))
+        assertTrue(uri.contains("conns=4"))
+        // v1 专属字段一个不写。
+        assertFalse(uri.contains("aead_method"))
+        assertFalse(uri.contains("padding_min"))
+        assertFalse(uri.contains("padding_max"))
+        assertFalse(uri.contains("multiplex"))
+        assertFalse(uri.contains("httpmask_mode"))
+        assertFalse(uri.contains("httpmask_path_root"))
+
+        val again = parseSudoku(uri)
+        assertTrue(again.isV2)
+        assertEquals(bean.serverKey, again.serverKey)
+        assertEquals(bean.tableType, again.tableType)
+        assertEquals(bean.paddingRate, again.paddingRate, 0.0)
+        assertEquals(bean.udpMode, again.udpMode)
+        assertEquals(bean.conns, again.conns)
+        assertEquals(bean.httpmaskDisable, again.httpmaskDisable)
+        assertEquals(bean.httpmaskTls, again.httpmaskTls)
+        assertEquals(bean.httpmaskHost, again.httpmaskHost)
+        assertEquals(bean.name, again.name)
+        assertNull(validateBean(again))
+
+        // v2 全默认：table prefer_ascii 抑制、伪装缺席即关，
+        // 导出恒写 server_key + httpmask_disable=true。
+        val plain = parseSudoku(
+            "sudoku://$v2Key@example.com?server-key=$v2ServerKey"
+        )
+        assertTrue(plain.isV2)
+        assertEquals("prefer_ascii", plain.tableType)
+        assertTrue(plain.httpmaskDisable)
+        assertEquals("", plain.httpmaskMode)
+        assertEquals(0.0, plain.paddingRate, 0.0)
+        assertEquals("on", plain.udpMode)
+        assertEquals(2, plain.conns)
+        assertEquals(
+            "sudoku://$v2Key@example.com:443" +
+                "?server_key=$v2ServerKey&httpmask_disable=true",
+            plain.sudokuToUri(),
+        )
+        val plainAgain = parseSudoku(plain.sudokuToUri())
+        assertTrue(plainAgain.isV2)
+        assertTrue(plainAgain.httpmaskDisable)
+        assertEquals("prefer_ascii", plainAgain.tableType)
+
+        // 伪装开但 host/tls 都空：导出补 httpmask=true 在场
+        // 标记，往返不被误判缺席关掉。
+        val maskOn = parseSudoku(
+            "sudoku://$v2Key@example.com" +
+                "?server_key=$v2ServerKey&httpmask=true"
+        )
+        assertFalse(maskOn.httpmaskDisable)
+        val maskAgain = parseSudoku(maskOn.sudokuToUri())
+        assertFalse(maskAgain.httpmaskDisable)
+
+        // v1 带 padding_rate 往返；格式化去尾零、防科学计数。
+        val v1Rate = parseSudoku(
+            "sudoku://fake-key@example.com?padding_rate=0.10"
+        )
+        assertFalse(v1Rate.isV2)
+        assertEquals(0.1, v1Rate.paddingRate, 0.0)
+        assertTrue(v1Rate.sudokuToUri().contains("padding_rate=0.1"))
+        assertFalse(v1Rate.sudokuToUri().contains("padding_rate=0.10"))
+        val tiny = parseSudoku(
+            "sudoku://fake-key@example.com?padding-rate=0.0000001"
+        )
+        assertTrue(
+            tiny.sudokuToUri().contains("padding_rate=0.0000001")
+        )
+        assertFalse(tiny.sudokuToUri().contains("E-"))
+    }
+
+    @Test
     fun sudokuShortLink() {
         // 官方短链：base64(JSON 配置)，aead/ascii/n 别名。
         val bean = parseSudoku(

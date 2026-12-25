@@ -30,6 +30,38 @@ class BindingCodecTest {
     }
 
     @Test
+    fun textToDouble_emptyDefaultIllegalSentinel() {
+        // Sudoku paddingRate (339): empty means unset, a
+        // non-empty illegal value becomes the -1.0 sentinel
+        // for validateBean to name, NaN passes through.
+        assertEquals(0.0, BindingCodec.decode(Type.TextToDouble, null))
+        assertEquals(0.0, BindingCodec.decode(Type.TextToDouble, ""))
+        assertEquals(0.0, BindingCodec.decode(Type.TextToDouble, "  "))
+        assertEquals(0.5, BindingCodec.decode(Type.TextToDouble, "0.5"))
+        assertEquals(1.0, BindingCodec.decode(Type.TextToDouble, "1"))
+        assertEquals(-1.0, BindingCodec.decode(Type.TextToDouble, "abc"))
+        assertEquals(
+            Double.NaN,
+            BindingCodec.decode(Type.TextToDouble, "NaN"),
+        )
+        assertEquals(
+            Type.Text to "0.5",
+            BindingCodec.encode(Type.TextToDouble, 0.5),
+        )
+        assertEquals(
+            Type.Text to "0",
+            BindingCodec.encode(Type.TextToDouble, 0.0),
+        )
+        assertEquals(
+            Type.Text to "0.0000001",
+            BindingCodec.encode(Type.TextToDouble, 0.0000001),
+        )
+        assertNull(BindingCodec.encode(Type.TextToDouble, "0.5"))
+        assertNull(BindingCodec.encode(Type.TextToDouble, 1))
+        assertNull(BindingCodec.encode(Type.TextToDouble, null))
+    }
+
+    @Test
     fun decode_unknownTypeIsNull() {
         assertNull(BindingCodec.decode(99, "x"))
         assertNull(BindingCodec.decode(-1, null))

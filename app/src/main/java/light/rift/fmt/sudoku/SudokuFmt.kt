@@ -10,12 +10,15 @@ import light.rift.ktx.urlSafe
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Sudoku v1（337）链接/Clash/JSON 导入与链接导出。
+// Sudoku v1+v2（337/339）链接/Clash/JSON 导入与链接导出。
 // 非法值口径照 333 Naive：枚举/数值原样或哨兵留给
 // validateBean 点名跳过，不静默改写成默认值把坏节点当
 // 好节点导入；布尔等无哨兵可用的字段记 importError，
-// 同样由 validateBean 点名。带 server-key 的 v2 节点
-// 明确跳过并点名不支持，不静默当 v1 导入。
+// 同样由 validateBean 点名。有 server_key 即 v2：table
+// 缺省 prefer_ascii、httpmask 缺席即关（写出才开）；
+// v1 专属字段非默认值出现在 v2 节点、udp/conns 非默认
+// 出现在无 server-key 节点，导入期 importError 点名，
+// 不静默丢弃或降级。
 
 private fun boolValue(raw: Any?): Boolean? = when (raw) {
     is Boolean -> raw
@@ -46,6 +49,30 @@ private fun intValue(raw: Any?): Int? = when (raw) {
     else -> -1
 }
 
+/**
+ * 小数形（padding_rate）：空串视同没写；非法字符串/非
+ * 数值置 -1.0 哨兵让 validateBean 点名；"NaN" 解析成
+ * NaN 原样留给 validateBean 挡（区间判定含 NaN 检查）。
+ */
+private fun doubleValue(raw: Any?): Double? = when (raw) {
+    null -> null
+    is Number -> raw.toDouble()
+    is String -> raw.trim().takeIf { it.isNotEmpty() }
+        ?.let { it.toDoubleOrNull() ?: -1.0 }
+    else -> -1.0
+}
+
+/** padding_rate 导出形：Locale 无关、去尾零、防科学计数。 */
+private fun formatPaddingRate(rate: Double): String =
+    if (rate.isFinite()) {
+        java.math.BigDecimal.valueOf(rate)
+            .stripTrailingZeros().toPlainString()
+    } else {
+        // NaN/Infinity 原样写出，导入端 validateBean 点名，
+        // 不在导出期抛异常把分享动作打崩。
+        rate.toString()
+    }
+
 /** 枚举形：空串视同没写走默认；非字符串置哨兵点名。 */
 private fun enumValue(raw: Any?, default: String): String = when (raw) {
     null -> default
@@ -63,11 +90,19 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
     fun markError(reason: String) {
         if (bean.importError.isEmpty()) bean.importError = reason
     }
-    if (f["serverKey"] != null &&
-        stringValue(f["serverKey"], allowNumber = true).isNotBlank()
-    ) {
-        markError("sudoku v2 (server-key) not supported")
+    // server_key 非空即 v2（339），先定版本再按版本落默认。
+    // 非字符串/数字的 server_key（布尔/列表等）不能静默
+    // 当 v1，记 importError 点名；数字形收下走格式校验。
+    when (val raw = f["serverKey"]) {
+        null -> bean.serverKey = ""
+        is String -> bean.serverKey = raw.trim()
+        is Number -> bean.serverKey = raw.toString().trim()
+        else -> {
+            bean.serverKey = ""
+            markError("invalid sudoku server_key")
+        }
     }
+    val isV2 = bean.isV2
     bean.name = stringValue(f["name"], allowNumber = true)
     // server 非字符串置哨兵让 validateBean 点名（333 口径），
     // 缺失置空报 empty server，不默认 127.0.0.1。
@@ -79,7 +114,21 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
     bean.serverPort = intValue(f["port"]) ?: 0
     bean.key = stringValue(f["key"], allowNumber = true)
     bean.aeadMethod = enumValue(f["aeadMethod"], "chacha20-poly1305")
-    bean.tableType = enumValue(f["tableType"], "prefer_entropy")
+    // table 缺省按版本：v1 prefer_entropy、v2 prefer_ascii。
+    // 核心两版都认 ascii/entropy 别名，导入三路在此一处
+    // 归一为规范值，不让别名进库被 validateBean 跳过；
+    // validateBean 本身只认规范值（编辑页/自定义 JSON
+    // 不走这里，别名照样点名）。
+    bean.tableType = when (
+        val table = enumValue(
+            f["tableType"],
+            if (isV2) "prefer_ascii" else "prefer_entropy",
+        )
+    ) {
+        "ascii" -> "prefer_ascii"
+        "entropy" -> "prefer_entropy"
+        else -> table
+    }
     bean.customTable = when (val raw = f["customTable"]) {
         null -> ""
         is String -> raw.trim().lowercase()
@@ -137,7 +186,19 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
         else -> boolValue(raw)?.let { bean.httpmaskDisable = it }
             ?: markError("invalid sudoku httpmask.disable")
     }
-    bean.httpmaskMode = enumValue(f["httpmaskMode"], "legacy")
+    // v2 httpmask 写出才开：三路导入都带 httpmaskPresent
+    // 标志，缺席即关且 mode 置空（v2 只认 disable/tls/
+    // host，mode 是 v1 子字段）；在场没写 mode 同样置空，
+    // 不落 v1 的 legacy。v1 缺席默认启用 legacy 不变。
+    val httpmaskPresent = f["httpmaskPresent"] == true
+    if (isV2 && !httpmaskPresent) {
+        bean.httpmaskDisable = true
+    }
+    bean.httpmaskMode = if (isV2) {
+        enumValue(f["httpmaskMode"], "")
+    } else {
+        enumValue(f["httpmaskMode"], "legacy")
+    }
     bean.httpmaskTls = when (val raw = f["httpmaskTls"]) {
         null -> ""
         is Boolean -> raw.toString()
@@ -167,6 +228,58 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
             ""
         }
     }
+    // padding_rate 两版通用；非法置 -1.0 哨兵（doubleValue），
+    // 区间/NaN 由 validateBean 点名。
+    bean.paddingRate = doubleValue(f["paddingRate"]) ?: 0.0
+    // udp_mode 布尔形个别面板会写：true=on、false=off。
+    bean.udpMode = when (val raw = f["udpMode"]) {
+        is Boolean -> if (raw) "on" else "off"
+        else -> enumValue(raw, "on")
+    }
+    // conns 非法置 -1 哨兵（intValue），区间由 validateBean 点名。
+    bean.conns = intValue(f["conns"]) ?: 2
+    if (isV2) {
+        // v1 专属字段非默认值出现在 v2 节点：出站写不出、
+        // 导出也带不走，静默丢弃等于改节点语义，点名跳过。
+        // 默认值容忍（面板常整表下发）；custom 表无默认值
+        // 概念，非空出现即拒。httpmask mode/path-root 是
+        // v1 子字段，同口径（legacy/空容忍）。
+        when {
+            bean.aeadMethod != "chacha20-poly1305" ->
+                markError("sudoku v2 does not support aead_method")
+            bean.customTable.isNotEmpty() ->
+                markError("sudoku v2 does not support custom_table")
+            bean.customTables.isNotEmpty() ->
+                markError("sudoku v2 does not support custom_tables")
+            bean.multiplex != "off" ->
+                markError("sudoku v2 does not support multiplex")
+            !bean.enablePureDownlink ->
+                markError(
+                    "sudoku v2 does not support enable_pure_downlink"
+                )
+            bean.paddingMin != 10 || bean.paddingMax != 30 ->
+                markError("sudoku v2 does not support padding_min/max")
+            bean.httpmaskMode.isNotEmpty() &&
+                bean.httpmaskMode != "legacy" ->
+                markError("sudoku v2 does not support httpmask mode")
+            bean.httpmaskPathRoot.isNotEmpty() ->
+                markError("sudoku v2 does not support httpmask path_root")
+        }
+        // legacy 是容忍的默认值，归一置空与 v2 形态一致，
+        // 不让存量 mode 误导后续显隐/导出判断。
+        if (bean.httpmaskMode == "legacy") bean.httpmaskMode = ""
+    } else {
+        // udp/conns 是 v2 字段：合法但非默认出现在无
+        // server-key 节点多半是漏了 server_key，点名跳过
+        // 不静默降级 v1；非法值（枚举外/区间外/哨兵）留给
+        // validateBean 用同一把尺子点名。
+        when {
+            bean.udpMode in SUDOKU_UDP_MODES && bean.udpMode != "on" ->
+                markError("sudoku udp_mode requires server_key (v2)")
+            bean.conns in 1..64 && bean.conns != 2 ->
+                markError("sudoku conns requires server_key (v2)")
+        }
+    }
     return bean
 }
 
@@ -176,6 +289,9 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
  * host/path-root，multiplex 写在里面时优先于顶层），
  * 兼容旧式 http-mask（布尔，true=启用）/disable-http-mask/
  * http-mask-mode/http-mask-tls/http-mask-host/path-root。
+ * v2（339）：server-key/server_key、padding-rate/
+ * padding_rate、udp-mode/udp_mode、conns；httpmask 对象
+ * 或任一旧平铺键在场即 httpmaskPresent（v2 缺席即关）。
  * 不调 initializeDefaultValues：缺 server/port 要让
  * validateBean 点名，不能先默认成 127.0.0.1:443。
  */
@@ -194,6 +310,14 @@ fun parseClashSudoku(proxy: Map<String, Any?>): SudokuBean {
     f["paddingMax"] = proxy["padding-max"]
     f["enablePureDownlink"] = proxy["enable-pure-downlink"]
     f["multiplex"] = proxy["multiplex"]
+    f["paddingRate"] = proxy["padding-rate"] ?: proxy["padding_rate"]
+    f["udpMode"] = proxy["udp-mode"] ?: proxy["udp_mode"]
+    f["conns"] = proxy["conns"]
+    f["httpmaskPresent"] = listOf(
+        "httpmask", "http-mask", "disable-http-mask",
+        "http-mask-mode", "http-mask-tls", "http-mask-host",
+        "path-root", "http-mask-path-root",
+    ).any { proxy[it] != null }
     // 旧式平铺字段先垫底，httpmask 对象再覆盖。
     when (val raw = proxy["http-mask"]) {
         is Boolean -> f["httpmaskDisable"] = !raw
@@ -257,12 +381,14 @@ private fun splitHostPort(address: String): Pair<String, Int?> {
 }
 
 /**
- * sing-box JSON sudoku 出站条目 → SudokuBean（337）：
- * snake_case 字段，httpmask 对象；容忍 http_mask 形
- * （enabled 语义：对象在场且 enabled 没写 = 关，与
- * extended 文档一致）、官方配置的 aead/ascii 别名与
- * server_address（host:port）形，短链 JSON 也走这里。
- * detour 由调用方记 FrontLink，不在此处理。
+ * sing-box JSON sudoku 出站条目 → SudokuBean（337/339）：
+ * snake_case 字段（server_key/padding_rate/udp_mode/
+ * conns 同），httpmask 对象在场即 httpmaskPresent（v2
+ * 缺席即关）；容忍 http_mask 形（enabled 语义：对象在场
+ * 且 enabled 没写 = 关，与 extended 文档一致）、官方
+ * 配置的 aead/ascii 别名与 server_address（host:port）
+ * 形，短链 JSON 也走这里。detour 由调用方记 FrontLink，
+ * 不在此处理。
  */
 fun parseSingBoxSudoku(entry: JSONObject): SudokuBean {
     val f = mutableMapOf<String, Any?>()
@@ -295,8 +421,13 @@ fun parseSingBoxSudoku(entry: JSONObject): SudokuBean {
     f["enablePureDownlink"] = entry.opt("enable_pure_downlink")
         ?.takeIf { it != JSONObject.NULL }
     f["multiplex"] = entry.opt("multiplex")?.takeIf { it != JSONObject.NULL }
+    f["paddingRate"] = entry.opt("padding_rate")
+        ?.takeIf { it != JSONObject.NULL }
+    f["udpMode"] = entry.opt("udp_mode")?.takeIf { it != JSONObject.NULL }
+    f["conns"] = entry.opt("conns")?.takeIf { it != JSONObject.NULL }
     val maskRaw = entry.opt("httpmask")?.takeIf { it != JSONObject.NULL }
     val maskAltRaw = entry.opt("http_mask")?.takeIf { it != JSONObject.NULL }
+    f["httpmaskPresent"] = maskRaw != null || maskAltRaw != null
     val mask = (maskRaw as? JSONObject) ?: (maskAltRaw as? JSONObject)
     if (mask != null) {
         val disable = mask.opt("disable")?.takeIf { it != JSONObject.NULL }
@@ -371,7 +502,10 @@ private fun decodeBase64(text: String): ByteArray? {
  *    server_address/key/aead/ascii/padding_min/max/
  *    enable_pure_downlink/httpmask 等容忍读（parseSingBoxSudoku）；
  * ② query 形 sudoku://key@host:port?table_type=...#name，
- *    导出即此形。query 参数认 snake 与 hyphen 两种写法。
+ *    导出即此形。query 参数认 snake 与 hyphen 两种写法；
+ *    server_key/padding_rate/udp_mode/conns 同（339，旧版
+ *    漏读 server_key 会把 v2 链接静默降级 v1）；任一
+ *    httpmask 参数在场即 httpmaskPresent（v2 缺席即关）。
  */
 fun parseSudoku(url: String): SudokuBean {
     val trimmed = url.trim()
@@ -434,6 +568,20 @@ fun parseSudoku(url: String): SudokuBean {
         "enable_pure_downlink", "enable-pure-downlink",
     )
     f["multiplex"] = param("multiplex")
+    f["serverKey"] = param("server_key", "server-key")
+    f["paddingRate"] = param("padding_rate", "padding-rate")
+    f["udpMode"] = param("udp_mode", "udp-mode")
+    f["conns"] = param("conns")
+    f["httpmaskPresent"] = listOf(
+        "httpmask", "http-mask",
+        "httpmask_disable", "httpmask-disable",
+        "disable_httpmask", "disable-http-mask",
+        "httpmask_mode", "httpmask-mode", "http-mask-mode",
+        "httpmask_tls", "httpmask-tls", "http-mask-tls",
+        "httpmask_host", "httpmask-host", "http-mask-host",
+        "httpmask_path_root", "httpmask-path-root",
+        "path_root", "path-root",
+    ).any { link.queryParameter(it) != null }
     f["httpmaskDisable"] = param(
         "httpmask_disable", "httpmask-disable", "disable_httpmask",
         "disable-http-mask",
@@ -449,7 +597,75 @@ fun parseSudoku(url: String): SudokuBean {
     return buildSudokuBean(f)
 }
 
+private fun SudokuBean.sudokuUriWithParams(
+    params: List<Pair<String, String>>,
+): String {
+    val out = StringBuilder("sudoku://")
+    if (!key.isNullOrBlank()) {
+        out.append(encodeUserinfo(key)).append('@')
+    }
+    out.append(hostForLink(serverAddress)).append(':')
+        .append(requireLinkPort(serverPort))
+    if (params.isNotEmpty()) {
+        out.append(
+            params.joinToString("&", prefix = "?") {
+                "${it.first}=${encodeQueryValue(it.second)}"
+            }
+        )
+    }
+    if (!name.isNullOrBlank()) out.append('#').append(name.urlSafe())
+    return out.toString()
+}
+
+/**
+ * v2 链接导出（339）：恒写 server_key（版本标识，漏写
+ * 导入端就降级 v1）；table 抑制默认 prefer_ascii、写
+ * prefer_entropy（非法值原样写出让导入端点名）；不写
+ * v1 专属字段与 padding_min/max；udp/conns/rate 非默认
+ * 才写。伪装关写 httpmask_disable=true；伪装开只写
+ * host/tls，靠导入端 httpmaskPresent 复原启用态——
+ * host/tls 都空时补 httpmask=true 作在场标记，否则
+ * 往返一圈伪装会被误判缺席而关掉。
+ */
+private fun SudokuBean.sudokuV2Uri(): String {
+    val params = mutableListOf<Pair<String, String>>()
+    params.add("server_key" to serverKey.trim())
+    if (tableType?.trim()?.lowercase() != "prefer_ascii" &&
+        !tableType.isNullOrBlank()
+    ) {
+        params.add("table_type" to tableType.trim().lowercase())
+    }
+    val rate = paddingRate ?: 0.0
+    if (rate != 0.0) {
+        params.add("padding_rate" to formatPaddingRate(rate))
+    }
+    if (udpMode?.trim()?.lowercase() != "on" &&
+        !udpMode.isNullOrBlank()
+    ) {
+        params.add("udp_mode" to udpMode.trim().lowercase())
+    }
+    if ((conns ?: 2) != 2) {
+        params.add("conns" to conns.toString())
+    }
+    if (httpmaskDisable == true) {
+        params.add("httpmask_disable" to "true")
+    } else {
+        var maskWritten = false
+        if (!httpmaskTls.isNullOrBlank()) {
+            params.add("httpmask_tls" to httpmaskTls.trim().lowercase())
+            maskWritten = true
+        }
+        if (!httpmaskHost.isNullOrBlank()) {
+            params.add("httpmask_host" to httpmaskHost.trim())
+            maskWritten = true
+        }
+        if (!maskWritten) params.add("httpmask" to "true")
+    }
+    return sudokuUriWithParams(params)
+}
+
 fun SudokuBean.toUri(): String {
+    if (isV2) return sudokuV2Uri()
     // 只写非默认值，导入端默认值与 Bean 一致，可往返。
     val params = mutableListOf<Pair<String, String>>()
     if (aeadMethod?.trim()?.lowercase() != "chacha20-poly1305" &&
@@ -478,6 +694,12 @@ fun SudokuBean.toUri(): String {
     if ((paddingMax ?: 30) != 30) {
         params.add("padding_max" to paddingMax.toString())
     }
+    // padding_rate 两版通用（339），非 0 才写；v1 逻辑
+    // 其余不变，rate=0 时导出与 338 逐字节一致。
+    val rate = paddingRate ?: 0.0
+    if (rate != 0.0) {
+        params.add("padding_rate" to formatPaddingRate(rate))
+    }
     if (enablePureDownlink == false) {
         params.add("enable_pure_downlink" to "false")
     }
@@ -503,19 +725,5 @@ fun SudokuBean.toUri(): String {
     if (!httpmaskPathRoot.isNullOrBlank()) {
         params.add("httpmask_path_root" to httpmaskPathRoot.trim())
     }
-    val out = StringBuilder("sudoku://")
-    if (!key.isNullOrBlank()) {
-        out.append(encodeUserinfo(key)).append('@')
-    }
-    out.append(hostForLink(serverAddress)).append(':')
-        .append(requireLinkPort(serverPort))
-    if (params.isNotEmpty()) {
-        out.append(
-            params.joinToString("&", prefix = "?") {
-                "${it.first}=${encodeQueryValue(it.second)}"
-            }
-        )
-    }
-    if (!name.isNullOrBlank()) out.append('#').append(name.urlSafe())
-    return out.toString()
+    return sudokuUriWithParams(params)
 }

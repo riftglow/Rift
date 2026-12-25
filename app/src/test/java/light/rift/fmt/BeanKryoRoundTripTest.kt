@@ -2,8 +2,13 @@ package light.rift.fmt
 
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.fmt.hysteria.HysteriaBean
+import light.rift.fmt.sudoku.SudokuBean
+import light.rift.ktx.byteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 
 /**
  * 各 Bean 的 Kryo 往返单测：模拟“编辑-保存-重读”里的保存/重读两步
@@ -139,5 +144,96 @@ class BeanKryoRoundTripTest {
         assertEquals(60, snapshot.idleSessionCheckInterval)
         assertEquals(300, snapshot.idleSessionTimeout)
         assertEquals(2, snapshot.minIdleSession)
+    }
+
+    @Test
+    fun sudokuV2FieldsSurviveRoundTrip() {
+        val bean = SudokuBean().apply {
+            name = "sudoku-v2-test"
+            serverAddress = "example.com"
+            serverPort = 8443
+            key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            serverKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+            tableType = "prefer_entropy"
+            paddingRate = 0.25
+            udpMode = "force"
+            conns = 4
+            httpmaskDisable = false
+            httpmaskMode = ""
+            httpmaskTls = "true"
+            httpmaskHost = "cdn.example.com"
+        }
+        val restored = KryoConverters.deserialize(
+            SudokuBean(), KryoConverters.serialize(bean)
+        )
+        assertTrue(restored.isV2)
+        assertEquals(bean.key, restored.key)
+        assertEquals(bean.serverKey, restored.serverKey)
+        assertEquals("prefer_entropy", restored.tableType)
+        assertEquals(0.25, restored.paddingRate, 0.0)
+        assertEquals("force", restored.udpMode)
+        assertEquals(4, restored.conns)
+        assertEquals(false, restored.httpmaskDisable)
+        assertEquals("true", restored.httpmaskTls)
+        assertEquals("cdn.example.com", restored.httpmaskHost)
+        assertEquals("sudoku-v2-test", restored.name)
+    }
+
+    @Test
+    fun sudokuV1StoredBytesReadWithV2Defaults() {
+        // v1 存量样本造不出真字节（337/338 的落库 blob 不在
+        // 仓里），按 337 的 serialize 顺序手写 version 1
+        // 字节构造：version + AbstractBean(server/port) +
+        // v1 字段 + serializeToBuffer 的尾段（extraVersion/
+        // name/customOutboundJson/customConfigJson）。读回后
+        // v1 字段原样、新字段走默认（serverKey 空=v1）。
+        val out = ByteArrayOutputStream()
+        val buffer = out.byteBuffer()
+        buffer.writeInt(1) // SudokuBean version 1
+        buffer.writeString("example.com")
+        buffer.writeInt(8443)
+        buffer.writeString("fake-key")
+        buffer.writeString("aes-128-gcm")
+        buffer.writeString("prefer_ascii")
+        buffer.writeString("xpxvvpvv")
+        buffer.writeString("")
+        buffer.writeInt(5)
+        buffer.writeInt(15)
+        buffer.writeBoolean(false)
+        buffer.writeString("auto")
+        buffer.writeBoolean(false)
+        buffer.writeString("ws")
+        buffer.writeString("true")
+        buffer.writeString("cdn.example.com")
+        buffer.writeString("aabbcc")
+        buffer.writeInt(1) // AbstractBean extraVersion
+        buffer.writeString("sudoku-v1-stored")
+        buffer.writeString("")
+        buffer.writeString("")
+        buffer.flush()
+        buffer.close()
+
+        val restored = KryoConverters.deserialize(
+            SudokuBean(), out.toByteArray()
+        )
+        assertFalse(restored.isV2)
+        assertEquals("example.com", restored.serverAddress)
+        assertEquals(8443, restored.serverPort)
+        assertEquals("fake-key", restored.key)
+        assertEquals("aes-128-gcm", restored.aeadMethod)
+        assertEquals("prefer_ascii", restored.tableType)
+        assertEquals("xpxvvpvv", restored.customTable)
+        assertEquals(5, restored.paddingMin)
+        assertEquals(15, restored.paddingMax)
+        assertEquals(false, restored.enablePureDownlink)
+        assertEquals("auto", restored.multiplex)
+        assertEquals("ws", restored.httpmaskMode)
+        assertEquals("aabbcc", restored.httpmaskPathRoot)
+        assertEquals("sudoku-v1-stored", restored.name)
+        // version 2 新字段走默认。
+        assertEquals("", restored.serverKey)
+        assertEquals(0.0, restored.paddingRate, 0.0)
+        assertEquals("on", restored.udpMode)
+        assertEquals(2, restored.conns)
     }
 }

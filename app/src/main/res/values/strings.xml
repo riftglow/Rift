@@ -287,6 +287,10 @@
     <string name="sudoku_httpmask_tls_off">Off (HTTP)</string>
     <string name="sudoku_httpmask_host">HTTP Mask Host</string>
     <string name="sudoku_httpmask_path_root">HTTP Mask Path Root</string>
+    <string name="sudoku_server_key">Server Key (v2)</string>
+    <string name="sudoku_padding_rate">Padding Rate (0-1)</string>
+    <string name="sudoku_udp_mode">UDP Mode</string>
+    <string name="sudoku_conns">Connections</string>
     <string name="naive_proto">Transport</string>
     <string name="naive_insecure_concurrency">Insecure Concurrency</string>
     <string name="naive_udp_over_tcp">UDP over TCP</string>

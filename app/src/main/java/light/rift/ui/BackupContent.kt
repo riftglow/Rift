@@ -414,6 +414,8 @@ object BackupContent {
             }
             is SudokuBean -> {
                 bean.key = ""
+                // serverKey 是服务端公钥（339 v2），非凭据，
+                // 匿名备份保留（同 WireGuard peerPublicKey）。
             }
             is ConfigBean -> bean.config = ""
         }

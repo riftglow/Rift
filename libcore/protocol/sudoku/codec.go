@@ -226,14 +226,20 @@ type obfsConn struct {
 	rawBuf  []byte
 }
 
-func newObfsConn(raw net.Conn, uplink *table, paddingMin, paddingMax int, pureDownlink bool) *obfsConn {
+func newObfsConn(raw net.Conn, uplink *table, paddingMin, paddingMax int, paddingRate *float64, pureDownlink bool) *obfsConn {
 	rng := newCodecRand()
+	padProb := pickPaddingProb(rng, paddingMin, paddingMax)
+	if paddingRate != nil {
+		// padding_rate replaces padding_min/max: this connection's
+		// padding probability is drawn uniformly from [0, rate].
+		padProb = rng.Float64() * *paddingRate
+	}
 	conn := &obfsConn{
 		Conn: raw,
 		encoder: &classicEncoder{
 			table:   uplink,
 			rng:     rng,
-			padProb: pickPaddingProb(rng, paddingMin, paddingMax),
+			padProb: padProb,
 		},
 		rawBuf: make([]byte, 32*1024),
 	}

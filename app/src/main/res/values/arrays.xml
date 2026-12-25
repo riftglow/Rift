@@ -700,4 +700,14 @@
         <item>true</item>
         <item>false</item>
     </string-array>
+    <string-array name="sudoku_udp_mode_entry">
+        <item>on</item>
+        <item>off</item>
+        <item>force</item>
+    </string-array>
+    <string-array name="sudoku_udp_mode_value">
+        <item>on</item>
+        <item>off</item>
+        <item>force</item>
+    </string-array>
 </resources>

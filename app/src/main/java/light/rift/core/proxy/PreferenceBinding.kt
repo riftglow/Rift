@@ -12,6 +12,9 @@ object Type {
     const val TextToInt = 1
     const val Int = 2
     const val Bool = 3
+
+    /** Double field edited as text (Sudoku paddingRate, 339). */
+    const val TextToDouble = 4
 }
 
 /**
@@ -28,6 +31,14 @@ object BindingCodec {
         Type.TextToInt -> (raw as? String)?.toIntOrNull() ?: 0
         Type.Int -> raw as? Int ?: 0
         Type.Bool -> raw as? Boolean ?: false
+        // Empty means unset (0.0); a non-empty illegal value
+        // becomes the -1.0 sentinel so validateBean names it
+        // instead of silently saving the default. "NaN"
+        // parses to NaN and is likewise left for validation.
+        Type.TextToDouble -> {
+            val text = (raw as? String)?.trim().orEmpty()
+            if (text.isEmpty()) 0.0 else text.toDoubleOrNull() ?: -1.0
+        }
         else -> null
     }
 
@@ -35,13 +46,24 @@ object BindingCodec {
      * Field value -> (cache kind, value to store), or null when the
      * value's type does not match [type] and must be discarded.
      * Cache kind is one of [Type.Text]/[Type.Int]/[Type.Bool] — note
-     * [Type.TextToInt] stores as text.
+     * [Type.TextToInt]/[Type.TextToDouble] store as text.
      */
     fun encode(type: Int, value: Any?): Pair<Int, Any>? = when (type) {
         Type.Text -> (value as? String)?.let { Type.Text to it }
         Type.TextToInt -> (value as? Int)?.let { Type.Text to it.toString() }
         Type.Int -> (value as? Int)?.let { Type.Int to it }
         Type.Bool -> (value as? Boolean)?.let { Type.Bool to it }
+        // Locale-independent, no trailing zeros, no scientific
+        // notation in the edit box; NaN/Infinity keep their
+        // literal form so decode round-trips them to validation.
+        Type.TextToDouble -> (value as? Double)?.let {
+            Type.Text to if (it.isFinite()) {
+                java.math.BigDecimal.valueOf(it)
+                    .stripTrailingZeros().toPlainString()
+            } else {
+                it.toString()
+            }
+        }
         else -> null
     }
 }
@@ -100,7 +122,8 @@ class PreferenceBinding(
     }
 
     private fun readCachedRaw(): Any? = when (type) {
-        Type.Text, Type.TextToInt -> store.getString(cacheName)
+        Type.Text, Type.TextToInt, Type.TextToDouble ->
+            store.getString(cacheName)
         Type.Int -> store.getInt(cacheName, 0)
         Type.Bool -> store.getBoolean(cacheName, false)
         else -> null

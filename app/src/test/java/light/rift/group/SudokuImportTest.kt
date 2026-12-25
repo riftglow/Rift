@@ -1,7 +1,10 @@
 package light.rift.group
 
+import light.rift.core.proxy.config.ConfigBean
 import light.rift.fmt.sudoku.SudokuBean
 import light.rift.fmt.sudoku.parseClashSudoku
+import light.rift.fmt.sudoku.parseSingBoxSudoku
+import light.rift.fmt.sudoku.parseSudoku
 import light.rift.ktx.validateBean
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -12,12 +15,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Sudoku v1（337）Clash / sing-box JSON 导入样本：
+ * Sudoku v1+v2（337/339）Clash / sing-box JSON 导入样本：
  * mihomo 字段、旧式 http-mask 平铺字段、字符串形数值，
- * 非法值与 v2 server-key 点名跳过（333 Naive 口径）。
- * 样本全部脱敏假数据。
+ * 非法值点名跳过（333 Naive 口径）；有 server-key 即 v2，
+ * 跨版本字段（v2 带非默认 v1 字段、v1 带非默认 udp/conns）
+ * 导入期点名。样本全部脱敏假数据，v2 key/server-key 是
+ * 43 字符 base64url 假值（32 字节）。
  */
 class SudokuImportTest {
+
+    private val v2Key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    private val v2ServerKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 
     @Test
     fun clashSudokuReadsMihomoFields() {
@@ -57,6 +65,7 @@ class SudokuImportTest {
         assertEquals("true", bean.httpmaskTls)
         assertEquals("cdn.example.com", bean.httpmaskHost)
         assertEquals("aabbcc", bean.httpmaskPathRoot)
+        assertFalse(bean.isV2)
         assertNull(validateBean(bean))
 
         // 旧式平铺 http-mask 字段 + 字符串形数值/布尔。
@@ -102,7 +111,7 @@ class SudokuImportTest {
     }
 
     @Test
-    fun clashSudokuInvalidAndV2NamedAtValidation() {
+    fun clashSudokuInvalidNamedAtValidation() {
         fun base(extra: Map<String, Any?>) = parseClashSudoku(
             mapOf(
                 "name" to "s",
@@ -111,10 +120,6 @@ class SudokuImportTest {
                 "key" to "fake-key",
             ) + extra
         )
-        // v2 server-key 明确点名不支持，不当 v1 导入。
-        val v2 = validateBean(base(mapOf("server-key" to "fake-pub")))
-        assertNotNull(v2)
-        assertTrue(v2!!.contains("v2"))
         // 非法枚举/数值/布尔/custom_table 逐个点名跳过。
         for (extra in listOf(
             mapOf("aead-method" to "rc4"),
@@ -147,6 +152,194 @@ class SudokuImportTest {
     }
 
     @Test
+    fun clashSudokuV2DefaultsAndFullFields() {
+        fun v2Base(extra: Map<String, Any?> = emptyMap()) =
+            parseClashSudoku(
+                mapOf(
+                    "name" to "s",
+                    "server" to "sudoku.example.com",
+                    "port" to 443,
+                    "key" to v2Key,
+                    "server-key" to v2ServerKey,
+                ) + extra
+            )
+
+        // 只写 server-key：v2 默认落齐——table prefer_ascii、
+        // httpmask 缺席即关且 mode 空、rate 0、udp on、conns 2。
+        val defaults = v2Base()
+        assertTrue(defaults.isV2)
+        assertEquals(v2ServerKey, defaults.serverKey)
+        assertEquals("prefer_ascii", defaults.tableType)
+        assertTrue(defaults.httpmaskDisable)
+        assertEquals("", defaults.httpmaskMode)
+        assertEquals(0.0, defaults.paddingRate, 0.0)
+        assertEquals("on", defaults.udpMode)
+        assertEquals(2, defaults.conns)
+        assertNull(validateBean(defaults))
+
+        // 全字段：httpmask 对象在场即开（只 tls/host 有义），
+        // force + 伪装开应用层不拦截（核心明确报错）。
+        val full = v2Base(
+            mapOf(
+                "table-type" to "prefer_entropy",
+                "padding-rate" to 0.25,
+                "udp-mode" to "force",
+                "conns" to 4,
+                "httpmask" to mapOf(
+                    "tls" to true,
+                    "host" to "cdn.example.com",
+                ),
+            )
+        )
+        assertEquals("prefer_entropy", full.tableType)
+        assertEquals(0.25, full.paddingRate, 0.0)
+        assertEquals("force", full.udpMode)
+        assertEquals(4, full.conns)
+        assertFalse(full.httpmaskDisable)
+        assertEquals("", full.httpmaskMode)
+        assertEquals("true", full.httpmaskTls)
+        assertEquals("cdn.example.com", full.httpmaskHost)
+        assertNull(validateBean(full))
+
+        // 下划线别名 + 字符串形数值 + udp 布尔形。
+        val aliases = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server_key" to v2ServerKey,
+                "padding_rate" to "0.5",
+                "udp_mode" to false,
+                "conns" to "3",
+            )
+        )
+        assertTrue(aliases.isV2)
+        assertEquals(0.5, aliases.paddingRate, 0.0)
+        assertEquals("off", aliases.udpMode)
+        assertEquals(3, aliases.conns)
+        assertNull(validateBean(aliases))
+
+        // v1 专属字段写默认值容忍（面板整表下发不误杀）。
+        val tolerated = v2Base(
+            mapOf(
+                "aead-method" to "chacha20-poly1305",
+                "multiplex" to "off",
+                "enable-pure-downlink" to true,
+                "padding-min" to 10,
+                "padding-max" to 30,
+                "httpmask" to mapOf("mode" to "legacy"),
+            )
+        )
+        assertFalse(tolerated.httpmaskDisable)
+        assertEquals("", tolerated.httpmaskMode)
+        assertNull(validateBean(tolerated))
+    }
+
+    @Test
+    fun clashSudokuV2InvalidNamed() {
+        fun v2Base(extra: Map<String, Any?>) = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server-key" to v2ServerKey,
+            ) + extra
+        )
+        // 非法 rate/udp/conns/table 逐个点名（消息含字段名）。
+        val cases = listOf(
+            mapOf("padding-rate" to 1.5) to "padding_rate",
+            mapOf("padding-rate" to -0.1) to "padding_rate",
+            mapOf("padding-rate" to "abc") to "padding_rate",
+            mapOf("padding-rate" to "NaN") to "padding_rate",
+            mapOf("udp-mode" to "sometimes") to "udp_mode",
+            mapOf("conns" to 0) to "conns",
+            mapOf("conns" to 65) to "conns",
+            mapOf("conns" to "abc") to "conns",
+            mapOf("conns" to 2.5) to "conns",
+            mapOf("table-type" to "up_ascii_down_entropy") to "table_type",
+            mapOf("table-type" to "prefer_utf8") to "table_type",
+        )
+        for ((extra, field) in cases) {
+            val reason = validateBean(v2Base(extra))
+            assertNotNull(extra.toString(), reason)
+            assertTrue(extra.toString(), reason!!.contains(field))
+        }
+        // key/server-key 格式非法给可读报错。
+        val badKey = validateBean(v2Base(mapOf("key" to "fake-key")))
+        assertTrue(badKey!!.contains("v2 key"))
+        val badServerKey = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server-key" to "fake-pub",
+            )
+        )
+        assertTrue(validateBean(badServerKey)!!.contains("server_key"))
+    }
+
+    @Test
+    fun clashSudokuCrossVersionFieldsNamed() {
+        fun v2Base(extra: Map<String, Any?>) = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server-key" to v2ServerKey,
+            ) + extra
+        )
+        // v2 带非默认 v1 专属字段逐个点名，不静默丢弃。
+        val v2Cases = listOf(
+            mapOf("aead-method" to "aes-128-gcm") to "aead_method",
+            mapOf("custom-table" to "xpxvvpvv") to "custom_table",
+            mapOf("custom-tables" to listOf("xpxvvpvv")) to "custom_tables",
+            mapOf("multiplex" to "on") to "multiplex",
+            mapOf("enable-pure-downlink" to false) to
+                "enable_pure_downlink",
+            mapOf("padding-min" to 5) to "padding_min",
+            mapOf("padding-max" to 40) to "padding_min",
+            mapOf("httpmask" to mapOf("mode" to "ws")) to "httpmask mode",
+            mapOf("path-root" to "aabbcc") to "path_root",
+        )
+        for ((extra, field) in v2Cases) {
+            val reason = validateBean(v2Base(extra))
+            assertNotNull(extra.toString(), reason)
+            assertTrue(extra.toString(), reason!!.contains(field))
+        }
+
+        fun v1Base(extra: Map<String, Any?>) = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to "fake-key",
+            ) + extra
+        )
+        // 无 server-key 带非默认 udp/conns 点名（多半漏了
+        // server-key），不静默降级 v1。
+        for ((extra, field) in listOf(
+            mapOf("udp-mode" to "off") to "udp_mode",
+            mapOf("udp-mode" to "force") to "udp_mode",
+            mapOf("conns" to 3) to "conns",
+        )) {
+            val reason = validateBean(v1Base(extra))
+            assertNotNull(extra.toString(), reason)
+            assertTrue(extra.toString(), reason!!.contains(field))
+        }
+        // v1 带 padding_rate 正常（两版通用）；udp 默认值容忍。
+        val v1Rate = v1Base(
+            mapOf("padding-rate" to 0.5, "udp-mode" to true, "conns" to 2)
+        )
+        assertEquals(0.5, v1Rate.paddingRate, 0.0)
+        assertEquals("on", v1Rate.udpMode)
+        assertNull(validateBean(v1Rate))
+    }
+
+    @Test
     fun jsonSudokuOutboundExtracted() {
         val skipped = mutableListOf<String>()
         val beans = RawUpdater.parseJSON(
@@ -172,17 +365,215 @@ class SudokuImportTest {
         assertEquals("ws", bean.httpmaskMode)
         assertEquals("true", bean.httpmaskTls)
 
-        // v2 server_key 点名跳过，不静默当 v1。
+        // v2 server_key 真导入（339 翻转 337 的点名跳过）：
+        // snake 字段齐读，httpmask 在场即开。
         val skippedV2 = mutableListOf<String>()
         val beansV2 = RawUpdater.parseJSON(
             JSONObject(
                 """{"outbounds":[{"type":"sudoku","tag":"s2",""" +
                     """"server":"sudoku.example.com","server_port":443,""" +
-                    """"key":"fake-key","server_key":"fake-pub"}]}"""
+                    """"key":"$v2Key","server_key":"$v2ServerKey",""" +
+                    """"table_type":"prefer_entropy",""" +
+                    """"padding_rate":0.25,"udp_mode":"off",""" +
+                    """"conns":4,""" +
+                    """"httpmask":{"tls":true,""" +
+                    """"host":"cdn.example.com"}}]}"""
             ),
             skippedV2,
         )
-        assertEquals(0, beansV2.size)
-        assertTrue(skippedV2.any { it.contains("v2") })
+        assertEquals(skippedV2.toString(), 1, beansV2.size)
+        val beanV2 = beansV2[0] as SudokuBean
+        assertTrue(beanV2.isV2)
+        assertEquals(v2ServerKey, beanV2.serverKey)
+        assertEquals("prefer_entropy", beanV2.tableType)
+        assertEquals(0.25, beanV2.paddingRate, 0.0)
+        assertEquals("off", beanV2.udpMode)
+        assertEquals(4, beanV2.conns)
+        assertFalse(beanV2.httpmaskDisable)
+        assertEquals("cdn.example.com", beanV2.httpmaskHost)
+
+        // v2 不写 httpmask 即关、table 缺省 prefer_ascii。
+        val skippedV2Defaults = mutableListOf<String>()
+        val beansV2Defaults = RawUpdater.parseJSON(
+            JSONObject(
+                """{"outbounds":[{"type":"sudoku","tag":"s3",""" +
+                    """"server":"sudoku.example.com","server_port":443,""" +
+                    """"key":"$v2Key","server_key":"$v2ServerKey"}]}"""
+            ),
+            skippedV2Defaults,
+        )
+        assertEquals(1, beansV2Defaults.size)
+        val defaultsV2 = beansV2Defaults[0] as SudokuBean
+        assertEquals("prefer_ascii", defaultsV2.tableType)
+        assertTrue(defaultsV2.httpmaskDisable)
+        assertEquals("", defaultsV2.httpmaskMode)
+    }
+
+    @Test
+    fun configBeanSudokuMirrorValidation() {
+        fun config(json: String) = ConfigBean().apply {
+            type = 1
+            config = json
+        }
+        val base = """"type":"sudoku","server":"example.com",""" +
+            """"server_port":443"""
+        // v2 自定义 JSON 照常过（339 删 server_key 拒绝）。
+        assertNull(
+            validateBean(
+                config(
+                    """{$base,"key":"$v2Key",""" +
+                        """"server_key":"$v2ServerKey",""" +
+                        """"padding_rate":0.25,"udp_mode":"force",""" +
+                        """"conns":4}"""
+                )
+            )
+        )
+        // server_key 非字符串不误判 v2，直接点名。
+        val numeric = validateBean(
+            config("""{$base,"key":"fake-key","server_key":123}""")
+        )
+        assertTrue(numeric!!.contains("server_key"))
+        // v2 table up_* 仍拒；rate/udp/conns 非法点名。
+        for ((extra, field) in listOf(
+            """"table_type":"up_ascii_down_entropy"""" to "table_type",
+            """"padding_rate":1.5""" to "padding_rate",
+            """"udp_mode":"sometimes"""" to "udp_mode",
+            """"conns":0""" to "conns",
+        )) {
+            val reason = validateBean(
+                config(
+                    """{$base,"key":"$v2Key",""" +
+                        """"server_key":"$v2ServerKey",$extra}"""
+                )
+            )
+            assertNotNull(extra, reason)
+            assertTrue(extra, reason!!.contains(field))
+        }
+        // v1 自定义 JSON 带 rate 正常。
+        assertNull(
+            validateBean(
+                config("""{$base,"key":"fake-key","padding_rate":0.5}""")
+            )
+        )
+    }
+
+    @Test
+    fun configBeanSudokuV1UdpConnsPresenceNamed() {
+        fun config(json: String) = ConfigBean().apply {
+            type = 1
+            config = json
+        }
+        val base = """"type":"sudoku","server":"example.com",""" +
+            """"server_port":443,"key":"fake-key""""
+        // 自定义 JSON 原样进核心，核心按字段在场拒绝无
+        // server_key 的 udp_mode/conns，默认值 on/2 也
+        // 不例外，导入期点名（339 审查修复）。
+        for ((extra, field) in listOf(
+            """"udp_mode":"on"""" to "udp_mode",
+            """"udp_mode":"off"""" to "udp_mode",
+            """"conns":2""" to "conns",
+            """"conns":3""" to "conns",
+        )) {
+            val reason = validateBean(config("""{$base,$extra}"""))
+            assertNotNull(extra, reason)
+            assertTrue(extra, reason!!.contains(field))
+            assertTrue(extra, reason.contains("server_key"))
+        }
+        // udp_mode 空串、conns null 核心视同没写，照常过。
+        assertNull(
+            validateBean(config("""{$base,"udp_mode":""}"""))
+        )
+        assertNull(
+            validateBean(config("""{$base,"conns":null}"""))
+        )
+    }
+
+    @Test
+    fun sudokuTableAliasNormalizedOnImport() {
+        // 核心两版都认 ascii/entropy 别名，导入三路归一
+        // 为规范值（339 审查修复），不被 validate 跳过。
+        fun clash(extra: Map<String, Any?>) = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to "fake-key",
+            ) + extra
+        )
+        assertEquals(
+            "prefer_ascii",
+            clash(mapOf("table-type" to "ascii")).tableType,
+        )
+        assertEquals(
+            "prefer_entropy",
+            clash(mapOf("table-type" to "entropy")).tableType,
+        )
+        val clashV2 = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server-key" to v2ServerKey,
+                "table-type" to "entropy",
+            )
+        )
+        assertEquals("prefer_entropy", clashV2.tableType)
+        assertNull(validateBean(clashV2))
+
+        fun json(extra: String) = parseSingBoxSudoku(
+            JSONObject(
+                """{"type":"sudoku","server":"sudoku.example.com",""" +
+                    """"server_port":443,"key":"fake-key",$extra}"""
+            )
+        )
+        assertEquals(
+            "prefer_ascii",
+            json(""""table_type":"ascii"""").tableType,
+        )
+        val jsonV2 = parseSingBoxSudoku(
+            JSONObject(
+                """{"type":"sudoku","server":"sudoku.example.com",""" +
+                    """"server_port":443,"key":"$v2Key",""" +
+                    """"server_key":"$v2ServerKey",""" +
+                    """"table_type":"ascii"}"""
+            )
+        )
+        assertEquals("prefer_ascii", jsonV2.tableType)
+        assertNull(validateBean(jsonV2))
+
+        val linkV1 = parseSudoku(
+            "sudoku://fake-key@sudoku.example.com:443" +
+                "?table_type=entropy#s"
+        )
+        assertEquals("prefer_entropy", linkV1.tableType)
+        assertNull(validateBean(linkV1))
+        val linkV2 = parseSudoku(
+            "sudoku://$v2Key@sudoku.example.com:443" +
+                "?server_key=$v2ServerKey&table_type=ascii#s"
+        )
+        assertEquals("prefer_ascii", linkV2.tableType)
+        assertNull(validateBean(linkV2))
+
+        // validate 本身只认规范值：不走导入归一的别名
+        // （自定义 JSON / 手填 Bean）照样点名。
+        val configReason = validateBean(
+            ConfigBean().apply {
+                type = 1
+                config = """{"type":"sudoku",""" +
+                    """"server":"example.com","server_port":443,""" +
+                    """"key":"fake-key","table_type":"ascii"}"""
+            }
+        )
+        assertTrue(configReason!!.contains("table_type"))
+        val beanReason = validateBean(
+            SudokuBean().apply {
+                serverAddress = "sudoku.example.com"
+                serverPort = 443
+                key = "fake-key"
+                tableType = "entropy"
+            }
+        )
+        assertTrue(beanReason!!.contains("table_type"))
     }
 }

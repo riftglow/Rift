@@ -775,6 +775,10 @@
     <string name="sudoku_httpmask_tls_off">关 (HTTP)</string>
     <string name="sudoku_httpmask_host">HTTP 伪装 Host</string>
     <string name="sudoku_httpmask_path_root">HTTP 伪装路径前缀</string>
+    <string name="sudoku_server_key">服务器公钥 (v2)</string>
+    <string name="sudoku_padding_rate">填充率 (0-1)</string>
+    <string name="sudoku_udp_mode">UDP 模式</string>
+    <string name="sudoku_conns">连接数</string>
     <string name="naive_proto">传输方式</string>
     <string name="naive_insecure_concurrency">不安全并发</string>
     <string name="naive_udp_over_tcp">UDP over TCP</string>

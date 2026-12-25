@@ -2,11 +2,15 @@ package light.rift.ui.profile
 
 import android.os.Bundle
 import androidx.preference.EditTextPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreference
 import light.rift.Key
 import light.rift.R
+import light.rift.core.ui.SimpleMenuPreference
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.sudokuV2DefaultsOnServerKeyFilled
 import light.rift.ktx.applyDefaultValues
 import light.rift.core.proxy.PreferenceBinding
 import light.rift.core.proxy.PreferenceBindingManager
@@ -21,12 +25,17 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
     private val serverAddress = pbm.add(PreferenceBinding(Type.Text, "serverAddress"))
     private val serverPort = pbm.add(PreferenceBinding(Type.TextToInt, "serverPort"))
     private val key = pbm.add(PreferenceBinding(Type.Text, "key"))
+    private val serverKey = pbm.add(PreferenceBinding(Type.Text, "serverKey"))
     private val aeadMethod = pbm.add(PreferenceBinding(Type.Text, "aeadMethod"))
     private val tableType = pbm.add(PreferenceBinding(Type.Text, "tableType"))
     private val customTable = pbm.add(PreferenceBinding(Type.Text, "customTable"))
     private val customTables = pbm.add(PreferenceBinding(Type.Text, "customTables"))
     private val paddingMin = pbm.add(PreferenceBinding(Type.TextToInt, "paddingMin"))
     private val paddingMax = pbm.add(PreferenceBinding(Type.TextToInt, "paddingMax"))
+    private val paddingRate =
+        pbm.add(PreferenceBinding(Type.TextToDouble, "paddingRate"))
+    private val udpMode = pbm.add(PreferenceBinding(Type.Text, "udpMode"))
+    private val conns = pbm.add(PreferenceBinding(Type.TextToInt, "conns"))
     private val enablePureDownlink =
         pbm.add(PreferenceBinding(Type.Bool, "enablePureDownlink"))
     private val multiplex = pbm.add(PreferenceBinding(Type.Text, "multiplex"))
@@ -57,10 +66,78 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
         }
 
         // key 是真凭据（Ed25519 私钥/共享密钥），密码字段
-        // 掩盖显示（同 Naive password 口径）。
+        // 掩盖显示（同 Naive password 口径）。serverKey 是
+        // 服务端公钥，普通文本不掩盖（339）。
         findPreference<EditTextPreference>("key")!!.apply {
             summaryProvider = PasswordSummaryProvider
         }
+        findPreference<EditTextPreference>("paddingRate")!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Decimal)
+        }
+        findPreference<EditTextPreference>("conns")!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+
+        // 版本显隐（339）：serverKey 非空即 v2，隐藏 v1 专属
+        // 行（aead/custom/multiplex/pure-downlink/httpmask
+        // mode 与 path-root/padding min/max），显示 udpMode/
+        // conns；清空则反之。paddingRate 两版都显，不动。
+        // 隐藏行存值保留，切回版本还在（同 Snell 版本折叠）。
+        val v1OnlyKeys = listOf(
+            "aeadMethod", "customTable", "customTables",
+            "multiplex", "enablePureDownlink",
+            "httpmaskMode", "httpmaskPathRoot",
+            "paddingMin", "paddingMax",
+        )
+        val v2OnlyKeys = listOf("udpMode", "conns")
+        fun updateVersionFields(isV2: Boolean) {
+            v1OnlyKeys.forEach { prefKey ->
+                findPreference<Preference>(prefKey)?.isVisible = !isV2
+            }
+            v2OnlyKeys.forEach { prefKey ->
+                findPreference<Preference>(prefKey)?.isVisible = isV2
+            }
+        }
+        updateVersionFields(serverKey.readStringFromCache().isNotBlank())
+        findPreference<EditTextPreference>("serverKey")!!
+            .setOnPreferenceChangeListener { _, newValue ->
+                val newServerKey = newValue as String
+                // 监听返回 true 后框架才写缓存，此刻缓存里
+                // 还是旧 serverKey 与各行当前存值。首次由空
+                // 变非空且仍是 v1 默认形态时翻 v2 默认存值
+                // （只切显隐不翻，build 写 httpmask:{}
+                // 必被核心拒绝）；用户已改过的值不翻。
+                // 写 pref.value/isChecked 同步落缓存并刷
+                // 行显示（同 Snell 版本切换口径）。
+                sudokuV2DefaultsOnServerKeyFilled(
+                    oldServerKey = serverKey.readStringFromCache(),
+                    newServerKey = newServerKey,
+                    tableType = tableType.readStringFromCache(),
+                    httpmaskDisable =
+                        httpmaskDisable.readBoolFromCache(),
+                    httpmaskMode = httpmaskMode.readStringFromCache(),
+                    httpmaskHost = httpmaskHost.readStringFromCache(),
+                    httpmaskTls = httpmaskTls.readStringFromCache(),
+                )?.let { flip ->
+                    val tablePref =
+                        findPreference<SimpleMenuPreference>("tableType")!!
+                    if (tablePref.value != flip.tableType) {
+                        tablePref.value = flip.tableType
+                    }
+                    val disablePref =
+                        findPreference<SwitchPreference>("httpmaskDisable")!!
+                    if (disablePref.isChecked != flip.httpmaskDisable) {
+                        disablePref.isChecked = flip.httpmaskDisable
+                    }
+                    val modePref =
+                        findPreference<SimpleMenuPreference>("httpmaskMode")!!
+                    if (modePref.value != flip.httpmaskMode) {
+                        modePref.value = flip.httpmaskMode
+                    }
+                }
+                updateVersionFields(newServerKey.isNotBlank())
+                true
+            }
     }
 
 }

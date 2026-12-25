@@ -49,6 +49,14 @@ object EditTextPreferenceModifiers {
         it.cursorToEnd()
     }
 
+    /** Decimal numbers (Sudoku padding rate): digit keyboard with a dot. */
+    val Decimal = bind {
+        it.inputType = EditorInfo.TYPE_CLASS_NUMBER or
+            EditorInfo.TYPE_NUMBER_FLAG_DECIMAL
+        it.setSingleLine()
+        it.cursorToEnd()
+    }
+
     /**
      * A number or an a-b range (xmux max concurrency). SIGNED only so
      * the digit keyboard offers '-'; whether the value makes sense is

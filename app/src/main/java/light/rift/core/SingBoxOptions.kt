@@ -4847,11 +4847,15 @@ class SingBoxOptions {
 
     }
 
-    // Sudoku v1（337）：核心 sudoku 出站。只含 Rift 用到的
-    // 字段；DialerOptions 里只要 detour / domain_strategy
-    // （buildChain 用 findField 探查注入，口径同 Naive）。
-    // httpmask 默认启用 legacy、enable_pure_downlink 默认
-    // true，构建时显式写，不赌核心默认值。
+    // Sudoku v1+v2（337/339）：核心 sudoku 出站。只含 Rift
+    // 用到的字段；DialerOptions 里只要 detour /
+    // domain_strategy（buildChain 用 findField 探查注入，
+    // 口径同 Naive）。v1 httpmask 默认启用 legacy、
+    // enable_pure_downlink 默认 true，构建时显式写，不赌
+    // 核心默认值；有 server_key 即 v2，v2 只写
+    // server_key/table_type/padding_rate/udp_mode/conns/
+    // httpmask（写出才开，只 tls/host），其余字段留 null
+    // 省略，v1 输出与 338 逐字节一致。
     class Outbound_SudokuOptions : Outbound() {
 
         // Generate note: nested type DialerOptions
@@ -4866,6 +4870,9 @@ class SingBoxOptions {
 
         var key: String? = null
 
+        // v2（339）：服务端公钥，非空即 v2。
+        var server_key: String? = null
+
         var aead_method: String? = null
 
         var table_type: String? = null
@@ -4878,9 +4885,18 @@ class SingBoxOptions {
 
         var padding_max: Int? = null
 
+        // 两版通用（339）：0..1，>0 才写且不写 min/max。
+        var padding_rate: Double? = null
+
         var enable_pure_downlink: Boolean? = null
 
         var multiplex: String? = null
+
+        // v2（339）：on/off/force，显式写含默认 on。
+        var udp_mode: String? = null
+
+        // v2（339）：显式写含默认 2。
+        var conns: Int? = null
 
         var httpmask: SudokuHttpMaskOptions? = null
 

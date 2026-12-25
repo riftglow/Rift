@@ -76,11 +76,13 @@ type OutboundOptions struct {
 	Multiplex          string           `json:"multiplex,omitempty"`
 	HTTPMask           *HTTPMaskOptions `json:"httpmask,omitempty"`
 	HTTPMaskAlias      *HTTPMaskOptions `json:"http_mask,omitempty"`
-	// Sudoku v2 (tsudoku) markers: present means v2, which this
-	// implementation rejects explicitly instead of mis-connecting.
+	// Sudoku v2 (tsudoku): server_key present selects v2, where key
+	// is the user's X25519 private key and server_key the server's
+	// public key. padding_rate is shared by both versions.
 	ServerKey   string   `json:"server_key,omitempty"`
 	PaddingRate *float64 `json:"padding_rate,omitempty"`
 	UDPMode     string   `json:"udp_mode,omitempty"`
+	Conns       *int     `json:"conns,omitempty"`
 }
 
 func RegisterOutbound(registry *outbound.Registry) {
@@ -94,6 +96,7 @@ type clientConfig struct {
 	tables       []*table
 	paddingMin   int
 	paddingMax   int
+	paddingRate  *float64
 	pureDownlink bool
 	disableMask  bool
 	maskHost     string
@@ -106,9 +109,14 @@ type Outbound struct {
 	logger logger.ContextLogger
 	dialer N.Dialer
 	config clientConfig
+	v2     *v2Pool // non-nil for sudoku v2
 }
 
-var _ adapter.Outbound = (*Outbound)(nil)
+var (
+	_ adapter.Outbound                = (*Outbound)(nil)
+	_ adapter.IdleConnectionKeeper    = (*Outbound)(nil)
+	_ adapter.InterfaceUpdateListener = (*Outbound)(nil)
+)
 
 func resolvePadding(min, max *int) (int, int) {
 	paddingMin, paddingMax := 10, 30
@@ -127,9 +135,94 @@ func resolvePadding(min, max *int) (int, int) {
 	return paddingMin, paddingMax
 }
 
+// parseV2Options validates the v2-only options and resolves their
+// defaults. The v1-only fields (aead_method, custom tables,
+// multiplex, pure downlink, padding_min/max) are ignored in v2; the
+// app layer already gates them.
+func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, conns int, err error) {
+	if options.PaddingRate != nil {
+		rate = *options.PaddingRate
+		if rate < 0 || rate > 1 {
+			return 0, 0, 0, E.New("sudoku: padding_rate must be between 0 and 1")
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(options.UDPMode)) {
+	case "", "on", "off":
+		// Both ride the TCP session as datagram streams for now;
+		// native QUIC ("on" upstream) is deferred.
+	case "force":
+		return 0, 0, 0, E.New("sudoku: udp_mode \"force\" (native QUIC) is not supported yet")
+	default:
+		return 0, 0, 0, E.New("sudoku: udp_mode must be on, off or force")
+	}
+	switch strings.ToLower(strings.TrimSpace(options.TableType)) {
+	case "", "ascii", "prefer_ascii":
+		layout = layoutDense
+	case "entropy", "prefer_entropy":
+		layout = layoutLowEntropy
+	default:
+		return 0, 0, 0, E.New("sudoku: table_type for v2 must be prefer_ascii or prefer_entropy")
+	}
+	conns = 2
+	if options.Conns != nil {
+		conns = *options.Conns
+		if conns < 1 || conns > 64 {
+			return 0, 0, 0, E.New("sudoku: conns must be between 1 and 64")
+		}
+	}
+	// httpmask in v2 is an HTTP tunnel this client does not speak
+	// yet; an enabled mask object is an explicit error, a disabled
+	// or absent one is plain TCP.
+	if hm := options.HTTPMask; hm != nil && !hm.Disable && (hm.Enabled == nil || *hm.Enabled) {
+		return 0, 0, 0, E.New("sudoku: httpmask for v2 is not supported yet")
+	}
+	if hm := options.HTTPMaskAlias; hm != nil && !hm.Disable && hm.Enabled != nil && *hm.Enabled {
+		return 0, 0, 0, E.New("sudoku: httpmask for v2 is not supported yet")
+	}
+	return layout, rate, conns, nil
+}
+
+func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
+	key := strings.TrimSpace(options.Key)
+	if key == "" {
+		return nil, E.New("sudoku: key cannot be empty")
+	}
+	if options.Server == "" {
+		return nil, E.New("sudoku: server cannot be empty")
+	}
+	layout, rate, conns, err := parseV2Options(options)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := newV2Config(key, options.ServerKey, layout, rate)
+	if err != nil {
+		return nil, err
+	}
+	outboundDialer, err := dialer.New(ctx, options.DialerOptions, options.ServerIsDomain())
+	if err != nil {
+		return nil, err
+	}
+	serverAddr := options.ServerOptions.Build()
+	pool := newV2Pool(cfg, conns, func(ctx context.Context) (net.Conn, error) {
+		return outboundDialer.DialContext(ctx, N.NetworkTCP, serverAddr)
+	})
+	return &Outbound{
+		Adapter: outbound.NewAdapterWithDialerOptions(TypeSudoku, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
+		logger:  logger,
+		dialer:  outboundDialer,
+		v2:      pool,
+	}, nil
+}
+
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
-	if options.ServerKey != "" || options.PaddingRate != nil || options.UDPMode != "" {
-		return nil, E.New("sudoku: v2 (tsudoku) is not supported, only v1")
+	if strings.TrimSpace(options.ServerKey) != "" {
+		return newV2Outbound(ctx, logger, tag, options)
+	}
+	if options.UDPMode != "" || options.Conns != nil {
+		return nil, E.New("sudoku: udp_mode and conns require server_key (sudoku v2)")
+	}
+	if options.PaddingRate != nil && (*options.PaddingRate < 0 || *options.PaddingRate > 1) {
+		return nil, E.New("sudoku: padding_rate must be between 0 and 1")
 	}
 	key := strings.TrimSpace(options.Key)
 	if key == "" {
@@ -147,14 +240,19 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, E.New("sudoku: table_type must be prefer_ascii, prefer_entropy, up_ascii_down_entropy or up_entropy_down_ascii")
 	}
 	paddingMin, paddingMax := resolvePadding(options.PaddingMin, options.PaddingMax)
-	if paddingMin < 0 || paddingMin > 100 {
-		return nil, E.New("sudoku: padding_min must be between 0 and 100")
-	}
-	if paddingMax < 0 || paddingMax > 100 {
-		return nil, E.New("sudoku: padding_max must be between 0 and 100")
-	}
-	if paddingMax < paddingMin {
-		return nil, E.New("sudoku: padding_max must be >= padding_min")
+	if options.PaddingRate == nil {
+		// padding_rate replaces padding_min/max when present: the
+		// per-connection padding probability is drawn from
+		// [0, padding_rate] instead.
+		if paddingMin < 0 || paddingMin > 100 {
+			return nil, E.New("sudoku: padding_min must be between 0 and 100")
+		}
+		if paddingMax < 0 || paddingMax > 100 {
+			return nil, E.New("sudoku: padding_max must be between 0 and 100")
+		}
+		if paddingMax < paddingMin {
+			return nil, E.New("sudoku: padding_max must be >= padding_min")
+		}
 	}
 	pureDownlink := true
 	if options.EnablePureDownlink != nil {
@@ -245,6 +343,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 			tables:       tables,
 			paddingMin:   paddingMin,
 			paddingMax:   paddingMax,
+			paddingRate:  options.PaddingRate,
 			pureDownlink: pureDownlink,
 			disableMask:  disableMask,
 			maskHost:     strings.TrimSpace(maskHost),
@@ -287,7 +386,7 @@ func (h *Outbound) dialSession(ctx context.Context) (net.Conn, error) {
 		raw.Close()
 		return nil, err
 	}
-	obfs := newObfsConn(raw, chosen, h.config.paddingMin, h.config.paddingMax, h.config.pureDownlink)
+	obfs := newObfsConn(raw, chosen, h.config.paddingMin, h.config.paddingMax, h.config.paddingRate, h.config.pureDownlink)
 	c2s, s2c := derivePSKKeys(h.config.seed)
 	rc, err := newRecordConn(obfs, h.config.aeadMethod, c2s, s2c)
 	if err != nil {
@@ -321,6 +420,13 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
+		if h.v2 != nil {
+			addrBuf, err := encodeSocksaddr(destination)
+			if err != nil {
+				return nil, err
+			}
+			return h.v2.open(ctx, kindStream, addrBuf)
+		}
 		conn, err := h.dialSession(ctx)
 		if err != nil {
 			return nil, err
@@ -351,6 +457,13 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 }
 
 func (h *Outbound) listenPacket(ctx context.Context) (net.PacketConn, error) {
+	if h.v2 != nil {
+		stream, err := h.v2.open(ctx, kindDatagram, nil)
+		if err != nil {
+			return nil, err
+		}
+		return &v2PacketConn{stream: stream}, nil
+	}
 	conn, err := h.dialSession(ctx)
 	if err != nil {
 		return nil, err
@@ -372,4 +485,43 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 		return nil, err
 	}
 	return bufio.NewBindPacketConn(packetConn, destination), nil
+}
+
+// Start registers the v2 session pool for shutdown with the box.
+func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+	if stage != adapter.StartStateInitialize {
+		return nil
+	}
+	if h.v2 != nil {
+		scope.Add(h.v2.close)
+	}
+	return nil
+}
+
+// SetKeepIdleConnections records whether pooled v2 sessions may
+// stay open while idle. keep=false also ends the sessions that are
+// idle now, and a session dialed afterwards ends as soon as its
+// last stream closes; sessions with live streams run on either
+// way. v1 keeps no idle connections.
+func (h *Outbound) SetKeepIdleConnections(keep bool) {
+	if h.v2 != nil {
+		h.v2.setKeepIdleConnections(keep)
+	}
+}
+
+// CloseIdleConnections ends pooled v2 sessions that have no live
+// streams; the next dial rebuilds them. Sessions carrying streams
+// are left alone. v1 keeps no idle connections.
+func (h *Outbound) CloseIdleConnections() {
+	if h.v2 != nil {
+		h.v2.closeIdleConnections()
+	}
+}
+
+// InterfaceUpdated ends pooled v2 sessions bound to the old
+// network; the next dial rebuilds them on the new one.
+func (h *Outbound) InterfaceUpdated(ctx context.Context) {
+	if h.v2 != nil {
+		h.v2.closeSessions()
+	}
 }

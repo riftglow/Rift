@@ -2685,9 +2685,11 @@ object RawUpdater : GroupUpdater() {
                         }
 
                         "sudoku" -> {
-                            // v2（server-key）由 parseClashSudoku
+                            // v1+v2（337/339）：server-key 在场
+                            // 即 v2，真解析成 SudokuBean；非法
+                            // 值/跨版本字段由 parseClashSudoku
                             // 记 importError，尾部 validateBean
-                            // 点名跳过，不静默当 v1 导入。
+                            // 点名跳过，不静默降级。
                             proxies.add(parseClashSudoku(proxy))
                         }
 
@@ -3433,10 +3435,11 @@ object RawUpdater : GroupUpdater() {
                             }
 
                             "sudoku" -> {
-                                // Sudoku v1（337）：真解析成
-                                // SudokuBean（可挂前置、编辑页
-                                // 可改），不落 ConfigBean 原样
-                                // JSON。v2 server_key 由
+                                // Sudoku v1+v2（337/339）：真解析
+                                // 成 SudokuBean（可挂前置、编辑
+                                // 页可改），不落 ConfigBean 原样
+                                // JSON。server_key 在场即 v2；
+                                // 非法值/跨版本字段由
                                 // parseSingBoxSudoku 记
                                 // importError，validateAndInit
                                 // 点名跳过。
@@ -3551,7 +3554,7 @@ object RawUpdater : GroupUpdater() {
                     json.getStr("type") == "sudoku" -> {
                     // 单条 sudoku 出站对象（无 outbounds 包裹，
                     // 或官方 server_address 形）真解析成
-                    // SudokuBean（337）。
+                    // SudokuBean（337/339，含 v2 server_key）。
                     if (json.getStr("type") == "sudoku") {
                         val bean = parseSingBoxSudoku(json)
                         json.getStr("detour")?.let { detourTag ->

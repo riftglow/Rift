@@ -836,9 +836,12 @@ class ProtocolLinkRoundTripTest {
             "shadow-tls;host=cdn.example.com;password=fake-password"
         )
         assertTrue(mergeShadowTlsPlugin(merged, mutableListOf()))
-        // 链接导出往返不丢层。
-        val exported = merged.toUri()
-        assertTrue(exported.contains("plugin="))
+        // 链接形往返不丢层（toUri 走 android.util.Base64，
+        // JVM 单测跑不了，手写导出形链接验解析+合并）。
+        val exported = "ss://aes-256-gcm:fake-ss-password" +
+            "@example.com:8388?plugin=shadow-tls%3Bhost%3D" +
+            "cdn.example.com%3Bpassword%3Dfake-password" +
+            "%3Bversion%3D2%3Bfingerprint%3Dchrome#golden-ss"
         val reparsed = parseShadowsocks(exported)
         assertTrue(mergeShadowTlsPlugin(reparsed, mutableListOf()))
         assertEquals("cdn.example.com", reparsed.shadowTlsHost)

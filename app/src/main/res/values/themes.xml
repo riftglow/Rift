@@ -9,6 +9,7 @@
         <item name="colorPrimaryDark">@color/material_pink_700</item>
         <item name="colorAccent">@color/material_pink_accent_200</item>
         <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
 
         <item name="colorMaterial100">@color/material_pink_100</item>
         <item name="colorMaterial300">@color/material_pink_300</item>
@@ -58,6 +59,7 @@
         <item name="colorPrimaryDark">@color/material_pink_700</item>
         <item name="colorAccent">@color/material_pink_accent_200</item>
         <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
 
         <item name="colorMaterial100">@color/material_pink_100</item>
         <item name="colorMaterial300">@color/material_pink_300</item>
@@ -113,6 +115,9 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.35</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- 光标/选中与其它弹窗同款（325）。 -->
+        <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
     </style>
 
     <!-- 常用项填写弹窗（294）：普通浮动居中弹窗，窗口透明，
@@ -124,6 +129,9 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.35</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- 光标/选中与其它弹窗同款（325）。 -->
+        <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
     </style>
 
     <style name="Widget.Rift.TransparentBottomSheet"
@@ -187,6 +195,7 @@
         <item name="colorPrimaryDark">@color/color_rift_primary_dark</item>
         <item name="colorAccent">@color/color_rift_accent</item>
         <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
         <!-- 内页底统一暖灰：窗口底用 color_rift_page_bg（白天 #F4F1EB、夜间 #121212），
              抽屉外所有页（分组/路由/日志/连接/用量/工具/关于/设置）都继承它，不再逐布局设。 -->
         <item name="android:windowBackground">@color/color_rift_page_bg</item>
@@ -254,6 +263,7 @@
         <item name="colorPrimaryDark">@color/color_rift_primary_dark</item>
         <item name="colorAccent">@color/color_rift_accent</item>
         <item name="android:textColorHighlight">@color/color_rift_text_highlight</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_rift</item>
         <item name="colorMaterial100">@color/color_rift_100</item>
         <item name="colorMaterial300">@color/color_rift_300</item>
         <item name="primaryOrTextPrimary">@color/color_rift_primary_text</item>

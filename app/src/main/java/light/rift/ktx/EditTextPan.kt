@@ -93,6 +93,15 @@ fun EditText.enableFingerPanScroll() {
     // 光标恒可见，不吃主题/布局的 cursorVisible 关（同类
     // 弹窗扫查 2026-12-25：没光标不正常）。
     isCursorVisible = true
+    // 光标粗细/颜色全软件统一（325）：2dp 暖琥珀自有
+    // drawable，盖过 Material/TIL 的细光标；主题
+    // textCursorDrawable 同指它，多行字段靠主题。
+    if (android.os.Build.VERSION.SDK_INT >=
+        android.os.Build.VERSION_CODES.Q
+    ) {
+        textCursorDrawable = androidx.core.content.ContextCompat
+            .getDrawable(context, R.drawable.cursor_rift)?.mutate()
+    }
     setSingleLine(true)
     setHorizontallyScrolling(true)
     maxLines = 1

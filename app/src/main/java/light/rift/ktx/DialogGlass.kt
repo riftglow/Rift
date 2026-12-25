@@ -444,10 +444,11 @@ private fun styleDialogEditText(
         .getColor(context, R.color.color_rift_text_highlight)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val accent = if (night) 0xFFE8A33D.toInt() else 0xFFD97706.toInt()
-        field.textCursorDrawable?.mutate()?.let {
-            it.setTint(accent)
-            field.textCursorDrawable = it
-        }
+        // 光标粗细统一（325）：只给原光标上色不够——TIL 的
+        // Material 光标本身特别细，与普通弹窗不一致。换自有
+        // 2dp 暖琥珀 drawable，全弹窗同款。
+        field.textCursorDrawable = androidx.core.content.ContextCompat
+            .getDrawable(context, R.drawable.cursor_rift)?.mutate()
         // 选柄属性只读（无 setter），mutate 后原地上色即可。
         field.textSelectHandleLeft?.mutate()?.setTint(accent)
         field.textSelectHandleRight?.mutate()?.setTint(accent)
@@ -470,6 +471,13 @@ private fun styleDialogEditText(
         // 长条手指横滑看全（2026-12-24），点按定位保留。
         field.enableFingerPanScroll()
     }
+    // 打开弹窗光标统一落最后（325）：此前有的在最前、有的
+    // 在最后——框架 EditTextPreference 自己落最后，自定义
+    // 弹窗 setText 后光标停在 0。中央钉死：立即一次，post
+    // 再一次兜文本在上玻璃之后才填入的弹窗（post 排到
+    // attach 后、用户点按之前）。单行多行同口径。
+    field.setSelection(field.text?.length ?: 0)
+    field.post { field.setSelection(field.text?.length ?: 0) }
 }
 
 /**

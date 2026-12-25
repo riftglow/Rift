@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 节点编辑顶栏（2026-12-21 重构）：只留保存 ✓。
      删除挪页面底部按钮；原 ⋮ 功能迁入页面「更多操作」卡
-     （默认收起：前置代理/粘贴套用/自定义出站 JSON）。 -->
+     （前置代理/粘贴套用/自定义出站 JSON）。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item

@@ -9,7 +9,6 @@ import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.component1
 import androidx.activity.result.component2
@@ -79,29 +78,6 @@ private class AnchoredActionPreference(context: Context) : Preference(context) {
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         anchor.bind(holder.itemView)
-    }
-}
-
-/**
- * 「更多操作」标题行（334 默认收起）：点开/收起下面三项，
- * 右侧箭头展开时转 90° 朝下、收起朝右（同服务分流标题箭头）。
- * 箭头是 widget 区的 chevron，绑定时记住、切换时直接转，
- * 不靠整行重绑（重绑会闪一下图标块）。
- */
-private class MoreActionsTogglePreference(context: Context) : Preference(context) {
-    var expanded = false
-    private var chevron: View? = null
-
-    override fun onBindViewHolder(holder: PreferenceViewHolder) {
-        super.onBindViewHolder(holder)
-        chevron = holder.itemView
-            .findViewById<ViewGroup>(android.R.id.widget_frame)
-            ?.getChildAt(0)
-        refreshChevron()
-    }
-
-    fun refreshChevron() {
-        chevron?.rotation = if (expanded) 90f else 0f
     }
 }
 
@@ -536,21 +512,6 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
         var activity: ProfileSettingsActivity<*>? = null
 
-        // 「更多操作」展开态：旋转重建不打回默认收起（用户刚点开
-        // 转个屏又收起像点了没反应）；首次进页默认收起。
-        private var moreActionsExpanded = false
-
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-            moreActionsExpanded =
-                savedInstanceState?.getBoolean("moreActionsExpanded") ?: false
-        }
-
-        override fun onSaveInstanceState(outState: Bundle) {
-            super.onSaveInstanceState(outState)
-            outState.putBoolean("moreActionsExpanded", moreActionsExpanded)
-        }
-
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceManager.preferenceDataStore = DataStore.profileCacheStore
             try {
@@ -672,8 +633,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
         }
 
         // 节点编辑卡片模板（2026-12-21）：原顶栏垃圾桶与 ⋮ 功能迁入页面。
-        // 「更多操作」默认收起（2026-12-25 定）：平时碰得少，标题行
-        // 点开才显三项——前置代理/从剪贴板粘贴/自定义出站 JSON，
+        // 「更多操作」只剩三项直接显示（2026-12-25 定，不收起）：
+        // 前置代理/从剪贴板粘贴/自定义出站 JSON，
         // 显隐条件与原菜单一致（新建节点无实体可套用/可设前置，
         // 整卡不出；链页粘贴与自定义出站是死项，只剩前置一项）。
         // 创建快捷方式已删（点了桌面不生成、要申请权限，用的人少）；
@@ -690,6 +651,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             val host = requireActivity() as ProfileSettingsActivity<*>
             val actions = PreferenceCategory(requireContext()).apply {
                 key = "moreActionsCategory"
+                title = getString(R.string.more_actions)
             }
             // 329：分类先挂到 screen 再往里加行。游离的
             // PreferenceGroup.preferenceManager 为 null，
@@ -697,24 +659,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             // 此前被 runCatching 吞掉、整卡不出）。行加完若
             // 一行都没有再摘掉，不留空卡。
             screen.addPreference(actions)
-            val rows = mutableListOf<Preference>()
-            // 标题行在最前面：点开/收起三项，箭头随状态转 90°。
-            // 点击时 rows 已填好（监听在点击时才读）。
-            actions.addPreference(
-                MoreActionsTogglePreference(requireContext()).apply {
-                    key = "moreActionsToggle"
-                    title = getString(R.string.more_actions)
-                    setIcon(R.drawable.ic_baseline_more_vert_24)
-                    expanded = moreActionsExpanded
-                    setOnPreferenceClickListener {
-                        expanded = !expanded
-                        moreActionsExpanded = expanded
-                        rows.forEach { it.isVisible = expanded }
-                        refreshChevron()
-                        true
-                    }
-                }
-            )
+            var rowCount = 0
             fun actionRow(
                 key: String,
                 titleRes: Int,
@@ -727,15 +672,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     this.key = key
                     title = getString(titleRes)
                     setIcon(iconRes)
-                    // 默认收起：点标题行才展开（旋转恢复展开态除外）。
-                    isVisible = moreActionsExpanded
                     setOnPreferenceClickListener {
                         onClick(this)
                         true
                     }
                 }
                 actions.addPreference(row)
-                rows += row
+                rowCount++
             }
             actionRow(
                 "actionFrontProxy", R.string.front_proxy,
@@ -751,7 +694,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 R.drawable.ic_baseline_swap_horiz_24,
                 existing && host.showCustomOutboundAction,
             ) { editCustomJson() }
-            if (rows.isEmpty()) screen.removePreference(actions)
+            if (rowCount == 0) screen.removePreference(actions)
         }
 
         private fun appendDeleteCard() {
@@ -792,8 +735,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         pref is PreferenceCategory -> {
                             pref.layoutResource =
                                 if (pref.key == "nameCategory" ||
-                                    pref.key == "deleteCategory" ||
-                                    pref.key == "moreActionsCategory"
+                                    pref.key == "deleteCategory"
                                 ) {
                                     R.layout.preference_category_header_hidden
                                 } else {

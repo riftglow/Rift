@@ -137,12 +137,12 @@ func TestTableDeterminism(t *testing.T) {
 }
 
 func TestCustomPatternValidation(t *testing.T) {
-	for _, bad := range []string{"xpxvvpv", "xpxvvpvvx", "xxppvvvv", "xpxvvpvq", "xxxxxxxx"} {
+	for _, bad := range []string{"xpxvvpv", "xpxvvpvvx", "xxppvvvx", "xpxvvpvq", "xxxxxxxx"} {
 		if err := validateCustomPattern(bad); err == nil {
 			t.Errorf("pattern %q accepted, want error", bad)
 		}
 	}
-	for _, good := range []string{"", "xpxvvpvv", "XPVXVVPV", "vvvvppxx"} {
+	for _, good := range []string{"", "xpxvvpvv", "XPVXVVPV", "vvvvppxx", "xxppvvvv"} {
 		if err := validateCustomPattern(good); err != nil {
 			t.Errorf("pattern %q rejected: %v", good, err)
 		}

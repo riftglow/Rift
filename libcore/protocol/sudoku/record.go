@@ -234,7 +234,7 @@ func (c *recordConn) Write(p []byte) (int, error) {
 		c.sendSeq++
 
 		bodyLen := recordHeaderSize + n + c.sendAEAD.Overhead()
-		frame := make([]byte, 2, 2+bodyLen)
+		frame := make([]byte, 0, 2+bodyLen)
 		frame = binary.BigEndian.AppendUint16(frame, uint16(bodyLen))
 		frame = append(frame, header[:]...)
 		frame = c.sendAEAD.Seal(frame, header[:], chunk, header[:])

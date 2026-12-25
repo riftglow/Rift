@@ -19,6 +19,7 @@ import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.naive.NaiveBean
+import light.rift.fmt.sudoku.SudokuBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
@@ -410,6 +411,9 @@ object BackupContent {
                 bean.username = ""
                 bean.password = ""
                 bean.extraHeaders = ""
+            }
+            is SudokuBean -> {
+                bean.key = ""
             }
             is ConfigBean -> bean.config = ""
         }

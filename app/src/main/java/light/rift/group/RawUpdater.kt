@@ -12,6 +12,8 @@ import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.snell.parseClashSnell
 import light.rift.fmt.naive.parseClashNaive
+import light.rift.fmt.sudoku.parseClashSudoku
+import light.rift.fmt.sudoku.parseSingBoxSudoku
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.v2ray.StandardV2RayBean
@@ -2682,6 +2684,13 @@ object RawUpdater : GroupUpdater() {
                             proxies.add(parseClashNaive(proxy))
                         }
 
+                        "sudoku" -> {
+                            // v2（server-key）由 parseClashSudoku
+                            // 记 importError，尾部 validateBean
+                            // 点名跳过，不静默当 v1 导入。
+                            proxies.add(parseClashSudoku(proxy))
+                        }
+
                         "shadowtls" -> {
                             // ShadowTLS Tier 2：面板以 Clash YAML 下发 ShadowTLS
                             // 节点（生态没有 shadowtls:// 分享链接）。version 缺省
@@ -3423,6 +3432,26 @@ object RawUpdater : GroupUpdater() {
                                 }
                             }
 
+                            "sudoku" -> {
+                                // Sudoku v1（337）：真解析成
+                                // SudokuBean（可挂前置、编辑页
+                                // 可改），不落 ConfigBean 原样
+                                // JSON。v2 server_key 由
+                                // parseSingBoxSudoku 记
+                                // importError，validateAndInit
+                                // 点名跳过。
+                                val bean = parseSingBoxSudoku(entry)
+                                beans.add(bean)
+                                if (detourTag != null) {
+                                    links.add(
+                                        FrontLink(
+                                            bean,
+                                            FrontTarget.ByName(detourTag),
+                                        )
+                                    )
+                                }
+                            }
+
                             else -> {
                                 val bean = ConfigBean().apply {
                                     applyDefaultValues()
@@ -3518,7 +3547,20 @@ object RawUpdater : GroupUpdater() {
                     return valid
                 }
 
-                json.has("server") && json.has("server_port") -> {
+                (json.has("server") && json.has("server_port")) ||
+                    json.getStr("type") == "sudoku" -> {
+                    // 单条 sudoku 出站对象（无 outbounds 包裹，
+                    // 或官方 server_address 形）真解析成
+                    // SudokuBean（337）。
+                    if (json.getStr("type") == "sudoku") {
+                        val bean = parseSingBoxSudoku(json)
+                        json.getStr("detour")?.let { detourTag ->
+                            links.add(
+                                FrontLink(bean, FrontTarget.ByName(detourTag))
+                            )
+                        }
+                        return listOf(bean).validateAndInit(skipped)
+                    }
                     // 单条 masque-client 对象（无 endpoints 包裹）
                     // 同样真解析，不落 ConfigBean 被白名单拒掉。
                     if (json.getStr("type") == "masque-client") {

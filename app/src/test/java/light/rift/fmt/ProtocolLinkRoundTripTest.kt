@@ -16,6 +16,8 @@ import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.masque.toUri as masqueToUri
 import light.rift.fmt.naive.parseNaive
 import light.rift.fmt.naive.toUri as naiveToUri
+import light.rift.fmt.sudoku.parseSudoku
+import light.rift.fmt.sudoku.toUri as sudokuToUri
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.fmt.shadowsocks.parseShadowsocks
 import light.rift.fmt.shadowsocks.toUri
@@ -1068,6 +1070,101 @@ class ProtocolLinkRoundTripTest {
         assertEquals(443, plain.serverPort)
         assertTrue(plain.naiveToUri().startsWith("naive+https://"))
         assertTrue(plain.naiveToUri().contains("@example.com:443"))
+    }
+
+    @Test
+    fun sudokuQueryRoundTrip() {
+        val bean = parseSudoku(
+            "sudoku://fake-key@example.com:8443" +
+                "?aead_method=aes-128-gcm&table_type=prefer_ascii" +
+                "&custom_table=xpxvvpvv" +
+                "&custom_tables=xpxvvpvv,vvxpxpvv" +
+                "&padding_min=5&padding_max=15" +
+                "&enable_pure_downlink=false&multiplex=on" +
+                "&httpmask_mode=ws&httpmask_tls=false" +
+                "&httpmask_host=cdn.example.com" +
+                "&httpmask_path_root=aabbcc#golden-sudoku"
+        )
+        assertEquals("fake-key", bean.key)
+        assertEquals("aes-128-gcm", bean.aeadMethod)
+        assertEquals("prefer_ascii", bean.tableType)
+        assertEquals("xpxvvpvv", bean.customTable)
+        assertEquals("xpxvvpvv\nvvxpxpvv", bean.customTables)
+        assertEquals(5, bean.paddingMin)
+        assertEquals(15, bean.paddingMax)
+        assertFalse(bean.enablePureDownlink)
+        assertEquals("on", bean.multiplex)
+        assertFalse(bean.httpmaskDisable)
+        assertEquals("ws", bean.httpmaskMode)
+        assertEquals("false", bean.httpmaskTls)
+        assertEquals("cdn.example.com", bean.httpmaskHost)
+        assertEquals("aabbcc", bean.httpmaskPathRoot)
+        assertNull(validateBean(bean))
+
+        val again = parseSudoku(bean.sudokuToUri())
+        assertEquals(bean.key, again.key)
+        assertEquals(bean.aeadMethod, again.aeadMethod)
+        assertEquals(bean.tableType, again.tableType)
+        assertEquals(bean.customTable, again.customTable)
+        assertEquals(bean.customTables, again.customTables)
+        assertEquals(bean.paddingMin, again.paddingMin)
+        assertEquals(bean.paddingMax, again.paddingMax)
+        assertEquals(bean.enablePureDownlink, again.enablePureDownlink)
+        assertEquals(bean.multiplex, again.multiplex)
+        assertEquals(bean.httpmaskDisable, again.httpmaskDisable)
+        assertEquals(bean.httpmaskMode, again.httpmaskMode)
+        assertEquals(bean.httpmaskTls, again.httpmaskTls)
+        assertEquals(bean.httpmaskHost, again.httpmaskHost)
+        assertEquals(bean.httpmaskPathRoot, again.httpmaskPathRoot)
+        assertEquals(bean.name, again.name)
+        assertEquals(bean.serverAddress, again.serverAddress)
+        assertEquals(bean.serverPort, again.serverPort)
+
+        // 全默认只写 key@host:port，导入端默认值补齐。
+        val plain = parseSudoku("sudoku://fake-key@example.com")
+        assertEquals(443, plain.serverPort)
+        assertEquals("chacha20-poly1305", plain.aeadMethod)
+        assertEquals("prefer_entropy", plain.tableType)
+        assertEquals(10, plain.paddingMin)
+        assertEquals(30, plain.paddingMax)
+        assertTrue(plain.enablePureDownlink)
+        assertEquals("off", plain.multiplex)
+        assertFalse(plain.httpmaskDisable)
+        assertEquals("legacy", plain.httpmaskMode)
+        assertEquals(
+            "sudoku://fake-key@example.com:443",
+            plain.sudokuToUri(),
+        )
+    }
+
+    @Test
+    fun sudokuShortLink() {
+        // 官方短链：base64(JSON 配置)，aead/ascii/n 别名。
+        val bean = parseSudoku(
+            "sudoku://eyJuIjoiZ29sZGVuLXN1ZG9rdSIsInNlcnZlcl9hZGRyZXNz" +
+                "IjoiZXhhbXBsZS5jb206ODQ0MyIsImtleSI6ImZha2Uta2V5IiwiYWVh" +
+                "ZCI6ImFlcy0xMjgtZ2NtIiwiYXNjaWkiOiJwcmVmZXJfYXNjaWkiLCJw" +
+                "YWRkaW5nX21pbiI6NSwicGFkZGluZ19tYXgiOjE1LCJlbmFibGVfcHVy" +
+                "ZV9kb3dubGluayI6ZmFsc2UsIm11bHRpcGxleCI6ImF1dG8iLCJodHRw" +
+                "bWFzayI6eyJkaXNhYmxlIjpmYWxzZSwibW9kZSI6IndzIiwidGxzIjp0" +
+                "cnVlLCJob3N0IjoiY2RuLmV4YW1wbGUuY29tIiwicGF0aF9yb290Ijoi" +
+                "YWFiYmNjIn19"
+        )
+        assertEquals("golden-sudoku", bean.name)
+        assertEquals("example.com", bean.serverAddress)
+        assertEquals(8443, bean.serverPort)
+        assertEquals("fake-key", bean.key)
+        assertEquals("aes-128-gcm", bean.aeadMethod)
+        assertEquals("prefer_ascii", bean.tableType)
+        assertEquals(5, bean.paddingMin)
+        assertEquals(15, bean.paddingMax)
+        assertFalse(bean.enablePureDownlink)
+        assertEquals("auto", bean.multiplex)
+        assertEquals("ws", bean.httpmaskMode)
+        assertEquals("true", bean.httpmaskTls)
+        assertEquals("cdn.example.com", bean.httpmaskHost)
+        assertEquals("aabbcc", bean.httpmaskPathRoot)
+        assertNull(validateBean(bean))
     }
 
     @Test

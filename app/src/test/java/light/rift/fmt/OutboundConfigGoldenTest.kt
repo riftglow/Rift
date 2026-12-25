@@ -10,6 +10,8 @@ import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.buildSingBoxOutboundNaiveBean
+import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.buildSingBoxOutboundSudokuBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.buildSingBoxOutboundSocksBean
 import light.rift.fmt.ssh.SSHBean
@@ -182,6 +184,73 @@ class OutboundConfigGoldenTest {
         assertNull(https.quic)
         assertNull(https.udp_over_tcp)
         assertEquals(true, https.tls?.enabled)
+    }
+
+    @Test
+    fun sudokuOutboundFields() {
+        val outbound = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 8443
+                key = "fake-key"
+                aeadMethod = "aes-128-gcm"
+                tableType = "prefer_ascii"
+                customTable = "xpxvvpvv"
+                customTables = "xpxvvpvv\nvvxpxpvv"
+                paddingMin = 5
+                paddingMax = 15
+                enablePureDownlink = false
+                multiplex = "on"
+                httpmaskMode = "ws"
+                httpmaskTls = "false"
+                httpmaskHost = "cdn.example.com"
+                httpmaskPathRoot = "aabbcc"
+            }
+        )
+        assertEquals("sudoku", outbound.type)
+        assertEquals("example.com", outbound.server)
+        assertEquals(8443, outbound.server_port)
+        assertEquals("fake-key", outbound.key)
+        assertEquals("aes-128-gcm", outbound.aead_method)
+        assertEquals("prefer_ascii", outbound.table_type)
+        assertEquals("xpxvvpvv", outbound.custom_table)
+        assertEquals(
+            listOf("xpxvvpvv", "vvxpxpvv"),
+            outbound.custom_tables,
+        )
+        assertEquals(5, outbound.padding_min)
+        assertEquals(15, outbound.padding_max)
+        assertEquals(false, outbound.enable_pure_downlink)
+        assertEquals("on", outbound.multiplex)
+        assertEquals(false, outbound.httpmask?.disable)
+        assertEquals("ws", outbound.httpmask?.mode)
+        assertEquals(false, outbound.httpmask?.tls)
+        assertEquals("cdn.example.com", outbound.httpmask?.host)
+        assertEquals("aabbcc", outbound.httpmask?.path_root)
+
+        // 默认值显式写（pure downlink 默认开、httpmask 默认
+        // 启用 legacy），tls 三态未设不写、host/path_root
+        // 空不写，custom 表空不写。
+        val defaults = buildSingBoxOutboundSudokuBean(
+            SudokuBean().apply {
+                serverAddress = "example.com"
+                serverPort = 443
+                key = "fake-key"
+            }
+        )
+        assertEquals("chacha20-poly1305", defaults.aead_method)
+        assertEquals("prefer_entropy", defaults.table_type)
+        assertNull(defaults.custom_table)
+        assertNull(defaults.custom_tables)
+        assertEquals(10, defaults.padding_min)
+        assertEquals(30, defaults.padding_max)
+        assertEquals(true, defaults.enable_pure_downlink)
+        assertEquals("off", defaults.multiplex)
+        assertEquals(false, defaults.httpmask?.disable)
+        assertEquals("legacy", defaults.httpmask?.mode)
+        assertNull(defaults.httpmask?.tls)
+        assertNull(defaults.httpmask?.host)
+        assertNull(defaults.httpmask?.path_root)
     }
 
     @Test

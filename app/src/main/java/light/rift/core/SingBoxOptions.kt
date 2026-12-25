@@ -4847,6 +4847,59 @@ class SingBoxOptions {
 
     }
 
+    // Sudoku v1（337）：核心 sudoku 出站。只含 Rift 用到的
+    // 字段；DialerOptions 里只要 detour / domain_strategy
+    // （buildChain 用 findField 探查注入，口径同 Naive）。
+    // httpmask 默认启用 legacy、enable_pure_downlink 默认
+    // true，构建时显式写，不赌核心默认值。
+    class Outbound_SudokuOptions : Outbound() {
+
+        // Generate note: nested type DialerOptions
+        var detour: String? = null
+
+        var domain_strategy: String? = null
+
+        // Generate note: nested type ServerOptions
+        var server: String? = null
+
+        var server_port: Int? = null
+
+        var key: String? = null
+
+        var aead_method: String? = null
+
+        var table_type: String? = null
+
+        var custom_table: String? = null
+
+        var custom_tables: MutableList<String>? = null
+
+        var padding_min: Int? = null
+
+        var padding_max: Int? = null
+
+        var enable_pure_downlink: Boolean? = null
+
+        var multiplex: String? = null
+
+        var httpmask: SudokuHttpMaskOptions? = null
+
+    }
+
+    class SudokuHttpMaskOptions : SingBoxOption() {
+
+        var disable: Boolean? = null
+
+        var mode: String? = null
+
+        var tls: Boolean? = null
+
+        var host: String? = null
+
+        var path_root: String? = null
+
+    }
+
     // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（option/masque.go
     // MASQUEClientEndpointOptions），不是 outbound。只含 Rift 用到的
     // 字段：DialerOptions 里只要 detour / domain_strategy（buildChain

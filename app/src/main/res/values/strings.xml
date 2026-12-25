@@ -268,6 +268,25 @@
     <string name="action_snell" translatable="false">Snell</string>
     <string name="action_masque" translatable="false">MASQUE</string>
     <string name="action_naive" translatable="false">Naive</string>
+    <string name="action_sudoku" translatable="false">Sudoku</string>
+    <string name="sudoku_key">Key</string>
+    <string name="sudoku_aead_method">AEAD Method</string>
+    <string name="sudoku_table_type">Table Type</string>
+    <string name="sudoku_custom_table">Custom Table</string>
+    <string name="sudoku_custom_tables">Custom Tables (one per line)</string>
+    <string name="sudoku_padding_min">Padding Min (%)</string>
+    <string name="sudoku_padding_max">Padding Max (%)</string>
+    <string name="sudoku_enable_pure_downlink">Pure Downlink</string>
+    <string name="sudoku_multiplex">Multiplex</string>
+    <string name="sudoku_httpmask">HTTP Mask</string>
+    <string name="sudoku_httpmask_disable">Disable HTTP Mask</string>
+    <string name="sudoku_httpmask_mode">HTTP Mask Mode</string>
+    <string name="sudoku_httpmask_tls">HTTP Mask TLS</string>
+    <string name="sudoku_httpmask_tls_auto">Auto</string>
+    <string name="sudoku_httpmask_tls_on">On (HTTPS)</string>
+    <string name="sudoku_httpmask_tls_off">Off (HTTP)</string>
+    <string name="sudoku_httpmask_host">HTTP Mask Host</string>
+    <string name="sudoku_httpmask_path_root">HTTP Mask Path Root</string>
     <string name="naive_proto">Transport</string>
     <string name="naive_insecure_concurrency">Insecure Concurrency</string>
     <string name="naive_udp_over_tcp">UDP over TCP</string>
@@ -806,6 +825,7 @@
     <string name="protocol_desc_masque">HTTP/3 tunnel</string>
     <string name="protocol_desc_snell">Lightweight encrypted proxy</string>
     <string name="protocol_desc_naive">Chrome-like TLS tunnel</string>
+    <string name="protocol_desc_sudoku">Sudoku-grid obfuscated tunnel</string>
     <string name="protocol_desc_ssh">Secure shell tunnel</string>
     <string name="protocol_desc_chain">Relay through multiple nodes</string>
     <string name="protocol_desc_config">sing-box config</string>

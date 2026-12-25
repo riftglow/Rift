@@ -70,6 +70,9 @@
                         android:id="@+id/action_new_naive"
                         android:title="@string/action_naive" />
                     <item
+                        android:id="@+id/action_new_sudoku"
+                        android:title="@string/action_sudoku" />
+                    <item
                         android:id="@+id/action_new_ssh"
                         android:title="@string/action_ssh" />
                     <item

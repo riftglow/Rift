@@ -112,6 +112,7 @@ import light.rift.ui.profile.ShadowsocksSettingsActivity
 import light.rift.ui.profile.SnellSettingsActivity
 import light.rift.ui.profile.MasqueSettingsActivity
 import light.rift.ui.profile.NaiveSettingsActivity
+import light.rift.ui.profile.SudokuSettingsActivity
 import light.rift.ui.profile.SocksSettingsActivity
 import light.rift.ui.profile.TrojanSettingsActivity
 import light.rift.ui.profile.TuicSettingsActivity
@@ -1879,6 +1880,8 @@ class ConfigurationFragment @JvmOverloads constructor(
                     R.string.protocol_desc_snell),
                 Triple(R.id.action_new_naive, R.drawable.baseline_public_24,
                     R.string.protocol_desc_naive),
+                Triple(R.id.action_new_sudoku, R.drawable.ic_baseline_grid_3x3_24,
+                    R.string.protocol_desc_sudoku),
                 Triple(R.id.action_new_ssh, R.drawable.ic_baseline_code_24,
                     R.string.protocol_desc_ssh),
                 Triple(R.id.action_new_chain, R.drawable.ic_baseline_link_24,
@@ -2290,6 +2293,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             R.id.action_new_naive -> {
                 startActivity(Intent(requireActivity(), NaiveSettingsActivity::class.java))
+            }
+
+            R.id.action_new_sudoku -> {
+                startActivity(Intent(requireActivity(), SudokuSettingsActivity::class.java))
             }
 
             R.id.action_new_config -> {

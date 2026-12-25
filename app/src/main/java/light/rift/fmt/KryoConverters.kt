@@ -19,6 +19,7 @@ import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.naive.NaiveBean
+import light.rift.fmt.sudoku.SudokuBean
 import light.rift.fmt.ssh.SSHBean
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.tuic.TuicBean
@@ -168,6 +169,14 @@ object KryoConverters {
     fun naiveDeserialize(bytes: ByteArray?): NaiveBean? {
         if (JavaUtil.isEmpty(bytes)) return null
         return deserialize(NaiveBean(), bytes)
+    }
+
+    // Sudoku v1（337）
+    @TypeConverter
+    @JvmStatic
+    fun sudokuDeserialize(bytes: ByteArray?): SudokuBean? {
+        if (JavaUtil.isEmpty(bytes)) return null
+        return deserialize(SudokuBean(), bytes)
     }
 
     @TypeConverter

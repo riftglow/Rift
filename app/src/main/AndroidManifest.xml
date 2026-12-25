@@ -135,6 +135,7 @@
                 <data android:scheme="naive" />
                 <data android:scheme="naive+https" />
                 <data android:scheme="naive+quic" />
+                <data android:scheme="sudoku" />
 
             </intent-filter>
 
@@ -187,6 +188,9 @@
             android:configChanges="uiMode" />
         <activity
             android:name="light.rift.ui.profile.NaiveSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="light.rift.ui.profile.SudokuSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="light.rift.ui.profile.ChainSettingsActivity"

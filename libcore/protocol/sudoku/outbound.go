@@ -1,0 +1,375 @@
+package sudoku
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"strings"
+	"time"
+
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/adapter/outbound"
+	"github.com/sagernet/sing-box/common/dialer"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/bufio"
+	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/logger"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+)
+
+const TypeSudoku = "sudoku"
+
+// HTTPMaskOptions is the httpmask object. The primary spelling
+// follows the mihomo-style fields (disable/mode/tls/host/path_root);
+// the sing-box-extended spelling (http_mask with enabled, tls as an
+// object) is also accepted on read.
+type HTTPMaskOptions struct {
+	Disable   bool    `json:"disable,omitempty"`
+	Enabled   *bool   `json:"enabled,omitempty"`
+	Mode      string  `json:"mode,omitempty"`
+	TLS       tlsFlag `json:"tls,omitempty"`
+	Host      string  `json:"host,omitempty"`
+	PathRoot  string  `json:"path_root,omitempty"`
+	Multiplex string  `json:"multiplex,omitempty"`
+}
+
+// tlsFlag accepts the tls field as a bool (mihomo spelling) or as an
+// outbound TLS object with an enabled flag (sing-box-extended
+// spelling).
+type tlsFlag bool
+
+func (f *tlsFlag) UnmarshalJSON(data []byte) error {
+	var flag bool
+	if err := json.Unmarshal(data, &flag); err == nil {
+		*f = tlsFlag(flag)
+		return nil
+	}
+	var object struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal(data, &object); err != nil {
+		return err
+	}
+	*f = tlsFlag(object.Enabled)
+	return nil
+}
+
+func (o *HTTPMaskOptions) tlsEnabled() bool {
+	return o != nil && bool(o.TLS)
+}
+
+// OutboundOptions is the sudoku outbound configuration. Field names
+// align with sing-box-extended / mihomo.
+type OutboundOptions struct {
+	option.DialerOptions
+	option.ServerOptions
+	Key                string           `json:"key"`
+	AEADMethod         string           `json:"aead_method,omitempty"`
+	TableType          string           `json:"table_type,omitempty"`
+	CustomTable        string           `json:"custom_table,omitempty"`
+	CustomTables       []string         `json:"custom_tables,omitempty"`
+	PaddingMin         *int             `json:"padding_min,omitempty"`
+	PaddingMax         *int             `json:"padding_max,omitempty"`
+	EnablePureDownlink *bool            `json:"enable_pure_downlink,omitempty"`
+	Multiplex          string           `json:"multiplex,omitempty"`
+	HTTPMask           *HTTPMaskOptions `json:"httpmask,omitempty"`
+	HTTPMaskAlias      *HTTPMaskOptions `json:"http_mask,omitempty"`
+	// Sudoku v2 (tsudoku) markers: present means v2, which this
+	// implementation rejects explicitly instead of mis-connecting.
+	ServerKey   string   `json:"server_key,omitempty"`
+	PaddingRate *float64 `json:"padding_rate,omitempty"`
+	UDPMode     string   `json:"udp_mode,omitempty"`
+}
+
+func RegisterOutbound(registry *outbound.Registry) {
+	outbound.Register[OutboundOptions](registry, TypeSudoku, NewOutbound)
+}
+
+type clientConfig struct {
+	key          string
+	seed         string
+	aeadMethod   string
+	tables       []*table
+	paddingMin   int
+	paddingMax   int
+	pureDownlink bool
+	disableMask  bool
+	maskHost     string
+	maskPathRoot string
+	serverAddr   M.Socksaddr
+}
+
+type Outbound struct {
+	outbound.Adapter
+	logger logger.ContextLogger
+	dialer N.Dialer
+	config clientConfig
+}
+
+var _ adapter.Outbound = (*Outbound)(nil)
+
+func resolvePadding(min, max *int) (int, int) {
+	paddingMin, paddingMax := 10, 30
+	if min != nil {
+		paddingMin = *min
+	}
+	if max != nil {
+		paddingMax = *max
+	}
+	switch {
+	case min == nil && max != nil && paddingMax < paddingMin:
+		paddingMin = paddingMax
+	case max == nil && min != nil && paddingMax < paddingMin:
+		paddingMax = paddingMin
+	}
+	return paddingMin, paddingMax
+}
+
+func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
+	if options.ServerKey != "" || options.PaddingRate != nil || options.UDPMode != "" {
+		return nil, E.New("sudoku: v2 (tsudoku) is not supported, only v1")
+	}
+	key := strings.TrimSpace(options.Key)
+	if key == "" {
+		return nil, E.New("sudoku: key cannot be empty")
+	}
+	if options.Server == "" {
+		return nil, E.New("sudoku: server cannot be empty")
+	}
+	aeadMethod, err := normalizeAEADMethod(strings.ToLower(strings.TrimSpace(options.AEADMethod)))
+	if err != nil {
+		return nil, err
+	}
+	mode, err := parseTableMode(options.TableType)
+	if err != nil {
+		return nil, E.New("sudoku: table_type must be prefer_ascii, prefer_entropy, up_ascii_down_entropy or up_entropy_down_ascii")
+	}
+	paddingMin, paddingMax := resolvePadding(options.PaddingMin, options.PaddingMax)
+	if paddingMin < 0 || paddingMin > 100 {
+		return nil, E.New("sudoku: padding_min must be between 0 and 100")
+	}
+	if paddingMax < 0 || paddingMax > 100 {
+		return nil, E.New("sudoku: padding_max must be between 0 and 100")
+	}
+	if paddingMax < paddingMin {
+		return nil, E.New("sudoku: padding_max must be >= padding_min")
+	}
+	pureDownlink := true
+	if options.EnablePureDownlink != nil {
+		pureDownlink = *options.EnablePureDownlink
+	}
+
+	// HTTP mask: absent means legacy on. The httpmask spelling uses
+	// disable; the http_mask spelling uses enabled (absent = off).
+	disableMask := false
+	maskMode := "legacy"
+	var maskHost, maskPathRoot, maskMultiplex string
+	var maskTLS bool
+	if hm := options.HTTPMask; hm != nil {
+		disableMask = hm.Disable
+		if hm.Enabled != nil {
+			disableMask = !*hm.Enabled
+		}
+		if hm.Mode != "" {
+			maskMode = hm.Mode
+		}
+		maskHost, maskPathRoot, maskMultiplex = hm.Host, hm.PathRoot, hm.Multiplex
+		maskTLS = hm.tlsEnabled()
+	} else if hm := options.HTTPMaskAlias; hm != nil {
+		disableMask = true
+		if hm.Enabled != nil {
+			disableMask = !*hm.Enabled
+		}
+		if hm.Disable {
+			disableMask = true
+		}
+		if hm.Mode != "" {
+			maskMode = hm.Mode
+		}
+		maskHost, maskPathRoot, maskMultiplex = hm.Host, hm.PathRoot, hm.Multiplex
+		maskTLS = hm.tlsEnabled()
+	}
+	maskMode = strings.ToLower(strings.TrimSpace(maskMode))
+	if !disableMask {
+		switch maskMode {
+		case "", "legacy":
+			maskMode = "legacy"
+		case "stream", "poll", "auto", "ws":
+			return nil, E.New("sudoku: httpmask mode ", maskMode, " is not supported yet, only legacy or disable")
+		default:
+			return nil, E.New("sudoku: invalid httpmask mode: ", maskMode)
+		}
+	}
+	// httpmask.tls/host only take effect in the HTTP tunnel modes in
+	// v1; in legacy mode the mask is a plain fake request header.
+	_ = maskTLS
+	if err := validatePathRoot(maskPathRoot); err != nil {
+		return nil, err
+	}
+
+	multiplex := strings.ToLower(strings.TrimSpace(options.Multiplex))
+	if strings.TrimSpace(maskMultiplex) != "" {
+		multiplex = strings.ToLower(strings.TrimSpace(maskMultiplex))
+	}
+	switch multiplex {
+	case "", "off":
+	case "auto":
+		// auto only reuses HTTP tunnel connections; with raw/legacy
+		// transport there is nothing to reuse, so it behaves as off.
+	case "on":
+		return nil, E.New("sudoku: multiplex \"on\" is not supported yet")
+	default:
+		return nil, E.New("sudoku: invalid multiplex: ", multiplex, ", must be off, auto or on")
+	}
+
+	seed := clientSeed(key)
+	tables, err := buildClientTables(seed, mode, options.CustomTable, options.CustomTables)
+	if err != nil {
+		return nil, E.Cause(err, "sudoku: build table(s)")
+	}
+
+	outboundDialer, err := dialer.New(ctx, options.DialerOptions, options.ServerIsDomain())
+	if err != nil {
+		return nil, err
+	}
+	return &Outbound{
+		Adapter: outbound.NewAdapterWithDialerOptions(TypeSudoku, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
+		logger:  logger,
+		dialer:  outboundDialer,
+		config: clientConfig{
+			key:          key,
+			seed:         seed,
+			aeadMethod:   aeadMethod,
+			tables:       tables,
+			paddingMin:   paddingMin,
+			paddingMax:   paddingMax,
+			pureDownlink: pureDownlink,
+			disableMask:  disableMask,
+			maskHost:     strings.TrimSpace(maskHost),
+			maskPathRoot: strings.TrimSpace(maskPathRoot),
+			serverAddr:   options.ServerOptions.Build(),
+		},
+	}, nil
+}
+
+// dialSession opens one sudoku session to the server: raw TCP via
+// the configured dialer (detour included), optional legacy HTTP
+// mask header, obfuscation + record layers, KIP handshake.
+func (h *Outbound) dialSession(ctx context.Context) (net.Conn, error) {
+	raw, err := h.dialer.DialContext(ctx, N.NetworkTCP, h.config.serverAddr)
+	if err != nil {
+		return nil, err
+	}
+	// Bound the handshake so a dead or mismatched server cannot hang
+	// the dial forever; respect an earlier context deadline.
+	deadline := time.Now().Add(15 * time.Second)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = raw.SetDeadline(deadline)
+	stopWatch := watchContext(ctx, raw)
+	defer stopWatch()
+
+	if !h.config.disableMask {
+		host := h.config.maskHost
+		if host == "" {
+			host = h.config.serverAddr.String()
+		}
+		if err := writeLegacyHTTPMask(raw, host, h.config.maskPathRoot); err != nil {
+			raw.Close()
+			return nil, E.Cause(err, "sudoku: write http mask")
+		}
+	}
+	chosen, hint, hasHint, err := pickClientTable(h.config.tables)
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	obfs := newObfsConn(raw, chosen, h.config.paddingMin, h.config.paddingMax, h.config.pureDownlink)
+	c2s, s2c := derivePSKKeys(h.config.seed)
+	rc, err := newRecordConn(obfs, h.config.aeadMethod, c2s, s2c)
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	if err := handshakeClient(rc, h.config.key, h.config.seed, hint, hasHint); err != nil {
+		raw.Close()
+		return nil, err
+	}
+	_ = raw.SetDeadline(time.Time{})
+	return rc, nil
+}
+
+func watchContext(ctx context.Context, conn net.Conn) func() {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
+}
+
+func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	ctx, metadata := adapter.ExtendContext(ctx)
+	metadata.Outbound = h.Tag()
+	metadata.Destination = destination
+	switch N.NetworkName(network) {
+	case N.NetworkTCP:
+		h.logger.InfoContext(ctx, "outbound connection to ", destination)
+		conn, err := h.dialSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		addrBuf, err := encodeSocksaddr(destination)
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		if err := writeKIPMessage(conn, kipOpenTCP, addrBuf); err != nil {
+			conn.Close()
+			return nil, E.Cause(err, "sudoku: send target address")
+		}
+		return conn, nil
+	case N.NetworkUDP:
+		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
+		packetConn, err := h.listenPacket(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return &boundPacketConn{
+			packet:      packetConn,
+			destination: netAddrFromSocksaddr(destination),
+		}, nil
+	default:
+		return nil, E.Extend(N.ErrUnknownNetwork, network)
+	}
+}
+
+func (h *Outbound) listenPacket(ctx context.Context) (net.PacketConn, error) {
+	conn, err := h.dialSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeKIPMessage(conn, kipStartUoT, nil); err != nil {
+		conn.Close()
+		return nil, E.Cause(err, "sudoku: start uot")
+	}
+	return &uotPacketConn{conn: conn}, nil
+}
+
+func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	ctx, metadata := adapter.ExtendContext(ctx)
+	metadata.Outbound = h.Tag()
+	metadata.Destination = destination
+	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
+	packetConn, err := h.listenPacket(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return bufio.NewBindPacketConn(packetConn, destination), nil
+}

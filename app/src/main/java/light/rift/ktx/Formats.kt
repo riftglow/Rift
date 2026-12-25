@@ -20,6 +20,13 @@ import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.masque.parseMasque
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.parseNaive
+import light.rift.fmt.sudoku.SUDOKU_AEAD_METHODS
+import light.rift.fmt.sudoku.SUDOKU_HTTPMASK_MODES
+import light.rift.fmt.sudoku.SUDOKU_MULTIPLEX_MODES
+import light.rift.fmt.sudoku.SUDOKU_TABLE_TYPES
+import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.isValidSudokuCustomTable
+import light.rift.fmt.sudoku.parseSudoku
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.TuicBean
@@ -232,7 +239,7 @@ val VALID_UTLS_FINGERPRINTS = setOf(
 private val VALID_CONFIG_OUTBOUND_TYPES = setOf(
     "socks", "http", "shadowsocks", "vmess", "trojan", "tor", "ssh",
     "shadowtls", "vless", "anytls", "hysteria", "tuic", "hysteria2",
-    "snell", "naive"
+    "snell", "naive", "sudoku"
 )
 
 fun validateBean(bean: AbstractBean): String? {
@@ -334,6 +341,46 @@ fun validateBean(bean: AbstractBean): String? {
                         return "naive ${rejected.joinToString("/")} " +
                             "not supported by core"
                     }
+                }
+            }
+            "sudoku" -> {
+                // 自定义 JSON 形 sudoku 出站（337）：v2 的
+                // server_key 明确拒绝不静默当 v1，key 必填，
+                // 枚举/数值与 SudokuBean 同一把尺子。
+                if (json.has("server_key") &&
+                    json.opt("server_key") != JSONObject.NULL &&
+                    json.optString("server_key").isNotBlank()
+                ) {
+                    return "sudoku v2 (server-key) not supported"
+                }
+                if (blank("key")) return "sudoku key required"
+                val aead = json.optString("aead_method")
+                    .trim().lowercase()
+                if (aead.isNotEmpty() && aead !in SUDOKU_AEAD_METHODS) {
+                    return "unsupported sudoku aead_method: $aead"
+                }
+                val table = json.optString("table_type")
+                    .trim().lowercase()
+                if (table.isNotEmpty() && table !in SUDOKU_TABLE_TYPES) {
+                    return "unsupported sudoku table_type: $table"
+                }
+                val mux = json.optString("multiplex")
+                    .trim().lowercase()
+                if (mux.isNotEmpty() && mux !in SUDOKU_MULTIPLEX_MODES) {
+                    return "unsupported sudoku multiplex: $mux"
+                }
+                val customTable = json.optString("custom_table").trim()
+                if (customTable.isNotEmpty() &&
+                    !isValidSudokuCustomTable(customTable)
+                ) {
+                    return "invalid sudoku custom_table"
+                }
+                val paddingMin = json.optInt("padding_min", 10)
+                val paddingMax = json.optInt("padding_max", 30)
+                if (paddingMin !in 0..100 || paddingMax !in 0..100 ||
+                    paddingMax < paddingMin
+                ) {
+                    return "invalid sudoku padding"
                 }
             }
         }
@@ -499,6 +546,61 @@ fun validateBean(bean: AbstractBean): String? {
         if ((bean.insecureConcurrency ?: 0) < 0) {
             return "invalid naive insecure-concurrency"
         }
+    }
+    if (bean is SudokuBean) {
+        // 导入期记下的非法输入（v2 server-key、布尔字段
+        // 写了非法值等）先点名，不让它被后面的默认值盖掉。
+        if (bean.importError.isNotEmpty()) return bean.importError
+        if (bean.key.isNullOrBlank()) return "sudoku key required"
+        bean.aeadMethod = bean.aeadMethod?.trim()?.lowercase()
+            ?.takeIf { it.isNotEmpty() } ?: "chacha20-poly1305"
+        if (bean.aeadMethod !in SUDOKU_AEAD_METHODS) {
+            return "unsupported sudoku aead_method: ${bean.aeadMethod}"
+        }
+        bean.tableType = bean.tableType?.trim()?.lowercase()
+            ?.takeIf { it.isNotEmpty() } ?: "prefer_entropy"
+        if (bean.tableType !in SUDOKU_TABLE_TYPES) {
+            return "unsupported sudoku table_type: ${bean.tableType}"
+        }
+        bean.customTable = bean.customTable?.trim()?.lowercase() ?: ""
+        if (bean.customTable.isNotEmpty() &&
+            !isValidSudokuCustomTable(bean.customTable)
+        ) {
+            return "invalid sudoku custom_table"
+        }
+        val tables = bean.customTables?.split('\n', ',', ';')
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        if (tables.any { !isValidSudokuCustomTable(it) }) {
+            return "invalid sudoku custom_tables"
+        }
+        // 归一回一行一个，与编辑页/出站构建同口径。
+        bean.customTables = tables.joinToString("\n")
+        if ((bean.paddingMin ?: -1) !in 0..100 ||
+            (bean.paddingMax ?: -1) !in 0..100
+        ) {
+            return "invalid sudoku padding"
+        }
+        if ((bean.paddingMax ?: 0) < (bean.paddingMin ?: 0)) {
+            return "invalid sudoku padding: max < min"
+        }
+        bean.multiplex = bean.multiplex?.trim()?.lowercase()
+            ?.takeIf { it.isNotEmpty() } ?: "off"
+        if (bean.multiplex !in SUDOKU_MULTIPLEX_MODES) {
+            return "unsupported sudoku multiplex: ${bean.multiplex}"
+        }
+        bean.httpmaskMode = bean.httpmaskMode?.trim()?.lowercase()
+            ?.takeIf { it.isNotEmpty() } ?: "legacy"
+        if (bean.httpmaskMode !in SUDOKU_HTTPMASK_MODES) {
+            return "unsupported sudoku httpmask mode: ${bean.httpmaskMode}"
+        }
+        bean.httpmaskTls = bean.httpmaskTls?.trim()?.lowercase() ?: ""
+        if (bean.httpmaskTls !in setOf("", "true", "false")) {
+            return "invalid sudoku httpmask tls"
+        }
+        bean.httpmaskHost = bean.httpmaskHost?.trim() ?: ""
+        bean.httpmaskPathRoot = bean.httpmaskPathRoot?.trim() ?: ""
     }
     if (bean is SSHBean) {
         if (bean.username.isBlank()) return "ssh username required"
@@ -690,6 +792,7 @@ private val IMPORTABLE_LINK_SCHEMES = setOf(
     "ss", "ssr", "socks", "socks4", "socks4a", "socksa", "socks5",
     "vmess", "vless", "trojan", "hysteria2", "hy2",
     "tuic", "anytls", "snell", "masque", "naive", "naive+https", "naive+quic",
+    "sudoku",
 )
 
 fun isImportableLinkScheme(scheme: String?): Boolean =
@@ -778,6 +881,8 @@ suspend fun parseProxies(text: String, inSubscription: Boolean = false): ParseRe
             link.startsWith("naive://") || link.startsWith("naive+https://") ||
                 link.startsWith("naive+quic://") ->
                 tryParse("naive", ::parseNaive)
+            link.startsWith("sudoku://") ->
+                tryParse("sudoku", ::parseSudoku)
         }
     }
 

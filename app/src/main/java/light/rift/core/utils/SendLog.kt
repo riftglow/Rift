@@ -32,7 +32,7 @@ object SendLog {
     private val uuidRegex =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private val proxyLinkRegex =
-        Regex("(vmess|vless|trojan|ssr|ss|trojan-go|naive|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|sn|clash)://\\S+")
+        Regex("(vmess|vless|trojan|ssr|ss|trojan-go|naive|sudoku|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|sn|clash)://\\S+")
     private val httpUrlRegex = Regex("https?://[^\\s\"'<>]+")
     private val ipv4Regex = Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b")
     private val ipv6Regex = Regex("\\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\\b")
@@ -52,7 +52,9 @@ object SendLog {
     // 单独出现时也掩盖。263 复核 M4：WireGuard pre_shared_key
     // （含 conf 的 PresharedKey）两条都补。$1 仍是 `"key": "` 整体，替换 "$1***$2" 不变。
     private val jsonCredentialRegex =
-        Regex("(?i)(\"(?:password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
+        // 337：裸 "key" 是 Sudoku 出站的私钥/共享密钥字段，
+        // 配置转储里必须掩盖；误掩其它 key 字段无排障损失。
+        Regex("(?i)(\"(?:password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
 
     // 日志脱敏：掩盖公网 IP、UUID、节点链接与带凭证的 URL；内网 / Fake-IP 段与回环保留（排障要看 DNS 走了哪段）。
     // 保留时间戳、级别、错误信息、协议名与出口标签，脱敏后的日志照样能定位问题。

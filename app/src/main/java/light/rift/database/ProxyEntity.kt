@@ -18,6 +18,8 @@ import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.masque.toUri
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.toUri
+import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.toUri
 import light.rift.core.proxy.shadowtls.ShadowTLSBean
 import light.rift.fmt.socks.SOCKSBean
 import light.rift.fmt.socks.toUri
@@ -78,6 +80,7 @@ data class ProxyEntity(
     var snellBean: SnellBean? = null,
     var masqueBean: MasqueBean? = null,
     var naiveBean: NaiveBean? = null,
+    var sudokuBean: SudokuBean? = null,
     var chainBean: ChainBean? = null,
     var configBean: ConfigBean? = null,
 ) : Serializable() {
@@ -106,6 +109,9 @@ data class ProxyEntity(
 
         // NaiveProxy（321）：新类型号 26（9 是退役的旧插件 Naive，永不复用）。
         const val TYPE_NAIVE = 26
+
+        // Sudoku v1（337）：新类型号 27（退役号永不复用）。
+        const val TYPE_SUDOKU = 27
 
         const val TYPE_CONFIG = 998
 
@@ -210,6 +216,7 @@ data class ProxyEntity(
             TYPE_SNELL -> snellBean = KryoConverters.snellDeserialize(byteArray)
             TYPE_MASQUE -> masqueBean = KryoConverters.masqueDeserialize(byteArray)
             TYPE_NAIVE -> naiveBean = KryoConverters.naiveDeserialize(byteArray)
+            TYPE_SUDOKU -> sudokuBean = KryoConverters.sudokuDeserialize(byteArray)
             TYPE_CHAIN -> chainBean = KryoConverters.chainDeserialize(byteArray)
             TYPE_CONFIG -> configBean = KryoConverters.configDeserialize(byteArray)
             // 审核 #4：未知 type（退役号或新版新增协议）不再留 bean=null
@@ -236,6 +243,7 @@ data class ProxyEntity(
         TYPE_SNELL -> "Snell"
         TYPE_MASQUE -> "MASQUE"
         TYPE_NAIVE -> "Naive"
+        TYPE_SUDOKU -> "Sudoku"
         TYPE_CHAIN -> chainName
         TYPE_CONFIG -> configBean!!.displayType()
         else -> "Undefined type $type"
@@ -260,6 +268,7 @@ data class ProxyEntity(
             TYPE_SNELL -> snellBean
             TYPE_MASQUE -> masqueBean
             TYPE_NAIVE -> naiveBean
+            TYPE_SUDOKU -> sudokuBean
             TYPE_CHAIN -> chainBean
             TYPE_CONFIG -> configBean
             else -> error("Undefined type $type")
@@ -298,6 +307,7 @@ data class ProxyEntity(
             is SnellBean -> toUri()
             is MasqueBean -> toUri()
             is NaiveBean -> toUri()
+            is SudokuBean -> toUri()
             else -> toUniversalLink()
         }
     }
@@ -369,6 +379,7 @@ data class ProxyEntity(
         snellBean = null
         masqueBean = null
         naiveBean = null
+        sudokuBean = null
         chainBean = null
         configBean = null
 
@@ -438,6 +449,11 @@ data class ProxyEntity(
                 naiveBean = bean
             }
 
+            is SudokuBean -> {
+                type = TYPE_SUDOKU
+                sudokuBean = bean
+            }
+
             is MasqueBean -> {
                 type = TYPE_MASQUE
                 masqueBean = bean
@@ -475,6 +491,7 @@ data class ProxyEntity(
                 TYPE_SNELL -> SnellSettingsActivity::class.java
                 TYPE_MASQUE -> MasqueSettingsActivity::class.java
                 TYPE_NAIVE -> NaiveSettingsActivity::class.java
+                TYPE_SUDOKU -> SudokuSettingsActivity::class.java
                 TYPE_CHAIN -> ChainSettingsActivity::class.java
                 TYPE_CONFIG -> ConfigSettingActivity::class.java
                 else -> throw IllegalArgumentException()

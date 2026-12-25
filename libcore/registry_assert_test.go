@@ -34,7 +34,7 @@ func TestRegistryTypeSets(t *testing.T) {
 		"direct", "block", "dns", "selector", "urltest",
 		"socks", "http", "shadowsocks", "vmess", "trojan", "tor", "ssh",
 		"shadowtls", "vless", "anytls", "hysteria", "tuic", "hysteria2",
-		"snell", "naive", "wireguard", // wireguard 为废弃 stub，明确报错
+		"snell", "naive", "sudoku", "wireguard", // wireguard 为废弃 stub，明确报错；sudoku 为 libcore 嫁接
 	})
 	assertTypes(t, "endpoint", riftAndroidEndpointRegistry().OptionTypes(), []string{
 		"wireguard", "masque-client", "masque-server",

@@ -43,6 +43,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
 
+	customSudoku "libcore/protocol/sudoku"
 	customVless "libcore/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 	"github.com/sagernet/sing-box/protocol/wireguard"
@@ -98,6 +99,8 @@ func riftAndroidOutboundRegistry() *outbound.Registry {
 	// （cronet 网络栈），build.sh 与 CI go test 均已加该标签；
 	// 无标签时 protocol/naive 只剩入站文件、RegisterOutbound 不存在。
 	naive.RegisterOutbound(registry)
+	// Sudoku v1（337）：官方无此协议，libcore 自有嫁接实现。
+	customSudoku.RegisterOutbound(registry)
 
 	// 官方 sing-box 1.11 起废弃、1.13.0 移除 wireguard outbound（仅保留 endpoint）；
 	// 镜像官方 include/registry.go 的 stub，让旧式 wireguard outbound 配置得到明确报错

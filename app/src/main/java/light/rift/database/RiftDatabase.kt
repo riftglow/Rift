@@ -172,9 +172,20 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+/**
+ * Migration 15 -> 16: add Sudoku v1 protocol (TYPE_SUDOKU = 27, 337).
+ * Adds the sudokuBean column to proxy_entities. Plain ADD COLUMN: the
+ * column is nullable, so existing rows are untouched.
+ */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `proxy_entities` ADD COLUMN `sudokuBean` BLOB")
+    }
+}
+
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class],
-    version = 15,
+    version = 16,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
@@ -204,7 +215,7 @@ abstract class RiftDatabase : RoomDatabase() {
                 RiftApp.application, RiftDatabase::class.java, Key.DB_PROFILE
             )
 //                .addMigrations(*RiftDatabase_Migrations.build())
-                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .allowMainThreadQueries()
                 .enableMultiInstanceInvalidation()

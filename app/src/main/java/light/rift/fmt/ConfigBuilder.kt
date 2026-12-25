@@ -24,6 +24,8 @@ import light.rift.fmt.snell.buildSingBoxOutboundSnellBean
 import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.buildSingBoxOutboundNaiveBean
+import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.buildSingBoxOutboundSudokuBean
 import light.rift.fmt.masque.buildMasqueEndpoint
 import light.rift.fmt.tuic.TuicBean
 import light.rift.fmt.tuic.buildSingBoxOutboundTuicBean
@@ -138,7 +140,7 @@ internal fun uniqueShadowTlsLayerTag(
 // 仍按 S-C3 跳过。
 private val DIALER_OUTBOUND_TYPES = setOf(
     "shadowsocks", "vless", "vmess", "trojan", "hysteria2", "tuic",
-    "anytls", "snell", "socks", "http", "ssh", "shadowtls", "naive"
+    "anytls", "snell", "socks", "http", "ssh", "shadowtls", "naive", "sudoku"
 )
 
 class ConfigBuildResult(
@@ -853,6 +855,9 @@ fun buildConfig(
 
                         is NaiveBean ->
                             buildSingBoxOutboundNaiveBean(bean)
+
+                        is SudokuBean ->
+                            buildSingBoxOutboundSudokuBean(bean)
 
                         // 第 6 批 MASQUE：MASQUE 是 endpoint 不是
                         // outbound，生成 Endpoint_MASQUEClientOptions，

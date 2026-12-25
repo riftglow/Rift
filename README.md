@@ -53,7 +53,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 ## 🛠 支持协议
 
-* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、Naive、WireGuard。
+* **原生支持**：VLESS（已完美接入 REALITY、XHTTP）、VMess、Trojan、Shadowsocks、SOCKS、HTTP、SSH、ShadowTLS、AnyTLS、Hysteria2、TUIC、Snell、MASQUE、Naive、Sudoku、WireGuard。
 * **WireGuard**：以 endpoint 形态支持，可导入 .conf、Clash、sing-box 格式的节点。
 
 ---
@@ -62,7 +62,7 @@ An Android proxy client based on sing-box with VLESS REALITY, XHTTP and Hysteria
 
 * **我们的取舍：功能补齐，细节打磨到位！**
 * 规则集内置于安装包，默认每天自动检查更新，变了才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚。手动更新仍在资源页。
-* **真机实测**：VLESS、VMess、Shadowsocks、Trojan、Hysteria2、AnyTLS、TUIC、Snell、Naive、MASQUE、ShadowTLS、WireGuard 均经过真机实测（含 REALITY、XHTTP 与链式代理）；SSH 协议主要依赖框架与核心层支持，未做测试。
+* **真机实测**：VLESS、VMess、Shadowsocks、Trojan、Hysteria2、AnyTLS、TUIC、Snell、Naive、MASQUE、ShadowTLS、WireGuard 均经过真机实测（含 REALITY、XHTTP 与链式代理）；SSH 与 Sudoku 协议主要依赖框架与核心层支持，未做测试。
 
 ---
 

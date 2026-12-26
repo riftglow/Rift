@@ -208,12 +208,16 @@ class WidgetStateTest {
         assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 52))
         assertEquals(WidgetLayout.BAR, WidgetState.layout(110, 40))
         assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 79))
+        // 宽度未知但高度已知是 1 行：仍条形（高度判定不靠宽度）。
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(0, 52))
         // 高度够时旧口径：<200 紧凑、其余宽，80 是分界。
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 80))
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(250, 110))
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(200, 110))
         assertEquals(WidgetLayout.COMPACT, WidgetState.layout(199, 110))
         assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 110))
+        // 2 格宽 + 80dp 高（分界上）：紧凑，不是条形。
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 80))
         // 尺寸未知（0）不猜条形/紧凑，回落宽布局。
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(0, 0))
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 0))
@@ -236,6 +240,29 @@ class WidgetStateTest {
         // 宽度未知按满宽全显，不误藏。
         assertTrue(WidgetState.barShowUpSpeed(0))
         assertTrue(WidgetState.barShowMode(0))
+    }
+
+    @Test
+    fun `bar narrowest widths hide down speed and status then ping pill`() {
+        // <200 ↓ 速度与状态文案一起让位（第二行整行空），
+        // 200 起显（此时 ↑/模式仍按旧档隐藏）。
+        assertTrue(WidgetState.barShowDownSpeed(320))
+        assertTrue(WidgetState.barShowDownSpeed(200))
+        assertFalse(WidgetState.barShowDownSpeed(199))
+        assertFalse(WidgetState.barShowDownSpeed(110))
+        assertTrue(WidgetState.barShowStatus(320))
+        assertTrue(WidgetState.barShowStatus(200))
+        assertFalse(WidgetState.barShowStatus(199))
+        assertFalse(WidgetState.barShowStatus(110))
+        // <170 延迟胶囊再让位，2x1（110）只剩状态点+节点名+电源键。
+        assertTrue(WidgetState.barShowPing(320))
+        assertTrue(WidgetState.barShowPing(170))
+        assertFalse(WidgetState.barShowPing(169))
+        assertFalse(WidgetState.barShowPing(110))
+        // 宽度未知按满宽全显，不误藏。
+        assertTrue(WidgetState.barShowDownSpeed(0))
+        assertTrue(WidgetState.barShowStatus(0))
+        assertTrue(WidgetState.barShowPing(0))
     }
 
     @Test

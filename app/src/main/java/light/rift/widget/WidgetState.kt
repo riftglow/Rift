@@ -181,10 +181,12 @@ object WidgetState {
 
     /**
      * 布局选择（2026-12-27）：高度先于宽度——1 行高
-     * （minHeight < 80dp，条形两行内容约 40dp、2 行约
-     * 110dp，80 分界）一律条形，2x1 窄条也走条形再按宽度
-     * 降级，不能落进紧凑布局（66dp 电源键 + 三行在 1 行高
-     * 里裁字）。高度够时按旧口径：minWidth < 200dp 紧凑
+     * （minHeight < 80dp；条形内容高约 49-50dp，靠桌面
+     * 1 行格高约 52dp 容纳，40dp 只是 resize 下限、不保证
+     * 不裁；2 行约 110dp，80 分界）一律条形，2x1 窄条也
+     * 走条形再按宽度降级，不能落进紧凑布局（66dp 电源键 +
+     * 三行在 1 行高里裁字）。高度够时按旧口径：minWidth
+     * < 200dp 紧凑
      * （2 格约 110~180dp、4 格约 250dp+），其余宽。
      * 尺寸未知（0，options 还没给）不猜条形/紧凑，回落宽
      * 布局同旧行为，改尺寸回调会按真值重画。
@@ -197,16 +199,29 @@ object WidgetState {
 
     /**
      * 条形窄宽降级（2026-12-27）：RemoteViews 无响应式，
-     * provider 按 minWidth 设 visibility。宽度 < 290dp 先
-     * 隐藏 ↑ 速度（↓ 保底），< 260dp 再隐藏模式胶囊；
-     * 节点名 ellipsize、延迟胶囊与电源键永不隐藏。宽度
-     * 未知（0）按 4 格满宽全显，不误藏。
+     * provider 按 minWidth 设 visibility，逐档让位：
+     * < 290dp 隐藏 ↑ 速度，< 260dp 再隐藏模式胶囊，
+     * < 200dp 再隐藏 ↓ 速度与状态文案（第二行整行让出），
+     * < 170dp 再隐藏延迟胶囊——2x1 窄条（110dp 宽）信息列
+     * 只剩约 39dp（110 - 左右 padding 23 - 电源键含边距
+     * 48），延迟胶囊在场会把节点名挤没、第二行超宽；最窄
+     * 只剩状态点 + 节点名（ellipsize）+ 电源键，电源键永不
+     * 隐藏。宽度未知（0）按 4 格满宽全显，不误藏。
      */
     fun barShowUpSpeed(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 290
 
     fun barShowMode(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 260
+
+    fun barShowDownSpeed(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 200
+
+    fun barShowStatus(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 200
+
+    fun barShowPing(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 170
 
     /**
      * M10 去抖判定：距上次广播已满窗口才立刻发，否则等窗口尾

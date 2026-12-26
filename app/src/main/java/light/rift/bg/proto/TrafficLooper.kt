@@ -408,8 +408,9 @@ class TrafficLooper
             }
 
             // 桌面小部件实时速度（2026-12-21）：复用本轮流量
-            // 事件做局部更新，不新增轮询。没放宽小部件时
-            // updateSpeed 查完 ids 直接返回；文案去重在
+            // 事件做局部更新，不新增轮询。没放小部件时
+            // updateSpeed 查完 ids 直接返回（紧凑布局无速度
+            // 行在 provider 侧跳过）；文案去重在
             // provider 侧。只在已连接时报，断开靠 changeState
             // 全量 render 盖回占位。
             if (data.state == BaseService.State.Connected) {

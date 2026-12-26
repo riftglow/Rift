@@ -2,8 +2,9 @@
 <!-- 桌面小部件（2026-12-21，2026-12-27 加 4x1 条形）：默认
      4x2，可缩到 2x2、可横竖拉伸，拉矮到 1 行高得条形布局。
      尺寸公式 minWidth=70*格-30：2 格=110dp、4 格=250dp。
-     minResizeHeight=40dp 放开 1 行高（条形两行文字约 34dp +
-     上下留白，矮到 40dp 不裁字；provider 按
+     minResizeHeight=40dp 放开 1 行高（条形内容高约
+     49-50dp，靠桌面 1 行格高约 52dp 容纳；40dp 只是
+     resize 下限、不保证不裁；provider 按
      OPTION_APPWIDGET_MIN_HEIGHT<80dp 选条形，先于宽度紧凑
      判定，2x1 窄条走条形窄宽降级）。minHeight 保持 110dp
      不同步降：它是初始放置尺寸（旧系统无 targetCell 时按

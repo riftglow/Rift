@@ -42,8 +42,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 4x2 左信息（状态/节点/延时+协议+模式标签/实时速度）右
  * 开关；2x2 紧凑（开关/状态/节点/延时）；拉矮到 1 行高
  * 得条形（状态点+节点+延时 / 状态+模式+速度，右 38dp
- * 开关，窄宽按 minWidth 降级隐藏 ↑ 速度与模式胶囊，
- * 未连接有失败原因时第二行换错误文案）。三布局 id 集对齐，
+ * 开关，窄宽按 minWidth 逐档降级隐藏 ↑/模式/↓+状态文案/
+ * 延迟胶囊，最窄 2x1 只剩状态点+节点名+开关；未连接有
+ * 失败原因时第二行换错误文案）。三布局 id 集对齐，
  * 数据/点击/刷新同一通路；底半透明磨玻璃（RemoteViews 无
  * 实时模糊，透而不糊），胶囊底 alpha 92%，电源键实底。
  * 布局选择与降级判定是 WidgetState 纯函数（高度先于宽度）。
@@ -53,8 +54,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 调 updateSpeed 做 RemoteViews 局部更新（只改速度文案与
  * 相关 visibility，不 bind、不读库；紧凑布局无速度行跳过，
  * 宽/条形各用各的布局局部更新）；没放小部件时查完 ids
- * 直接返回。未连接时速度显「↓ — ↑ —」占位（行高不跳），
- * 有失败原因时宽布局速度行、条形第二行让给错误文案。
+ * 直接返回。未连接时速度显「↓ — ↑ —」占位（行高不跳，
+ * 条形窄宽按降级隐藏），有失败原因时宽布局速度行、条形
+ * 第二行让给错误文案。
  * 全量 render 不知道当前速率（binder
  * 无速度口），先摆占位，下一轮流量事件（≤1 秒）填真值。
  *
@@ -470,9 +472,13 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 // 延时胶囊四档各一个 TextView（底色+字色都在布局
                 // 资源里，启动器按 uiMode 解析昼夜；程序设字色会在
                 // 系统切夜间时滞后）。只显当前档，其余隐藏；无数据
-                // 档常显中性「— ms」，布局高度不跳。
+                // 档常显中性「— ms」，布局高度不跳。条形 <170dp
+                // 窄宽整组隐藏（降级让位节点名），宽/紧凑不受影响。
                 for ((level, viewId) in PING_VIEWS) {
-                    if (level == pingLevel) {
+                    if (level == pingLevel &&
+                        (layout != WidgetLayout.BAR ||
+                            WidgetState.barShowPing(minWidth))
+                    ) {
                         views.setViewVisibility(viewId, View.VISIBLE)
                         views.setTextViewText(viewId, pingText)
                     } else {
@@ -512,8 +518,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         // 条形第二行：状态+模式+速度。未连接有失败
                         // 原因时状态文案换错误文案（独立 danger 色
                         // TextView，不程序设色），速度与模式隐藏，
-                        // 同宽布局「错误占速度行」口径。其余按窄宽
-                        // 降级：<290dp 隐藏 ↑、<260dp 再隐藏模式，
+                        // 同宽布局「错误占速度行」口径；错误文案
+                        // weight+ellipsize 不超宽，窄宽也保留。其余
+                        // 按窄宽逐档降级：<290dp 隐藏 ↑、<260dp 再
+                        // 隐藏模式、<200dp 再隐藏 ↓ 与状态文案
+                        // （<170dp 延迟胶囊整组隐藏在上方胶囊循环），
                         // 速度先摆「—」占位，流量事件填真值。
                         views.setTextViewText(R.id.widget_mode, modeText)
                         views.setTextViewText(
@@ -530,7 +539,14 @@ class RiftWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_speed_down, View.GONE)
                             views.setViewVisibility(R.id.widget_speed_up, View.GONE)
                         } else {
-                            views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                            views.setViewVisibility(
+                                R.id.widget_status,
+                                if (WidgetState.barShowStatus(minWidth)) {
+                                    View.VISIBLE
+                                } else {
+                                    View.GONE
+                                },
+                            )
                             views.setViewVisibility(R.id.widget_error, View.GONE)
                             views.setViewVisibility(
                                 R.id.widget_mode,
@@ -540,7 +556,14 @@ class RiftWidgetProvider : AppWidgetProvider() {
                                     View.GONE
                                 },
                             )
-                            views.setViewVisibility(R.id.widget_speed_down, View.VISIBLE)
+                            views.setViewVisibility(
+                                R.id.widget_speed_down,
+                                if (WidgetState.barShowDownSpeed(minWidth)) {
+                                    View.VISIBLE
+                                } else {
+                                    View.GONE
+                                },
+                            )
                             views.setViewVisibility(
                                 R.id.widget_speed_up,
                                 if (WidgetState.barShowUpSpeed(minWidth)) {
@@ -593,7 +616,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
         private const val SPEED_PLACEHOLDER_UP = "↑ —"
         private const val PING_PLACEHOLDER = "— ms"
 
-        /** 延时分档 → 胶囊 TextView（两布局同 id 集）。 */
+        /** 延时分档 → 胶囊 TextView（三布局同 id 集）。 */
         private val PING_VIEWS = listOf(
             WidgetPingLevel.GOOD to R.id.widget_ping_good,
             WidgetPingLevel.OK to R.id.widget_ping_ok,
@@ -619,9 +642,12 @@ class RiftWidgetProvider : AppWidgetProvider() {
 
         /**
          * 实时速度局部更新（2026-12-21）：TrafficLooper 每轮
-         * 流量事件调这里，只改宽布局速度行两处文案，不 bind、
-         * 不读库、不走全量刷新代次。txRate/rxRate 是平滑后的
-         * 代理速率（与通知/状态卡同口径，直连不计）。调用方
+         * 流量事件调这里，只改宽/条形布局速度文案与相关
+         * visibility（紧凑无速度行跳过；条形窄宽降级口径与
+         * 全量 render 一致，局部更新不把已隐藏的刷回），
+         * 不 bind、不读库、不走全量刷新代次。txRate/rxRate 是
+         * 平滑后的代理速率（与通知/状态卡同口径，直连不计）。
+         * 调用方
          * 保证已连接；断开后的迟到帧会被紧随的 changeState
          * 全量 render 盖回占位/错误行。
          */
@@ -667,9 +693,18 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     )
                     if (layout == WidgetLayout.BAR) {
                         // 已连接才有速度帧：第二行切回状态+模式+
-                        // 速度（错误文案让位），窄宽降级同全量
-                        // render；模式文案不重设，局部更新保留。
-                        views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                        // 速度（错误文案让位），窄宽降级逐项同
+                        // 全量 render（状态/↓/↑/模式/延迟胶囊），
+                        // 已隐藏的不刷回；模式文案不重设，局部
+                        // 更新保留。
+                        views.setViewVisibility(
+                            R.id.widget_status,
+                            if (WidgetState.barShowStatus(minWidth)) {
+                                View.VISIBLE
+                            } else {
+                                View.GONE
+                            },
+                        )
                         views.setViewVisibility(R.id.widget_error, View.GONE)
                         views.setViewVisibility(
                             R.id.widget_mode,
@@ -679,7 +714,14 @@ class RiftWidgetProvider : AppWidgetProvider() {
                                 View.GONE
                             },
                         )
-                        views.setViewVisibility(R.id.widget_speed_down, View.VISIBLE)
+                        views.setViewVisibility(
+                            R.id.widget_speed_down,
+                            if (WidgetState.barShowDownSpeed(minWidth)) {
+                                View.VISIBLE
+                            } else {
+                                View.GONE
+                            },
+                        )
                         views.setViewVisibility(
                             R.id.widget_speed_up,
                             if (WidgetState.barShowUpSpeed(minWidth)) {
@@ -688,6 +730,15 @@ class RiftWidgetProvider : AppWidgetProvider() {
                                 View.GONE
                             },
                         )
+                        // 延迟胶囊局部更新不知当前档、只藏不显：
+                        // <170dp 整组隐藏与全量一致，>=170dp 留
+                        // 全量 render 摆好的那一档不动（改尺寸
+                        // 会走全量重画，不靠这里恢复）。
+                        if (!WidgetState.barShowPing(minWidth)) {
+                            for ((_, viewId) in PING_VIEWS) {
+                                views.setViewVisibility(viewId, View.GONE)
+                            }
+                        }
                     } else {
                         views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
                         views.setViewVisibility(R.id.widget_error, View.GONE)

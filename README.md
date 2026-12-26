@@ -39,7 +39,7 @@
 * **服务分流**：21 个海外常用服务全家桶（Google、Meta、TikTok、Telegram、Discord 等）各占一行，一键指定整个服务走特定分组、节点、直连或拦截。
 * **跟手高效**：按应用勾选是最省心的日常用法；订阅卡片采用紧凑两行布局；状态卡常驻，连接开关就在右侧，随时点击测速。
 
-| 首页 | 服务分流 | 抽屉菜单 | 泄露检测 |
+|  |  |  |  |
 | :---: | :---: | :---: | :---: |
 | ![Rift Android 代理客户端首页](docs/screenshots/home.jpg) | ![Rift 服务分流设置](docs/screenshots/service-routing.jpg) | ![Rift 侧边抽屉菜单](docs/screenshots/drawer.jpg) | ![Rift DNS 与 WebRTC 泄露检测](docs/screenshots/leak-check.jpg) |
 

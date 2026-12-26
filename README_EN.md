@@ -39,7 +39,7 @@
 * **Service-Based Routing**: Route 21 major services (Google, Meta, TikTok, Telegram, Discord, etc.) individually to a specific group, node, direct, or block with one tap.
 * **Fast Daily Use**: Per-app selection, compact two-line subscription cards, and a persistent status card with the connection switch and latency retest at hand.
 
-| Home | Service Routing | Drawer | Leak Check |
+|  |  |  |  |
 | :---: | :---: | :---: | :---: |
 | ![Rift Android proxy client home](docs/screenshots/home.jpg) | ![Rift service routing settings](docs/screenshots/service-routing.jpg) | ![Rift drawer menu](docs/screenshots/drawer.jpg) | ![Rift DNS and WebRTC leak check](docs/screenshots/leak-check.jpg) |
 

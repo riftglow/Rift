@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小部件条形布局（4x1，2026-12-27）：左信息两行 + 右
+     电源键，与 4x2 同语言。第一行状态点 8dp + 节点名 14.5sp
+     bold（ellipsize 保底）+ 延迟胶囊 11sp（四档只显一档，
+     永不隐藏）；第二行状态文案 11.5sp + 模式胶囊 10.5sp +
+     速度 11.5sp tnum。padding start 15 / end 8 / 上下 6dp，
+     内容垂直居中，矮到 40dp 不裁字；电源键 38dp（外环 3dp
+     含在内，图标 19dp）右端垂直居中，永不隐藏。
+     窄宽降级由 provider 按 minWidth 设 visibility（RemoteViews
+     无响应式）：<290dp 隐藏 ↑ 速度，<260dp 再隐藏模式胶囊，
+     2x1 窄条靠节点名 ellipsize 保底。未连接有失败原因时
+     第二行状态文案换错误文案（widget_error，danger 色单行
+     ellipsize），速度与模式隐藏——与宽布局「错误占速度行」
+     同口径；错误用独立 TextView 而非程序设字色，昼夜色由
+     启动器按 uiMode 解析 @color，provider 不程序设色。
+     协议胶囊不进条形（宽度不够，模式比协议更常用）。
+     磨玻璃底 widget_bg_bar（半透明 + 玻璃描边，圆角 18dp）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_bar"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="15dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/widget_dot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_bar_off" />
+
+            <TextView
+                android:id="@+id/widget_node"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/home_status_node_none"
+                android:textColor="@color/widget_text"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_ping_good"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_ping_pill_good"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_ping_good_text"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_ok"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_ping_pill_ok"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_ping_ok_text"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_bad"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_ping_pill_bad"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_ping_bad_text"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_none"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_ping_pill_none"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:text="— ms"
+                android:textColor="@color/widget_ping_none_text"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/home_status_disconnected"
+                android:textColor="@color/widget_subtext"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_error"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/color_rift_danger"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_mode_pill"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_mode_text"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/widget_speed_down"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:text="↓ —"
+                android:textColor="@color/widget_subtext"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_speed_up"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:text="↑ —"
+                android:textColor="@color/widget_subtext"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_power"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/widget_power_bg_bar_off"
+        android:contentDescription="@string/widget_action_connect">
+
+        <ImageView
+            android:id="@+id/widget_power_icon"
+            android:layout_width="19dp"
+            android:layout_height="19dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_power_off" />
+    </FrameLayout>
+</LinearLayout>

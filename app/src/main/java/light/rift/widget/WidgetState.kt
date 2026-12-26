@@ -32,6 +32,11 @@ enum class WidgetRouteMode {
     RULE, GLOBAL, DIRECT,
 }
 
+/** 小部件布局（2026-12-27 加条形）：宽 4x2 / 紧凑 2x2 / 条形 4x1。 */
+enum class WidgetLayout {
+    WIDE, COMPACT, BAR,
+}
+
 object WidgetState {
 
     /** binder getProfileName() 在无 proxy 时的占位值（BaseService.Binder）。 */
@@ -173,6 +178,35 @@ object WidgetState {
         displayType?.trim()?.takeIf {
             it.isNotEmpty() && !it.startsWith("Undefined type")
         }
+
+    /**
+     * 布局选择（2026-12-27）：高度先于宽度——1 行高
+     * （minHeight < 80dp，条形两行内容约 40dp、2 行约
+     * 110dp，80 分界）一律条形，2x1 窄条也走条形再按宽度
+     * 降级，不能落进紧凑布局（66dp 电源键 + 三行在 1 行高
+     * 里裁字）。高度够时按旧口径：minWidth < 200dp 紧凑
+     * （2 格约 110~180dp、4 格约 250dp+），其余宽。
+     * 尺寸未知（0，options 还没给）不猜条形/紧凑，回落宽
+     * 布局同旧行为，改尺寸回调会按真值重画。
+     */
+    fun layout(minWidthDp: Int, minHeightDp: Int): WidgetLayout = when {
+        minHeightDp in 1 until 80 -> WidgetLayout.BAR
+        minWidthDp in 1 until 200 -> WidgetLayout.COMPACT
+        else -> WidgetLayout.WIDE
+    }
+
+    /**
+     * 条形窄宽降级（2026-12-27）：RemoteViews 无响应式，
+     * provider 按 minWidth 设 visibility。宽度 < 290dp 先
+     * 隐藏 ↑ 速度（↓ 保底），< 260dp 再隐藏模式胶囊；
+     * 节点名 ellipsize、延迟胶囊与电源键永不隐藏。宽度
+     * 未知（0）按 4 格满宽全显，不误藏。
+     */
+    fun barShowUpSpeed(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 290
+
+    fun barShowMode(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 260
 
     /**
      * M10 去抖判定：距上次广播已满窗口才立刻发，否则等窗口尾

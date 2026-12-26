@@ -38,16 +38,24 @@ import light.rift.ui.VpnRequestActivity
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 桌面小部件（2026-12-21）：4x2 左信息（状态/节点/延时+
- * 协议+模式标签/实时速度）右开关；2x2 紧凑（开关/状态/
- * 节点/延时）。
+ * 桌面小部件（2026-12-21，2026-12-27 磨玻璃 + 4x1 条形）：
+ * 4x2 左信息（状态/节点/延时+协议+模式标签/实时速度）右
+ * 开关；2x2 紧凑（开关/状态/节点/延时）；拉矮到 1 行高
+ * 得条形（状态点+节点+延时 / 状态+模式+速度，右 38dp
+ * 开关，窄宽按 minWidth 降级隐藏 ↑ 速度与模式胶囊，
+ * 未连接有失败原因时第二行换错误文案）。三布局 id 集对齐，
+ * 数据/点击/刷新同一通路；底半透明磨玻璃（RemoteViews 无
+ * 实时模糊，透而不糊），胶囊底 alpha 92%，电源键实底。
+ * 布局选择与降级判定是 WidgetState 纯函数（高度先于宽度）。
  *
  * 速度（2026-12-21 优化）：不新增轮询。:bg 的 TrafficLooper
  * 本就每 speedInterval（默认 1 秒）算一轮平滑速率，算完顺手
- * 调 updateSpeed 做 RemoteViews 局部更新（只改速度两行字，
- * 不 bind、不读库）；没放宽小部件时查完 ids 直接返回。未
- * 连接时速度行显「↓ — ↑ —」占位（行高不跳），有失败原因
- * 时该行让给错误文案。全量 render 不知道当前速率（binder
+ * 调 updateSpeed 做 RemoteViews 局部更新（只改速度文案与
+ * 相关 visibility，不 bind、不读库；紧凑布局无速度行跳过，
+ * 宽/条形各用各的布局局部更新）；没放小部件时查完 ids
+ * 直接返回。未连接时速度显「↓ — ↑ —」占位（行高不跳），
+ * 有失败原因时宽布局速度行、条形第二行让给错误文案。
+ * 全量 render 不知道当前速率（binder
  * 无速度口），先摆占位，下一轮流量事件（≤1 秒）填真值。
  *
  * 状态源与刷新：
@@ -111,7 +119,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        // 改尺寸后宽/紧凑布局可能要换，按新尺寸重画这一个。
+        // 改尺寸后宽/紧凑/条形布局可能要换，按新尺寸重画这一个。
         refresh(context, intArrayOf(appWidgetId))
     }
 
@@ -144,9 +152,6 @@ class RiftWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        /** 宽布局门槛：2 格约 110~180dp、4 格约 250dp+，200 分界。 */
-        private const val WIDE_MIN_WIDTH_DP = 200
-
         private const val QUERY_TIMEOUT_MS = 6_000L
 
         /** M10 去抖窗口：连发状态变化合并成首发 + 尾补发。 */
@@ -410,12 +415,21 @@ class RiftWidgetProvider : AppWidgetProvider() {
             for ((id, generation) in generations) {
                 // M12：更新的刷新已启动，这帧旧结果整帧丢弃。
                 if (!refreshGate.isCurrent(id, generation)) continue
-                val minWidth = manager.getAppWidgetOptions(id)
+                val options = manager.getAppWidgetOptions(id)
+                val minWidth = options
                     ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-                val compact = minWidth in 1 until WIDE_MIN_WIDTH_DP
+                val minHeight = options
+                    ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                // 高度先于宽度：1 行高一律条形（2x1 窄条也走
+                // 条形降级），判定在 WidgetState 纯函数里。
+                val layout = WidgetState.layout(minWidth, minHeight)
                 val views = RemoteViews(
                     context.packageName,
-                    if (compact) R.layout.widget_rift_compact else R.layout.widget_rift,
+                    when (layout) {
+                        WidgetLayout.BAR -> R.layout.widget_rift_bar
+                        WidgetLayout.COMPACT -> R.layout.widget_rift_compact
+                        WidgetLayout.WIDE -> R.layout.widget_rift
+                    },
                 )
                 views.setTextViewText(
                     R.id.widget_status,
@@ -432,10 +446,21 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(
                     R.id.widget_dot,
                     when (state) {
-                        WidgetConnState.CONNECTED -> R.drawable.widget_dot_on
+                        // 条形 8dp 小点用规格绿/暖灰，连接中沿用 busy。
+                        WidgetConnState.CONNECTED ->
+                            if (layout == WidgetLayout.BAR) {
+                                R.drawable.widget_dot_bar_on
+                            } else {
+                                R.drawable.widget_dot_on
+                            }
                         WidgetConnState.CONNECTING, WidgetConnState.STOPPING ->
                             R.drawable.widget_dot_busy
-                        else -> R.drawable.widget_dot_off
+                        else ->
+                            if (layout == WidgetLayout.BAR) {
+                                R.drawable.widget_dot_bar_off
+                            } else {
+                                R.drawable.widget_dot_off
+                            }
                     },
                 )
                 views.setTextViewText(
@@ -454,35 +479,94 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         views.setViewVisibility(viewId, View.GONE)
                     }
                 }
-                if (!compact) {
-                    if (protocolText != null) {
-                        views.setViewVisibility(R.id.widget_protocol, View.VISIBLE)
-                        views.setTextViewText(R.id.widget_protocol, protocolText)
-                    } else {
-                        views.setViewVisibility(R.id.widget_protocol, View.GONE)
+                when (layout) {
+                    WidgetLayout.WIDE -> {
+                        if (protocolText != null) {
+                            views.setViewVisibility(R.id.widget_protocol, View.VISIBLE)
+                            views.setTextViewText(R.id.widget_protocol, protocolText)
+                        } else {
+                            views.setViewVisibility(R.id.widget_protocol, View.GONE)
+                        }
+                        views.setTextViewText(R.id.widget_mode, modeText)
+                        // 速度行与错误行共用一行高：有失败原因时错误
+                        // 优先（未连接才有错误行）；其余显速度行，
+                        // 先摆「—」占位，已连接时下一轮流量事件的
+                        // 局部更新（updateSpeed）填真值，未连接就
+                        // 一直是「—」，旧速率不冒充。
+                        if (errorLine != null) {
+                            views.setViewVisibility(R.id.widget_error, View.VISIBLE)
+                            views.setTextViewText(R.id.widget_error, errorLine)
+                            views.setViewVisibility(R.id.widget_speed_row, View.GONE)
+                        } else {
+                            views.setViewVisibility(R.id.widget_error, View.GONE)
+                            views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
+                            views.setTextViewText(
+                                R.id.widget_speed_down, SPEED_PLACEHOLDER_DOWN
+                            )
+                            views.setTextViewText(
+                                R.id.widget_speed_up, SPEED_PLACEHOLDER_UP
+                            )
+                        }
                     }
-                    views.setTextViewText(R.id.widget_mode, modeText)
-                    // 速度行与错误行共用一行高：有失败原因时错误
-                    // 优先（未连接才有错误行）；其余显速度行，
-                    // 先摆「—」占位，已连接时下一轮流量事件的
-                    // 局部更新（updateSpeed）填真值，未连接就
-                    // 一直是「—」，旧速率不冒充。
-                    if (errorLine != null) {
-                        views.setViewVisibility(R.id.widget_error, View.VISIBLE)
-                        views.setTextViewText(R.id.widget_error, errorLine)
-                        views.setViewVisibility(R.id.widget_speed_row, View.GONE)
-                    } else {
-                        views.setViewVisibility(R.id.widget_error, View.GONE)
-                        views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
-                        views.setTextViewText(R.id.widget_speed_down, SPEED_PLACEHOLDER_DOWN)
-                        views.setTextViewText(R.id.widget_speed_up, SPEED_PLACEHOLDER_UP)
+                    WidgetLayout.BAR -> {
+                        // 条形第二行：状态+模式+速度。未连接有失败
+                        // 原因时状态文案换错误文案（独立 danger 色
+                        // TextView，不程序设色），速度与模式隐藏，
+                        // 同宽布局「错误占速度行」口径。其余按窄宽
+                        // 降级：<290dp 隐藏 ↑、<260dp 再隐藏模式，
+                        // 速度先摆「—」占位，流量事件填真值。
+                        views.setTextViewText(R.id.widget_mode, modeText)
+                        views.setTextViewText(
+                            R.id.widget_speed_down, SPEED_PLACEHOLDER_DOWN
+                        )
+                        views.setTextViewText(
+                            R.id.widget_speed_up, SPEED_PLACEHOLDER_UP
+                        )
+                        if (errorLine != null) {
+                            views.setViewVisibility(R.id.widget_status, View.GONE)
+                            views.setViewVisibility(R.id.widget_error, View.VISIBLE)
+                            views.setTextViewText(R.id.widget_error, errorLine)
+                            views.setViewVisibility(R.id.widget_mode, View.GONE)
+                            views.setViewVisibility(R.id.widget_speed_down, View.GONE)
+                            views.setViewVisibility(R.id.widget_speed_up, View.GONE)
+                        } else {
+                            views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                            views.setViewVisibility(R.id.widget_error, View.GONE)
+                            views.setViewVisibility(
+                                R.id.widget_mode,
+                                if (WidgetState.barShowMode(minWidth)) {
+                                    View.VISIBLE
+                                } else {
+                                    View.GONE
+                                },
+                            )
+                            views.setViewVisibility(R.id.widget_speed_down, View.VISIBLE)
+                            views.setViewVisibility(
+                                R.id.widget_speed_up,
+                                if (WidgetState.barShowUpSpeed(minWidth)) {
+                                    View.VISIBLE
+                                } else {
+                                    View.GONE
+                                },
+                            )
+                        }
                     }
+                    // 紧凑布局只有开关/状态/节点/延时，无协议/
+                    // 模式/速度/错误行（错误详情点卡片进应用看）。
+                    WidgetLayout.COMPACT -> Unit
                 }
                 val powerOn = WidgetState.powerOn(state)
                 views.setInt(
                     R.id.widget_power, "setBackgroundResource",
-                    if (powerOn) R.drawable.widget_power_bg_on
-                    else R.drawable.widget_power_bg_off,
+                    // 条形 38dp 键外环 3dp（大卡 4dp），实底不变。
+                    when {
+                        layout == WidgetLayout.BAR && powerOn ->
+                            R.drawable.widget_power_bg_bar_on
+                        layout == WidgetLayout.BAR ->
+                            R.drawable.widget_power_bg_bar_off
+                        powerOn -> R.drawable.widget_power_bg_on
+                        else -> R.drawable.widget_power_bg_off
+                    },
                 )
                 views.setImageViewResource(
                     R.id.widget_power_icon,
@@ -564,14 +648,50 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 }
                 val manager = AppWidgetManager.getInstance(appContext)
                 for (id in ids) {
-                    val minWidth = manager.getAppWidgetOptions(id)
+                    val options = manager.getAppWidgetOptions(id)
+                    val minWidth = options
                         ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+                    val minHeight = options
+                        ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
                     // 紧凑布局没有速度行，跳过（局部更新的布局
-                    // 须与当前布局一致）。
-                    if (minWidth in 1 until WIDE_MIN_WIDTH_DP) continue
-                    val views = RemoteViews(appContext.packageName, R.layout.widget_rift)
-                    views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
-                    views.setViewVisibility(R.id.widget_error, View.GONE)
+                    // 须与当前布局一致，条形用条形布局）。
+                    val layout = WidgetState.layout(minWidth, minHeight)
+                    if (layout == WidgetLayout.COMPACT) continue
+                    val views = RemoteViews(
+                        appContext.packageName,
+                        if (layout == WidgetLayout.BAR) {
+                            R.layout.widget_rift_bar
+                        } else {
+                            R.layout.widget_rift
+                        },
+                    )
+                    if (layout == WidgetLayout.BAR) {
+                        // 已连接才有速度帧：第二行切回状态+模式+
+                        // 速度（错误文案让位），窄宽降级同全量
+                        // render；模式文案不重设，局部更新保留。
+                        views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                        views.setViewVisibility(R.id.widget_error, View.GONE)
+                        views.setViewVisibility(
+                            R.id.widget_mode,
+                            if (WidgetState.barShowMode(minWidth)) {
+                                View.VISIBLE
+                            } else {
+                                View.GONE
+                            },
+                        )
+                        views.setViewVisibility(R.id.widget_speed_down, View.VISIBLE)
+                        views.setViewVisibility(
+                            R.id.widget_speed_up,
+                            if (WidgetState.barShowUpSpeed(minWidth)) {
+                                View.VISIBLE
+                            } else {
+                                View.GONE
+                            },
+                        )
+                    } else {
+                        views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
+                        views.setViewVisibility(R.id.widget_error, View.GONE)
+                    }
                     views.setTextViewText(R.id.widget_speed_down, down)
                     views.setTextViewText(R.id.widget_speed_up, up)
                     manager.partiallyUpdateAppWidget(id, views)

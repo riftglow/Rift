@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 条形（4x1）电源键关态（2026-12-27）：同开态几何（3dp 环
+     含在 38dp 内），切换不跳位；外环变淡、内层暖灰实底。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_power_ring_off" />
+        </shape>
+    </item>
+    <item
+        android:left="3dp"
+        android:top="3dp"
+        android:right="3dp"
+        android:bottom="3dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/widget_power_off_bg" />
+        </shape>
+    </item>
+</layer-list>

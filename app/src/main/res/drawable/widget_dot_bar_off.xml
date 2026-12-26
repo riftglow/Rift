@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 条形（4x1）状态圆点未连接/未知（2026-12-27 设计规格）：
+     暖灰 #A79E8F，与半透明暖白/藏青黑底同语言。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#A79E8F" />
+</shape>

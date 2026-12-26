@@ -202,6 +202,43 @@ class WidgetStateTest {
     }
 
     @Test
+    fun `layout picks bar by height before compact by width`() {
+        // 1 行高一律条形：4x1 满宽、2x1 窄条都走条形，
+        // 不能落进紧凑布局裁字（高度判定先于宽度）。
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 52))
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(110, 40))
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 79))
+        // 高度够时旧口径：<200 紧凑、其余宽，80 是分界。
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 80))
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(250, 110))
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(200, 110))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(199, 110))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 110))
+        // 尺寸未知（0）不猜条形/紧凑，回落宽布局。
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(0, 0))
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 0))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 0))
+    }
+
+    @Test
+    fun `bar narrow width hides up speed then mode pill`() {
+        // <290 隐藏 ↑ 速度，290 起全显。
+        assertTrue(WidgetState.barShowUpSpeed(320))
+        assertTrue(WidgetState.barShowUpSpeed(290))
+        assertFalse(WidgetState.barShowUpSpeed(289))
+        assertFalse(WidgetState.barShowUpSpeed(110))
+        // <260 再隐藏模式胶囊，260 起显（此时 ↑ 仍隐藏）。
+        assertTrue(WidgetState.barShowMode(320))
+        assertTrue(WidgetState.barShowMode(289))
+        assertTrue(WidgetState.barShowMode(260))
+        assertFalse(WidgetState.barShowMode(259))
+        assertFalse(WidgetState.barShowMode(110))
+        // 宽度未知按满宽全显，不误藏。
+        assertTrue(WidgetState.barShowUpSpeed(0))
+        assertTrue(WidgetState.barShowMode(0))
+    }
+
+    @Test
     fun `protocol label hides unknown instead of faking`() {
         assertEquals("Hysteria2", WidgetState.protocolLabel("Hysteria2"))
         assertEquals("VLESS", WidgetState.protocolLabel(" VLESS "))

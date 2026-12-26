@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/riftglow/Rift">
-    <img src="docs/banner.png?v=3" alt="Rift — 基于 sing-box 的 Android 代理客户端" width="100%" />
+    <img src="docs/banner.jpg" alt="Rift — 基于 sing-box 的 Android 代理客户端" width="100%" />
   </a>
 </p>
 
@@ -41,7 +41,7 @@
 
 | 首页 | 服务分流 | 抽屉菜单 | 泄露检测 |
 | :---: | :---: | :---: | :---: |
-| ![Rift Android 代理客户端首页](docs/screenshots/home.png?v=2) | ![Rift 服务分流设置](docs/screenshots/service-routing.png?v=3) | ![Rift 侧边抽屉菜单](docs/screenshots/drawer.png?v=3) | ![Rift DNS 与 WebRTC 泄露检测](docs/screenshots/leak-check.png?v=4) |
+| ![Rift Android 代理客户端首页](docs/screenshots/home.jpg) | ![Rift 服务分流设置](docs/screenshots/service-routing.jpg) | ![Rift 侧边抽屉菜单](docs/screenshots/drawer.jpg) | ![Rift DNS 与 WebRTC 泄露检测](docs/screenshots/leak-check.jpg) |
 
 ---
 

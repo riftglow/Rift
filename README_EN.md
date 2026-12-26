@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/riftglow/Rift">
-    <img src="docs/banner.png?v=3" alt="Rift — sing-box Android Proxy Client" width="100%" />
+    <img src="docs/banner.jpg" alt="Rift — sing-box Android Proxy Client" width="100%" />
   </a>
 </p>
 
@@ -41,7 +41,7 @@
 
 | Home | Service Routing | Drawer | Leak Check |
 | :---: | :---: | :---: | :---: |
-| ![Rift Android proxy client home](docs/screenshots/home.png?v=2) | ![Rift service routing settings](docs/screenshots/service-routing.png?v=3) | ![Rift drawer menu](docs/screenshots/drawer.png?v=3) | ![Rift DNS and WebRTC leak check](docs/screenshots/leak-check.png?v=4) |
+| ![Rift Android proxy client home](docs/screenshots/home.jpg) | ![Rift service routing settings](docs/screenshots/service-routing.jpg) | ![Rift drawer menu](docs/screenshots/drawer.jpg) | ![Rift DNS and WebRTC leak check](docs/screenshots/leak-check.jpg) |
 
 ---
 

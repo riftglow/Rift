@@ -562,6 +562,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
         if (!select) {
             toolbar.inflateMenu(R.menu.add_profile_menu)
+            syncWarpMenuVisibility()
             toolbar.setOnMenuItemClickListener(this)
             setupGlassMenus(view)
         } else {
@@ -988,6 +989,8 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     override fun onResume() {
         super.onResume()
+        // 关于页解锁后回首页，添加菜单项可见性要跟上（视图未重建）。
+        syncWarpMenuVisibility()
         // 通知栏切了分流、回来看首页时选中态要跟上（跨进程监听收不到）。
         refreshRouteMode()
         // 波形图 -5：回首页时把 service 记的历史种进去，后台流量也有记录。
@@ -1576,6 +1579,16 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
+    // 343：添加菜单里该项的可见性按解锁状态同步到原生菜单本身。
+    // 此前只在玻璃菜单里过滤，窄屏/分屏时「+」落进原生溢出菜单，
+    // 未解锁也会直接列出该项文案（点击仍被拦）。XML 默认不可见，
+    // 这里在膨胀后、回首页、弹玻璃菜单前各对一次，解锁后照常出现。
+    private fun syncWarpMenuVisibility() {
+        if (view == null) return
+        toolbar.menu.findItemDeep(R.id.action_new_warp)?.isVisible =
+            DataStore.warpUnlocked
+    }
+
     private fun glassItem(id: Int, iconRes: Int): GlassMenuItem? {
         val item = toolbar.menu.findItemDeep(id) ?: return null
         if (!item.isVisible) return null
@@ -1616,6 +1629,7 @@ class ConfigurationFragment @JvmOverloads constructor(
     /** 添加玻璃菜单：工具栏 + 与空状态按钮共用。 */
     internal fun showAddGlassMenu(anchor: View) {
         if (!isAdded) return
+        syncWarpMenuVisibility()
         showGlassMenu(
             anchor, addMenuSections(),
             onPopup = { glassPopup = it },
@@ -4784,13 +4798,18 @@ class ConfigurationFragment @JvmOverloads constructor(
                 if (profile.groupId != proxyGroup.id) return
                 configurationListView.post {
                     // 342 优化：只有更新的是当前高亮/选中行时才轻量
-                    // 刷快照（选中/failover 切换必经旧行 postUpdate；
-                    // 批量测速逐节点回结果不逐个查库）。放在 index
-                    // 判定之前：搜索过滤掉新成员时可见旧行也要去弧。
-                    // 状态卡标记 dirty，下一次速度回调整卡重查。
+                    // 刷快照（批量测速逐节点回结果不逐个刷快照）。放在
+                    // index 判定之前：搜索过滤掉新成员时可见旧行也要
+                    // 去弧。343 补跨组选中：旧选中在别组时本组只收到
+                    // 新行 postUpdate，新行既不是旧高亮也不是旧选中，
+                    // 只看行 id 快照不刷新、选中弧不跟（未连接必现）；
+                    // 再比 DataStore.selectedProxy 与快照是否已脱节，
+                    // 脱节才刷，测速期间选中不变不触发。状态卡标记
+                    // dirty，下一次速度回调整卡重查。
                     val snap = bindSnapshot
                     if (profile.id == snap.highlightId ||
-                        profile.id == snap.selectedId
+                        profile.id == snap.selectedId ||
+                        DataStore.selectedProxy != snap.selectedId
                     ) {
                         refreshBindSnapshot(refreshMaps = false)
                     }

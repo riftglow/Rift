@@ -19,6 +19,7 @@ import (
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 func genV2Key(t *testing.T) (priv *ecdh.PrivateKey, privStr, pubStr string) {
@@ -1425,5 +1426,40 @@ func TestMuxWindowCreditBounds(t *testing.T) {
 	st.mu.Unlock()
 	if credit != muxWindow {
 		t.Fatalf("credit = %d, want capped at %d", credit, muxWindow)
+	}
+}
+
+// A v2 UDP datagram too large for one mux frame must fail loudly:
+// reporting success for a silently dropped packet makes QUIC
+// retransmit the same oversized datagram forever. Exactly at the
+// cap (address + payload == muxMaxPayload) still goes through.
+func TestV2PacketConnOversizeRejected(t *testing.T) {
+	pool, _ := newV2EchoPool(t, layoutDense, 0, 1)
+	defer pool.close()
+	dst, err := pool.open(context.Background(), kindDatagram, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc := &v2PacketConn{stream: dst}
+	defer pc.Close()
+	_ = pc.SetReadDeadline(time.Now().Add(10 * time.Second))
+	target := &net.UDPAddr{IP: net.ParseIP("8.8.8.8"), Port: 53}
+	// IPv4 socksaddr is 7 bytes: one byte over the cap. The error
+	// must read as packet-too-big so relays drop just this packet
+	// instead of closing the association.
+	if n, err := pc.WriteTo(make([]byte, muxMaxPayload-6), target); n != 0 || !N.IsPacketTooBig(err) {
+		t.Fatalf("oversize write = %d, %v; want 0 and a packet-too-big error", n, err)
+	}
+	atCap := make([]byte, muxMaxPayload-7)
+	for i := range atCap {
+		atCap[i] = byte(i)
+	}
+	if n, err := pc.WriteTo(atCap, target); err != nil || n != len(atCap) {
+		t.Fatalf("at-cap write = %d, %v", n, err)
+	}
+	buf := make([]byte, muxMaxPayload)
+	n, from, err := pc.ReadFrom(buf)
+	if err != nil || n != len(atCap) || !bytes.Equal(buf[:n], atCap) || from.String() != "8.8.8.8:53" {
+		t.Fatalf("at-cap echo = %d bytes from %v, %v", n, from, err)
 	}
 }

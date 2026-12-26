@@ -300,9 +300,16 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 			return nil, E.New("sudoku: invalid httpmask mode: ", maskMode)
 		}
 	}
-	// httpmask.tls/host only take effect in the HTTP tunnel modes in
-	// v1; in legacy mode the mask is a plain fake request header.
-	_ = maskTLS
+	// httpmask.tls only takes effect in the HTTP tunnel modes in
+	// v1; legacy mode sends a plain fake request header and cannot
+	// wrap it in TLS. A server expecting the TLS wrapping would
+	// never connect, so reject it explicitly like the other
+	// unsupported mask options instead of silently ignoring it.
+	// With the mask disabled the flag is moot and stays accepted,
+	// matching the v2 disabled-mask handling.
+	if !disableMask && maskTLS {
+		return nil, E.New("sudoku: httpmask tls is not supported yet")
+	}
 	if err := validatePathRoot(maskPathRoot); err != nil {
 		return nil, err
 	}

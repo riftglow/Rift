@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -97,7 +98,9 @@ func (c *uotPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return 0, err
 	}
 	if len(p) > maxUoTPayload {
-		return 0, fmt.Errorf("sudoku: uot payload too large: %d", len(p))
+		// Wrap EMSGSIZE so packet relays drop this packet
+		// instead of tearing down the association.
+		return 0, fmt.Errorf("sudoku: uot payload too large: %d: %w", len(p), syscall.EMSGSIZE)
 	}
 	frame := make([]byte, 0, 4+len(addrBuf)+len(p))
 	frame = binary.BigEndian.AppendUint16(frame, uint16(len(addrBuf)))
@@ -134,16 +137,20 @@ func (c *uotPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 			}
 			continue
 		}
-		if payloadLen > len(p) {
-			if err := discard(c.conn, payloadLen); err != nil {
-				return 0, nil, err
-			}
-			return 0, nil, io.ErrShortBuffer
-		}
-		if _, err := io.ReadFull(c.conn, p[:payloadLen]); err != nil {
+		// A datagram larger than the caller's buffer is truncated
+		// like a real UDP socket: hand back what fits and discard
+		// the rest of this frame. Returning an error here would
+		// tear down the whole UDP association over one big reply.
+		n := min(payloadLen, len(p))
+		if _, err := io.ReadFull(c.conn, p[:n]); err != nil {
 			return 0, nil, err
 		}
-		return payloadLen, netAddrFromSocksaddr(source), nil
+		if payloadLen > n {
+			if err := discard(c.conn, payloadLen-n); err != nil {
+				return 0, nil, err
+			}
+		}
+		return n, netAddrFromSocksaddr(source), nil
 	}
 }
 

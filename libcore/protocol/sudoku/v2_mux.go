@@ -16,20 +16,23 @@ package sudoku
 // Flow control is a fixed window: 262144 bytes of credit each way,
 // implicit at open. Data never exceeds credit; the receiver
 // returns credit in Window frames once 64KiB has been read.
-// Datagram streams have no flow control; oversize or queued-out
-// datagrams drop, as UDP would.
+// Datagram streams have no flow control; queued-out datagrams
+// drop, as UDP would, and oversize ones are rejected with an
+// EMSGSIZE-wrapping error so relays drop just that packet.
 
 import (
 	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -872,10 +875,13 @@ func (st *muxStream) ReadDatagram() ([]byte, error) {
 }
 
 // WriteDatagram sends p as one datagram; like UDP it may drop p
-// when the session is congested rather than delay it.
+// when the session is congested rather than delay it. Oversize
+// datagrams wrap EMSGSIZE so packet relays (which only tolerate
+// packet-too-big write errors) drop this packet and keep the
+// association, matching a real UDP socket.
 func (st *muxStream) WriteDatagram(p []byte) error {
 	if len(p) > muxMaxPayload {
-		return errors.New("sudoku: v2 datagram too large")
+		return fmt.Errorf("sudoku: v2 datagram too large: %w", syscall.EMSGSIZE)
 	}
 	st.mu.Lock()
 	err := st.werr
@@ -965,7 +971,11 @@ func (c *v2PacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	}
 }
 
-// WriteTo drops what is too large to carry, as UDP may.
+// WriteTo rejects what is too large to carry with an explicit
+// EMSGSIZE-wrapping error: reporting success for a dropped
+// datagram makes senders retransmit the same oversized packet
+// forever, while a bare error would make packet relays tear
+// down the whole association over one packet.
 func (c *v2PacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if addr == nil {
 		return 0, errors.New("sudoku: v2 udp address is nil")
@@ -979,7 +989,7 @@ func (c *v2PacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return 0, err
 	}
 	if len(addrBuf)+len(p) > muxMaxPayload {
-		return len(p), nil
+		return 0, fmt.Errorf("sudoku: v2 udp payload too large: %w", syscall.EMSGSIZE)
 	}
 	msg := append(addrBuf, p...)
 	return len(p), c.stream.WriteDatagram(msg)

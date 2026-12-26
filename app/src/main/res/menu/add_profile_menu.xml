@@ -19,9 +19,11 @@
             <item
                 android:id="@+id/action_import_clipboard"
                 android:title="@string/action_import" />
+            <!-- 默认不可见，解锁后由代码按状态打开（343）。 -->
             <item
                 android:id="@+id/action_new_warp"
-                android:title="@string/warp_add" />
+                android:title="@string/warp_add"
+                android:visible="false" />
             <item
                 android:id="@+id/action_import_file"
                 android:title="@string/action_import_file" />

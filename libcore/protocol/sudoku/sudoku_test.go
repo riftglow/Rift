@@ -2,6 +2,8 @@ package sudoku
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 )
 
@@ -375,5 +378,83 @@ func TestMaskHostValidation(t *testing.T) {
 		if buf.Len() != 0 {
 			t.Fatalf("writeLegacyHTTPMask host %q wrote %d bytes before failing", host, buf.Len())
 		}
+	}
+}
+
+// httpmask.tls=true in v1 legacy mode used to be read and silently
+// dropped: the client sent a plain fake header to a server expecting
+// TLS wrapping and never connected, with no hint why. It must be an
+// explicit configuration error like the other unsupported mask
+// options. A disabled mask makes the flag moot and stays accepted.
+func TestHTTPMaskTLSRejected(t *testing.T) {
+	base := OutboundOptions{
+		ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: 443},
+		Key:           "test-key",
+	}
+	cases := []struct {
+		name    string
+		mutate  func(*OutboundOptions)
+		wantErr bool
+	}{
+		{"legacy tls", func(o *OutboundOptions) {
+			o.HTTPMask = &HTTPMaskOptions{Mode: "legacy", TLS: true}
+		}, true},
+		{"http_mask enabled tls", func(o *OutboundOptions) {
+			o.HTTPMaskAlias = &HTTPMaskOptions{Enabled: boolPtr(true), TLS: true}
+		}, true},
+		{"disabled mask tls", func(o *OutboundOptions) {
+			o.HTTPMask = &HTTPMaskOptions{Disable: true, TLS: true}
+		}, false},
+		{"legacy no tls", func(o *OutboundOptions) {
+			o.HTTPMask = &HTTPMaskOptions{Mode: "legacy", TLS: false}
+		}, false},
+	}
+	for _, tc := range cases {
+		options := base
+		tc.mutate(&options)
+		_, err := NewOutbound(context.Background(), nil, nil, "test", options)
+		if tc.wantErr {
+			if err == nil || !strings.Contains(err.Error(), "httpmask tls") {
+				t.Errorf("%s: err = %v, want httpmask tls rejection", tc.name, err)
+			}
+		} else if err != nil {
+			t.Errorf("%s: rejected: %v", tc.name, err)
+		}
+	}
+}
+
+// A UoT reply larger than the caller's buffer is truncated like a
+// real UDP socket, and the association stays framed for the next
+// datagram instead of dying on io.ErrShortBuffer.
+func TestUoTReadTruncatesOversize(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	addrBuf, err := encodeSocksaddr(M.Socksaddr{
+		Addr: netip.MustParseAddr("8.8.8.8"), Port: 53,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := func(payload string) []byte {
+		var buf []byte
+		buf = binary.BigEndian.AppendUint16(buf, uint16(len(addrBuf)))
+		buf = binary.BigEndian.AppendUint16(buf, uint16(len(payload)))
+		buf = append(buf, addrBuf...)
+		return append(buf, payload...)
+	}
+	go func() {
+		_, _ = server.Write(frame("0123456789"))
+		_, _ = server.Write(frame("hi"))
+	}()
+	pc := &uotPacketConn{conn: client}
+	buf := make([]byte, 4)
+	n, from, err := pc.ReadFrom(buf)
+	if err != nil || n != 4 || string(buf[:n]) != "0123" || from.String() != "8.8.8.8:53" {
+		t.Fatalf("oversize read = %q from %v, %v; want truncated 0123", buf[:n], from, err)
+	}
+	n, from, err = pc.ReadFrom(buf)
+	if err != nil || string(buf[:n]) != "hi" || from.String() != "8.8.8.8:53" {
+		t.Fatalf("next read = %q from %v, %v; want hi (association alive)", buf[:n], from, err)
 	}
 }

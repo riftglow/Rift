@@ -66,7 +66,9 @@ class SudokuImportTest {
         assertEquals("cdn.example.com", bean.httpmaskHost)
         assertEquals("aabbcc", bean.httpmaskPathRoot)
         assertFalse(bean.isV2)
-        assertNull(validateBean(bean))
+        // v1 + mask 启用 + tls=true 核心明确拒绝，导入/保存期
+        // 点名（字段照常解析，校验才拦）。
+        assertNotNull(validateBean(bean))
 
         // 旧式平铺 http-mask 字段 + 字符串形数值/布尔。
         val legacy = parseClashSudoku(
@@ -138,6 +140,30 @@ class SudokuImportTest {
         )) {
             assertNotNull(extra.toString(), validateBean(base(extra)))
         }
+        // v1 httpmask tls=true + mask 启用点名拒绝（核心会让整份
+        // 配置起不来）；mask 关时 tls 不下发，存量值放行。
+        assertNotNull(
+            validateBean(
+                base(
+                    mapOf(
+                        "httpmask" to mapOf(
+                            "disable" to false, "tls" to true,
+                        )
+                    )
+                )
+            )
+        )
+        assertNull(
+            validateBean(
+                base(
+                    mapOf(
+                        "httpmask" to mapOf(
+                            "disable" to true, "tls" to true,
+                        )
+                    )
+                )
+            )
+        )
         // 非字符串 server 不转垃圾串，点名。
         val garbage = parseClashSudoku(
             mapOf(
@@ -352,7 +378,7 @@ class SudokuImportTest {
                     """"padding_min":5,"padding_max":15,""" +
                     """"enable_pure_downlink":false,"multiplex":"on",""" +
                     """"httpmask":{"disable":false,"mode":"ws",""" +
-                    """"tls":true,"host":"cdn.example.com",""" +
+                    """"tls":false,"host":"cdn.example.com",""" +
                     """"path_root":"aabbcc"}}]}"""
             ),
             skipped,
@@ -363,7 +389,26 @@ class SudokuImportTest {
         assertEquals("fake-key", bean.key)
         assertEquals("xpxvvpvv\nvvxpxpvv", bean.customTables)
         assertEquals("ws", bean.httpmaskMode)
-        assertEquals("true", bean.httpmaskTls)
+        assertEquals("false", bean.httpmaskTls)
+
+        // v1 + mask 启用 + tls=true：导入进 skipped 点名，不进库
+        // 让整份配置起不来。
+        val skippedTls = mutableListOf<String>()
+        val beansTls = RawUpdater.parseJSON(
+            JSONObject(
+                """{"outbounds":[{"type":"sudoku","tag":"s1-tls",""" +
+                    """"server":"sudoku.example.com","server_port":8443,""" +
+                    """"key":"fake-key",""" +
+                    """"httpmask":{"disable":false,"mode":"legacy",""" +
+                    """"tls":true}}]}"""
+            ),
+            skippedTls,
+        )
+        assertEquals(0, beansTls.size)
+        assertTrue(
+            skippedTls.toString(),
+            skippedTls.any { it.contains("httpmask tls") },
+        )
 
         // v2 server_key 真导入（339 翻转 337 的点名跳过）：
         // snake 字段齐读，httpmask 在场即开。

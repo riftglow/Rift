@@ -952,12 +952,10 @@ class ConfigurationFragment @JvmOverloads constructor(
     // 出口缓存变了（到货/断开清掉）：状态卡 + 列表都要刷，当前节点的行才变旗。
     private fun onExitCacheChanged() {
         refreshStatusCard()
-        // 342 优化：先刷 bind 快照（出口国家 + 刚记下的记住出口），
-        // 再通知重绑，bind 只读快照。
-        getCurrentGroupFragment()?.adapter?.apply {
-            refreshBindSnapshot()
-            notifyDataSetChanged()
-        }
+        // 342 优化：刷 bind 快照（出口国家 + 刚记下的记住出口），
+        // bind 只读快照。整表重读挪后台（本函数在主线程），算完
+        // 变了才 post 回来通知重绑，旗晚一帧跟上、不卡主线程。
+        getCurrentGroupFragment()?.adapter?.refreshBindSnapshotAsync()
     }
 
     // 通知栏切分流后刷新选中态（2026-11-12，0.2.21）。
@@ -4148,14 +4146,14 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else if (!::configurationListView.isInitialized) {
                 onViewCreated(requireView(), null)
             }
-            // 342 优化：切页/回前台时快照轻量对一次最新状态（别组
-            // 选了节点、连接态/出口变了），变了才通知重绑；出口/
-            // 国旗两张表在重载与出口事件时刷新，不在切页时整表查。
+            // 342 优化：切页/回前台时快照对一次最新状态（别组
+            // 选了节点、连接态/出口变了），变了才通知重绑。两张
+            // 表 stale 时整表重读挪后台算完再 post 通知，不在
+            // onResume 主线程查表；没 stale 走轻量同步对齐。
             adapter?.let {
-                if (it.refreshBindSnapshot(
-                        refreshMaps = it.bindSnapshotMapsStale()
-                    )
-                ) {
+                if (it.bindSnapshotMapsStale()) {
+                    it.refreshBindSnapshotAsync()
+                } else if (it.refreshBindSnapshot(refreshMaps = false)) {
                     it.notifyDataSetChanged()
                 }
             }
@@ -4542,9 +4540,35 @@ class ConfigurationFragment @JvmOverloads constructor(
              */
             fun refreshBindSnapshot(refreshMaps: Boolean = true): Boolean {
                 synchronized(bindSnapshotLock) {
+                    val cur = bindSnapshot
+                    // 版本号必须在读表之前捕获（正式版前审核中危）：
+                    // 先读表后读版本，读表期间别组写入并推进版本，
+                    // 旧表会被标成新版本、stale 检测再也发现不了，
+                    // 旗/记住出口永久缺一条。读前捕获则写入只要发生
+                    // 在捕获之后，版本必然对不上、切页回来整表重读
+                    // 补齐；表里恰好已含新值也只是多读一次。
+                    val egressVersion = if (refreshMaps) {
+                        DataStore.nodeEgressVersion
+                    } else {
+                        cur.egressVersion
+                    }
+                    val flagVersion = if (refreshMaps) {
+                        NodeFlag.cacheVersion
+                    } else {
+                        cur.flagVersion
+                    }
+                    val egressCountries = if (refreshMaps) {
+                        DataStore.nodeEgressCountries()
+                    } else {
+                        cur.egressCountries
+                    }
+                    val flagCountries = if (refreshMaps) {
+                        NodeFlag.cachedCountryCodes()
+                    } else {
+                        cur.flagCountries
+                    }
                     val selectedId = DataStore.selectedProxy
                     val failoverId = failoverDisplayNodeId(activity)
-                    val cur = bindSnapshot
                     val next = BindSnapshot(
                         primaryId = DataStore.groupPrimaryProfile(proxyGroup.id),
                         highlightId = selectedItem?.id ?: failoverId,
@@ -4552,29 +4576,28 @@ class ConfigurationFragment @JvmOverloads constructor(
                         connected = DataStore.serviceState.connected,
                         exitCountry = (parentFragment as? ConfigurationFragment)
                             ?.exitCountryForSnapshot(failoverId),
-                        egressCountries = if (refreshMaps) {
-                            DataStore.nodeEgressCountries()
-                        } else {
-                            cur.egressCountries
-                        },
-                        flagCountries = if (refreshMaps) {
-                            NodeFlag.cachedCountryCodes()
-                        } else {
-                            cur.flagCountries
-                        },
-                        egressVersion = if (refreshMaps) {
-                            DataStore.nodeEgressVersion
-                        } else {
-                            cur.egressVersion
-                        },
-                        flagVersion = if (refreshMaps) {
-                            NodeFlag.cacheVersion
-                        } else {
-                            cur.flagVersion
-                        },
+                        egressCountries = egressCountries,
+                        flagCountries = flagCountries,
+                        egressVersion = egressVersion,
+                        flagVersion = flagVersion,
                     )
                     bindSnapshot = next
                     return next != cur
+                }
+            }
+
+            /**
+             * 整表刷新挪后台（主线程路径用，正式版前审核中危）：
+             * 出口/国旗两张表的前缀查询 + JSON 解析不占主线程，
+             * 算完变了才 post 回主线程通知重绑。刷新在执行时现读
+             * 数据源、锁内串行、volatile 发布，语义与同步版一致；
+             * 多次排队也只是多算一遍同样的新值，不会旧覆盖新。
+             */
+            fun refreshBindSnapshotAsync() {
+                runOnDefaultDispatcher {
+                    if (refreshBindSnapshot()) {
+                        runOnMainDispatcher { notifyDataSetChanged() }
+                    }
                 }
             }
 
@@ -4583,9 +4606,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 synchronized(bindSnapshotLock) {
                     val cur = bindSnapshot
                     if (cur.flagCountries[server] == countryCode) return
+                    // 只并入一条不代表整表新鲜：不推进 flagVersion，
+                    // 否则别组期间查到的其它条目会被这一次并入掩盖
+                    // 成已同步、再也不补。保留旧版本，切页回来整表
+                    // 重读补齐（本条已落缓存，重读含它，不丢）。
                     bindSnapshot = cur.copy(
                         flagCountries = cur.flagCountries + (server to countryCode),
-                        flagVersion = NodeFlag.cacheVersion,
                     )
                 }
             }
@@ -4806,12 +4832,33 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 再比 DataStore.selectedProxy 与快照是否已脱节，
                     // 脱节才刷，测速期间选中不变不触发。状态卡标记
                     // dirty，下一次速度回调整卡重查。
+                    // 正式版前审核中危：脱节判定只比 selectedId 不够
+                    // ——连接态在别组翻转、出口国家到货时本组快照
+                    // 同样脱节，只通知一行会留旧出口旗/双弧。补两个
+                    // 廉价可得的脱节信号（connected 是内存态、
+                    // selectedItem 是 lazy 缓存，都不查库；primary 与
+                    // failover 高亮要查库、不在逐节点回调里比，它们的
+                    // 变化路径各自刷快照+全量通知）。刷新后只要影响
+                    // 行外字段（主标记/高亮/选中/连接态/出口国家）
+                    // 变了就全量通知，不只刷这一行——快照真变才走，
+                    // 批量测速期间不变、仍只刷一行。
                     val snap = bindSnapshot
+                    var rowFieldsChanged = false
                     if (profile.id == snap.highlightId ||
                         profile.id == snap.selectedId ||
-                        DataStore.selectedProxy != snap.selectedId
+                        DataStore.selectedProxy != snap.selectedId ||
+                        DataStore.serviceState.connected != snap.connected ||
+                        selectedItem?.let { it.id != snap.highlightId } == true
                     ) {
-                        refreshBindSnapshot(refreshMaps = false)
+                        if (refreshBindSnapshot(refreshMaps = false)) {
+                            val next = bindSnapshot
+                            rowFieldsChanged =
+                                next.primaryId != snap.primaryId ||
+                                    next.highlightId != snap.highlightId ||
+                                    next.selectedId != snap.selectedId ||
+                                    next.connected != snap.connected ||
+                                    next.exitCountry != snap.exitCountry
+                        }
                     }
                     (parentFragment as? ConfigurationFragment)
                         ?.invalidateStatusCard()
@@ -4821,10 +4868,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                     if (index < 0) {
                         // 搜索中：不在可视表里的节点更新后可能新匹配
                         // 查询词，重算一遍；非搜索中不在表里即已被
-                        // 删/移走，无事可做。
+                        // 删/移走，本行无事可做，但快照行外字段刚变
+                        // 时可见行也要重绑自愈。
                         if (isSearching()) {
                             configurationList[profile.id] = profile
                             applySearchFilter()
+                        } else if (rowFieldsChanged) {
+                            notifyDataSetChanged()
                         }
                         return@post
                     }
@@ -4835,7 +4885,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     // 读到的就是新实体本身，noTraffic 回填等于没填。
                     val oldProfile = configurationList[profile.id]
                     configurationList[profile.id] = profile
-                    notifyItemChanged(index)
+                    if (rowFieldsChanged) {
+                        notifyDataSetChanged()
+                    } else {
+                        notifyItemChanged(index)
+                    }
                     if (noTraffic && oldProfile != null) {
                         runOnDefaultDispatcher {
                             onUpdated(
@@ -4851,29 +4905,31 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             override suspend fun onUpdated(data: TrafficData) {
-                try {
-                    // 342 优化：流量每秒更新只改流量文字，不再整行
-                    // bind（此前把每行查库+启协程整套重跑一遍）。
-                    // 不碰 configurationList（后台线程与主线程增删
-                    // 并发改 HashMap 不安全），实体流量在主线程
-                    // 回调里随行一起更新。
-                    val index = configurationIdList.indexOf(data.id)
-                    if (index != -1) {
-                        val holder = layoutManager.findViewByPosition(index)
-                            ?.let { configurationListView.getChildViewHolder(it) } as ConfigurationHolder?
-                        if (holder != null && holder.entity.id == data.id) {
-                            onMainDispatcher {
-                                // 回主线程前 holder 可能已复用给别的行。
-                                if (holder.entity.id == data.id) {
-                                    holder.entity.rx = data.rx
-                                    holder.entity.tx = data.tx
-                                    holder.bindTrafficOnly(data)
-                                }
+                // 342 优化：流量每秒更新只改流量文字，不再整行
+                // bind（此前把每行查库+启协程整套重跑一遍）。
+                // 正式版前审核中危：回调在 Default 线程，旧写法
+                // 在后台算 index、findViewByPosition、getChildViewHolder
+                // 碰 RecyclerView 内部状态，与主线程布局/复用并发
+                // 不安全。整体 post 主线程再算 index/找 holder/
+                // 校验/刷字；不碰 configurationList，实体流量随行
+                // 一起更新。
+                runOnMainDispatcher {
+                    try {
+                        val index = configurationIdList.indexOf(data.id)
+                        if (index != -1) {
+                            val holder = layoutManager.findViewByPosition(index)
+                                ?.let { configurationListView.getChildViewHolder(it) }
+                                as ConfigurationHolder?
+                            // holder 可能已复用给别的行，只认 entity.id。
+                            if (holder != null && holder.entity.id == data.id) {
+                                holder.entity.rx = data.rx
+                                holder.entity.tx = data.tx
+                                holder.bindTrafficOnly(data)
                             }
                         }
+                    } catch (e: Exception) {
+                        Logs.w(e)
                     }
-                } catch (e: Exception) {
-                    Logs.w(e)
                 }
             }
 

@@ -308,7 +308,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	// With the mask disabled the flag is moot and stays accepted,
 	// matching the v2 disabled-mask handling.
 	if !disableMask && maskTLS {
-		return nil, E.New("sudoku: httpmask tls is not supported yet")
+		return nil, E.New("sudoku: httpmask tls is not supported yet, set httpmask tls to false or disable httpmask")
 	}
 	if err := validatePathRoot(maskPathRoot); err != nil {
 		return nil, err

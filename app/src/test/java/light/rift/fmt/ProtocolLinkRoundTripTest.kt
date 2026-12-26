@@ -1357,7 +1357,9 @@ class ProtocolLinkRoundTripTest {
         assertEquals("true", bean.httpmaskTls)
         assertEquals("cdn.example.com", bean.httpmaskHost)
         assertEquals("aabbcc", bean.httpmaskPathRoot)
-        assertNull(validateBean(bean))
+        // v1 + mask 启用 + tls=true 导入期点名拒绝（核心不支持，
+        // 整份配置起不来），字段解析不受影响。
+        assertNotNull(validateBean(bean))
     }
 
     @Test

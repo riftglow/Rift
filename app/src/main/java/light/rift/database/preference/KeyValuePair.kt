@@ -147,11 +147,16 @@ class KeyValuePair() : Parcelable {
         @Query("SELECT * FROM `KeyValuePair` WHERE `key` = :key")
         operator fun get(key: String): KeyValuePair?
 
-        // 342 优化：前缀批量读（substr 精确匹配，不用 LIKE 免
-        // 下划线通配），列表快照整表取出口国家代替每行一次 get。
+        // 342 优化：前缀批量读，列表快照整表取出口国家代替每行
+        // 一次 get。正式版前审核中危：substr 逐行算、全表扫描，
+        // 改 key 范围条件走主键索引（上界 = 前缀 + 最大码点，
+        // 前缀开头的 key 必然落在区间内），不用 LIKE 免下划线
+        // 通配；只 select 实体三列（valueType 不能省，string
+        // 视图靠它判类型，省了整表读成 null）。
         @Query(
-            "SELECT * FROM `KeyValuePair` " +
-                "WHERE substr(`key`, 1, length(:prefix)) = :prefix"
+            "SELECT `key`, `valueType`, `value` FROM `KeyValuePair` " +
+                "WHERE `key` >= :prefix " +
+                "AND `key` < :prefix || char(1114111)"
         )
         fun getByPrefix(prefix: String): List<KeyValuePair>
 

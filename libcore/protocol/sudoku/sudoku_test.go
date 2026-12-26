@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math/big"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 func allBytes() []byte {
@@ -344,8 +346,10 @@ func TestPayloadLengthBounds(t *testing.T) {
 	}()
 	pc := &uotPacketConn{conn: client}
 	target := &net.UDPAddr{IP: net.ParseIP("8.8.8.8"), Port: 53}
-	if _, err := pc.WriteTo(make([]byte, maxUoTPayload+1), target); err == nil {
-		t.Fatal("uot payload above cap accepted")
+	// Oversize must read as packet-too-big (n=0) so relays drop
+	// just this packet instead of closing the association.
+	if n, err := pc.WriteTo(make([]byte, maxUoTPayload+1), target); n != 0 || !N.IsPacketTooBig(err) {
+		t.Fatalf("uot payload above cap = %d, %v; want 0 and a packet-too-big error", n, err)
 	}
 	n, err := pc.WriteTo(make([]byte, maxUoTPayload), target)
 	if err != nil || n != maxUoTPayload {
@@ -412,6 +416,35 @@ func TestHTTPMaskTLSRejected(t *testing.T) {
 	for _, tc := range cases {
 		options := base
 		tc.mutate(&options)
+		_, err := NewOutbound(context.Background(), nil, nil, "test", options)
+		if tc.wantErr {
+			if err == nil || !strings.Contains(err.Error(), "httpmask tls") {
+				t.Errorf("%s: err = %v, want httpmask tls rejection", tc.name, err)
+			}
+		} else if err != nil {
+			t.Errorf("%s: rejected: %v", tc.name, err)
+		}
+	}
+
+	// JSON spellings: the sing-box-extended http_mask object with
+	// tls as an {enabled} object, and the httpmask spelling with
+	// an explicit enabled flag, must land on the same rejection;
+	// enabled=false makes the tls flag moot and stays accepted.
+	jsonCases := []struct {
+		name    string
+		raw     string
+		wantErr bool
+	}{
+		{"http_mask tls object", `{"server":"127.0.0.1","server_port":443,"key":"test-key","http_mask":{"enabled":true,"tls":{"enabled":true}}}`, true},
+		{"http_mask disabled tls object", `{"server":"127.0.0.1","server_port":443,"key":"test-key","http_mask":{"enabled":false,"tls":{"enabled":true}}}`, false},
+		{"httpmask enabled tls", `{"server":"127.0.0.1","server_port":443,"key":"test-key","httpmask":{"enabled":true,"tls":true}}`, true},
+	}
+	for _, tc := range jsonCases {
+		var options OutboundOptions
+		if err := json.Unmarshal([]byte(tc.raw), &options); err != nil {
+			t.Errorf("%s: unmarshal: %v", tc.name, err)
+			continue
+		}
 		_, err := NewOutbound(context.Background(), nil, nil, "test", options)
 		if tc.wantErr {
 			if err == nil || !strings.Contains(err.Error(), "httpmask tls") {

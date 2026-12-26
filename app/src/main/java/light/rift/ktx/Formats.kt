@@ -1001,6 +1001,17 @@ fun validateBean(bean: AbstractBean): String? {
         if (bean.httpmaskTls !in setOf("", "true", "false")) {
             return "invalid sudoku httpmask tls"
         }
+        // v1 + mask 启用 + tls=true：核心明确拒绝（343），存量
+        // 节点会让整份配置起不来。导入/保存期点名拒绝并给出路，
+        // 不等连接时整组报错才发现是哪台。mask 关时 tls 不下发、
+        // 存量值保留不拦（同核心口径）；v2 的 httpmask 由核心
+        // 按启用与否统一报错，应用层不另拦。
+        if (!isV2 && bean.httpmaskDisable != true &&
+            bean.httpmaskTls == "true"
+        ) {
+            return "sudoku httpmask tls is not supported yet: " +
+                "set httpmask tls to false or disable httpmask"
+        }
         bean.httpmaskHost = bean.httpmaskHost?.trim() ?: ""
         // 同 Go validateMaskHost 口径：内部空格/控制字符
         // 能冲出 Host 头行（CRLF 注入），核心连接期才

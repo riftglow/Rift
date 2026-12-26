@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg" alt="Platform Android 10+" /></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Platform-Android%205.0%2B-blue.svg" alt="Platform Android 5.0+" /></a>
   <a href="https://github.com/riftglow/Rift/releases"><img src="https://img.shields.io/github/v/release/riftglow/Rift" alt="Latest Release" /></a>
   <a href="https://github.com/SagerNet/sing-box"><img src="https://img.shields.io/badge/sing--box-1.15-orange.svg" alt="sing-box 1.15" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-green.svg" alt="License GPL-3.0" /></a>
@@ -69,7 +69,7 @@
 
 * **功能补齐，细节打磨到位**。
 * **内置规则集与安全更新**：规则集内置于安装包，默认每天自动检查更新，有变化才下载，下次连接生效；更新前会进行校验，并保留旧版以便随时回滚（手动更新入口仍在资源页）。
-* **真机实测**：除 **SSH**（依赖框架与核心层支持，未做实测）外，其余支持协议均已完成真机实测（含 REALITY、XHTTP 与链式代理）。
+* **真机实测**：除 **SSH** 与 **Sudoku v1** 外，其余支持协议均已完成真机实测（含 REALITY、XHTTP、链式代理与 Sudoku v2）。
 
 ---
 

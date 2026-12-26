@@ -2,6 +2,8 @@ name: Preview Build
 on:
   workflow_dispatch:
     inputs:
+permissions:
+  contents: read
 jobs:
   libcore:
     name: Native Build (LibCore)

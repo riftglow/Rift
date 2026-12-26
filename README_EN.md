@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Platform-Android%2010%2B-blue.svg" alt="Platform Android 10+" /></a>
+  <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Platform-Android%205.0%2B-blue.svg" alt="Platform Android 5.0+" /></a>
   <a href="https://github.com/riftglow/Rift/releases"><img src="https://img.shields.io/github/v/release/riftglow/Rift" alt="Latest Release" /></a>
   <a href="https://github.com/SagerNet/sing-box"><img src="https://img.shields.io/badge/sing--box-1.15-orange.svg" alt="sing-box 1.15" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-green.svg" alt="License GPL-3.0" /></a>
@@ -69,7 +69,7 @@
 
 * **Complete the feature set, polish the details.**
 * **Bundled Rule Sets with Safe Updates**: Rule sets ship inside the APK, check for updates daily by default, download only on change, take effect on the next connection, and are verified before replacement with the previous version kept for rollback (manual update remains in Resources).
-* **Tested on Real Devices**: All supported protocols except **SSH** (which relies on framework and core support and has not been device-tested) have been tested on real devices, including REALITY, XHTTP, and chained proxies.
+* **Tested on Real Devices**: All supported protocols except **SSH** and **Sudoku v1** have been tested on real devices, including REALITY, XHTTP, chained proxies, and Sudoku v2.
 
 ---
 

@@ -43,8 +43,8 @@ import java.util.concurrent.atomic.AtomicLong
  * 桌面小部件（2026-12-21，2026-12-27 磨玻璃 + 4x1 条形）：
  * 4x2 左信息（状态/节点/延时+协议+模式标签/实时速度）右
  * 开关；2x2 紧凑（开关/状态/节点/延时）；拉矮到 1 行高
- * 得条形（状态点+节点+延时 / 状态+模式+速度，右 38dp
- * 开关，窄宽按 minWidth 逐档降级隐藏 ↑/模式/↓+状态文案）；
+ * 得条形（状态点+节点+协议+延时 / 状态+模式+上下行，
+ * 右 38dp 开关，窄宽降级隐藏协议/模式，上下行同进退）；
  * 2x1（条形高 + 宽 <170dp，与旧藏延迟胶囊阈值同界）走
  * 专用迷你布局：节点名一行、第二行延时小字+状态文案
  * （延时常显不藏）、右 34dp 开关。条形/迷你未连接有
@@ -433,7 +433,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(
                     context.packageName,
                     when (layout) {
-                        WidgetLayout.BAR -> R.layout.widget_rift_bar_v3
+                        WidgetLayout.BAR -> R.layout.widget_rift_bar_v4
                         WidgetLayout.MINI -> R.layout.widget_rift_mini_v3
                         WidgetLayout.COMPACT -> R.layout.widget_rift_compact_v3
                         WidgetLayout.WIDE -> R.layout.widget_rift_wide_v3
@@ -536,8 +536,8 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         // TextView，不程序设色），速度与模式隐藏，
                         // 同宽布局「错误占速度行」口径；错误文案
                         // weight+ellipsize 不超宽，窄宽也保留。其余
-                        // 按窄宽逐档降级：<290dp 隐藏 ↑、<260dp 再
-                        // 隐藏模式、<200dp 再隐藏 ↓ 与状态文案
+                        // 按窄宽逐档降级：<260dp 隐藏协议与模式、
+                        // <200dp 再隐藏上下行与状态文案
                         // （<170dp 已是迷你布局、不进条形分支），
                         // 速度先摆「—」占位，流量事件填真值。
                         views.setTextViewText(R.id.widget_mode, modeText)
@@ -824,7 +824,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     val views = RemoteViews(
                         appContext.packageName,
                         if (layout == WidgetLayout.BAR) {
-                            R.layout.widget_rift_bar_v3
+                            R.layout.widget_rift_bar_v4
                         } else {
                             R.layout.widget_rift_wide_v3
                         },

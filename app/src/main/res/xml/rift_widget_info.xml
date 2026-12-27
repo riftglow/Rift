@@ -5,8 +5,10 @@
      这类大空卡；minResize 下限 2 格宽/1 格高。provider
      XML 给不了离散档位，中间尺寸（如 3x2）靠
      WidgetState.layout 按最近档吸附渲染（3x2 落紧凑、
-     3x1 落条形降级），不出现空色块排版。HyperOS 若不
-     认 maxResize，吸附渲染兜底、画面仍是四档之一。
+     3x1 落条形降级），不出现空色块排版。353 真机证 HyperOS 不认 maxResize、仍能拉大：
+     resizeMode 必须保留横竖（四档靠拉），XML 无离散档位
+     可给，吸附渲染兜底——格子尺寸落四档之一；拉过头内容
+     垂直居中留白、中间高度可能裁，这是启动器侧上限。
      默认 4x2，拉矮到 1 行高得条形布局。
      尺寸公式 minWidth=70*格-30：2 格=110dp、4 格=250dp。
      minResizeHeight=40dp 放开 1 行高（条形内容高约

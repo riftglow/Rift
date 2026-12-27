@@ -234,17 +234,18 @@ class WidgetStateTest {
     }
 
     @Test
-    fun `bar narrow width hides up speed then mode pill`() {
-        // 352 协议胶囊进条形：<320 先隐藏 ↑ 速度，
-        // <290 再隐藏协议胶囊，规则与 ↓ 保到最后。
+    fun `bar narrow width hides up speed below full second row width`() {
+        // 353 协议移第一行：第二行完整需总宽 >=286，
+        // 4x1 约 300dp 上下行都显；以下藏上行保下行读全。
         assertTrue(WidgetState.barShowUpSpeed(340))
-        assertTrue(WidgetState.barShowUpSpeed(320))
-        assertFalse(WidgetState.barShowUpSpeed(319))
-        assertTrue(WidgetState.barShowProtocol(290))
-        assertFalse(WidgetState.barShowProtocol(289))
+        assertTrue(WidgetState.barShowUpSpeed(300))
+        assertTrue(WidgetState.barShowUpSpeed(286))
+        assertFalse(WidgetState.barShowUpSpeed(285))
+        assertTrue(WidgetState.barShowProtocol(260))
+        assertFalse(WidgetState.barShowProtocol(259))
         assertTrue(WidgetState.barShowProtocol(0))
         assertFalse(WidgetState.barShowUpSpeed(110))
-        // <260 再隐藏模式胶囊，260 起显（此时 ↑ 仍隐藏）。
+        // <260 再隐藏模式胶囊，260 起显。
         assertTrue(WidgetState.barShowMode(320))
         assertTrue(WidgetState.barShowMode(289))
         assertTrue(WidgetState.barShowMode(260))

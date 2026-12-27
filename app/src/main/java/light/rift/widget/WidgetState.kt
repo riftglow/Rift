@@ -226,8 +226,9 @@ object WidgetState {
     /**
      * 条形窄宽降级（2026-12-27）：RemoteViews 无响应式，
      * provider 按 minWidth 设 visibility，逐档让位：
-     * < 290dp 隐藏 ↑ 速度，< 260dp 再隐藏模式胶囊，
-     * < 200dp 再隐藏 ↓ 速度与状态文案（第二行整行让出）。
+     * 353：协议移第一行，第二行典型占用约 215dp、信息列
+     * =总宽-71dp，总宽 >=286dp 上下行完整（4x1 约 300dp
+     * 在内）；286 以下藏 ↑ 保 ↓ 读全，不显半截。
      * < 170dp 不再是条形降级档——那是 2x1，改走 MINI
      * 专用布局（节点名一行 + 第二行延时小字与状态文案，
      * 电源键 34dp），延时常显；barShowPing 只剩条形侧
@@ -236,11 +237,11 @@ object WidgetState {
      * 宽度未知（0）按 4 格满宽全显，不误藏。
      */
     fun barShowUpSpeed(minWidthDp: Int): Boolean =
-        minWidthDp <= 0 || minWidthDp >= 320
+        minWidthDp <= 0 || minWidthDp >= 286
 
-    /** 条形协议胶囊（352 追加）：<290dp 藏协议保规则+速度。 */
+    /** 条形协议胶囊（353 移第一行）：<260dp 藏协议保节点名+延时。 */
     fun barShowProtocol(minWidthDp: Int): Boolean =
-        minWidthDp <= 0 || minWidthDp >= 290
+        minWidthDp <= 0 || minWidthDp >= 260
 
     fun barShowMode(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 260

@@ -8,8 +8,7 @@
      只是 resize 下限，拉到 40dp 不保证不裁。电源键 38dp
      （外环 3dp 含在内，图标 19dp）右端垂直居中，永不隐藏。
      窄宽降级由 provider 按 minWidth 设 visibility（RemoteViews
-     无响应式），逐档让位：<290dp 隐藏 ↑ 速度，<260dp 再
-     隐藏模式胶囊，<200dp 再隐藏 ↓ 速度与状态文案。<170dp
+     无响应式），逐档让位：<260dp 隐藏模式胶囊，<200dp 再隐藏 ↓ 速度与状态文案；↑ 与 ↓ 同进退。<170dp
      不进本布局——2x1 走专用 widget_rift_mini（节点名一行 +
      第二行延时小字与状态文案 + 34dp 电源键，延时常显）。
      未连接有失败原因时
@@ -17,7 +16,7 @@
      ellipsize），速度与模式隐藏——与宽布局「错误占速度行」
      同口径；错误用独立 TextView 而非程序设字色，昼夜色由
      启动器按 uiMode 解析 @color，provider 不程序设色。
-     协议胶囊不进条形（宽度不够，模式比协议更常用）。
+     协议胶囊在第一行节点名后（353），不挤第二行速度。
      磨玻璃底 widget_bg_bar（半透明 + 玻璃描边，圆角 18dp）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
@@ -62,6 +61,23 @@
                 android:textColor="@color/widget_text"
                 android:textSize="14.5sp"
                 android:textStyle="bold" />
+            <!-- 353：协议胶囊移第一行节点名后，第二行只留状态→规则→上下行，协议不再挤掉上行。 -->
+            <TextView
+                android:id="@+id/widget_protocol"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_tag_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="76dp"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_protocol_text"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/widget_ping_good"
@@ -173,27 +189,6 @@
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_mode_text"
                 android:textSize="10.5sp" />
-
-            <!-- 352 追加：协议胶囊紧跟规则（状态→规则→
-                 协议→速度，固定钉位不飘），填第二行空；
-                 窄宽降级先藏协议再藏速度，见 WidgetState。 -->
-            <TextView
-                android:id="@+id/widget_protocol"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/widget_tag_pill"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="76dp"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:textColor="@color/widget_protocol_text"
-                android:textSize="10.5sp"
-                android:visibility="gone" />
-
             <TextView
                 android:id="@+id/widget_bar_spacer"
                 android:layout_width="0dp"
@@ -207,6 +202,8 @@
                 android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:fontFeatureSettings="tnum"
+                android:gravity="end"
+                android:maxWidth="96dp"
                 android:maxLines="1"
                 android:text="↓ —"
                 android:textColor="@color/widget_subtext"
@@ -216,9 +213,11 @@
                 android:id="@+id/widget_speed_up"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="8dp"
                 android:ellipsize="end"
                 android:fontFeatureSettings="tnum"
+                android:gravity="end"
+                android:maxWidth="96dp"
                 android:maxLines="1"
                 android:text="↑ —"
                 android:textColor="@color/widget_subtext"

@@ -76,6 +76,12 @@ Link formats for newer protocols are not yet standardized across clients, so the
 
 ---
 
+## Recommended Server Setup
+
+For self-hosted nodes, [proxy-menu](https://github.com/Bao-ccc/proxy-menu) is the recommended way to set up the server: menu-driven installation with parameters aligned to what Rift has been tested against, and the subscription link it generates imports straight into Rift. This is a recommendation, not a lock-in — provider subscriptions, 3x-ui, and nodes set up any other way work in Rift just the same.
+
+---
+
 ## Design Choices
 
 * **Complete the feature set, polish the details.**

@@ -1303,13 +1303,17 @@ class ProtocolLinkRoundTripTest {
         assertTrue(plainAgain.httpmaskDisable)
         assertEquals("prefer_ascii", plainAgain.tableType)
 
-        // 伪装开但 host/tls 都空：导出补 httpmask=true 在场
-        // 标记，往返不被误判缺席关掉。
+        // 伪装开但 host/tls 都空：脚本口径
+        // httpmask_disable=false 导入为开，导出同口径，
+        // 往返不被误判缺席关掉。
         val maskOn = parseSudoku(
             "sudoku://$v2Key@example.com" +
-                "?server_key=$v2ServerKey&httpmask=true"
+                "?server_key=$v2ServerKey&httpmask_disable=false"
         )
         assertFalse(maskOn.httpmaskDisable)
+        assertTrue(
+            maskOn.sudokuToUri().contains("httpmask_disable=false")
+        )
         val maskAgain = parseSudoku(maskOn.sudokuToUri())
         assertFalse(maskAgain.httpmaskDisable)
 

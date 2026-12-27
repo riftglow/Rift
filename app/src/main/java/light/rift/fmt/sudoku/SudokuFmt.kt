@@ -724,10 +724,9 @@ private fun SudokuBean.sudokuUriWithParams(
  * 导入端就降级 v1）；table 抑制默认 prefer_ascii、写
  * prefer_entropy（非法值原样写出让导入端点名）；不写
  * v1 专属字段与 padding_min/max；udp/conns/rate 非默认
- * 才写。伪装关写 httpmask_disable=true；伪装开只写
- * host/tls，靠导入端 httpmaskPresent 复原启用态——
- * host/tls 都空时补 httpmask=true 作在场标记，否则
- * 往返一圈伪装会被误判缺席而关掉。
+ * 才写。伪装关写 httpmask_disable=true；伪装开写
+ * httpmask_disable=false（与脚本链接同口径）加
+ * host/tls，导入端原样复原启用态。
  */
 private fun SudokuBean.sudokuV2Uri(): String {
     val params = mutableListOf<Pair<String, String>>()
@@ -752,16 +751,13 @@ private fun SudokuBean.sudokuV2Uri(): String {
     if (httpmaskDisable == true) {
         params.add("httpmask_disable" to "true")
     } else {
-        var maskWritten = false
+        params.add("httpmask_disable" to "false")
         if (!httpmaskTls.isNullOrBlank()) {
             params.add("httpmask_tls" to httpmaskTls.trim().lowercase())
-            maskWritten = true
         }
         if (!httpmaskHost.isNullOrBlank()) {
             params.add("httpmask_host" to httpmaskHost.trim())
-            maskWritten = true
         }
-        if (!maskWritten) params.add("httpmask" to "true")
     }
     return sudokuUriWithParams(params)
 }

@@ -768,6 +768,7 @@
     <string name="sudoku_multiplex">多路复用</string>
     <string name="sudoku_httpmask">HTTP 伪装</string>
     <string name="sudoku_httpmask_disable">禁用 HTTP 伪装</string>
+    <string name="sudoku_httpmask_bare">伪装关：流量不走 HTTP 包装</string>
     <string name="sudoku_httpmask_mode">HTTP 伪装模式</string>
     <string name="sudoku_httpmask_tls">HTTP 伪装 TLS</string>
     <string name="sudoku_httpmask_tls_auto">自动</string>

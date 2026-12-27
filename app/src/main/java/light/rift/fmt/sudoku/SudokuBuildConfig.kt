@@ -19,8 +19,8 @@ fun buildSingBoxOutboundSudokuBean(bean: SudokuBean): SingBoxOptions.Outbound_Su
             val rate = bean.paddingRate ?: 0.0
             if (rate > 0.0) padding_rate = rate
             // udp_mode/conns 显式写（含默认值），不赌核心默认；
-            // force + httpmask 启用核心会明确报错，应用层
-            // 照常写出不拦截。
+            // force（原生 QUIC）核心未实现会明确报错，
+            // 应用层照常写出不拦截。
             udp_mode = bean.udpMode?.trim()?.lowercase()
                 ?.takeIf { it.isNotEmpty() } ?: "on"
             conns = bean.conns ?: 2

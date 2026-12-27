@@ -232,9 +232,16 @@ func TestV2OptionsErrors(t *testing.T) {
 		{"force", OutboundOptions{UDPMode: "force"}, true},
 		{"udp bogus", OutboundOptions{UDPMode: "sometimes"}, true},
 		{"udp off", OutboundOptions{UDPMode: "off"}, false},
-		{"httpmask on", OutboundOptions{HTTPMask: &HTTPMaskOptions{}}, true},
+		{"httpmask on", OutboundOptions{HTTPMask: &HTTPMaskOptions{}}, false},
+		{"httpmask tls host", OutboundOptions{HTTPMask: &HTTPMaskOptions{TLS: true, Host: "example.com:443"}}, false},
 		{"httpmask disabled", OutboundOptions{HTTPMask: &HTTPMaskOptions{Disable: true}}, false},
-		{"http_mask enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true)}}, true},
+		{"httpmask disabled with mode", OutboundOptions{HTTPMask: &HTTPMaskOptions{Disable: true, Mode: "stream"}}, false},
+		{"httpmask mode", OutboundOptions{HTTPMask: &HTTPMaskOptions{Mode: "legacy"}}, true},
+		{"httpmask path_root", OutboundOptions{HTTPMask: &HTTPMaskOptions{PathRoot: "abc"}}, true},
+		{"httpmask multiplex", OutboundOptions{HTTPMask: &HTTPMaskOptions{Multiplex: "on"}}, true},
+		{"httpmask host slash", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com/x"}}, true},
+		{"httpmask host space", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "exa mple.com"}}, true},
+		{"http_mask enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true)}}, false},
 		{"http_mask absent-enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{}}, false},
 		{"directional table", OutboundOptions{TableType: "up_ascii_down_entropy"}, true},
 		{"entropy table", OutboundOptions{TableType: "prefer_entropy"}, false},
@@ -243,7 +250,7 @@ func TestV2OptionsErrors(t *testing.T) {
 		{"conns 65", OutboundOptions{Conns: &conns65}, true},
 	}
 	for _, tc := range cases {
-		_, _, _, err := parseV2Options(tc.options)
+		_, _, _, _, err := parseV2Options(tc.options)
 		if tc.wantErr && err == nil {
 			t.Errorf("%s: accepted, want error", tc.name)
 		}
@@ -251,9 +258,15 @@ func TestV2OptionsErrors(t *testing.T) {
 			t.Errorf("%s: rejected: %v", tc.name, err)
 		}
 	}
-	layout, _, conns, err := parseV2Options(OutboundOptions{TableType: "entropy"})
-	if err != nil || layout != layoutLowEntropy || conns != 2 {
-		t.Fatalf("entropy defaults: layout %d conns %d err %v", layout, conns, err)
+	layout, _, conns, mask, err := parseV2Options(OutboundOptions{TableType: "entropy"})
+	if err != nil || layout != layoutLowEntropy || conns != 2 || mask.enabled {
+		t.Fatalf("entropy defaults: layout %d conns %d mask %+v err %v", layout, conns, mask, err)
+	}
+	_, _, _, mask, err = parseV2Options(OutboundOptions{
+		HTTPMask: &HTTPMaskOptions{TLS: true, Host: " example.com:443 "},
+	})
+	if err != nil || !mask.enabled || !mask.tls || mask.host != "example.com:443" {
+		t.Fatalf("httpmask resolve: mask %+v err %v", mask, err)
 	}
 }
 

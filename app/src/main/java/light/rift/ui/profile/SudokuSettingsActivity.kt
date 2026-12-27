@@ -90,6 +90,16 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
             "paddingMin", "paddingMax",
         )
         val v2OnlyKeys = listOf("udpMode", "conns")
+        // v2 裸跑提醒（346）：伪装关时开关行下一句说明，
+        // 伪装开或 v1 不显示。只提醒不拦，默认仍关。
+        fun updateMaskSummary(isV2: Boolean, maskDisabled: Boolean) {
+            findPreference<SwitchPreference>("httpmaskDisable")?.summary =
+                if (isV2 && maskDisabled) {
+                    getString(R.string.sudoku_httpmask_bare)
+                } else {
+                    null
+                }
+        }
         fun updateVersionFields(isV2: Boolean) {
             v1OnlyKeys.forEach { prefKey ->
                 findPreference<Preference>(prefKey)?.isVisible = !isV2
@@ -97,7 +107,19 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
             v2OnlyKeys.forEach { prefKey ->
                 findPreference<Preference>(prefKey)?.isVisible = isV2
             }
+            updateMaskSummary(
+                isV2,
+                httpmaskDisable.readBoolFromCache(),
+            )
         }
+        findPreference<SwitchPreference>("httpmaskDisable")!!
+            .setOnPreferenceChangeListener { _, newValue ->
+                updateMaskSummary(
+                    serverKey.readStringFromCache().isNotBlank(),
+                    newValue as Boolean,
+                )
+                true
+            }
         updateVersionFields(serverKey.readStringFromCache().isNotBlank())
         findPreference<EditTextPreference>("serverKey")!!
             .setOnPreferenceChangeListener { _, newValue ->
@@ -106,7 +128,7 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                 // 还是旧 serverKey 与各行当前存值。首次由空
                 // 变非空且仍是 v1 默认形态时翻 v2 默认存值
                 // （只切显隐不翻，build 写 httpmask:{}
-                // 必被核心拒绝）；用户已改过的值不翻。
+                // 会把伪装默认打开）；用户已改过的值不翻。
                 // 写 pref.value/isChecked 同步落缓存并刷
                 // 行显示（同 Snell 版本切换口径）。
                 sudokuV2DefaultsOnServerKeyFilled(

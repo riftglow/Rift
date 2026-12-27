@@ -109,7 +109,8 @@ type Outbound struct {
 	logger logger.ContextLogger
 	dialer N.Dialer
 	config clientConfig
-	v2     *v2Pool // non-nil for sudoku v2
+	v2     *v2Pool       // non-nil for sudoku v2
+	httpht *httphtDialer // non-nil for v2 with httpmask on
 }
 
 var (
@@ -135,15 +136,25 @@ func resolvePadding(min, max *int) (int, int) {
 	return paddingMin, paddingMax
 }
 
+// v2MaskOptions is the resolved v2 httpmask: present and not
+// disabled means the session rides the httpht HTTP(S) tunnel.
+// v2 knows only disable/tls/host; mode, path_root and multiplex
+// are v1 concepts and are rejected when the mask is on.
+type v2MaskOptions struct {
+	enabled bool
+	tls     bool
+	host    string
+}
+
 // parseV2Options validates the v2-only options and resolves their
 // defaults. The v1-only fields (aead_method, custom tables,
 // multiplex, pure downlink, padding_min/max) are ignored in v2; the
 // app layer already gates them.
-func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, conns int, err error) {
+func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, conns int, mask v2MaskOptions, err error) {
 	if options.PaddingRate != nil {
 		rate = *options.PaddingRate
 		if rate < 0 || rate > 1 {
-			return 0, 0, 0, E.New("sudoku: padding_rate must be between 0 and 1")
+			return 0, 0, 0, mask, E.New("sudoku: padding_rate must be between 0 and 1")
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(options.UDPMode)) {
@@ -151,9 +162,9 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 		// Both ride the TCP session as datagram streams for now;
 		// native QUIC ("on" upstream) is deferred.
 	case "force":
-		return 0, 0, 0, E.New("sudoku: udp_mode \"force\" (native QUIC) is not supported yet")
+		return 0, 0, 0, mask, E.New("sudoku: udp_mode \"force\" (native QUIC) is not supported yet")
 	default:
-		return 0, 0, 0, E.New("sudoku: udp_mode must be on, off or force")
+		return 0, 0, 0, mask, E.New("sudoku: udp_mode must be on, off or force")
 	}
 	switch strings.ToLower(strings.TrimSpace(options.TableType)) {
 	case "", "ascii", "prefer_ascii":
@@ -161,25 +172,39 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 	case "entropy", "prefer_entropy":
 		layout = layoutLowEntropy
 	default:
-		return 0, 0, 0, E.New("sudoku: table_type for v2 must be prefer_ascii or prefer_entropy")
+		return 0, 0, 0, mask, E.New("sudoku: table_type for v2 must be prefer_ascii or prefer_entropy")
 	}
 	conns = 2
 	if options.Conns != nil {
 		conns = *options.Conns
 		if conns < 1 || conns > 64 {
-			return 0, 0, 0, E.New("sudoku: conns must be between 1 and 64")
+			return 0, 0, 0, mask, E.New("sudoku: conns must be between 1 and 64")
 		}
 	}
-	// httpmask in v2 is an HTTP tunnel this client does not speak
-	// yet; an enabled mask object is an explicit error, a disabled
-	// or absent one is plain TCP.
-	if hm := options.HTTPMask; hm != nil && !hm.Disable && (hm.Enabled == nil || *hm.Enabled) {
-		return 0, 0, 0, E.New("sudoku: httpmask for v2 is not supported yet")
+	// httpmask in v2: the object written and not disabled turns
+	// the httpht tunnel on; absent or disabled is plain TCP. The
+	// httpmask spelling enables by presence (disable=false), the
+	// http_mask spelling needs enabled=true.
+	hm := options.HTTPMask
+	alias := false
+	if hm == nil {
+		hm, alias = options.HTTPMaskAlias, true
 	}
-	if hm := options.HTTPMaskAlias; hm != nil && !hm.Disable && hm.Enabled != nil && *hm.Enabled {
-		return 0, 0, 0, E.New("sudoku: httpmask for v2 is not supported yet")
+	if hm != nil && !hm.Disable && (!alias || (hm.Enabled != nil && *hm.Enabled)) {
+		if strings.TrimSpace(hm.Mode) != "" || strings.TrimSpace(hm.PathRoot) != "" ||
+			strings.TrimSpace(hm.Multiplex) != "" {
+			return 0, 0, 0, mask, E.New("sudoku: httpmask mode, path_root and multiplex are for sudoku v1; v2 takes disable, tls and host")
+		}
+		host := strings.TrimSpace(hm.Host)
+		if strings.Contains(host, "/") {
+			return 0, 0, 0, mask, E.New("sudoku: httpmask host must be a domain or domain:port")
+		}
+		if err := validateMaskHost(host); err != nil {
+			return 0, 0, 0, mask, err
+		}
+		mask = v2MaskOptions{enabled: true, tls: hm.tlsEnabled(), host: host}
 	}
-	return layout, rate, conns, nil
+	return layout, rate, conns, mask, nil
 }
 
 func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
@@ -190,7 +215,7 @@ func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, op
 	if options.Server == "" {
 		return nil, E.New("sudoku: server cannot be empty")
 	}
-	layout, rate, conns, err := parseV2Options(options)
+	layout, rate, conns, mask, err := parseV2Options(options)
 	if err != nil {
 		return nil, err
 	}
@@ -203,14 +228,26 @@ func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, op
 		return nil, err
 	}
 	serverAddr := options.ServerOptions.Build()
-	pool := newV2Pool(cfg, conns, func(ctx context.Context) (net.Conn, error) {
+	dialTCP := func(ctx context.Context) (net.Conn, error) {
 		return outboundDialer.DialContext(ctx, N.NetworkTCP, serverAddr)
-	})
+	}
+	var tunnel *httphtDialer
+	dialSession := dialTCP
+	if mask.enabled {
+		// The session rides HTTP(S); UDP datagrams ride the
+		// session too, as they do without the mask.
+		tunnel = newHTTPHTDialer(mask, serverAddr.String(), options.ServerKey, dialTCP)
+		dialSession = func(ctx context.Context) (net.Conn, error) {
+			return tunnel.dial()
+		}
+	}
+	pool := newV2Pool(cfg, conns, dialSession)
 	return &Outbound{
 		Adapter: outbound.NewAdapterWithDialerOptions(TypeSudoku, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
 		logger:  logger,
 		dialer:  outboundDialer,
 		v2:      pool,
+		httpht:  tunnel,
 	}, nil
 }
 
@@ -503,6 +540,12 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if h.v2 != nil {
 		scope.Add(h.v2.close)
 	}
+	if h.httpht != nil {
+		scope.Add(func() error {
+			h.httpht.close()
+			return nil
+		})
+	}
 	return nil
 }
 
@@ -531,5 +574,10 @@ func (h *Outbound) CloseIdleConnections() {
 func (h *Outbound) InterfaceUpdated(ctx context.Context) {
 	if h.v2 != nil {
 		h.v2.closeSessions()
+	}
+	if h.httpht != nil {
+		// Idle HTTP connections are bound to the old network;
+		// drop them so the next session dials fresh ones.
+		h.httpht.close()
 	}
 }

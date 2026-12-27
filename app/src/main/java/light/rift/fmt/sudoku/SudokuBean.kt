@@ -86,8 +86,8 @@ data class SudokuV2DefaultFlip(
 /**
  * 手动新建默认是 v1 形态（table=prefer_entropy、
  * httpmask 启用 legacy）：只填 serverKey 不翻存值，
- * build 会写出 httpmask:{} 被核心以 httpmask not
- * supported 拒绝。serverKey 首次由空变非空时，仍是
+ * build 会写出 httpmask:{} 把 v2 伪装默认打开，与
+ * v2 默认关的口径相悖。serverKey 首次由空变非空时，仍是
  * v1 默认形态的项翻 v2 默认（httpmask 关、mode 置空、
  * table prefer_ascii）；用户已改过的值（mask 填了
  * host/tls、换了 mode、已关 mask、table 选了别的）

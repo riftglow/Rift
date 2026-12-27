@@ -280,6 +280,7 @@
     <string name="sudoku_multiplex">Multiplex</string>
     <string name="sudoku_httpmask">HTTP Mask</string>
     <string name="sudoku_httpmask_disable">Disable HTTP Mask</string>
+    <string name="sudoku_httpmask_bare">Mask off: traffic is not wrapped in HTTP</string>
     <string name="sudoku_httpmask_mode">HTTP Mask Mode</string>
     <string name="sudoku_httpmask_tls">HTTP Mask TLS</string>
     <string name="sudoku_httpmask_tls_auto">Auto</string>

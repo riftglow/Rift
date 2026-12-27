@@ -980,7 +980,7 @@ fun validateBean(bean: AbstractBean): String? {
         }
         // udp/conns 只 v2 写出，但枚举/区间两版都验：v1 存量
         // 非默认值（编辑切回）不拦，非法值不进库。
-        // force + v2 httpmask 启用核心会明确报错，应用层
+        // force（原生 QUIC）核心未实现会明确报错，应用层
         // 不拦截（保存/写出照常，报错留给核心明示）。
         bean.udpMode = bean.udpMode?.trim()?.lowercase()
             ?.takeIf { it.isNotEmpty() } ?: "on"
@@ -1022,6 +1022,14 @@ fun validateBean(bean: AbstractBean): String? {
         ) {
             return "invalid sudoku httpmask host: " +
                 "contains whitespace or control character"
+        }
+        // v2 host 只作 Host/SNI（domain 或 domain:port），
+        // 带路径核心明确拒绝，保存/导入期同口径点名。
+        if (isV2 && bean.httpmaskDisable != true &&
+            bean.httpmaskHost.contains('/')
+        ) {
+            return "invalid sudoku httpmask host: " +
+                "expected domain or domain:port"
         }
         bean.httpmaskPathRoot = bean.httpmaskPathRoot?.trim() ?: ""
     }

@@ -831,8 +831,11 @@ class SudokuImportTest {
                 config(
                     """"padding_min":5,"padding_max":15,""" +
                         """"enable_pure_downlink":false,""" +
+                        // v1 伪装开 tls=true 本就点名拒绝
+                        // （348 M2 起 ConfigBean 同口径），
+                        // 合法样本 tls 须 false。
                         """"httpmask":{"disable":false,""" +
-                        """"mode":"ws","tls":true,""" +
+                        """"mode":"ws","tls":false,""" +
                         """"host":"cdn.example.com"}"""
                 )
             )

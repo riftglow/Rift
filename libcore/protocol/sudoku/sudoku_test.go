@@ -363,6 +363,29 @@ func TestPayloadLengthBounds(t *testing.T) {
 	server.Close()
 }
 
+// A mask host copied as a bare IPv6 literal from the outbound
+// server/detour address normalizes to a bracketed authority with
+// the server port; domains and IPv4 keep their given form.
+func TestMaskHostIPv6Authority(t *testing.T) {
+	cases := map[string]string{
+		"2001:db8::4":        "[2001:db8::4]:8443",
+		"[2001:db8::4]":      "[2001:db8::4]:8443",
+		"[2001:db8::4]:8443": "[2001:db8::4]:8443",
+		"example.com":        "example.com",
+		"example.com:8443":   "example.com:8443",
+		"192.0.2.4":          "192.0.2.4",
+		"":                   "",
+	}
+	for in, want := range cases {
+		if got := normalizeMaskAuthority(in, 8443); got != want {
+			t.Fatalf("normalizeMaskAuthority(%q) = %q, want %q", in, got, want)
+		}
+		if err := validateMaskAuthority(in); err != nil {
+			t.Fatalf("validateMaskAuthority(%q) = %v", in, err)
+		}
+	}
+}
+
 // A mask Host carrying CRLF (or other whitespace/control) is
 // rejected at validation and again at write time.
 func TestMaskHostValidation(t *testing.T) {

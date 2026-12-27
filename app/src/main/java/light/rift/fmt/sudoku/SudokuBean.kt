@@ -55,6 +55,11 @@ fun isValidSudokuMaskAuthority(host: String): Boolean {
             name.all { it.isLetterOrDigit() || it in ":." }
     }
     if (text.contains(':')) {
+        // 裸 IPv6 字面量（如从 server/detour 地址抄来）合法，
+        // 核心会补括号与 server 端口。
+        if (text.count { it == ':' } >= 2) {
+            return text.all { it.isLetterOrDigit() && it.code < 128 || it in ":." }
+        }
         val parts = text.split(':')
         if (parts.size != 2) return false
         val port = parts[1].toIntOrNull() ?: return false

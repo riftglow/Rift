@@ -23,13 +23,13 @@ import (
 // nonce with its own ephemeral key; both sides then rekey the
 // record layer to session keys.
 const (
-	kipMagic        = "kip"
-	kipClientHello  = 0x01
-	kipServerHello  = 0x02
-	kipOpenTCP      = 0x10
-	kipStartMux     = 0x11
-	kipStartUoT     = 0x12
-	kipKeepAlive    = 0x14
+	kipMagic       = "kip"
+	kipClientHello = 0x01
+	kipServerHello = 0x02
+	kipOpenTCP     = 0x10
+	kipStartMux    = 0x11
+	kipStartUoT    = 0x12
+	kipKeepAlive   = 0x14
 	// The payload length field is uint16, so the cap is 65535:
 	// 65536 would truncate to 0.
 	kipMaxPayload   = 65535
@@ -165,16 +165,41 @@ func validateMaskHost(host string) error {
 	return nil
 }
 
+// normalizeMaskAuthority turns a mask host into a URL authority:
+// a bare IPv6 literal (as copied from a server/detour address)
+// gains brackets and the server port, a bracketed literal without
+// a port gains the port. Domains and IPv4 keep the form given;
+// anything else passes through for validateMaskAuthority to judge.
+func normalizeMaskAuthority(host string, serverPort uint16) string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return host
+	}
+	if ip := net.ParseIP(host); ip != nil && strings.Contains(host, ":") {
+		return net.JoinHostPort(host, strconv.Itoa(int(serverPort)))
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		if ip := net.ParseIP(host[1 : len(host)-1]); ip != nil {
+			return net.JoinHostPort(host[1:len(host)-1], strconv.Itoa(int(serverPort)))
+		}
+	}
+	return host
+}
+
 // validateMaskAuthority is the v2 httpmask host check: the value
 // becomes a URL authority and TLS SNI, so it must be a domain,
-// IPv4 or [IPv6] literal with an optional :port (1-65535). Empty
-// is allowed; the caller substitutes the server address.
+// IPv4 or IPv6 literal (bare or [bracketed]) with an optional
+// :port (1-65535). Empty is allowed; the caller substitutes the
+// server address.
 func validateMaskAuthority(host string) error {
 	if host == "" {
 		return nil
 	}
 	if err := validateMaskHost(host); err != nil {
 		return err
+	}
+	if ip := net.ParseIP(host); ip != nil && strings.Contains(host, ":") {
+		return nil
 	}
 	name := host
 	if h, port, err := net.SplitHostPort(host); err == nil {

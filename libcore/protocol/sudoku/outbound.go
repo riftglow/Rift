@@ -204,7 +204,7 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 			strings.TrimSpace(hm.Multiplex) != "" {
 			return 0, 0, 0, mask, E.New("sudoku: httpmask mode, path_root and multiplex are for sudoku v1; v2 takes disable, tls and host")
 		}
-		host := strings.TrimSpace(hm.Host)
+		host := normalizeMaskAuthority(hm.Host, options.ServerPort)
 		if err := validateMaskAuthority(host); err != nil {
 			return 0, 0, 0, mask, err
 		}
@@ -401,7 +401,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 			paddingRate:  options.PaddingRate,
 			pureDownlink: pureDownlink,
 			disableMask:  disableMask,
-			maskHost:     strings.TrimSpace(maskHost),
+			maskHost:     normalizeMaskAuthority(maskHost, options.ServerPort),
 			maskPathRoot: strings.TrimSpace(maskPathRoot),
 			serverAddr:   options.ServerOptions.Build(),
 		},

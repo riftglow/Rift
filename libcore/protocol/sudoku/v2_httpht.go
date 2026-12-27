@@ -92,6 +92,11 @@ func newHTTPHTDialer(mask v2MaskOptions, serverAddr string, serverKey string, di
 	if host == "" {
 		host = serverAddr
 	}
+	// A bare IPv6 literal is not a URL authority; bracket it so
+	// the request line and Host header stay well-formed.
+	if ip := net.ParseIP(host); ip != nil && strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
 	k := sha256.Sum256([]byte("tsudoku httpht" + strings.TrimSpace(serverKey)))
 	d := &httphtDialer{
 		base:    scheme + "://" + host + "/",

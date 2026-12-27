@@ -823,11 +823,11 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                     val (rawWidth, minHeight) = widgetSizeDp(
                         appContext, manager.getAppWidgetOptions(id),
                     )
-                    // 实例档位权威（广播按 provider 分发，ids
-                // 必属本档），不靠 getAppWidgetInfo 反查。
-                val layout = WidgetState.resolveLayout(
-                    fixedLayout, legacyInstance, rawWidth, minHeight,
-                )
+                    // 速度帧在 companion 里汇总四档 ids，
+                    // 按实例所属 provider 定档（354）。
+                    val layout = layoutForId(
+                        manager, id, rawWidth, minHeight,
+                    )
                     Triple(
                         id,
                         WidgetState.nominalWidthDp(layout, rawWidth),

@@ -149,7 +149,9 @@ fun Dialog.applyRiftGlass() {
                     // 粗光标再钉一次（327）：显示前钉的可能
                     // 被框架/TIL 后绑定重置成系统细光标。
                     field.applyRiftCursor()
-                    if (placeCursor) {
+                    if (placeCursor &&
+                        field.selectionStart == field.selectionEnd
+                    ) {
                         field.setSelection(field.text?.length ?: 0)
                     }
                 }
@@ -598,7 +600,13 @@ private fun styleDialogEditText(
     // 再一次兜文本在上玻璃之后才填入的弹窗（post 排到
     // attach 后、用户点按之前）。单行多行同口径。
     field.setSelection(field.text?.length ?: 0)
-    field.post { field.setSelection(field.text?.length ?: 0) }
+    // post 兜底只在无选中时落末尾：用户若已长按选中，
+    // 无条件 setSelection 会打掉选择工具栏（346）。
+    field.post {
+        if (field.selectionStart == field.selectionEnd) {
+            field.setSelection(field.text?.length ?: 0)
+        }
+    }
 }
 
 /**

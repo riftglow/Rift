@@ -126,6 +126,12 @@ fun EditText.enableFingerPanScroll() {
     // 分词），不是两套逻辑；显式关 selectAllOnFocus 防主题/
     // 框架弹窗默认带上全选，全软件单行框同一口径。
     setSelectAllOnFocus(false)
+    // 长按粘贴/选中复制工具栏通路显式钉死（346 真机：
+    // 订阅链接弹窗工具栏整体不出来）。横滑只接管移动
+    // 手势，静止长按必须走系统选择工具栏，主题/框架
+    // 若把 longClickable 或可选关掉，这里盖回来。
+    isLongClickable = true
+    setTextIsSelectable(true)
     // 光标恒可见 + 粗细统一（327 程序化新鲜 drawable，
     // 见 applyRiftCursor）。
     applyRiftCursor()

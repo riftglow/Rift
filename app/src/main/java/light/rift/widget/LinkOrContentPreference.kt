@@ -141,77 +141,70 @@ constructor(
             // （回车不换行，同中央 302）。
             // 竞态：中央上玻璃可能晚于一次延后（OnShow/
             // started/post 时序不定），单次 60ms 延后会被
-            // 中央覆盖回去。故幂等 ensure + 多档重试 +
-            // 全局布局观察：状态被中央改漂移就恢复，已对
-            // 齐则直接返回不扰动编辑。观察随 detach 摘掉。
+            // 中央覆盖回去。故幂等 ensure + 多档重试。
+            // 不挂全局布局观察（346 真机 bug）：TIL 每次
+            // 布局可能重置 paddingEnd，观察一触发就
+            // setSelection 恢复，选中工具栏/手柄刚出来
+            // 就被打掉，空框长按粘贴、选中复制全没了。
+            // 中央各时序都在 600ms 内，多档重试足够。
             val endPaddingPx =
                 (24f * field.resources.displayMetrics.density + 0.5f).toInt()
             val ensureLinkFieldState = {
-                val uriType = InputType.TYPE_CLASS_TEXT or
-                    InputType.TYPE_TEXT_VARIATION_URI or
-                    InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                val drifted = field.isSingleLine ||
-                    field.paddingEnd != endPaddingPx ||
-                    field.inputType != uriType ||
-                    field.maxLines != 1
-                if (drifted) {
-                    val selectionStart = field.selectionStart
-                    val selectionEnd = field.selectionEnd
-                    if (field.isSingleLine) field.setSingleLine(false)
-                    if (field.inputType != uriType) {
-                        field.inputType = uriType
-                        // 已聚焦时改 inputType 须重启输入法，
-                        // URI/英文键盘才真正生效。
-                        if (field.isFocused) {
-                            (field.context.getSystemService(
-                                Context.INPUT_METHOD_SERVICE
-                            ) as? android.view.inputmethod.InputMethodManager)
-                                ?.restartInput(field)
+                // 选中中绝不扰动：改 singleLine/inputType/
+                // setSelection 都会打掉选择工具栏与手柄
+                // （346 真机：选中无复制、空框长按无粘贴）。
+                // 状态恢复等选中收起后的下一档重试/聚焦。
+                if (field.selectionStart == field.selectionEnd) {
+                    val uriType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_VARIATION_URI or
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    val drifted = field.isSingleLine ||
+                        field.paddingEnd != endPaddingPx ||
+                        field.inputType != uriType ||
+                        field.maxLines != 1
+                    if (drifted) {
+                        val selectionStart = field.selectionStart
+                        val selectionEnd = field.selectionEnd
+                        if (field.isSingleLine) field.setSingleLine(false)
+                        if (field.inputType != uriType) {
+                            field.inputType = uriType
+                            // 已聚焦时改 inputType 须重启输入法，
+                            // URI/英文键盘才真正生效。
+                            if (field.isFocused) {
+                                (field.context.getSystemService(
+                                    Context.INPUT_METHOD_SERVICE
+                                ) as? android.view.inputmethod.InputMethodManager)
+                                    ?.restartInput(field)
+                            }
                         }
-                    }
-                    field.maxLines = 1
-                    field.setHorizontallyScrolling(true)
-                    field.textDirection =
-                        android.view.View.TEXT_DIRECTION_LTR
-                    field.setPaddingRelative(
-                        field.paddingStart, field.paddingTop,
-                        endPaddingPx, field.paddingBottom,
-                    )
-                    if (selectionStart >= 0 &&
-                        selectionEnd >= selectionStart
-                    ) {
-                        field.setSelection(
-                            selectionStart.coerceAtMost(field.text.length),
-                            selectionEnd.coerceAtMost(field.text.length),
+                        field.maxLines = 1
+                        field.setHorizontallyScrolling(true)
+                        field.textDirection =
+                            android.view.View.TEXT_DIRECTION_LTR
+                        field.setPaddingRelative(
+                            field.paddingStart, field.paddingTop,
+                            endPaddingPx, field.paddingBottom,
                         )
+                        // 只在光标真被改漂移时才恢复：无条件
+                        // setSelection 会打掉选择工具栏。
+                        val restoreStart =
+                            selectionStart.coerceAtMost(field.text.length)
+                        val restoreEnd =
+                            selectionEnd.coerceAtMost(field.text.length)
+                        if (selectionStart >= 0 &&
+                            (field.selectionStart != restoreStart ||
+                                field.selectionEnd != restoreEnd)
+                        ) {
+                            field.setSelection(restoreStart, restoreEnd)
+                        }
+                        field.applyRiftCursor()
                     }
-                    field.applyRiftCursor()
                 }
             }
             // 多档重试盖住中央各时序（post/OnShow/started）。
             for (delayMs in longArrayOf(60, 250, 600)) {
                 field.postDelayed(ensureLinkFieldState, delayMs)
             }
-            val layoutObserver =
-                android.view.ViewTreeObserver.OnGlobalLayoutListener {
-                    ensureLinkFieldState()
-                }
-            field.viewTreeObserver.addOnGlobalLayoutListener(layoutObserver)
-            field.addOnAttachStateChangeListener(
-                object : android.view.View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(
-                        v: android.view.View
-                    ) = Unit
-
-                    override fun onViewDetachedFromWindow(
-                        v: android.view.View
-                    ) {
-                        v.viewTreeObserver
-                            .removeOnGlobalLayoutListener(layoutObserver)
-                        v.removeOnAttachStateChangeListener(this)
-                    }
-                }
-            )
             // 不覆盖 TextInputLayout 的焦点监听（它靠它切
             // 标签/框体状态）：先取原监听，链式调用后再做
             // 自己的恢复。

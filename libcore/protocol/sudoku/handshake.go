@@ -183,6 +183,14 @@ func validateMaskAuthority(host string) error {
 			return fmt.Errorf("invalid httpmask host: port must be 1-65535")
 		}
 		name = h
+		// [IPv6]:port splits to the bare literal; the domain
+		// charset below would reject its colons.
+		if strings.Contains(name, ":") {
+			if net.ParseIP(name) == nil {
+				return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
+			}
+			return nil
+		}
 	} else if strings.HasPrefix(host, "[") {
 		if !strings.HasSuffix(host, "]") {
 			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")

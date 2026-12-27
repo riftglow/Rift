@@ -340,6 +340,51 @@ func TestHTTPHTV2SessionEcho(t *testing.T) {
 	pc.Close()
 }
 
+// One connection rides one transport generation for its whole
+// life: dial snapshots the current generation, pull and push
+// share that snapshot, and a later rotate only affects new
+// dials. (346 compile-check: pull/dial generation mismatch.)
+func TestHTTPHTGenerationSnapshot(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	tunnelServer := newHTTPHTTestServer(serverPub)
+	httpServer := httptest.NewServer(tunnelServer)
+	defer httpServer.Close()
+	addr := strings.TrimPrefix(httpServer.URL, "http://")
+	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, addr, serverPub,
+		func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		})
+	defer dialer.close()
+
+	first, err := dialer.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	firstConn := first.(*httphtConn)
+	if firstConn.hc != dialer.gen.hc {
+		t.Fatal("dial did not snapshot the current generation")
+	}
+	dialer.rotate()
+	if firstConn.hc == dialer.gen.hc {
+		t.Fatal("rotate changed a live connection's generation")
+	}
+	second, err := dialer.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if second.(*httphtConn).hc != dialer.gen.hc {
+		t.Fatal("new dial did not take the rotated generation")
+	}
+	// The pre-rotate connection still works on its snapshot.
+	_ = first.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := first.Write([]byte("x")); err != nil {
+		t.Fatalf("pre-rotate conn write: %v", err)
+	}
+}
+
 // A server that does not speak httpht (plain 404) must fail the
 // connection on read/write, not hang; and a read deadline must
 // fire on an idle tunnel.

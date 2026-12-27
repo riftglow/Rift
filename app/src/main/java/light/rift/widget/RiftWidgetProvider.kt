@@ -614,8 +614,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     WidgetLayout.COMPACT -> Unit
                 }
                 val powerOn = WidgetState.powerOn(state)
-                views.setInt(
-                    R.id.widget_power, "setBackgroundResource",
+                // 350：电源底走独立 ImageView + setImageViewResource。
+                // 旧版反射 setBackgroundResource 在真机未生效，
+                // 已连接仍停在布局默认的关态浅灰底。
+                views.setImageViewResource(
+                    R.id.widget_power_bg,
                     // 条形 38dp / 迷你 34dp 键外环 3dp（大卡
                     // 4dp），同底 drawable、实底不变。
                     when {
@@ -864,6 +867,24 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     }
                     views.setTextViewText(R.id.widget_speed_down, down)
                     views.setTextViewText(R.id.widget_speed_up, up)
+                    // 350：速度局部帧只发宽/条形（紧凑/迷你跳过），
+                    // 真机宽/条形已连接电源键浅灰、2x2 藏青、
+                    // resize 全量后恢复——局部帧重放时电源底没
+                    // 跟上。速度帧只在已连接发，顺手把电源底+
+                    // 图标按开态重设，初显/状态切换/局部帧
+                    // 三路都是标准藏青款。
+                    views.setImageViewResource(
+                        R.id.widget_power_bg,
+                        if (layout == WidgetLayout.BAR) {
+                            R.drawable.widget_power_bg_bar_on
+                        } else {
+                            R.drawable.widget_power_bg_on
+                        },
+                    )
+                    views.setImageViewResource(
+                        R.id.widget_power_icon,
+                        R.drawable.ic_widget_power_on,
+                    )
                     manager.partiallyUpdateAppWidget(id, views)
                 }
             } catch (e: Exception) {

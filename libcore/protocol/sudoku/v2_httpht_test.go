@@ -84,9 +84,10 @@ func (s *httphtTestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c = &httphtServerConn{
-			early: make(map[uint32][]byte),
-			wake:  make(chan struct{}, 1),
-			done:  make(chan struct{}),
+			early:    make(map[uint32][]byte),
+			wakeUp:   make(chan struct{}, 1),
+			wakeDown: make(chan struct{}, 1),
+			done:     make(chan struct{}),
 		}
 		s.conns[sid] = c
 		s.accepts <- c
@@ -111,13 +112,30 @@ type httphtServerConn struct {
 	down   []byte
 	pulls  uint32
 	closed bool
-	wake   chan struct{}
-	done   chan struct{}
+	// wakeUp and wakeDown are separate single-slot signals: the
+	// echo reader waits on wakeUp, the pull handler on wakeDown.
+	// Sharing one channel let either waiter consume the other's
+	// wakeup and sleep on with data queued until the pull
+	// rotation (30s) happened to notify again — the occasional
+	// 20s big-echo timeout (local, CI #419). One channel per
+	// waiter class makes a consumed signal always reach a waiter
+	// that can act on it; state is re-checked under mu, so a
+	// coalesced signal is safe.
+	wakeUp   chan struct{}
+	wakeDown chan struct{}
+	done     chan struct{}
 }
 
-func (c *httphtServerConn) notify() {
+func (c *httphtServerConn) notifyUp() {
 	select {
-	case c.wake <- struct{}{}:
+	case c.wakeUp <- struct{}{}:
+	default:
+	}
+}
+
+func (c *httphtServerConn) notifyDown() {
+	select {
+	case c.wakeDown <- struct{}{}:
 	default:
 	}
 }
@@ -134,7 +152,7 @@ func (c *httphtServerConn) push(seq uint32, body []byte) bool {
 		c.up = append(c.up, b...)
 		c.next++
 	}
-	c.notify()
+	c.notifyUp()
 	return true
 }
 
@@ -149,7 +167,7 @@ func (c *httphtServerConn) pull(w http.ResponseWriter, r *http.Request, seq uint
 	}
 	c.pulls = seq + 1
 	c.mu.Unlock()
-	c.notify()
+	c.notifyDown() // wake a superseded pull so it exits
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
@@ -166,7 +184,7 @@ func (c *httphtServerConn) pull(w http.ResponseWriter, r *http.Request, seq uint
 		c.mu.Lock()
 		if c.pulls != seq+1 || c.closed {
 			c.mu.Unlock()
-			c.notify()
+			c.notifyDown()
 			return
 		}
 		b := c.down
@@ -183,7 +201,7 @@ func (c *httphtServerConn) pull(w http.ResponseWriter, r *http.Request, seq uint
 			continue
 		}
 		select {
-		case <-c.wake:
+		case <-c.wakeDown:
 		case <-end.C:
 			return
 		case <-r.Context().Done():
@@ -209,7 +227,7 @@ func (c *httphtServerConn) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		select {
-		case <-c.wake:
+		case <-c.wakeUp:
 		case <-c.done:
 		}
 	}
@@ -223,7 +241,7 @@ func (c *httphtServerConn) Write(p []byte) (int, error) {
 	}
 	c.down = append(c.down, p...)
 	c.mu.Unlock()
-	c.notify()
+	c.notifyDown()
 	return len(p), nil
 }
 
@@ -234,15 +252,16 @@ func (c *httphtServerConn) Close() error {
 		close(c.done)
 	}
 	c.mu.Unlock()
-	c.notify()
+	c.notifyUp()
+	c.notifyDown()
 	return nil
 }
 
-func (c *httphtServerConn) LocalAddr() net.Addr                { return httphtAddr("httpht") }
-func (c *httphtServerConn) RemoteAddr() net.Addr               { return httphtAddr("httpht") }
-func (c *httphtServerConn) SetDeadline(time.Time) error        { return nil }
-func (c *httphtServerConn) SetReadDeadline(time.Time) error    { return nil }
-func (c *httphtServerConn) SetWriteDeadline(time.Time) error   { return nil }
+func (c *httphtServerConn) LocalAddr() net.Addr              { return httphtAddr("httpht") }
+func (c *httphtServerConn) RemoteAddr() net.Addr             { return httphtAddr("httpht") }
+func (c *httphtServerConn) SetDeadline(time.Time) error      { return nil }
+func (c *httphtServerConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *httphtServerConn) SetWriteDeadline(time.Time) error { return nil }
 
 // Full v2 session (handshake + mux + datagrams) over the httpht
 // tunnel, against the spec-reading test server.
@@ -338,6 +357,75 @@ func TestHTTPHTV2SessionEcho(t *testing.T) {
 		t.Fatalf("udp echo = %q from %v, %v", buf[:n], from, err)
 	}
 	pc.Close()
+}
+
+// Bulk echo stress: several tunnel connections push and pull
+// megabytes concurrently, crossing many push bodies and the
+// first pull rotation. Regression net for the
+// occasional big-echo stall (a wakeup consumed by the wrong
+// waiter slept until pull rotation): any lost wakeup in either
+// direction now trips the per-connection deadline instead of
+// passing on a lucky schedule.
+func TestHTTPHTBulkEchoStress(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	tunnelServer := newHTTPHTTestServer(serverPub)
+	httpServer := httptest.NewServer(tunnelServer)
+	defer httpServer.Close()
+	go func() {
+		for raw := range tunnelServer.accepts {
+			go func() { _, _ = io.Copy(raw, raw) }()
+		}
+	}()
+	addr := strings.TrimPrefix(httpServer.URL, "http://")
+	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, addr, serverPub,
+		func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		})
+	defer dialer.close()
+
+	const conns = 4
+	const size = 2 << 20
+	errs := make(chan error, conns)
+	for i := 0; i < conns; i++ {
+		go func(seed byte) {
+			conn, err := dialer.dial(context.Background())
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+			data := make([]byte, size)
+			for j := range data {
+				data[j] = byte(j*31+j>>11) ^ seed
+			}
+			writeErr := make(chan error, 1)
+			go func() {
+				_, err := conn.Write(data)
+				writeErr <- err
+			}()
+			echo := make([]byte, size)
+			if _, err := io.ReadFull(conn, echo); err != nil {
+				errs <- err
+				return
+			}
+			if err := <-writeErr; err != nil {
+				errs <- err
+				return
+			}
+			if !bytes.Equal(echo, data) {
+				errs <- io.ErrUnexpectedEOF
+				return
+			}
+			errs <- nil
+		}(byte(i))
+	}
+	for i := 0; i < conns; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("bulk echo conn: %v", err)
+		}
+	}
 }
 
 // One connection rides one transport generation for its whole

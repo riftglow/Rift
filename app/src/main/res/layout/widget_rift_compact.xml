@@ -21,8 +21,16 @@
         android:id="@+id/widget_power"
         android:layout_width="66dp"
         android:layout_height="66dp"
-        android:background="@drawable/widget_power_bg_off"
         android:contentDescription="@string/widget_action_connect">
+        <!-- 电源底独立 ImageView 层（350）：RemoteViews 用
+             setImageViewResource 换开/关底，不靠反射
+             setBackgroundResource（真机已连接仍显关态浅灰底）。 -->
+        <ImageView
+            android:id="@+id/widget_power_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:src="@drawable/widget_power_bg_off" />
 
         <ImageView
             android:id="@+id/widget_power_icon"

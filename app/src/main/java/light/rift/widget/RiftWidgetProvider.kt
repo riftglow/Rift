@@ -433,10 +433,10 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(
                     context.packageName,
                     when (layout) {
-                        WidgetLayout.BAR -> R.layout.widget_rift_bar_v2
-                        WidgetLayout.MINI -> R.layout.widget_rift_mini_v2
-                        WidgetLayout.COMPACT -> R.layout.widget_rift_compact_v2
-                        WidgetLayout.WIDE -> R.layout.widget_rift_wide_v2
+                        WidgetLayout.BAR -> R.layout.widget_rift_bar_v3
+                        WidgetLayout.MINI -> R.layout.widget_rift_mini_v3
+                        WidgetLayout.COMPACT -> R.layout.widget_rift_compact_v3
+                        WidgetLayout.WIDE -> R.layout.widget_rift_wide_v3
                     },
                 )
                 views.setTextViewText(
@@ -541,6 +541,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         // （<170dp 已是迷你布局、不进条形分支），
                         // 速度先摆「—」占位，流量事件填真值。
                         views.setTextViewText(R.id.widget_mode, modeText)
+                        if (protocolText != null) {
+                            views.setTextViewText(R.id.widget_protocol, protocolText)
+                        }
                         views.setTextViewText(
                             R.id.widget_speed_down, SPEED_PLACEHOLDER_DOWN
                         )
@@ -552,6 +555,8 @@ class RiftWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_error, View.VISIBLE)
                             views.setTextViewText(R.id.widget_error, errorLine)
                             views.setViewVisibility(R.id.widget_mode, View.GONE)
+                            views.setViewVisibility(R.id.widget_protocol, View.GONE)
+                            views.setViewVisibility(R.id.widget_bar_spacer, View.GONE)
                             views.setViewVisibility(R.id.widget_speed_down, View.GONE)
                             views.setViewVisibility(R.id.widget_speed_up, View.GONE)
                         } else {
@@ -564,9 +569,20 @@ class RiftWidgetProvider : AppWidgetProvider() {
                                 },
                             )
                             views.setViewVisibility(R.id.widget_error, View.GONE)
+                            views.setViewVisibility(R.id.widget_bar_spacer, View.VISIBLE)
                             views.setViewVisibility(
                                 R.id.widget_mode,
                                 if (WidgetState.barShowMode(minWidth)) {
+                                    View.VISIBLE
+                                } else {
+                                    View.GONE
+                                },
+                            )
+                            views.setViewVisibility(
+                                R.id.widget_protocol,
+                                if (protocolText != null &&
+                                    WidgetState.barShowProtocol(minWidth)
+                                ) {
                                     View.VISIBLE
                                 } else {
                                     View.GONE
@@ -614,32 +630,13 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     WidgetLayout.COMPACT -> Unit
                 }
                 val powerOn = WidgetState.powerOn(state)
-                // 350：电源底走独立 ImageView + setImageViewResource。
-                // 351 根源：布局 id 不变时启动器只对旧视图层级
-                // 重放动作、不重新 inflate，350 新增的底图层在
-                // 旧宽版实例上不存在、动作被静默忽略（图标 id
-                // 旧布局已有故正常变琥珀，resize 强制重建才
-                // 藏青）。四布局改名 _v2 换 layoutId 强制重建。
-                views.setImageViewResource(
-                    R.id.widget_power_bg,
-                    // 条形 38dp / 迷你 34dp 键外环 3dp（大卡
-                    // 4dp），同底 drawable、实底不变。
-                    when {
-                        (layout == WidgetLayout.BAR ||
-                            layout == WidgetLayout.MINI) && powerOn ->
-                            R.drawable.widget_power_bg_bar_on
-                        layout == WidgetLayout.BAR ||
-                            layout == WidgetLayout.MINI ->
-                            R.drawable.widget_power_bg_bar_off
-                        powerOn -> R.drawable.widget_power_bg_on
-                        else -> R.drawable.widget_power_bg_off
-                    },
-                )
-                views.setImageViewResource(
-                    R.id.widget_power_icon,
-                    if (powerOn) R.drawable.ic_widget_power_on
-                    else R.drawable.ic_widget_power_off,
-                )
+                // 352：电源底开/关双层 visibility 切换，不再
+                // setImageViewResource 换底图——351 真机关闭后
+                // 图标变灰、底仍藏青，HyperOS 重放时换底图
+                // 动作丢了；visibility 重放可靠（延时胶囊
+                // 四档同法）。布局改名 v3 强制重建旧实例，
+                // 开关切换走全量 render 底+图标一起刷。
+                setPowerLayers(views, powerOn)
                 views.setContentDescription(
                     R.id.widget_power,
                     context.getString(
@@ -654,6 +651,23 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 if (!refreshGate.isCurrent(id, generation)) continue
                 manager.updateAppWidget(id, views)
             }
+        }
+
+        /** 电源键底+图标按开/关刷（352 双层 visibility）。 */
+        private fun setPowerLayers(views: RemoteViews, powerOn: Boolean) {
+            views.setViewVisibility(
+                R.id.widget_power_bg_on,
+                if (powerOn) View.VISIBLE else View.GONE,
+            )
+            views.setViewVisibility(
+                R.id.widget_power_bg_off,
+                if (powerOn) View.GONE else View.VISIBLE,
+            )
+            views.setImageViewResource(
+                R.id.widget_power_icon,
+                if (powerOn) R.drawable.ic_widget_power_on
+                else R.drawable.ic_widget_power_off,
+            )
         }
 
         private const val SPEED_PLACEHOLDER_DOWN = "↓ —"
@@ -810,9 +824,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     val views = RemoteViews(
                         appContext.packageName,
                         if (layout == WidgetLayout.BAR) {
-                            R.layout.widget_rift_bar_v2
+                            R.layout.widget_rift_bar_v3
                         } else {
-                            R.layout.widget_rift_wide_v2
+                            R.layout.widget_rift_wide_v3
                         },
                     )
                     if (layout == WidgetLayout.BAR) {
@@ -830,6 +844,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                             },
                         )
                         views.setViewVisibility(R.id.widget_error, View.GONE)
+                        views.setViewVisibility(R.id.widget_bar_spacer, View.VISIBLE)
                         views.setViewVisibility(
                             R.id.widget_mode,
                             if (WidgetState.barShowMode(minWidth)) {
@@ -870,24 +885,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     }
                     views.setTextViewText(R.id.widget_speed_down, down)
                     views.setTextViewText(R.id.widget_speed_up, up)
-                    // 350：速度局部帧只发宽/条形（紧凑/迷你跳过），
-                    // 真机宽/条形已连接电源键浅灰、2x2 藏青、
-                    // resize 全量后恢复——局部帧重放时电源底没
-                    // 跟上。速度帧只在已连接发，顺手把电源底+
-                    // 图标按开态重设，初显/状态切换/局部帧
-                    // 三路都是标准藏青款。
-                    views.setImageViewResource(
-                        R.id.widget_power_bg,
-                        if (layout == WidgetLayout.BAR) {
-                            R.drawable.widget_power_bg_bar_on
-                        } else {
-                            R.drawable.widget_power_bg_on
-                        },
-                    )
-                    views.setImageViewResource(
-                        R.id.widget_power_icon,
-                        R.drawable.ic_widget_power_on,
-                    )
+                    // 352：速度帧只在已连接发，电源底开层+
+                    // 图标按开态重设（双层 visibility，同全量）。
+                    setPowerLayers(views, powerOn = true)
                     manager.partiallyUpdateAppWidget(id, views)
                 }
             } catch (e: Exception) {

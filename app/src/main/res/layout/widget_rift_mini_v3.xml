@@ -144,11 +144,22 @@
         android:layout_height="34dp"
         android:layout_marginStart="7dp"
         android:contentDescription="@string/widget_action_connect">
-        <!-- 电源底独立 ImageView 层（350）：RemoteViews 用
-             setImageViewResource 换开/关底，不靠反射
-             setBackgroundResource（真机已连接仍显关态浅灰底）。 -->
+        <!-- 电源底开/关双层（352）：visibility 切换，不换
+             drawable 资源——HyperOS 重放 RemoteViews 时
+             setImageViewResource 换底图会丢（关了仍藏青、
+             图标却变灰），visibility 动作重放可靠。
+             布局改名 v3 强制启动器重建旧实例。 -->
         <ImageView
-            android:id="@+id/widget_power_bg"
+            android:id="@+id/widget_power_bg_on"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_power_bg_bar_on"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_power_bg_off"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@null"

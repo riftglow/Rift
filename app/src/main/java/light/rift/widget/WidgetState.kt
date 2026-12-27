@@ -209,13 +209,17 @@ object WidgetState {
      * 不猜迷你），改尺寸回调会按真值重画。
      */
     fun layout(minWidthDp: Int, minHeightDp: Int): WidgetLayout = when {
+        // 352 固定四档吸附：中间尺寸落最近档。1 行高：
+        // <200dp（2x1）迷你，其余（3x1/4x1）条形降级；
+        // 2 行高：<270dp（2x2/3x2）紧凑居中，其余
+        // （4x2）宽。3x2 不再套宽布局出空胶囊/速度折行。
         minHeightDp in 1 until 80 ->
-            if (minWidthDp in 1 until MINI_WIDTH_LIMIT_DP) {
+            if (minWidthDp in 1 until 200) {
                 WidgetLayout.MINI
             } else {
                 WidgetLayout.BAR
             }
-        minWidthDp in 1 until 200 -> WidgetLayout.COMPACT
+        minWidthDp in 1 until 270 -> WidgetLayout.COMPACT
         else -> WidgetLayout.WIDE
     }
 
@@ -232,6 +236,10 @@ object WidgetState {
      * 宽度未知（0）按 4 格满宽全显，不误藏。
      */
     fun barShowUpSpeed(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 320
+
+    /** 条形协议胶囊（352 追加）：<290dp 藏协议保规则+速度。 */
+    fun barShowProtocol(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 290
 
     fun barShowMode(minWidthDp: Int): Boolean =

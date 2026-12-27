@@ -209,18 +209,21 @@ class WidgetStateTest {
         assertEquals(WidgetLayout.MINI, WidgetState.layout(110, 40))
         assertEquals(WidgetLayout.MINI, WidgetState.layout(110, 52))
         assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 79))
-        // 迷你界与旧条形藏延迟胶囊阈值同为 170：169 迷你
-        // （延时第二行常显）、170 起条形（胶囊第一行）。
+        // 352 固定四档吸附：1 行高 <200 迷你（2x1，延时
+        // 第二行常显）、200 起条形（3x1/4x1 降级渲染）。
         assertEquals(WidgetLayout.MINI, WidgetState.layout(169, 52))
-        assertEquals(WidgetLayout.BAR, WidgetState.layout(170, 52))
+        assertEquals(WidgetLayout.MINI, WidgetState.layout(199, 52))
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(200, 52))
         assertEquals(170, WidgetState.MINI_WIDTH_LIMIT_DP)
         // 宽度未知但高度已知是 1 行：仍条形、不猜迷你。
         assertEquals(WidgetLayout.BAR, WidgetState.layout(0, 52))
-        // 高度够时旧口径：<200 紧凑、其余宽，80 是分界。
+        // 352 吸附：2 行高 <270 紧凑（2x2/3x2，不套宽
+        // 布局出空胶囊）、270 起宽（4x2），80 是高分界。
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 80))
-        assertEquals(WidgetLayout.WIDE, WidgetState.layout(250, 110))
-        assertEquals(WidgetLayout.WIDE, WidgetState.layout(200, 110))
-        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(199, 110))
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(270, 110))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(269, 110))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(250, 110))
+        assertEquals(WidgetLayout.COMPACT, WidgetState.layout(200, 110))
         assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 110))
         // 2 格宽 + 80dp 高（分界上）：紧凑，不是条形。
         assertEquals(WidgetLayout.COMPACT, WidgetState.layout(110, 80))
@@ -232,10 +235,14 @@ class WidgetStateTest {
 
     @Test
     fun `bar narrow width hides up speed then mode pill`() {
-        // <290 隐藏 ↑ 速度，290 起全显。
+        // 352 协议胶囊进条形：<320 先隐藏 ↑ 速度，
+        // <290 再隐藏协议胶囊，规则与 ↓ 保到最后。
+        assertTrue(WidgetState.barShowUpSpeed(340))
         assertTrue(WidgetState.barShowUpSpeed(320))
-        assertTrue(WidgetState.barShowUpSpeed(290))
-        assertFalse(WidgetState.barShowUpSpeed(289))
+        assertFalse(WidgetState.barShowUpSpeed(319))
+        assertTrue(WidgetState.barShowProtocol(290))
+        assertFalse(WidgetState.barShowProtocol(289))
+        assertTrue(WidgetState.barShowProtocol(0))
         assertFalse(WidgetState.barShowUpSpeed(110))
         // <260 再隐藏模式胶囊，260 起显（此时 ↑ 仍隐藏）。
         assertTrue(WidgetState.barShowMode(320))

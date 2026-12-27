@@ -134,11 +134,16 @@
                  219dp，字体放大即超宽裁速度。状态点已
                  表态，文案先 ellipsize 收缩，速度/模式
                  完整保留。 -->
+            <!-- 352：状态 wrap 不吃弹性宽，规则胶囊紧跟
+                 状态固定位置（旧 weight=1 把规则推到行中、
+                 无流量时中间一大片空）；弹性空隙移到规则与
+                 速度之间，速度右对齐。状态 maxWidth 防
+                 长文案挤速度。 -->
             <TextView
                 android:id="@+id/widget_status"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:maxWidth="96dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/home_status_disconnected"
@@ -168,6 +173,32 @@
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_mode_text"
                 android:textSize="10.5sp" />
+
+            <!-- 352 追加：协议胶囊紧跟规则（状态→规则→
+                 协议→速度，固定钉位不飘），填第二行空；
+                 窄宽降级先藏协议再藏速度，见 WidgetState。 -->
+            <TextView
+                android:id="@+id/widget_protocol"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_tag_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="76dp"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:textColor="@color/widget_protocol_text"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_bar_spacer"
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/widget_speed_down"
@@ -201,11 +232,22 @@
         android:layout_height="38dp"
         android:layout_marginStart="10dp"
         android:contentDescription="@string/widget_action_connect">
-        <!-- 电源底独立 ImageView 层（350）：RemoteViews 用
-             setImageViewResource 换开/关底，不靠反射
-             setBackgroundResource（真机已连接仍显关态浅灰底）。 -->
+        <!-- 电源底开/关双层（352）：visibility 切换，不换
+             drawable 资源——HyperOS 重放 RemoteViews 时
+             setImageViewResource 换底图会丢（关了仍藏青、
+             图标却变灰），visibility 动作重放可靠。
+             布局改名 v3 强制启动器重建旧实例。 -->
         <ImageView
-            android:id="@+id/widget_power_bg"
+            android:id="@+id/widget_power_bg_on"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_power_bg_bar_on"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_power_bg_off"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@null"

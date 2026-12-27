@@ -249,6 +249,15 @@ class WidgetStateTest {
     }
 
     @Test
+    fun `wide narrow width hides protocol pill to keep mode whole`() {
+        assertTrue(WidgetState.wideShowProtocol(330))
+        assertTrue(WidgetState.wideShowProtocol(270))
+        assertFalse(WidgetState.wideShowProtocol(269))
+        assertFalse(WidgetState.wideShowProtocol(200))
+        assertTrue(WidgetState.wideShowProtocol(0))
+    }
+
+    @Test
     fun `bar narrowest widths hide down speed and status then ping pill`() {
         // <200 ↓ 速度与状态文案一起让位（第二行整行空），
         // 200 起显（此时 ↑/模式仍按旧档隐藏）。

@@ -13,11 +13,12 @@
      一般暖杏/高延迟与不可用赤陶/无数据中性暖灰显 — ms）；速度 15→14sp、字色
      浅一档到 subtext、tnum 等宽数字防刷新抖动；节点名单行
      ellipsize end。
-     标签行窄格防溢出：行宽 wrap_content（正常宽度三胶囊按固有
-     宽左簇、不拉伸），协议胶囊 layout_weight=1 + maxWidth——
-     格子被拖窄、行宽不够时 weight 把差额全压给协议胶囊先
-     ellipsize，延时与模式胶囊保固有宽不被挤出格外；maxWidth
-     封顶链式节点名等任意长协议文案。 -->
+     标签行窄格防溢出（349 修真机规则胶囊被电源键挤裁）：
+     行宽 match_parent 定宽，协议胶囊套 0dp + layout_weight=1 框、胶囊 wrap 不拉伸，
+     maxWidth——剩余宽全给协议、超宽先 ellipsize 截断，延时
+     与模式（规则）胶囊 wrap_content 保固有宽完整显示，电源键
+     在行外不挤。旧版行 wrap_content 时 weight 无差额可压，
+     整行按固有宽溢出左列、模式胶囊被裁。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -72,7 +73,7 @@
             android:textSize="17sp" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:gravity="center_vertical"
@@ -134,29 +135,41 @@
                 android:textColor="@color/widget_ping_none_text"
                 android:textSize="14sp" />
 
-            <TextView
-                android:id="@+id/widget_protocol"
-                android:layout_width="wrap_content"
+            <!-- 协议胶囊套 weight 框：框吃剩余宽，胶囊本身 wrap
+                 不拉伸（短协议不空胀）；框被压窄时胶囊受框宽
+                 约束 ellipsize 截断，模式胶囊完整。 -->
+            <FrameLayout
+                android:id="@+id/widget_protocol_wrap"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@drawable/widget_tag_pill"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="160dp"
-                android:paddingStart="11dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="11dp"
-                android:paddingBottom="2dp"
-                android:textColor="@color/widget_protocol_text"
-                android:textSize="14sp"
-                android:visibility="gone" />
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/widget_protocol"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/widget_tag_pill"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="160dp"
+                    android:paddingStart="11dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="11dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="@color/widget_protocol_text"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/widget_mode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/widget_mode_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:paddingStart="11dp"
                 android:paddingTop="2dp"
                 android:paddingEnd="11dp"

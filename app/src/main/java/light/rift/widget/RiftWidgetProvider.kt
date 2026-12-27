@@ -501,10 +501,12 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 }
                 when (layout) {
                     WidgetLayout.WIDE -> {
-                        if (protocolText != null) {
+                        if (protocolText != null && WidgetState.wideShowProtocol(minWidth)) {
+                            views.setViewVisibility(R.id.widget_protocol_wrap, View.VISIBLE)
                             views.setViewVisibility(R.id.widget_protocol, View.VISIBLE)
                             views.setTextViewText(R.id.widget_protocol, protocolText)
                         } else {
+                            views.setViewVisibility(R.id.widget_protocol_wrap, View.GONE)
                             views.setViewVisibility(R.id.widget_protocol, View.GONE)
                         }
                         views.setTextViewText(R.id.widget_mode, modeText)

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 条形（4x1）电源键开态（2026-12-27）：同 widget_power_bg_on
-     两层圆实底（操作锚点不透），外环 3dp 含在 38dp 键内
-     （大卡 4dp 环在 38dp 上占比过重）。 -->
+<!-- 电源键开态：藏青底、橙外描边、同心细纹、柔光晕，与应用内开关同色（349 对齐应用内 PowerButton，条形/迷你 38/34dp）：
+     layer-list 三层——外柔光晕描边、底圆+外圈描边、内同心
+     细纹，颜色全走 color_rift_power_* 与应用内同一套昼夜色；
+     RemoteViews 静态版无波纹动画。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <solid android:color="@color/widget_power_ring_on" />
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="2dp" android:color="@color/color_rift_power_glow" />
         </shape>
     </item>
     <item
@@ -14,7 +16,18 @@
         android:right="3dp"
         android:bottom="3dp">
         <shape android:shape="oval">
-            <solid android:color="@color/widget_power_on_bg" />
+            <solid android:color="@color/color_rift_power_on_bg" />
+            <stroke android:width="2dp" android:color="@color/color_rift_power_halo" />
+        </shape>
+    </item>
+    <item
+        android:left="7dp"
+        android:top="7dp"
+        android:right="7dp"
+        android:bottom="7dp">
+        <shape android:shape="oval">
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="1dp" android:color="@color/color_rift_power_texture" />
         </shape>
     </item>
 </layer-list>

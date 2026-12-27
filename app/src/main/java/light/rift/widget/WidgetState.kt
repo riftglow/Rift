@@ -246,6 +246,12 @@ object WidgetState {
     fun barShowPing(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= MINI_WIDTH_LIMIT_DP
 
+    /** 宽布局协议胶囊（349）：总宽 <270dp 时左列剩余宽不够
+     *  协议胶囊成形（只剩 padding 空药丸、模式仍被裁），整颗
+     *  藏掉保延时+模式完整；未知宽（<=0）照常显。 */
+    fun wideShowProtocol(minWidthDp: Int): Boolean =
+        minWidthDp <= 0 || minWidthDp >= 270
+
     /**
      * 当前方向下的小部件尺寸（348 M5）：AppWidget options
      * 的 min/max 不是同一方向的上下限——竖屏尺寸是

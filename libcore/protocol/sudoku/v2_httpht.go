@@ -29,6 +29,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -54,7 +55,8 @@ const (
 type errHTTPHTStatus struct{ code int }
 
 func (e errHTTPHTStatus) Error() string {
-	return "sudoku: httpmask tunnel: unexpected HTTP status " + strconv.Itoa(e.code)
+	return "sudoku: httpmask tunnel: unexpected HTTP status " + strconv.Itoa(e.code) +
+		" (server may not have HTTP mask enabled)"
 }
 
 // httphtDialer opens tunnel connections to one server. All of them
@@ -256,7 +258,9 @@ func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, e
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return nil, err
+		return nil, fmt.Errorf(
+			"sudoku: httpmask tunnel: %w "+
+				"(server may not have HTTP mask enabled)", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
@@ -475,6 +479,7 @@ func (a httphtAddr) String() string  { return string(a) }
 
 type errHTTPHTTimeout struct{}
 
-func (errHTTPHTTimeout) Error() string   { return "sudoku: httpmask tunnel: i/o timeout" }
+func (errHTTPHTTimeout) Error() string   { return "sudoku: httpmask tunnel: i/o timeout" +
+		" (server may not have HTTP mask enabled)" }
 func (errHTTPHTTimeout) Timeout() bool   { return true }
 func (errHTTPHTTimeout) Temporary() bool { return true }

@@ -8,9 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 编辑页手动切 v2 的默认翻转（339 审查修复）：新建
- * 默认 v1 形态只填 serverKey 不翻存值，build 写出
- * httpmask:{} 必被核心拒绝。纯函数口径：首次由空变
+ * 编辑页手动切 v2 的默认翻转（339，347 改默认开
+ * 伪装）：新建默认 v1 形态只填 serverKey，mode 须
+ * 置空（v2 无 mode）。纯函数口径：首次由空变
  * 非空、仍是 v1 默认的项翻 v2 默认，用户改过的不翻。
  */
 class SudokuV2DefaultsTest {
@@ -32,7 +32,7 @@ class SudokuV2DefaultsTest {
     fun manualNewV2FlipsV1Defaults() {
         val result = flip()!!
         assertEquals("prefer_ascii", result.tableType)
-        assertTrue(result.httpmaskDisable)
+        assertFalse(result.httpmaskDisable)
         assertEquals("", result.httpmaskMode)
     }
 
@@ -71,8 +71,8 @@ class SudokuV2DefaultsTest {
         )) {
             val result = flip(tableType = table)!!
             assertEquals(table, result.tableType)
-            // mask 默认形态照翻，不受 table 影响。
-            assertTrue(result.httpmaskDisable)
+            // mask 默认开（347），不受 table 影响。
+            assertFalse(result.httpmaskDisable)
             assertEquals("", result.httpmaskMode)
         }
     }
@@ -84,7 +84,7 @@ class SudokuV2DefaultsTest {
         assertNull(flip(newServerKey = ""))
         assertNull(flip(oldServerKey = "old-key", newServerKey = ""))
         // 空白视同空：旧空白填入照翻，新值纯空白不翻。
-        assertTrue(flip(oldServerKey = "  ")!!.httpmaskDisable)
+        assertFalse(flip(oldServerKey = "  ")!!.httpmaskDisable)
         assertNull(flip(newServerKey = "  "))
     }
 }

@@ -15,6 +15,7 @@ import light.rift.ktx.applyDefaultValues
 import light.rift.core.proxy.PreferenceBinding
 import light.rift.core.proxy.PreferenceBindingManager
 import light.rift.core.proxy.Type
+import light.rift.database.DataStore
 
 class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
 
@@ -91,9 +92,11 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
         )
         val v2OnlyKeys = listOf("udpMode", "conns")
         // v2 裸跑提醒（346）：伪装关时开关行下一句说明，
-        // 伪装开或 v1 不显示。只提醒不拦，默认仍关。
+        // 伪装开或 v1 不显示。只提醒不拦。347 开关正着
+        // 读「HTTP 伪装」：UI key httpmaskEnable、checked
+        // = !httpmaskDisable，存值字段不变。
         fun updateMaskSummary(isV2: Boolean, maskDisabled: Boolean) {
-            findPreference<SwitchPreference>("httpmaskDisable")?.summary =
+            findPreference<SwitchPreference>("httpmaskEnable")?.summary =
                 if (isV2 && maskDisabled) {
                     getString(R.string.sudoku_httpmask_bare)
                 } else {
@@ -112,14 +115,19 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                 httpmaskDisable.readBoolFromCache(),
             )
         }
-        findPreference<SwitchPreference>("httpmaskDisable")!!
-            .setOnPreferenceChangeListener { _, newValue ->
+        findPreference<SwitchPreference>("httpmaskEnable")!!.apply {
+            isChecked = !httpmaskDisable.readBoolFromCache()
+            setOnPreferenceChangeListener { _, newValue ->
+                val enable = newValue as Boolean
+                DataStore.profileCacheStore
+                    .putBoolean("httpmaskDisable", !enable)
                 updateMaskSummary(
                     serverKey.readStringFromCache().isNotBlank(),
-                    newValue as Boolean,
+                    !enable,
                 )
                 true
             }
+        }
         updateVersionFields(serverKey.readStringFromCache().isNotBlank())
         findPreference<EditTextPreference>("serverKey")!!
             .setOnPreferenceChangeListener { _, newValue ->
@@ -127,8 +135,8 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                 // 监听返回 true 后框架才写缓存，此刻缓存里
                 // 还是旧 serverKey 与各行当前存值。首次由空
                 // 变非空且仍是 v1 默认形态时翻 v2 默认存值
-                // （只切显隐不翻，build 写 httpmask:{}
-                // 会把伪装默认打开）；用户已改过的值不翻。
+                // （347 默认开伪装，只清 mode/table）；
+                // 用户已改过的值不翻。
                 // 写 pref.value/isChecked 同步落缓存并刷
                 // 行显示（同 Snell 版本切换口径）。
                 sudokuV2DefaultsOnServerKeyFilled(
@@ -146,10 +154,13 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                     if (tablePref.value != flip.tableType) {
                         tablePref.value = flip.tableType
                     }
-                    val disablePref =
-                        findPreference<SwitchPreference>("httpmaskDisable")!!
-                    if (disablePref.isChecked != flip.httpmaskDisable) {
-                        disablePref.isChecked = flip.httpmaskDisable
+                    val enablePref =
+                        findPreference<SwitchPreference>("httpmaskEnable")!!
+                    if (enablePref.isChecked != !flip.httpmaskDisable) {
+                        enablePref.isChecked = !flip.httpmaskDisable
+                        DataStore.profileCacheStore.putBoolean(
+                            "httpmaskDisable", flip.httpmaskDisable,
+                        )
                     }
                     val modePref =
                         findPreference<SimpleMenuPreference>("httpmaskMode")!!

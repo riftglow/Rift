@@ -112,10 +112,10 @@
     <PreferenceCategory
         app:title="@string/sudoku_httpmask">
         <SwitchPreference
-            app:defaultValue="false"
+            app:defaultValue="true"
             app:icon="@drawable/baseline_public_24"
-            app:key="httpmaskDisable"
-            app:title="@string/sudoku_httpmask_disable" />
+            app:key="httpmaskEnable"
+            app:title="@string/sudoku_httpmask" />
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="legacy"
             app:entries="@array/sudoku_httpmask_mode_entry"

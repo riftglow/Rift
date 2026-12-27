@@ -124,11 +124,10 @@ data class SudokuV2DefaultFlip(
 
 /**
  * 手动新建默认是 v1 形态（table=prefer_entropy、
- * httpmask 启用 legacy）：只填 serverKey 不翻存值，
- * build 会写出 httpmask:{} 把 v2 伪装默认打开，与
- * v2 默认关的口径相悖。serverKey 首次由空变非空时，仍是
- * v1 默认形态的项翻 v2 默认（httpmask 关、mode 置空、
- * table prefer_ascii）；用户已改过的值（mask 填了
+ * httpmask 启用 legacy）。347 起手动新建默认开伪装：
+ * serverKey 首次由空变非空时，仍是 v1 默认形态的项
+ * 翻 v2 默认（httpmask 保持开、mode 置空——v2 无
+ * mode、table prefer_ascii）；用户已改过的值（mask 填了
  * host/tls、换了 mode、已关 mask、table 选了别的）
  * 不翻——prefer_entropy 与 v1 默认不可区分，按默认翻。
  * 非空变非空/清空返回 null，不动存值。导入路径不走
@@ -157,11 +156,8 @@ fun sudokuV2DefaultsOnServerKeyFilled(
         } else {
             tableType
         },
-        httpmaskDisable = if (maskIsV1Default) {
-            true
-        } else {
-            httpmaskDisable
-        },
+        // 347：手动新建默认开伪装，v1 默认形态不翻关。
+        httpmaskDisable = httpmaskDisable,
         httpmaskMode = if (maskIsV1Default) "" else httpmaskMode,
     )
 }

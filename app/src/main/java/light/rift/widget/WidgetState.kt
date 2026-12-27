@@ -32,9 +32,10 @@ enum class WidgetRouteMode {
     RULE, GLOBAL, DIRECT,
 }
 
-/** 小部件布局（2026-12-27 加条形）：宽 4x2 / 紧凑 2x2 / 条形 4x1。 */
+/** 小部件布局（2026-12-27 加条形与 2x1 专用）：宽 4x2 /
+ * 紧凑 2x2 / 条形 4x1 / 迷你 2x1（条形高 + 窄宽）。 */
 enum class WidgetLayout {
-    WIDE, COMPACT, BAR,
+    WIDE, COMPACT, BAR, MINI,
 }
 
 /** 速度帧处置（348 M7）：局部更新 / 转全量 / 丢弃。 */
@@ -185,19 +186,35 @@ object WidgetState {
         }
 
     /**
+     * 2x1 专用布局的宽度上限（不含）：条形高且宽 < 170dp
+     * 走 MINI。170 与旧条形「<170dp 藏延迟胶囊」是同一条
+     * 界——旧降级在 2x1 只剩状态点 + 截断节点名 + 电源键、
+     * 第二行空着；MINI 第二行摆延时小字 + 状态文案，延时
+     * 改常显不再藏。barShowPing 的阈值与本常量同源，改界
+     * 两处一起动，不许把 2x1 延时藏回去。
+     */
+    const val MINI_WIDTH_LIMIT_DP = 170
+
+    /**
      * 布局选择（2026-12-27）：高度先于宽度——1 行高
-     * （minHeight < 80dp；条形内容高约 49-50dp，靠桌面
-     * 1 行格高约 52dp 容纳，40dp 只是 resize 下限、不保证
-     * 不裁；2 行约 110dp，80 分界）一律条形，2x1 窄条也
-     * 走条形再按宽度降级，不能落进紧凑布局（66dp 电源键 +
-     * 三行在 1 行高里裁字）。高度够时按旧口径：minWidth
-     * < 200dp 紧凑
+     * （minHeight < 80dp；条形/迷你内容高约 49-50dp，靠
+     * 桌面 1 行格高约 52dp 容纳，40dp 只是 resize 下限、
+     * 不保证不裁；2 行约 110dp，80 分界）走条形系：宽
+     * < 170dp（2x1）专用迷你布局，其余条形；都不能落进
+     * 紧凑布局（66dp 电源键 + 三行在 1 行高里裁字）。
+     * 高度够时按旧口径：minWidth < 200dp 紧凑
      * （2 格约 110~180dp、4 格约 250dp+），其余宽。
-     * 尺寸未知（0，options 还没给）不猜条形/紧凑，回落宽
-     * 布局同旧行为，改尺寸回调会按真值重画。
+     * 尺寸未知（0，options 还没给）不猜条形/紧凑/迷你，
+     * 回落宽布局同旧行为（宽未知但高已知 1 行仍条形，
+     * 不猜迷你），改尺寸回调会按真值重画。
      */
     fun layout(minWidthDp: Int, minHeightDp: Int): WidgetLayout = when {
-        minHeightDp in 1 until 80 -> WidgetLayout.BAR
+        minHeightDp in 1 until 80 ->
+            if (minWidthDp in 1 until MINI_WIDTH_LIMIT_DP) {
+                WidgetLayout.MINI
+            } else {
+                WidgetLayout.BAR
+            }
         minWidthDp in 1 until 200 -> WidgetLayout.COMPACT
         else -> WidgetLayout.WIDE
     }
@@ -206,12 +223,13 @@ object WidgetState {
      * 条形窄宽降级（2026-12-27）：RemoteViews 无响应式，
      * provider 按 minWidth 设 visibility，逐档让位：
      * < 290dp 隐藏 ↑ 速度，< 260dp 再隐藏模式胶囊，
-     * < 200dp 再隐藏 ↓ 速度与状态文案（第二行整行让出），
-     * < 170dp 再隐藏延迟胶囊——2x1 窄条（110dp 宽）信息列
-     * 只剩约 39dp（110 - 左右 padding 23 - 电源键含边距
-     * 48），延迟胶囊在场会把节点名挤没、第二行超宽；最窄
-     * 只剩状态点 + 节点名（ellipsize）+ 电源键，电源键永不
-     * 隐藏。宽度未知（0）按 4 格满宽全显，不误藏。
+     * < 200dp 再隐藏 ↓ 速度与状态文案（第二行整行让出）。
+     * < 170dp 不再是条形降级档——那是 2x1，改走 MINI
+     * 专用布局（节点名一行 + 第二行延时小字与状态文案，
+     * 电源键 34dp），延时常显；barShowPing 只剩条形侧
+     * 的守卫（条形宽恒 >= 170dp，实际恒显），阈值与
+     * MINI_WIDTH_LIMIT_DP 同源对齐。电源键永不隐藏。
+     * 宽度未知（0）按 4 格满宽全显，不误藏。
      */
     fun barShowUpSpeed(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 290
@@ -226,7 +244,7 @@ object WidgetState {
         minWidthDp <= 0 || minWidthDp >= 200
 
     fun barShowPing(minWidthDp: Int): Boolean =
-        minWidthDp <= 0 || minWidthDp >= 170
+        minWidthDp <= 0 || minWidthDp >= MINI_WIDTH_LIMIT_DP
 
     /**
      * 当前方向下的小部件尺寸（348 M5）：AppWidget options

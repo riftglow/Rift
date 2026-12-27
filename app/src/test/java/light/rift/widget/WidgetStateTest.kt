@@ -203,12 +203,18 @@ class WidgetStateTest {
 
     @Test
     fun `layout picks bar by height before compact by width`() {
-        // 1 行高一律条形：4x1 满宽、2x1 窄条都走条形，
-        // 不能落进紧凑布局裁字（高度判定先于宽度）。
+        // 1 行高走条形系，不能落进紧凑布局裁字（高度判定
+        // 先于宽度）：4x1 满宽条形，2x1 窄条专用迷你。
         assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 52))
-        assertEquals(WidgetLayout.BAR, WidgetState.layout(110, 40))
+        assertEquals(WidgetLayout.MINI, WidgetState.layout(110, 40))
+        assertEquals(WidgetLayout.MINI, WidgetState.layout(110, 52))
         assertEquals(WidgetLayout.BAR, WidgetState.layout(320, 79))
-        // 宽度未知但高度已知是 1 行：仍条形（高度判定不靠宽度）。
+        // 迷你界与旧条形藏延迟胶囊阈值同为 170：169 迷你
+        // （延时第二行常显）、170 起条形（胶囊第一行）。
+        assertEquals(WidgetLayout.MINI, WidgetState.layout(169, 52))
+        assertEquals(WidgetLayout.BAR, WidgetState.layout(170, 52))
+        assertEquals(170, WidgetState.MINI_WIDTH_LIMIT_DP)
+        // 宽度未知但高度已知是 1 行：仍条形、不猜迷你。
         assertEquals(WidgetLayout.BAR, WidgetState.layout(0, 52))
         // 高度够时旧口径：<200 紧凑、其余宽，80 是分界。
         assertEquals(WidgetLayout.WIDE, WidgetState.layout(320, 80))
@@ -254,11 +260,14 @@ class WidgetStateTest {
         assertTrue(WidgetState.barShowStatus(200))
         assertFalse(WidgetState.barShowStatus(199))
         assertFalse(WidgetState.barShowStatus(110))
-        // <170 延迟胶囊再让位，2x1（110）只剩状态点+节点名+电源键。
+        // barShowPing 阈值与迷你界同源：>=170 条形胶囊显；
+        // <170 已是迷你布局（延时第二行常显、不走本守卫），
+        // 本函数对该区间报 false 不等于 2x1 藏延时。
         assertTrue(WidgetState.barShowPing(320))
         assertTrue(WidgetState.barShowPing(170))
         assertFalse(WidgetState.barShowPing(169))
         assertFalse(WidgetState.barShowPing(110))
+        assertEquals(WidgetLayout.MINI, WidgetState.layout(110, 52))
         // 宽度未知按满宽全显，不误藏。
         assertTrue(WidgetState.barShowDownSpeed(0))
         assertTrue(WidgetState.barShowStatus(0))

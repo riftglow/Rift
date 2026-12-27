@@ -5,8 +5,8 @@
      minResizeHeight=40dp 放开 1 行高（条形内容高约
      49-50dp，靠桌面 1 行格高约 52dp 容纳；40dp 只是
      resize 下限、不保证不裁；provider 按
-     OPTION_APPWIDGET_MIN_HEIGHT<80dp 选条形，先于宽度紧凑
-     判定，2x1 窄条走条形窄宽降级）。minHeight 保持 110dp
+     OPTION_APPWIDGET_MIN_HEIGHT<80dp 选条形系，先于宽度紧凑
+     判定，2x1 窄条走专用迷你布局）。minHeight 保持 110dp
      不同步降：它是初始放置尺寸（旧系统无 targetCell 时按
      minWidth/minHeight 落位），降到 40 会让默认添加变成矮条，
      与 targetCellHeight=2（默认 4x2）不一致；resize 下限只

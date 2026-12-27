@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小部件 2x1 专用布局（2026-12-27）：条形高 + 宽
+     <170dp 走这里（与旧条形 <170dp 藏延迟胶囊阈值同界，
+     判定在 WidgetState.layout）。旧窄条降级到只剩状态点 +
+     截断节点名 + 38dp 电源键、第二行整行空着太空；专用
+     布局把第二行用起来：第一行状态点 8dp + 节点名 14.5sp
+     bold 单行 ellipsize，第二行延时小字 11.5sp（四档分色
+     纯文本、无胶囊底——胶囊 padding 在 2 格宽里挤不下，
+     字色走 widget_ping_*_text 昼夜解析）+ 状态文案
+     11.5sp（已连接/未连接等，weight 收缩 ellipsize 让位
+     延时，延时永不隐藏）。电源键收小到 34dp（外环 3dp
+     含在内、图标 17dp，底 drawable 同条形），匀给信息列：
+     110dp 最窄时信息列约 52dp（旧窄条约 39dp），节点名
+     可见宽约 38dp；真实启动器 2 格宽通常大于 110dp
+     下限，第二行延时+状态完整显示，下限宽时状态文案先
+     收缩、延时保全。未连接有失败原因时第二行换错误文案
+     （同条形口径，此时延时本就是「—」，让位不丢信息）。
+     模式/速度不进 2x1（宽度不够，同旧降级取舍）。
+     磨玻璃底 widget_bg_bar（alpha 78% + 玻璃描边，圆角
+     18dp），与条形同底。padding start 11 / end 6 / 上下
+     6dp，内容高约 49-50dp 同条形，靠 1 行格高容纳。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_bar"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="11dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="6dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/widget_dot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_bar_off" />
+
+            <TextView
+                android:id="@+id/widget_node"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/home_status_node_none"
+                android:textColor="@color/widget_text"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 延时四档纯文本只显一档（无胶囊底，省 padding
+                 宽度）；wrap_content 不收缩，状态文案让位。 -->
+            <TextView
+                android:id="@+id/widget_ping_good"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:textColor="@color/widget_ping_good_text"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_ok"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:textColor="@color/widget_ping_ok_text"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_bad"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:textColor="@color/widget_ping_bad_text"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/widget_ping_none"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:text="— ms"
+                android:textColor="@color/widget_ping_none_text"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_status"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/home_status_disconnected"
+                android:textColor="@color/widget_subtext"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_error"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/color_rift_danger"
+                android:textSize="11.5sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_power"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="7dp"
+        android:background="@drawable/widget_power_bg_bar_off"
+        android:contentDescription="@string/widget_action_connect">
+
+        <ImageView
+            android:id="@+id/widget_power_icon"
+            android:layout_width="17dp"
+            android:layout_height="17dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_power_off" />
+    </FrameLayout>
+</LinearLayout>

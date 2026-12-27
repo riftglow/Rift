@@ -44,9 +44,12 @@ import java.util.concurrent.atomic.AtomicLong
  * 4x2 左信息（状态/节点/延时+协议+模式标签/实时速度）右
  * 开关；2x2 紧凑（开关/状态/节点/延时）；拉矮到 1 行高
  * 得条形（状态点+节点+延时 / 状态+模式+速度，右 38dp
- * 开关，窄宽按 minWidth 逐档降级隐藏 ↑/模式/↓+状态文案/
- * 延迟胶囊，最窄 2x1 只剩状态点+节点名+开关；未连接有
- * 失败原因时第二行换错误文案）。三布局 id 集对齐，
+ * 开关，窄宽按 minWidth 逐档降级隐藏 ↑/模式/↓+状态文案）；
+ * 2x1（条形高 + 宽 <170dp，与旧藏延迟胶囊阈值同界）走
+ * 专用迷你布局：节点名一行、第二行延时小字+状态文案
+ * （延时常显不藏）、右 34dp 开关。条形/迷你未连接有
+ * 失败原因时第二行换错误文案。四布局 id 集对齐（迷你
+ * 无模式/速度 id，分支只碰自有 id），
  * 数据/点击/刷新同一通路；底半透明磨玻璃（RemoteViews 无
  * 实时模糊，透而不糊），胶囊底 alpha 92%，电源键实底。
  * 布局选择与降级判定是 WidgetState 纯函数（高度先于宽度）。
@@ -431,6 +434,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     context.packageName,
                     when (layout) {
                         WidgetLayout.BAR -> R.layout.widget_rift_bar
+                        WidgetLayout.MINI -> R.layout.widget_rift_mini
                         WidgetLayout.COMPACT -> R.layout.widget_rift_compact
                         WidgetLayout.WIDE -> R.layout.widget_rift
                     },
@@ -450,9 +454,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(
                     R.id.widget_dot,
                     when (state) {
-                        // 条形 8dp 小点用规格绿/暖灰，连接中沿用 busy。
+                        // 条形/迷你 8dp 小点用规格绿/暖灰，连接中沿用 busy。
                         WidgetConnState.CONNECTED ->
-                            if (layout == WidgetLayout.BAR) {
+                            if (layout == WidgetLayout.BAR ||
+                                layout == WidgetLayout.MINI
+                            ) {
                                 R.drawable.widget_dot_bar_on
                             } else {
                                 R.drawable.widget_dot_on
@@ -460,7 +466,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         WidgetConnState.CONNECTING, WidgetConnState.STOPPING ->
                             R.drawable.widget_dot_busy
                         else ->
-                            if (layout == WidgetLayout.BAR) {
+                            if (layout == WidgetLayout.BAR ||
+                                layout == WidgetLayout.MINI
+                            ) {
                                 R.drawable.widget_dot_bar_off
                             } else {
                                 R.drawable.widget_dot_off
@@ -471,11 +479,15 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     R.id.widget_node,
                     nodeName ?: context.getString(R.string.home_status_node_none),
                 )
-                // 延时胶囊四档各一个 TextView（底色+字色都在布局
+                // 延时四档各一个 TextView（底色+字色都在布局
                 // 资源里，启动器按 uiMode 解析昼夜；程序设字色会在
                 // 系统切夜间时滞后）。只显当前档，其余隐藏；无数据
-                // 档常显中性「— ms」，布局高度不跳。条形 <170dp
-                // 窄宽整组隐藏（降级让位节点名），宽/紧凑不受影响。
+                // 档常显中性「— ms」，布局高度不跳。迷你（2x1）
+                // 第二行延时小字常显——<170dp 已不是条形降级档
+                // 而是迷你布局，绝不把 2x1 延时藏掉；条形侧
+                // barShowPing 守卫阈值与迷你界同源（条形恒
+                // >=170dp 恒显），宽/紧凑不受影响。迷你有错误
+                // 行时下方分支再整组隐藏让位错误文案。
                 for ((level, viewId) in PING_VIEWS) {
                     if (level == pingLevel &&
                         (layout != WidgetLayout.BAR ||
@@ -524,7 +536,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
                         // weight+ellipsize 不超宽，窄宽也保留。其余
                         // 按窄宽逐档降级：<290dp 隐藏 ↑、<260dp 再
                         // 隐藏模式、<200dp 再隐藏 ↓ 与状态文案
-                        // （<170dp 延迟胶囊整组隐藏在上方胶囊循环），
+                        // （<170dp 已是迷你布局、不进条形分支），
                         // 速度先摆「—」占位，流量事件填真值。
                         views.setTextViewText(R.id.widget_mode, modeText)
                         views.setTextViewText(
@@ -576,6 +588,25 @@ class RiftWidgetProvider : AppWidgetProvider() {
                             )
                         }
                     }
+                    WidgetLayout.MINI -> {
+                        // 迷你第二行：延时小字（上方循环已显当前
+                        // 档）+ 状态文案。未连接有失败原因时换
+                        // 错误文案、延时与状态隐藏（同条形口径，
+                        // 此时延时本就是「—」）；其余状态文案
+                        // 常显（weight 收缩让位延时）。无模式/
+                        // 速度 id，不碰。
+                        if (errorLine != null) {
+                            views.setViewVisibility(R.id.widget_status, View.GONE)
+                            views.setViewVisibility(R.id.widget_error, View.VISIBLE)
+                            views.setTextViewText(R.id.widget_error, errorLine)
+                            for ((_, viewId) in PING_VIEWS) {
+                                views.setViewVisibility(viewId, View.GONE)
+                            }
+                        } else {
+                            views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                            views.setViewVisibility(R.id.widget_error, View.GONE)
+                        }
+                    }
                     // 紧凑布局只有开关/状态/节点/延时，无协议/
                     // 模式/速度/错误行（错误详情点卡片进应用看）。
                     WidgetLayout.COMPACT -> Unit
@@ -583,11 +614,14 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 val powerOn = WidgetState.powerOn(state)
                 views.setInt(
                     R.id.widget_power, "setBackgroundResource",
-                    // 条形 38dp 键外环 3dp（大卡 4dp），实底不变。
+                    // 条形 38dp / 迷你 34dp 键外环 3dp（大卡
+                    // 4dp），同底 drawable、实底不变。
                     when {
-                        layout == WidgetLayout.BAR && powerOn ->
+                        (layout == WidgetLayout.BAR ||
+                            layout == WidgetLayout.MINI) && powerOn ->
                             R.drawable.widget_power_bg_bar_on
-                        layout == WidgetLayout.BAR ->
+                        layout == WidgetLayout.BAR ||
+                            layout == WidgetLayout.MINI ->
                             R.drawable.widget_power_bg_bar_off
                         powerOn -> R.drawable.widget_power_bg_on
                         else -> R.drawable.widget_power_bg_off
@@ -618,7 +652,7 @@ class RiftWidgetProvider : AppWidgetProvider() {
         private const val SPEED_PLACEHOLDER_UP = "↑ —"
         private const val PING_PLACEHOLDER = "— ms"
 
-        /** 延时分档 → 胶囊 TextView（三布局同 id 集）。 */
+        /** 延时分档 → TextView（四布局同 id 集，迷你无胶囊底）。 */
         private val PING_VIEWS = listOf(
             WidgetPingLevel.GOOD to R.id.widget_ping_good,
             WidgetPingLevel.OK to R.id.widget_ping_ok,
@@ -756,9 +790,14 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     ) {
                         return
                     }
-                    // 紧凑布局没有速度行，跳过（局部更新的布局
-                    // 须与当前布局一致，条形用条形布局）。
-                    if (layout == WidgetLayout.COMPACT) continue
+                    // 紧凑/迷你布局没有速度行，跳过（局部更新
+                    // 的布局须与当前布局一致，条形用条形布局；
+                    // 改尺寸进出迷你靠上方布局不一致转全量）。
+                    if (layout == WidgetLayout.COMPACT ||
+                        layout == WidgetLayout.MINI
+                    ) {
+                        continue
+                    }
 
                     val views = RemoteViews(
                         appContext.packageName,
@@ -808,7 +847,8 @@ class RiftWidgetProvider : AppWidgetProvider() {
                             },
                         )
                         // 延迟胶囊局部更新不知当前档、只藏不显：
-                        // <170dp 整组隐藏与全量一致，>=170dp 留
+                        // 条形恒 >=170dp（<170dp 是迷你、无速度
+                        // 帧），守卫保留与全量一致；>=170dp 留
                         // 全量 render 摆好的那一档不动（改尺寸
                         // 会走全量重画，不靠这里恢复）。
                         if (!WidgetState.barShowPing(minWidth)) {

@@ -208,6 +208,41 @@ object WidgetState {
      * 回落宽布局同旧行为（宽未知但高已知 1 行仍条形，
      * 不猜迷你），改尺寸回调会按真值重画。
      */
+    /**
+     * 354 固定四档：每档一个 provider（resizeMode=none、
+     * targetCell 定死），布局由 provider 决定、不看尺寸。
+     * 唯一例外是旧 provider（现 4x2 档）的存量实例：它们
+     * 可能停在旧版拉出的任意跨度，resizeMode=none 后跨度
+     * 改不了，若尺寸明显不是 4x2 就按尺寸吸附渲染保画面
+     * 不裁；删掉重加即得固定 4x2。新三档实例恒固定布局。
+     */
+    fun resolveLayout(
+        fixed: WidgetLayout,
+        legacyInstance: Boolean,
+        minWidthDp: Int,
+        minHeightDp: Int,
+    ): WidgetLayout =
+        // 吸附只在明显不是 4x2 时：1 行高或 2 格宽。
+        // 名义 4x2 宽可低至 250dp（minWidth 声明值），
+        // 不能被 layout() 的 <270 紧凑阈值误吞；旧 3x2
+        // 与窄屏新 4x2 尺寸无法区分，一律按宽布局画
+        // （协议胶囊 <270 自藏，不裁模式）。
+        if (legacyInstance &&
+            (minHeightDp in 1 until 80 || minWidthDp in 1 until 200)
+        ) {
+            layout(minWidthDp, minHeightDp)
+        } else {
+            fixed
+        }
+
+    /** 降级判定用的名义宽度：options 没给（0）时按档位
+     *  典型宽（4 格约 300dp、2 格约 150dp），不误藏。 */
+    fun nominalWidthDp(layout: WidgetLayout, minWidthDp: Int): Int =
+        if (minWidthDp > 0) minWidthDp else when (layout) {
+            WidgetLayout.WIDE, WidgetLayout.BAR -> 300
+            WidgetLayout.COMPACT, WidgetLayout.MINI -> 150
+        }
+
     fun layout(minWidthDp: Int, minHeightDp: Int): WidgetLayout = when {
         // 352 固定四档吸附：中间尺寸落最近档。1 行高：
         // <200dp（2x1）迷你，其余（3x1/4x1）条形降级；

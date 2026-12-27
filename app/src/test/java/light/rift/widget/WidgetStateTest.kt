@@ -202,6 +202,44 @@ class WidgetStateTest {
     }
 
     @Test
+    fun `resolveLayout fixed provider ignores size, legacy adsorbs`() {
+        // 354 新三档恒固定布局，尺寸再怪也不变形。
+        assertEquals(
+            WidgetLayout.BAR,
+            WidgetState.resolveLayout(WidgetLayout.BAR, false, 110, 110),
+        )
+        assertEquals(
+            WidgetLayout.MINI,
+            WidgetState.resolveLayout(WidgetLayout.MINI, false, 320, 110),
+        )
+        assertEquals(
+            WidgetLayout.COMPACT,
+            WidgetState.resolveLayout(WidgetLayout.COMPACT, false, 0, 0),
+        )
+        // 旧 provider 存量实例停在旧跨度时吸附渲染保画面。
+        assertEquals(
+            WidgetLayout.MINI,
+            WidgetState.resolveLayout(WidgetLayout.WIDE, true, 110, 52),
+        )
+        assertEquals(
+            WidgetLayout.WIDE,
+            WidgetState.resolveLayout(WidgetLayout.WIDE, true, 320, 110),
+        )
+        assertEquals(
+            WidgetLayout.WIDE,
+            WidgetState.resolveLayout(WidgetLayout.WIDE, true, 0, 0),
+        )
+        // 名义 4x2（250dp 宽）不被紧凑阈值误吞。
+        assertEquals(
+            WidgetLayout.WIDE,
+            WidgetState.resolveLayout(WidgetLayout.WIDE, true, 250, 110),
+        )
+        assertEquals(300, WidgetState.nominalWidthDp(WidgetLayout.BAR, 0))
+        assertEquals(150, WidgetState.nominalWidthDp(WidgetLayout.MINI, 0))
+        assertEquals(280, WidgetState.nominalWidthDp(WidgetLayout.BAR, 280))
+    }
+
+    @Test
     fun `layout picks bar by height before compact by width`() {
         // 1 行高走条形系，不能落进紧凑布局裁字（高度判定
         // 先于宽度）：4x1 满宽条形，2x1 窄条专用迷你。

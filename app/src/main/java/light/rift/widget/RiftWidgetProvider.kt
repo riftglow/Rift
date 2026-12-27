@@ -110,7 +110,24 @@ import java.util.concurrent.atomic.AtomicLong
  * 状态色靠换 drawable（圆点/电源键/延时胶囊），色值选
  * 昼夜都可读的中间调。
  */
-class RiftWidgetProvider : AppWidgetProvider() {
+/**
+ * 354 固定四档：每档一个 provider 子类，resizeMode=none、
+ * targetCell 定死，启动器列表里四个入口（4x2/4x1/2x2/2x1），
+ * 不再靠拉伸变形——HyperOS 不认 maxResize、自由拉只会出
+ * 3x3 大空卡这类无排版尺寸。旧 provider 本体即 4x2 档，
+ * 存量实例不丢（跨度非 4x2 时按尺寸吸附渲染，见
+ * WidgetState.resolveLayout）；新三档为子类，布局/数据/
+ * 点击/刷新全走本类同一通路。刷新广播按 provider 分发，
+ * widgetIds 汇总四档。
+ */
+open class RiftWidgetProvider : AppWidgetProvider() {
+
+    /** 本 provider 的固定布局档。 */
+    open val fixedLayout: WidgetLayout = WidgetLayout.WIDE
+
+    /** 旧 provider 存量实例跨度可能非 4x2，允许吸附渲染。 */
+    open val legacyInstance: Boolean = true
+
 
     override fun onUpdate(
         context: Context,
@@ -148,7 +165,10 @@ class RiftWidgetProvider : AppWidgetProvider() {
             // DB 读（选中节点/延时/错误行）放后台线程，不堵广播主线程。
             runOnDefaultDispatcher {
                 try {
-                    renderAll(context, generations, state, binderName, binderProfileId)
+                    renderAll(
+                        context, generations, state, binderName,
+                        binderProfileId, fixedLayout, legacyInstance,
+                    )
                 } catch (e: Exception) {
                     Logs.w(e)
                 } finally {
@@ -210,19 +230,54 @@ class RiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun widgetIds(context: Context): IntArray =
-            AppWidgetManager.getInstance(context).getAppWidgetIds(
-                ComponentName(context, RiftWidgetProvider::class.java)
-            )
+        /** 四档 provider（354）：旧本体 4x2 + 三个固定子类。 */
+        private val PROVIDERS = listOf(
+            RiftWidgetProvider::class.java,
+            RiftWidgetBarProvider::class.java,
+            RiftWidgetCompactProvider::class.java,
+            RiftWidgetMiniProvider::class.java,
+        )
+
+        private fun widgetIds(context: Context): IntArray {
+            val manager = AppWidgetManager.getInstance(context)
+            return PROVIDERS.flatMap {
+                manager.getAppWidgetIds(ComponentName(context, it)).asList()
+            }.toIntArray()
+        }
 
         private fun broadcastUpdate(context: Context) {
-            val ids = widgetIds(context)
-            if (ids.isEmpty()) return
-            context.sendBroadcast(
-                Intent(context, RiftWidgetProvider::class.java)
-                    .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-            )
+            val manager = AppWidgetManager.getInstance(context)
+            for (provider in PROVIDERS) {
+                val ids = manager.getAppWidgetIds(
+                    ComponentName(context, provider)
+                )
+                if (ids.isEmpty()) continue
+                context.sendBroadcast(
+                    Intent(context, provider)
+                        .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                )
+            }
+        }
+
+        /** 按实例所属 provider 定布局档（354）。 */
+        private fun layoutForId(
+            manager: AppWidgetManager,
+            id: Int,
+            minWidth: Int,
+            minHeight: Int,
+        ): WidgetLayout {
+            val cls = manager.getAppWidgetInfo(id)?.provider?.className
+            val (fixed, legacy) = when (cls) {
+                RiftWidgetBarProvider::class.java.name ->
+                    WidgetLayout.BAR to false
+                RiftWidgetCompactProvider::class.java.name ->
+                    WidgetLayout.COMPACT to false
+                RiftWidgetMiniProvider::class.java.name ->
+                    WidgetLayout.MINI to false
+                else -> WidgetLayout.WIDE to true
+            }
+            return WidgetState.resolveLayout(fixed, legacy, minWidth, minHeight)
         }
 
         // M10 漏点收口：未连接时小部件显示的是选中节点，应用里换
@@ -364,6 +419,8 @@ class RiftWidgetProvider : AppWidgetProvider() {
             state: WidgetConnState,
             binderName: String?,
             binderProfileId: Long,
+            fixedLayout: WidgetLayout,
+            legacyInstance: Boolean,
         ) {
             val manager = AppWidgetManager.getInstance(context)
             val selectedId = DataStore.selectedProxy
@@ -425,11 +482,17 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 // 348 M5：竖屏 minWidth×maxHeight、横屏
                 // maxWidth×minHeight，恒用 min×min 会在
                 // 两个方向都可能选错布局。
-                val (minWidth, minHeight) =
+                val (rawWidth, minHeight) =
                     widgetSizeDp(context, manager.getAppWidgetOptions(id))
-                // 高度先于宽度：1 行高一律条形（2x1 窄条也走
-                // 条形降级），判定在 WidgetState 纯函数里。
-                val layout = WidgetState.layout(minWidth, minHeight)
+                // 354：布局由 provider 档位定死（旧实例吸附
+                // 例外见 resolveLayout）；宽度只供降级判定，
+                // options 没给时用档位名义宽。
+                // 实例档位权威（广播按 provider 分发，ids
+                // 必属本档），不靠 getAppWidgetInfo 反查。
+                val layout = WidgetState.resolveLayout(
+                    fixedLayout, legacyInstance, rawWidth, minHeight,
+                )
+                val minWidth = WidgetState.nominalWidthDp(layout, rawWidth)
                 val views = RemoteViews(
                     context.packageName,
                     when (layout) {
@@ -757,10 +820,19 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 // 先算每 id 布局再去重：布局变了要转全量，
                 // 不能被相同文案的去重挡住（348 M7）。
                 val frames = ids.map { id ->
-                    val (minWidth, minHeight) = widgetSizeDp(
+                    val (rawWidth, minHeight) = widgetSizeDp(
                         appContext, manager.getAppWidgetOptions(id),
                     )
-                    Triple(id, minWidth, WidgetState.layout(minWidth, minHeight))
+                    // 实例档位权威（广播按 provider 分发，ids
+                // 必属本档），不靠 getAppWidgetInfo 反查。
+                val layout = WidgetState.resolveLayout(
+                    fixedLayout, legacyInstance, rawWidth, minHeight,
+                )
+                    Triple(
+                        id,
+                        WidgetState.nominalWidthDp(layout, rawWidth),
+                        layout,
+                    )
                 }
                 var needFullRefresh = false
                 synchronized(refreshLock) {
@@ -943,6 +1015,24 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 pendingFlags(),
             )
     }
+}
+
+/** 4x1 条形档（354 固定尺寸，resizeMode=none）。 */
+class RiftWidgetBarProvider : RiftWidgetProvider() {
+    override val fixedLayout = WidgetLayout.BAR
+    override val legacyInstance = false
+}
+
+/** 2x2 紧凑档（354 固定尺寸，resizeMode=none）。 */
+class RiftWidgetCompactProvider : RiftWidgetProvider() {
+    override val fixedLayout = WidgetLayout.COMPACT
+    override val legacyInstance = false
+}
+
+/** 2x1 迷你档（354 固定尺寸，resizeMode=none）。 */
+class RiftWidgetMiniProvider : RiftWidgetProvider() {
+    override val fixedLayout = WidgetLayout.MINI
+    override val legacyInstance = false
 }
 
 /**

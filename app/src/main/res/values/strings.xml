@@ -1116,6 +1116,10 @@
     <!-- Home-screen widget (2026-12-21) -->
     <string name="widget_name">Rift Switch</string>
     <string name="widget_desc">Connection status, current node and one-tap on/off</string>
+    <string name="widget_name_wide">Rift Switch 4×2</string>
+    <string name="widget_name_bar">Rift Switch 4×1</string>
+    <string name="widget_name_compact">Rift Switch 2×2</string>
+    <string name="widget_name_mini">Rift Switch 2×1</string>
     <string name="widget_status_connected">Connected</string>
     <string name="widget_status_connecting">Connecting…</string>
     <string name="widget_status_stopping">Stopping…</string>

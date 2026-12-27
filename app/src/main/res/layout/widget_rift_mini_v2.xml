@@ -152,6 +152,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@null"
+            android:scaleType="fitXY"
             android:src="@drawable/widget_power_bg_bar_off" />
 
         <ImageView

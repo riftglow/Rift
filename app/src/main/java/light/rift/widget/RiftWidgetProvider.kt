@@ -433,10 +433,10 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(
                     context.packageName,
                     when (layout) {
-                        WidgetLayout.BAR -> R.layout.widget_rift_bar
-                        WidgetLayout.MINI -> R.layout.widget_rift_mini
-                        WidgetLayout.COMPACT -> R.layout.widget_rift_compact
-                        WidgetLayout.WIDE -> R.layout.widget_rift
+                        WidgetLayout.BAR -> R.layout.widget_rift_bar_v2
+                        WidgetLayout.MINI -> R.layout.widget_rift_mini_v2
+                        WidgetLayout.COMPACT -> R.layout.widget_rift_compact_v2
+                        WidgetLayout.WIDE -> R.layout.widget_rift_wide_v2
                     },
                 )
                 views.setTextViewText(
@@ -615,8 +615,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
                 }
                 val powerOn = WidgetState.powerOn(state)
                 // 350：电源底走独立 ImageView + setImageViewResource。
-                // 旧版反射 setBackgroundResource 在真机未生效，
-                // 已连接仍停在布局默认的关态浅灰底。
+                // 351 根源：布局 id 不变时启动器只对旧视图层级
+                // 重放动作、不重新 inflate，350 新增的底图层在
+                // 旧宽版实例上不存在、动作被静默忽略（图标 id
+                // 旧布局已有故正常变琥珀，resize 强制重建才
+                // 藏青）。四布局改名 _v2 换 layoutId 强制重建。
                 views.setImageViewResource(
                     R.id.widget_power_bg,
                     // 条形 38dp / 迷你 34dp 键外环 3dp（大卡
@@ -807,9 +810,9 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     val views = RemoteViews(
                         appContext.packageName,
                         if (layout == WidgetLayout.BAR) {
-                            R.layout.widget_rift_bar
+                            R.layout.widget_rift_bar_v2
                         } else {
-                            R.layout.widget_rift
+                            R.layout.widget_rift_wide_v2
                         },
                     )
                     if (layout == WidgetLayout.BAR) {

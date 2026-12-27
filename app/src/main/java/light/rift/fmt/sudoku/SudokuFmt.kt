@@ -298,6 +298,9 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
         // 默认值容忍（面板常整表下发）；custom 表无默认值
         // 概念，非空出现即拒。httpmask mode/path-root 是
         // v1 子字段，同口径（legacy/空容忍）。
+        // 348 M3：伪装关时 mode/path_root/multiplex 是存量
+        // 值、不下发核心（核心也只在伪装开时拒），不点名
+        // 跳过整台节点；伪装开才查，与核心口径一致。
         when {
             bean.aeadMethod != "chacha20-poly1305" ->
                 markError("sudoku v2 does not support aead_method")
@@ -305,7 +308,7 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
                 markError("sudoku v2 does not support custom_table")
             bean.customTables.isNotEmpty() ->
                 markError("sudoku v2 does not support custom_tables")
-            bean.multiplex != "off" ->
+            !bean.httpmaskDisable && bean.multiplex != "off" ->
                 markError("sudoku v2 does not support multiplex")
             !bean.enablePureDownlink ->
                 markError(
@@ -313,10 +316,10 @@ private fun buildSudokuBean(f: Map<String, Any?>): SudokuBean {
                 )
             bean.paddingMin != 10 || bean.paddingMax != 30 ->
                 markError("sudoku v2 does not support padding_min/max")
-            bean.httpmaskMode.isNotEmpty() &&
+            !bean.httpmaskDisable && bean.httpmaskMode.isNotEmpty() &&
                 bean.httpmaskMode != "legacy" ->
                 markError("sudoku v2 does not support httpmask mode")
-            bean.httpmaskPathRoot.isNotEmpty() ->
+            !bean.httpmaskDisable && bean.httpmaskPathRoot.isNotEmpty() ->
                 markError("sudoku v2 does not support httpmask path_root")
         }
         // legacy 是容忍的默认值，归一置空与 v2 形态一致，

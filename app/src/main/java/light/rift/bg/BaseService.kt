@@ -166,6 +166,13 @@ class BaseService {
                     DataStore.lastServiceError = ""
             }
             binder.stateChanged(s, msg)
+            // 348 M7：断开即清小部件速度缓存并 bump 代次，
+            // 断开前在飞的速度帧落地自检丢弃，旧速率不刷
+            // 回断开画面；重连首帧也不被去重挡住。TrafficLooper
+            // stop 里那次清保留（双保险，幂等）。
+            if (s == State.Stopping || s == State.Stopped) {
+                RiftWidgetProvider.clearSpeedCache()
+            }
             // 桌面小部件（2026-12-21）：状态变化事件驱动重画，
             // 30 分钟周期只作 :bg 被杀兜底（H4）。没放小部件时
             // requestRefresh 查完 ids 直接返回，不唤醒主进程；

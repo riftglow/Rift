@@ -2470,6 +2470,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         // noTraffic：行刷新不盖列表里更新的流量值。
                         ProfileManager.postUpdate(profile, noTraffic = true)
                     }
+                    // 348：清完结果小部件延时胶囊跟上（选中
+                    // 节点可能刚被清成未测）。
+                    RiftWidgetProvider.requestRefresh(app)
                 }
             }
 
@@ -2986,6 +2989,14 @@ class ConfigurationFragment @JvmOverloads constructor(
             ProfileManager.postUpdate(profile)
         } catch (e: Exception) {
             Logs.w(e)
+        }
+        // 348 真机：4x1/4x2 延时刷新慢——批量测速完成有
+        // 刷新，单节点测速/状态卡重测落盘却没人叫小部件，
+        // 胶囊停在旧延时等下一次状态变化。选中节点结果
+        // 一落盘就刷（去抖在 provider 侧，批量时合并）；
+        // 非选中节点不刷，免得批量每台都广播。
+        if (profile.id == DataStore.selectedProxy) {
+            RiftWidgetProvider.requestRefresh(app)
         }
     }
 

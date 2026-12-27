@@ -10,6 +10,7 @@ import light.rift.R
 import light.rift.core.ui.SimpleMenuPreference
 import light.rift.database.preference.EditTextPreferenceModifiers
 import light.rift.fmt.sudoku.SudokuBean
+import light.rift.fmt.sudoku.sudokuMaskPlaintextHint
 import light.rift.fmt.sudoku.sudokuV2DefaultsOnServerKeyFilled
 import light.rift.ktx.applyDefaultValues
 import light.rift.core.proxy.PreferenceBinding
@@ -95,12 +96,20 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
         // 伪装开或 v1 不显示。只提醒不拦。347 开关正着
         // 读「HTTP 伪装」：UI key httpmaskEnable、checked
         // = !httpmaskDisable，存值字段不变。
-        fun updateMaskSummary(isV2: Boolean, maskDisabled: Boolean) {
+        // 348 H2 兜底：伪装开但 tls 不是 true 时隧道是
+        // 明文 HTTP（443 也不例外），同行明说。
+        fun updateMaskSummary(
+            isV2: Boolean,
+            maskDisabled: Boolean,
+            tls: String = httpmaskTls.readStringFromCache(),
+        ) {
             findPreference<SwitchPreference>("httpmaskEnable")?.summary =
-                if (isV2 && maskDisabled) {
-                    getString(R.string.sudoku_httpmask_bare)
-                } else {
-                    null
+                when {
+                    isV2 && maskDisabled ->
+                        getString(R.string.sudoku_httpmask_bare)
+                    sudokuMaskPlaintextHint(isV2, maskDisabled, tls) ->
+                        getString(R.string.sudoku_httpmask_plaintext)
+                    else -> null
                 }
         }
         fun updateVersionFields(isV2: Boolean) {
@@ -128,6 +137,15 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                 true
             }
         }
+        findPreference<SimpleMenuPreference>("httpmaskTls")!!
+            .setOnPreferenceChangeListener { _, newValue ->
+                updateMaskSummary(
+                    serverKey.readStringFromCache().isNotBlank(),
+                    httpmaskDisable.readBoolFromCache(),
+                    newValue as String,
+                )
+                true
+            }
         updateVersionFields(serverKey.readStringFromCache().isNotBlank())
         findPreference<EditTextPreference>("serverKey")!!
             .setOnPreferenceChangeListener { _, newValue ->
@@ -148,6 +166,7 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                     httpmaskMode = httpmaskMode.readStringFromCache(),
                     httpmaskHost = httpmaskHost.readStringFromCache(),
                     httpmaskTls = httpmaskTls.readStringFromCache(),
+                    serverPort = serverPort.readStringToIntFromCache(),
                 )?.let { flip ->
                     val tablePref =
                         findPreference<SimpleMenuPreference>("tableType")!!
@@ -166,6 +185,13 @@ class SudokuSettingsActivity : ProfileSettingsActivity<SudokuBean>() {
                         findPreference<SimpleMenuPreference>("httpmaskMode")!!
                     if (modePref.value != flip.httpmaskMode) {
                         modePref.value = flip.httpmaskMode
+                    }
+                    // 348 H2：443 + 伪装开 + tls 未填翻 true，
+                    // 不让明文隧道占 443 冒充 HTTPS。
+                    val tlsPref =
+                        findPreference<SimpleMenuPreference>("httpmaskTls")!!
+                    if (tlsPref.value != flip.httpmaskTls) {
+                        tlsPref.value = flip.httpmaskTls
                     }
                 }
                 updateVersionFields(newServerKey.isNotBlank())

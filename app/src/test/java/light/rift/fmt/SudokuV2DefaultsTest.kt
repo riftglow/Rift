@@ -1,5 +1,6 @@
 package light.rift.fmt
 
+import light.rift.fmt.sudoku.sudokuMaskPlaintextHint
 import light.rift.fmt.sudoku.sudokuV2DefaultsOnServerKeyFilled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,9 +24,11 @@ class SudokuV2DefaultsTest {
         httpmaskMode: String = "legacy",
         httpmaskHost: String = "",
         httpmaskTls: String = "",
+        serverPort: Int = 0,
     ) = sudokuV2DefaultsOnServerKeyFilled(
         oldServerKey, newServerKey, tableType,
         httpmaskDisable, httpmaskMode, httpmaskHost, httpmaskTls,
+        serverPort,
     )
 
     @Test
@@ -75,6 +78,45 @@ class SudokuV2DefaultsTest {
             assertFalse(result.httpmaskDisable)
             assertEquals("", result.httpmaskMode)
         }
+    }
+
+    @Test
+    fun port443MaskOnTlsUnsetDefaultsTlsTrue() {
+        // 348 H2：443 + 伪装开 + tls 未填翻 true，不让
+        // 明文隧道占 443；显式 false/已填 true/非 443/
+        // 伪装关都不动。
+        assertEquals(
+            "true", flip(serverPort = 443)!!.httpmaskTls,
+        )
+        assertEquals(
+            "false",
+            flip(httpmaskTls = "false", serverPort = 443)!!.httpmaskTls,
+        )
+        assertEquals(
+            "true",
+            flip(httpmaskTls = "true", serverPort = 443)!!.httpmaskTls,
+        )
+        assertEquals("", flip(serverPort = 8443)!!.httpmaskTls)
+        assertEquals(
+            "",
+            flip(httpmaskDisable = true, serverPort = 443)!!.httpmaskTls,
+        )
+        // host 改过不影响 tls 默认（与 mode 翻转独立）。
+        assertEquals(
+            "true",
+            flip(
+                httpmaskHost = "cdn.example.com", serverPort = 443,
+            )!!.httpmaskTls,
+        )
+    }
+
+    @Test
+    fun plaintextHintOnlyV2MaskOnTlsNotTrue() {
+        assertTrue(sudokuMaskPlaintextHint(true, false, ""))
+        assertTrue(sudokuMaskPlaintextHint(true, false, "false"))
+        assertFalse(sudokuMaskPlaintextHint(true, false, "true"))
+        assertFalse(sudokuMaskPlaintextHint(true, true, ""))
+        assertFalse(sudokuMaskPlaintextHint(false, false, ""))
     }
 
     @Test

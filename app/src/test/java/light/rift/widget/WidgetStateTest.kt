@@ -266,6 +266,84 @@ class WidgetStateTest {
     }
 
     @Test
+    fun `size uses portrait minWidth maxHeight landscape maxWidth minHeight`() {
+        // 348 M5：options min/max 是两方向尺寸不是上下限。
+        // 4x1 竖屏 320x52、横屏更宽更矮的同一部件。
+        assertEquals(
+            320 to 52,
+            WidgetState.sizeDp(320, 480, 52, 52, landscape = false),
+        )
+        assertEquals(
+            480 to 52,
+            WidgetState.sizeDp(320, 480, 52, 110, landscape = true),
+        )
+        // 竖屏高取 maxHeight：4x2 竖 320x110 不误判条形
+        // （旧版拿 minHeight=52 横屏高判成条形）。
+        val (w, h) = WidgetState.sizeDp(320, 480, 52, 110, landscape = false)
+        assertEquals(WidgetLayout.WIDE, WidgetState.layout(w, h))
+        // max 为 0 回落 min（启动器没给时同旧行为）。
+        assertEquals(
+            320 to 52,
+            WidgetState.sizeDp(320, 0, 52, 0, landscape = false),
+        )
+        assertEquals(
+            320 to 52,
+            WidgetState.sizeDp(320, 0, 52, 0, landscape = true),
+        )
+    }
+
+    @Test
+    fun `speed frame gates generation and layout mismatch`() {
+        // 348 M7：断开迟到帧丢弃、布局不一致转全量、
+        // 首帧与同布局局部更新。
+        assertEquals(
+            WidgetSpeedAction.SKIP,
+            WidgetState.speedFrameAction(
+                connected = false,
+                generationCurrent = true,
+                lastLayout = WidgetLayout.BAR,
+                layout = WidgetLayout.BAR,
+            ),
+        )
+        assertEquals(
+            WidgetSpeedAction.SKIP,
+            WidgetState.speedFrameAction(
+                connected = true,
+                generationCurrent = false,
+                lastLayout = WidgetLayout.BAR,
+                layout = WidgetLayout.BAR,
+            ),
+        )
+        assertEquals(
+            WidgetSpeedAction.FULL_REFRESH,
+            WidgetState.speedFrameAction(
+                connected = true,
+                generationCurrent = true,
+                lastLayout = WidgetLayout.WIDE,
+                layout = WidgetLayout.BAR,
+            ),
+        )
+        assertEquals(
+            WidgetSpeedAction.PARTIAL,
+            WidgetState.speedFrameAction(
+                connected = true,
+                generationCurrent = true,
+                lastLayout = null,
+                layout = WidgetLayout.BAR,
+            ),
+        )
+        assertEquals(
+            WidgetSpeedAction.PARTIAL,
+            WidgetState.speedFrameAction(
+                connected = true,
+                generationCurrent = true,
+                lastLayout = WidgetLayout.BAR,
+                layout = WidgetLayout.BAR,
+            ),
+        )
+    }
+
+    @Test
     fun `protocol label hides unknown instead of faking`() {
         assertEquals("Hysteria2", WidgetState.protocolLabel("Hysteria2"))
         assertEquals("VLESS", WidgetState.protocolLabel(" VLESS "))

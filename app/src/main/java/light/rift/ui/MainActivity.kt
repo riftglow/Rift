@@ -68,6 +68,7 @@ import light.rift.ktx.readableMessage
 import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ktx.runOnMainDispatcher
 import light.rift.core.utils.Util
+import light.rift.widget.RiftWidgetProvider
 
 // 抽屉磨砂（2026-12-18）：右侧遮罩只留暖深棕轻暗。抽屉填充
 // 暖白 #F7F3EC 92% 真半透明（夜间深暖 #171410 同档，与协议弹窗
@@ -745,6 +746,10 @@ class MainActivity : ThemedActivity(),
                     profile.status = 1
                     profile.ping = elapsed
                     ProfileManager.updateProfile(profile)
+                    // 348 真机：重测落盘即刷小部件延时胶囊
+                    // （4x1/4x2 同路），不等下一次状态变化/
+                    // 轮询。去抖在 provider 侧。
+                    RiftWidgetProvider.requestRefresh(this@MainActivity)
                 }
                 onMainDispatcher {
                     retestInFlight = false

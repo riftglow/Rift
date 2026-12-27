@@ -126,10 +126,18 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <!-- 348 M6：状态文案 weight 收缩让位速度。真实
+                 速率复量：已连接 34dp + 模式胶囊 37dp +
+                 ↓ 1.2 MB/s 约 63dp + ↑ 12 MB/s 约 57dp +
+                 间距 28dp ≈ 219dp，290dp 宽信息列正好
+                 219dp，字体放大即超宽裁速度。状态点已
+                 表态，文案先 ellipsize 收缩，速度/模式
+                 完整保留。 -->
             <TextView
                 android:id="@+id/widget_status"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/home_status_disconnected"

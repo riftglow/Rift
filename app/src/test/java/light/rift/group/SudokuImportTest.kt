@@ -323,7 +323,13 @@ class SudokuImportTest {
             mapOf("aead-method" to "aes-128-gcm") to "aead_method",
             mapOf("custom-table" to "xpxvvpvv") to "custom_table",
             mapOf("custom-tables" to listOf("xpxvvpvv")) to "custom_tables",
-            mapOf("multiplex" to "on") to "multiplex",
+            // 348 M3：multiplex 只在伪装开时点名（伪装关
+            // 存量值容忍，见下方样本），故带空 httpmask
+            // 对象把伪装打开。
+            mapOf(
+                "multiplex" to "on",
+                "httpmask" to emptyMap<String, Any?>(),
+            ) to "multiplex",
             mapOf("enable-pure-downlink" to false) to
                 "enable_pure_downlink",
             mapOf("padding-min" to 5) to "padding_min",
@@ -363,6 +369,36 @@ class SudokuImportTest {
         assertEquals(0.5, v1Rate.paddingRate, 0.0)
         assertEquals("on", v1Rate.udpMode)
         assertNull(validateBean(v1Rate))
+    }
+
+    @Test
+    fun v2MaskDisabledToleratesV1MaskFields() {
+        // 348 M3：伪装关时 mode/path_root/multiplex 是
+        // 存量值、不下发，整台节点不因它们被跳过；伪装
+        // 开时仍点名（上一测试）。
+        fun v2(extra: Map<String, Any?>) = parseClashSudoku(
+            mapOf(
+                "name" to "s",
+                "server" to "sudoku.example.com",
+                "port" to 443,
+                "key" to v2Key,
+                "server-key" to v2ServerKey,
+            ) + extra
+        )
+        val disabled = v2(
+            mapOf(
+                "multiplex" to "on",
+                "httpmask" to mapOf(
+                    "disable" to true,
+                    "mode" to "ws",
+                    "path-root" to "aabbcc",
+                ),
+            )
+        )
+        assertTrue(disabled.httpmaskDisable)
+        assertNull(validateBean(disabled))
+        // 无 httpmask 对象 = 伪装关，multiplex 存量同样容忍。
+        assertNull(validateBean(v2(mapOf("multiplex" to "on"))))
     }
 
     @Test
@@ -500,6 +536,96 @@ class SudokuImportTest {
                 config("""{$base,"key":"fake-key","padding_rate":0.5}""")
             )
         )
+    }
+
+    @Test
+    fun configBeanSudokuMaskAliasEnabledMultiplex() {
+        // 348 M2：http_mask 别名/enabled/multiplex/类型
+        // 与核心同口径，enabled 时才查 mode/path_root/
+        // multiplex/host。
+        fun config(json: String) = ConfigBean().apply {
+            type = 1
+            config = json
+        }
+        val v2 = """"type":"sudoku","server":"example.com",""" +
+            """"server_port":443,"key":"$v2Key",""" +
+            """"server_key":"$v2ServerKey""""
+        val v1 = """"type":"sudoku","server":"example.com",""" +
+            """"server_port":443,"key":"fake-key""""
+        // http_mask 没写 enabled = 关：存量 mode/host 不查。
+        assertNull(
+            validateBean(
+                config(
+                    """{$v2,"http_mask":{"mode":"ws",""" +
+                        """"host":"bad host"}}"""
+                )
+            )
+        )
+        // http_mask enabled=true 开：mode 点名。
+        val aliasMode = validateBean(
+            config(
+                """{$v2,"http_mask":{"enabled":true,"mode":"ws"}}"""
+            )
+        )
+        assertTrue(aliasMode!!.contains("mode"))
+        // enabled=false 关：mode/multiplex/host 全不查。
+        assertNull(
+            validateBean(
+                config(
+                    """{$v2,"httpmask":{"enabled":false,""" +
+                        """"mode":"ws","multiplex":"on",""" +
+                        """"host":"bad host"}}"""
+                )
+            )
+        )
+        // 伪装开 multiplex 点名（旧版漏查）。
+        val maskMux = validateBean(
+            config("""{$v2,"httpmask":{"multiplex":"on"}}""")
+        )
+        assertTrue(maskMux!!.contains("multiplex"))
+        // 类型：enabled/multiplex 非法类型、http_mask
+        // 非对象、tls 对象内 enabled 非布尔都点名；
+        // tls 对象形合法。
+        for ((json, field) in listOf(
+            """{$v2,"http_mask":{"enabled":"yes"}}""" to "enabled",
+            """{$v2,"httpmask":{"multiplex":1}}""" to "multiplex",
+            """{$v2,"http_mask":"on"}""" to "http_mask",
+            """{$v2,"httpmask":{"tls":{"enabled":"yes"}}}""" to "tls",
+        )) {
+            val reason = validateBean(config(json))
+            assertNotNull(json, reason)
+            assertTrue(json, reason!!.contains(field))
+        }
+        assertNull(
+            validateBean(
+                config(
+                    """{$v2,"http_mask":{"enabled":true,""" +
+                        """"tls":{"enabled":true},""" +
+                        """"host":"cdn.example.com"}}"""
+                )
+            )
+        )
+        // v1：httpmask.multiplex 覆盖顶层查生效值；
+        // 伪装关时 mode/tls 存量不查、开时 tls 点名。
+        val v1Mux = validateBean(
+            config(
+                """{$v1,"multiplex":"off",""" +
+                    """"httpmask":{"multiplex":"sometimes"}}"""
+            )
+        )
+        assertTrue(v1Mux!!.contains("multiplex"))
+        assertNull(
+            validateBean(
+                config(
+                    """{$v1,"httpmask":{"disable":true,""" +
+                        """"mode":"bogus","tls":true}}"""
+                )
+            )
+        )
+        val v1Tls = validateBean(
+            config("""{$v1,"http_mask":{"enabled":true,"tls":true}}""")
+        )
+        assertTrue(v1Tls!!.contains("httpmask tls"))
     }
 
     @Test

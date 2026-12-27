@@ -514,3 +514,39 @@ func TestUoTReadTruncatesOversize(t *testing.T) {
 		t.Fatalf("next read = %q from %v, %v; want hi (association alive)", buf[:n], from, err)
 	}
 }
+
+// Mask authority ruler (H3/M1): the same vector table runs in
+// the app layer (SudokuMaskAuthorityTest) so import-time and
+// core-time verdicts cannot drift. Port is pure ASCII digits,
+// brackets hold an IPv6 literal only, bare IPv6 must parse.
+func TestMaskAuthorityVectors(t *testing.T) {
+	valid := []string{
+		"", "example.com", "example.com:443", "example.com:0443",
+		"192.0.2.4", "192.0.2.4:8443", "2001:db8::4", "::1", "::",
+		"1:2:3:4:5:6:7:8", "::ffff:192.0.2.4",
+		"2001:db8:0:0:0:0:2:1", "[2001:db8::4]",
+		"[2001:db8::4]:443", "[::1]:443", "a-b_c.example.com",
+		"localhost",
+	}
+	for _, host := range valid {
+		if err := validateMaskAuthority(host); err != nil {
+			t.Errorf("validateMaskAuthority(%q) = %v, want valid", host, err)
+		}
+	}
+	invalid := []string{
+		"example.com:+443", "example.com:0", "example.com:65536",
+		"example.com:", "example.com:https", "example.com:443x",
+		"[example.com]", "[example.com]:443", "[192.0.2.4]",
+		"[192.0.2.4]:443", "[xyz::1]", "[::ffff:999.0.2.4]",
+		"1:2:3", "gggg::1", "12345::1", "1::2::3",
+		"fe80::1%eth0", "[::1", "::1]", "exam ple.com",
+		"example.com:٤٤٣", ":443", "example.com:-443",
+		"1:2:3:4:5:6:7:8:9", "::ffff:192.0.2",
+		"192.0.2.4:443:443",
+	}
+	for _, host := range invalid {
+		if err := validateMaskAuthority(host); err == nil {
+			t.Errorf("validateMaskAuthority(%q) accepted, want invalid", host)
+		}
+	}
+}

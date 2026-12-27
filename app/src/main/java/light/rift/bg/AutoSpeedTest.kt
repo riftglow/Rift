@@ -27,6 +27,7 @@ import light.rift.ktx.app
 import light.rift.ktx.isIpAddress
 import light.rift.ktx.readableMessage
 import light.rift.ui.TcpTestVerdict
+import light.rift.widget.RiftWidgetProvider
 
 /**
  * Step ② (2026-11-25): auto speed test — periodically test every node in the
@@ -88,6 +89,11 @@ object AutoSpeedTest {
             RiftDatabase.proxyDao.updateTestResult(id, status, ping, error)
         } catch (e: Exception) {
             Logs.w(e)
+        }
+        // 348：自动测速测到选中节点即刷小部件延时胶囊，
+        // 与手动单测同口径；非选中不刷。
+        if (id == DataStore.selectedProxy) {
+            RiftWidgetProvider.requestRefresh(app)
         }
     }
 

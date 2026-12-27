@@ -280,7 +280,7 @@ func TestHTTPHTV2SessionEcho(t *testing.T) {
 	)
 	defer dialer.close()
 	pool := newV2Pool(cfg, 2, func(ctx context.Context) (net.Conn, error) {
-		return dialer.dial()
+		return dialer.dial(ctx)
 	})
 	defer pool.close()
 
@@ -357,7 +357,7 @@ func TestHTTPHTGenerationSnapshot(t *testing.T) {
 		})
 	defer dialer.close()
 
-	first, err := dialer.dial()
+	first, err := dialer.dial(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestHTTPHTGenerationSnapshot(t *testing.T) {
 	if firstConn.hc == dialer.gen.hc {
 		t.Fatal("rotate changed a live connection's generation")
 	}
-	second, err := dialer.dial()
+	second, err := dialer.dial(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +386,9 @@ func TestHTTPHTGenerationSnapshot(t *testing.T) {
 }
 
 // A server that does not speak httpht (plain 404) must fail the
-// connection on read/write, not hang; and a read deadline must
-// fire on an idle tunnel.
+// dial itself (H1: first pull never answers 200), so the pool's
+// negative cache engages instead of a fake-success session; and
+// a read deadline must fire on an idle tunnel.
 func TestHTTPHTFailureAndDeadline(t *testing.T) {
 	_, _, serverPub := genV2Key(t)
 	httpServer := httptest.NewServer(http.NotFoundHandler())
@@ -399,15 +400,12 @@ func TestHTTPHTFailureAndDeadline(t *testing.T) {
 	}
 	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, addr, serverPub, dialTCP)
 	defer dialer.close()
-	conn, err := dialer.dial()
-	if err != nil {
-		t.Fatal(err)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := dialer.dial(ctx); err == nil ||
+		!strings.Contains(err.Error(), "404") {
+		t.Fatalf("dial to 404 server err = %v, want 404 status", err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := conn.Read(make([]byte, 1)); err == nil {
-		t.Fatal("read from 404 server succeeded")
-	}
-	conn.Close()
 
 	// Idle tunnel: read deadline fires, then clearing it and
 	// closing ends the read with an error.
@@ -421,7 +419,7 @@ func TestHTTPHTFailureAndDeadline(t *testing.T) {
 			return d.DialContext(ctx, "tcp", addr2)
 		})
 	defer dialer2.close()
-	conn2, err := dialer2.dial()
+	conn2, err := dialer2.dial(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,5 +433,117 @@ func TestHTTPHTFailureAndDeadline(t *testing.T) {
 	conn2.Close()
 	if _, err := conn2.Write([]byte("x")); err == nil {
 		t.Fatal("write after close succeeded")
+	}
+}
+
+// H1: a server that accepts TCP but never answers the pull must
+// not hang the dial past ctx; the ctx error is what the pool
+// negative-caches.
+func TestHTTPHTDialContextCancel(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	release := make(chan struct{})
+	httpServer := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			<-release
+		}))
+	defer httpServer.Close()
+	defer close(release)
+	addr := strings.TrimPrefix(httpServer.URL, "http://")
+	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, addr, serverPub,
+		func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		})
+	defer dialer.close()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := dialer.dial(ctx); err == nil ||
+		!strings.Contains(err.Error(), "deadline") {
+		t.Fatalf("dial to silent server err = %v, want ctx deadline", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("dial ignored ctx and hung")
+	}
+}
+
+// M8: after close() the dialer refuses new sessions instead of
+// resurrecting them on a shut-down outbound; rotate (network
+// change) is not close and keeps dialing.
+func TestHTTPHTDialerClosed(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	tunnelServer := newHTTPHTTestServer(serverPub)
+	httpServer := httptest.NewServer(tunnelServer)
+	defer httpServer.Close()
+	addr := strings.TrimPrefix(httpServer.URL, "http://")
+	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, addr, serverPub,
+		func(ctx context.Context) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", addr)
+		})
+	dialer.rotate()
+	conn, err := dialer.dial(context.Background())
+	if err != nil {
+		t.Fatalf("dial after rotate: %v", err)
+	}
+	conn.Close()
+	dialer.close()
+	if _, err := dialer.dial(context.Background()); err == nil {
+		t.Fatal("dial after close succeeded")
+	}
+}
+
+// M8: push/pull requests carry GetBody so the transport can
+// replay an unwritten request on a fresh connection; the replay
+// yields the same bytes and ContentLength matches.
+func TestHTTPHTRequestGetBody(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	dialer := newHTTPHTDialer(v2MaskOptions{enabled: true}, "example.com", serverPub,
+		func(ctx context.Context) (net.Conn, error) { return nil, net.ErrClosed })
+	defer dialer.close()
+	c := &httphtConn{d: dialer, ctx: context.Background()}
+	body := []byte("push-bytes")
+	req, err := c.newPostRequest(httphtPush, 3, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.GetBody == nil {
+		t.Fatal("GetBody is nil: request cannot be replayed")
+	}
+	if req.ContentLength != int64(len(body)) {
+		t.Fatalf("ContentLength = %d, want %d", req.ContentLength, len(body))
+	}
+	for i := 0; i < 2; i++ {
+		rc, err := req.GetBody()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil || string(got) != string(body) {
+			t.Fatalf("GetBody replay %d = %q, %v", i, got, err)
+		}
+	}
+}
+
+// H3: a request-construction failure must not leak the token
+// URL into the error (it reaches logs). An unparseable mask host
+// makes NewRequestWithContext fail with the full token URL in a
+// *url.Error; post must strip it like the round-trip path does.
+func TestHTTPHTTokenNotInError(t *testing.T) {
+	_, _, serverPub := genV2Key(t)
+	dialer := newHTTPHTDialer(
+		v2MaskOptions{enabled: true, host: "exa mple.com"},
+		"127.0.0.1:443", serverPub,
+		func(ctx context.Context) (net.Conn, error) { return nil, net.ErrClosed })
+	defer dialer.close()
+	c := &httphtConn{d: dialer, hc: dialer.gen.hc, ctx: context.Background()}
+	_, err := c.post(httphtPull, 0, nil)
+	if err == nil {
+		t.Fatal("post with unparseable host succeeded")
+	}
+	if strings.Contains(err.Error(), "://") ||
+		strings.Contains(err.Error(), "exa") {
+		t.Fatalf("error leaks token URL: %v", err)
 	}
 }

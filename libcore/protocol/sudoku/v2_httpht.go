@@ -72,8 +72,9 @@ type httphtDialer struct {
 	host    string
 	dialTCP func(ctx context.Context) (net.Conn, error)
 
-	mu  sync.Mutex
-	gen *httphtGen
+	mu     sync.Mutex
+	gen    *httphtGen
+	closed bool // close() ran: no new sessions (M8)
 }
 
 // httphtGen is one generation of HTTP client/transport. Rotating
@@ -161,17 +162,41 @@ func hostOnly(host string) string {
 	return strings.Trim(host, "[]")
 }
 
+// close ends the dialer for good (outbound shutdown): later
+// dials fail instead of resurrecting sessions on a dead outbound.
+// Network changes and idle release use rotate, not close.
 func (d *httphtDialer) close() {
+	d.mu.Lock()
+	d.closed = true
+	d.mu.Unlock()
 	d.rotate()
 }
 
-// dial returns a tunnel connection at once; the requests run in the
-// background and failures surface on Read and Write.
-func (d *httphtDialer) dial() (net.Conn, error) {
+var errHTTPHTDialerClosed = errors.New("sudoku: httpmask tunnel: dialer closed")
+
+// dial opens a tunnel connection and waits for the first pull to
+// answer 200 before returning (H1). Returning at once made every
+// dial look successful: the pool installed the session, its
+// negative cache never engaged, and a server without the mask (or
+// a dead middlebox) was retried at full rate by every open while
+// the real failure surfaced late on read/write. Waiting for the
+// first pull's response head proves the tunnel is up; a failure
+// or ctx ending fails the dial, so the pool's dial-error cache
+// (muxDialErrTTL) shares it with later opens as backoff.
+func (d *httphtDialer) dial(ctx context.Context) (net.Conn, error) {
 	d.mu.Lock()
 	gen := d.gen
+	closed := d.closed
 	d.mu.Unlock()
-	c := &httphtConn{d: d, hc: gen.hc, acks: make(map[uint32]bool)}
+	if closed {
+		return nil, errHTTPHTDialerClosed
+	}
+	c := &httphtConn{
+		d:     d,
+		hc:    gen.hc,
+		acks:  make(map[uint32]bool),
+		ready: make(chan error, 1),
+	}
 	if _, err := rand.Read(c.sid[:]); err != nil {
 		return nil, err
 	}
@@ -182,7 +207,19 @@ func (d *httphtDialer) dial() (net.Conn, error) {
 	for i := 0; i < httphtPushers; i++ {
 		go c.pushLoop()
 	}
-	return c, nil
+	select {
+	case err := <-c.ready:
+		if err != nil {
+			c.Close()
+			return nil, err
+		}
+		return c, nil
+	case <-ctx.Done():
+		c.Close()
+		return nil, fmt.Errorf(
+			"sudoku: httpmask tunnel: dial: %w "+
+				"(server may not have HTTP mask enabled)", ctx.Err())
+	}
 }
 
 func (d *httphtDialer) token(sid [16]byte, kind byte, seq uint32) string {
@@ -220,6 +257,11 @@ type httphtConn struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// ready receives the first pull's outcome exactly once
+	// (nil on its 200 head); dial waits on it (H1).
+	ready     chan error
+	readyOnce sync.Once
+
 	mu    sync.Mutex
 	cond  sync.Cond // write side: queue room, acks, failure
 	rcond sync.Cond // read side: data, failure, deadline
@@ -234,7 +276,26 @@ type httphtConn struct {
 	writeDeadline time.Time
 }
 
-func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, error) {
+// stripTokenURL unwraps a *url.Error to its cause: the URL it
+// carries embeds the session token and must never reach a log
+// (H3). Both request construction and the round trip can produce
+// one, so both go through here.
+func stripTokenURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
+}
+
+// newPostRequest builds one push/pull request. GetBody is set
+// from the in-memory body so the transport can replay the
+// request when a pooled connection turns out dead (M8): without
+// it a push on a stale HTTP/2 connection failed the whole
+// session instead of retrying on a fresh one. The transport
+// only replays a POST it has not written yet, so the reused
+// token never reaches the server twice.
+func (c *httphtConn) newPostRequest(kind byte, seq uint32, body []byte) (*http.Request, error) {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -242,31 +303,48 @@ func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, e
 	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost,
 		c.d.base+c.d.token(c.sid, kind, seq), reader)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(
+			"sudoku: httpmask tunnel: %w "+
+				"(server may not have HTTP mask enabled)",
+			stripTokenURL(err))
 	}
-	if body == nil {
-		req.ContentLength = 0
+	req.ContentLength = int64(len(body))
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
+	return req, nil
+}
+
+func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, error) {
+	req, err := c.newPostRequest(kind, seq, body)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		// Strip the token URL out of the error before it can
-		// reach a log.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
 		return nil, fmt.Errorf(
 			"sudoku: httpmask tunnel: %w "+
-				"(server may not have HTTP mask enabled)", err)
+				"(server may not have HTTP mask enabled)",
+			stripTokenURL(err))
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
 		return nil, errHTTPHTStatus{code: resp.StatusCode}
 	}
 	return resp, nil
+}
+
+// signalReady reports the first pull's outcome to a waiting
+// dial, exactly once (H1). Later pulls and failures after a
+// successful first pull are no-ops here.
+func (c *httphtConn) signalReady(err error) {
+	if c.ready == nil {
+		return // not dialed (tests construct conns directly)
+	}
+	c.readyOnce.Do(func() { c.ready <- err })
 }
 
 // pullLoop keeps one pull open at a time. A pull that ends cleanly
@@ -278,6 +356,9 @@ func (c *httphtConn) pullLoop() {
 		started := time.Now()
 		resp, err := c.post(httphtPull, seq, nil)
 		if err == nil {
+			// 200 head received: the tunnel is up, dial may
+			// return before any downstream byte arrives.
+			c.signalReady(nil)
 			for {
 				var n int
 				n, err = resp.Body.Read(buf)
@@ -364,6 +445,9 @@ func (c *httphtConn) answered(seq uint32) {
 }
 
 func (c *httphtConn) fail(err error) {
+	// A push failure before the first pull answers must also
+	// unblock a waiting dial (H1), with the real cause.
+	c.signalReady(err)
 	c.mu.Lock()
 	if c.err == nil {
 		c.err = err

@@ -33,13 +33,19 @@ val SUDOKU_UDP_MODES = setOf("on", "off", "force")
 
 /**
  * v2 httpmask host 合法形（与核心 validateMaskAuthority
- * 同一把尺子）：domain / IPv4 / [IPv6]，可选 :port
- * （1-65535）；空合法（用 server 地址）。
+ * 同一把尺子，348 M1 共用测试向量）：domain / IPv4 /
+ * 裸或 [方括号] IPv6，可选 :port（纯 ASCII 数字
+ * 1-65535，"+443"/全角数字都不算）；方括号内只许 IPv6
+ * 字面量（[example.com]/[192.0.2.4] 非法）；空合法
+ * （用 server 地址）。
  */
 fun isValidSudokuMaskAuthority(host: String): Boolean {
     val text = host.trim()
     if (text.isEmpty()) return true
     if (text.any { it <= ' ' || it == '\u007f' }) return false
+    fun validPort(port: String): Boolean =
+        port.isNotEmpty() && port.all { it in '0'..'9' } &&
+            (port.toIntOrNull()?.let { it in 1..65535 } == true)
     var name = text
     if (text.startsWith("[")) {
         val close = text.indexOf(']')
@@ -48,26 +54,90 @@ fun isValidSudokuMaskAuthority(host: String): Boolean {
         val rest = text.substring(close + 1)
         if (rest.isNotEmpty()) {
             if (!rest.startsWith(":")) return false
-            val port = rest.substring(1).toIntOrNull() ?: return false
-            if (port !in 1..65535) return false
+            if (!validPort(rest.substring(1))) return false
         }
-        return name.contains(':') &&
-            name.all { it.isLetterOrDigit() || it in ":." }
+        return isStrictIPv6Literal(name)
     }
     if (text.contains(':')) {
         // 裸 IPv6 字面量（如从 server/detour 地址抄来）合法，
-        // 核心会补括号与 server 端口。
+        // 核心会补括号与 server 端口；两个以上冒号只按
+        // IPv6 判，不当 host:port 拆。
         if (text.count { it == ':' } >= 2) {
-            return text.all { it.isLetterOrDigit() && it.code < 128 || it in ":." }
+            return isStrictIPv6Literal(text)
         }
         val parts = text.split(':')
         if (parts.size != 2) return false
-        val port = parts[1].toIntOrNull() ?: return false
-        if (port !in 1..65535) return false
+        if (!validPort(parts[1])) return false
         name = parts[0]
     }
     return name.isNotEmpty() &&
         name.all { it.isLetterOrDigit() && it.code < 128 || it in "-._" }
+}
+
+/**
+ * 严格 IPv6 字面量（同 Go net.ParseIP 口径）：:: 至多一处
+ * 且至少压缩一组、每组 1-4 位 hex、末组可为点分 IPv4
+ * （四段纯数字、无前导零、0-255，占两组），无 zone（%）。
+ * 旧版只查字符集，"1:2:3"/"[xyz::1]" 都能混过导入、
+ * 到核心才被拒（348 M1）。
+ */
+internal fun isStrictIPv6Literal(text: String): Boolean {
+    if (text.isEmpty() || text.contains('%')) return false
+    if (text.contains(":::")) return false
+    val compressAt = text.indexOf("::")
+    if (compressAt >= 0 &&
+        text.indexOf("::", compressAt + 2) >= 0
+    ) {
+        return false
+    }
+    fun groupCount(side: String, allowIPv4Tail: Boolean): Int? {
+        if (side.isEmpty()) return 0
+        val groups = side.split(':')
+        var count = 0
+        for ((index, group) in groups.withIndex()) {
+            if (group.contains('.')) {
+                if (!allowIPv4Tail || index != groups.lastIndex) {
+                    return null
+                }
+                val parts = group.split('.')
+                if (parts.size != 4) return null
+                for (part in parts) {
+                    if (part.isEmpty() || part.length > 3 ||
+                        !part.all { it in '0'..'9' } ||
+                        (part.length > 1 && part.startsWith("0")) ||
+                        part.toInt() > 255
+                    ) {
+                        return null
+                    }
+                }
+                count += 2
+            } else {
+                if (group.isEmpty() || group.length > 4 ||
+                    !group.all {
+                        it in '0'..'9' || it in 'a'..'f' ||
+                            it in 'A'..'F'
+                    }
+                ) {
+                    return null
+                }
+                count += 1
+            }
+        }
+        return count
+    }
+    return if (compressAt >= 0) {
+        // IPv4 尾只许在 :: 之后那侧的末尾（::ffff:1.2.3.4）；
+        // :: 前出现点分（1.2.3.4::）Go 同样拒绝。
+        val head = groupCount(
+            text.substring(0, compressAt), allowIPv4Tail = false,
+        ) ?: return false
+        val tail = groupCount(
+            text.substring(compressAt + 2), allowIPv4Tail = true,
+        ) ?: return false
+        head + tail < 8
+    } else {
+        groupCount(text, allowIPv4Tail = true) == 8
+    }
 }
 
 /** custom_table 合法形：8 字符，恰好 2 个 x、2 个 p、4 个 v。 */
@@ -120,6 +190,7 @@ data class SudokuV2DefaultFlip(
     val tableType: String,
     val httpmaskDisable: Boolean,
     val httpmaskMode: String,
+    val httpmaskTls: String,
 )
 
 /**
@@ -132,6 +203,13 @@ data class SudokuV2DefaultFlip(
  * 不翻——prefer_entropy 与 v1 默认不可区分，按默认翻。
  * 非空变非空/清空返回 null，不动存值。导入路径不走
  * 这里（buildSudokuBean 已按版本落默认）。
+ *
+ * 348 H2：伪装默认开 + tls 未填 = 明文 HTTP 隧道，端口
+ * 443 时尤其误导（看着像 HTTPS、实际明文 443）。手动
+ * 切 v2 时端口 443、伪装开、tls 未填（空）默认翻
+ * tls=true；显式填了 false 是用户选择，不翻，编辑页
+ * 明文提示兜底。非 443 端口不猜（CDN 明文回源常见），
+ * 同样靠提示。
  */
 fun sudokuV2DefaultsOnServerKeyFilled(
     oldServerKey: String,
@@ -141,6 +219,7 @@ fun sudokuV2DefaultsOnServerKeyFilled(
     httpmaskMode: String,
     httpmaskHost: String,
     httpmaskTls: String,
+    serverPort: Int = 0,
 ): SudokuV2DefaultFlip? {
     if (oldServerKey.isNotBlank() || newServerKey.isBlank()) {
         return null
@@ -159,8 +238,27 @@ fun sudokuV2DefaultsOnServerKeyFilled(
         // 347：手动新建默认开伪装，v1 默认形态不翻关。
         httpmaskDisable = httpmaskDisable,
         httpmaskMode = if (maskIsV1Default) "" else httpmaskMode,
+        httpmaskTls = if (!httpmaskDisable &&
+            httpmaskTls.isBlank() && serverPort == 443
+        ) {
+            "true"
+        } else {
+            httpmaskTls
+        },
     )
 }
+
+/**
+ * 编辑页明文提示判定（348 H2 兜底）：v2 + 伪装开 +
+ * tls 不是 true（未填或显式 false）时隧道是明文 HTTP，
+ * 开关行下明说，不让 443 端口冒充 HTTPS。纯函数供单测。
+ */
+fun sudokuMaskPlaintextHint(
+    isV2: Boolean,
+    httpmaskDisable: Boolean,
+    httpmaskTls: String,
+): Boolean = isV2 && !httpmaskDisable &&
+    httpmaskTls.trim().lowercase() != "true"
 
 class SudokuBean : AbstractBean() {
 

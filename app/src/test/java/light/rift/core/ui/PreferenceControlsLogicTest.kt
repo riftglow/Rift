@@ -132,6 +132,45 @@ class PreferenceControlsLogicTest {
         assertEquals("err:bad url", outcome.errorText)
     }
 
+    @Test
+    fun linkEnsure_actionModePresentDefers() {
+        // 348 M4：空框长按粘贴选区为空但插入工具栏在场，
+        // ensure 必须跳过延后，不能只看选区就恢复字段
+        // 状态把工具栏打掉；选中中同理；延后封顶放弃。
+        assertEquals(
+            LinkInputCheck.EnsureAction.RUN,
+            LinkInputCheck.ensureAction(
+                selectionEmpty = true,
+                actionModeActive = false,
+                deferrals = 0,
+            ),
+        )
+        assertEquals(
+            LinkInputCheck.EnsureAction.DEFER,
+            LinkInputCheck.ensureAction(
+                selectionEmpty = true,
+                actionModeActive = true,
+                deferrals = 0,
+            ),
+        )
+        assertEquals(
+            LinkInputCheck.EnsureAction.DEFER,
+            LinkInputCheck.ensureAction(
+                selectionEmpty = false,
+                actionModeActive = false,
+                deferrals = 0,
+            ),
+        )
+        assertEquals(
+            LinkInputCheck.EnsureAction.GIVE_UP,
+            LinkInputCheck.ensureAction(
+                selectionEmpty = true,
+                actionModeActive = true,
+                deferrals = LinkInputCheck.MAX_ENSURE_DEFERRALS,
+            ),
+        )
+    }
+
     // ---- outbound summary source ----
 
     @Test

@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -36,6 +37,7 @@ import light.rift.ktx.runOnDefaultDispatcher
 import light.rift.ui.MainActivity
 import light.rift.ui.VpnRequestActivity
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 桌面小部件（2026-12-21，2026-12-27 磨玻璃 + 4x1 条形）：
@@ -417,11 +419,11 @@ class RiftWidgetProvider : AppWidgetProvider() {
             for ((id, generation) in generations) {
                 // M12：更新的刷新已启动，这帧旧结果整帧丢弃。
                 if (!refreshGate.isCurrent(id, generation)) continue
-                val options = manager.getAppWidgetOptions(id)
-                val minWidth = options
-                    ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-                val minHeight = options
-                    ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                // 348 M5：竖屏 minWidth×maxHeight、横屏
+                // maxWidth×minHeight，恒用 min×min 会在
+                // 两个方向都可能选错布局。
+                val (minWidth, minHeight) =
+                    widgetSizeDp(context, manager.getAppWidgetOptions(id))
                 // 高度先于宽度：1 行高一律条形（2x1 窄条也走
                 // 条形降级），判定在 WidgetState 纯函数里。
                 val layout = WidgetState.layout(minWidth, minHeight)
@@ -633,35 +635,109 @@ class RiftWidgetProvider : AppWidgetProvider() {
         private var lastSpeedText: String? = null
         private var lastSpeedSentAt = 0L
 
+        // 348 M7：速度帧代次与每 id 上一帧布局（:bg 进程
+        // 内，与 TrafficLooper 同进程）。断开清缓存时 bump
+        // 代次，断开前已在飞的迟到帧落地时自检丢弃，不把
+        // 速度刷回已断开的画面；布局变了（改尺寸/转屏）
+        // 局部更新套错布局，转全量重画。
+        private val speedGeneration = AtomicLong(0L)
+        private val lastSpeedLayout = HashMap<Int, WidgetLayout>()
+
         fun clearSpeedCache() {
+            speedGeneration.incrementAndGet()
             synchronized(refreshLock) {
                 lastSpeedText = null
                 lastSpeedSentAt = 0L
+                lastSpeedLayout.clear()
             }
         }
+
+        /** 当前方向尺寸（348 M5，判定在 WidgetState）。 */
+        private fun widgetSizeDp(
+            context: Context,
+            options: Bundle?,
+        ): Pair<Int, Int> = WidgetState.sizeDp(
+            minWidthDp = options
+                ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0,
+            maxWidthDp = options
+                ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0,
+            minHeightDp = options
+                ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0,
+            maxHeightDp = options
+                ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0,
+            landscape = context.resources.configuration.orientation ==
+                Configuration.ORIENTATION_LANDSCAPE,
+        )
 
         /**
          * 实时速度局部更新（2026-12-21）：TrafficLooper 每轮
          * 流量事件调这里，只改宽/条形布局速度文案与相关
          * visibility（紧凑无速度行跳过；条形窄宽降级口径与
          * 全量 render 一致，局部更新不把已隐藏的刷回），
-         * 不 bind、不读库、不走全量刷新代次。txRate/rxRate 是
-         * 平滑后的代理速率（与通知/状态卡同口径，直连不计）。
-         * 调用方
-         * 保证已连接；断开后的迟到帧会被紧随的 changeState
-         * 全量 render 盖回占位/错误行。
+         * 不 bind、不读库。txRate/rxRate 是平滑后的代理
+         * 速率（与通知/状态卡同口径，直连不计）。
+         * 348 M7：代次门控（断开清缓存 bump，迟到帧丢弃）、
+         * 布局与上一帧不一致转全量、未连接整帧不发，
+         * 不再靠 changeState 全量 render 事后盖回。
          */
         fun updateSpeed(context: Context, txRate: Long, rxRate: Long) {
             try {
                 val appContext = context.applicationContext
                 val ids = widgetIds(appContext)
                 if (ids.isEmpty()) return
+                // 348 M7 代次门控：帧首捕获代次，断开清缓存
+                // 会 bump；落地前逐 id 自检，迟到帧整帧丢弃。
+                // 连接态读 :bg 进程的 DataStore 镜像（与
+                // TrafficLooper 同进程，changeState 同步写）。
+                val generation = speedGeneration.get()
+                if (!DataStore.serviceState.connected) return
                 val down = "↓ " + appContext.getString(
                     R.string.speed, Formatter.formatFileSize(appContext, rxRate)
                 )
                 val up = "↑ " + appContext.getString(
                     R.string.speed, Formatter.formatFileSize(appContext, txRate)
                 )
+                val manager = AppWidgetManager.getInstance(appContext)
+                // 先算每 id 布局再去重：布局变了要转全量，
+                // 不能被相同文案的去重挡住（348 M7）。
+                val frames = ids.map { id ->
+                    val (minWidth, minHeight) = widgetSizeDp(
+                        appContext, manager.getAppWidgetOptions(id),
+                    )
+                    Triple(id, minWidth, WidgetState.layout(minWidth, minHeight))
+                }
+                var needFullRefresh = false
+                synchronized(refreshLock) {
+                    for ((id, _, layout) in frames) {
+                        when (
+                            WidgetState.speedFrameAction(
+                                connected = true,
+                                generationCurrent =
+                                    speedGeneration.get() == generation,
+                                lastLayout = lastSpeedLayout[id],
+                                layout = layout,
+                            )
+                        ) {
+                            WidgetSpeedAction.FULL_REFRESH -> {
+                                needFullRefresh = true
+                                lastSpeedLayout[id] = layout
+                            }
+                            WidgetSpeedAction.PARTIAL ->
+                                lastSpeedLayout[id] = layout
+                            WidgetSpeedAction.SKIP -> Unit
+                        }
+                    }
+                    if (needFullRefresh) {
+                        // 全量 render 摆占位，下一帧速度不能
+                        // 被去重挡住。
+                        lastSpeedText = null
+                        lastSpeedSentAt = 0L
+                    }
+                }
+                if (needFullRefresh) {
+                    requestRefresh(appContext)
+                    return
+                }
                 val now = SystemClock.elapsedRealtime()
                 synchronized(refreshLock) {
                     if ("$down|$up" == lastSpeedText &&
@@ -672,17 +748,18 @@ class RiftWidgetProvider : AppWidgetProvider() {
                     lastSpeedText = "$down|$up"
                     lastSpeedSentAt = now
                 }
-                val manager = AppWidgetManager.getInstance(appContext)
-                for (id in ids) {
-                    val options = manager.getAppWidgetOptions(id)
-                    val minWidth = options
-                        ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-                    val minHeight = options
-                        ?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                for ((id, minWidth, layout) in frames) {
+                    // 落地前自检：期间断开（代次 bump/状态
+                    // 变）就停，旧速率不刷回断开画面。
+                    if (speedGeneration.get() != generation ||
+                        !DataStore.serviceState.connected
+                    ) {
+                        return
+                    }
                     // 紧凑布局没有速度行，跳过（局部更新的布局
                     // 须与当前布局一致，条形用条形布局）。
-                    val layout = WidgetState.layout(minWidth, minHeight)
                     if (layout == WidgetLayout.COMPACT) continue
+
                     val views = RemoteViews(
                         appContext.packageName,
                         if (layout == WidgetLayout.BAR) {

@@ -203,15 +203,20 @@ func validateMaskAuthority(host string) error {
 	}
 	name := host
 	if h, port, err := net.SplitHostPort(host); err == nil {
+		// Pure ASCII digits only (H3/M1, same ruler as the
+		// app layer): Atoi alone would accept "+443", which
+		// is not a URL authority port.
 		n, perr := strconv.Atoi(port)
-		if perr != nil || n < 1 || n > 65535 {
+		if perr != nil || n < 1 || n > 65535 ||
+			strings.Trim(port, "0123456789") != "" {
 			return fmt.Errorf("invalid httpmask host: port must be 1-65535")
 		}
 		name = h
-		// [IPv6]:port splits to the bare literal; the domain
-		// charset below would reject its colons.
-		if strings.Contains(name, ":") {
-			if net.ParseIP(name) == nil {
+		if strings.HasPrefix(host, "[") {
+			// Brackets are for IP literals only, and in a
+			// URL authority that means IPv6: [example.com]
+			// and [192.0.2.4] are not authorities (H3).
+			if !strings.Contains(name, ":") || net.ParseIP(name) == nil {
 				return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
 			}
 			return nil
@@ -221,7 +226,7 @@ func validateMaskAuthority(host string) error {
 			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
 		}
 		name = host[1 : len(host)-1]
-		if net.ParseIP(name) == nil {
+		if !strings.Contains(name, ":") || net.ParseIP(name) == nil {
 			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
 		}
 		return nil

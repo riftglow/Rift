@@ -37,6 +37,11 @@ enum class WidgetLayout {
     WIDE, COMPACT, BAR,
 }
 
+/** 速度帧处置（348 M7）：局部更新 / 转全量 / 丢弃。 */
+enum class WidgetSpeedAction {
+    PARTIAL, FULL_REFRESH, SKIP,
+}
+
 object WidgetState {
 
     /** binder getProfileName() 在无 proxy 时的占位值（BaseService.Binder）。 */
@@ -222,6 +227,49 @@ object WidgetState {
 
     fun barShowPing(minWidthDp: Int): Boolean =
         minWidthDp <= 0 || minWidthDp >= 170
+
+    /**
+     * 当前方向下的小部件尺寸（348 M5）：AppWidget options
+     * 的 min/max 不是同一方向的上下限——竖屏尺寸是
+     * minWidth × maxHeight、横屏是 maxWidth × minHeight
+     * （系统口径）。旧版恒用 minWidth × minHeight，横屏
+     * 时拿竖屏宽判布局/降级、竖屏时拿横屏高判条形，
+     * 两个方向都可能选错布局。max 为 0（启动器没给）
+     * 回落 min，同旧行为。
+     */
+    fun sizeDp(
+        minWidthDp: Int,
+        maxWidthDp: Int,
+        minHeightDp: Int,
+        maxHeightDp: Int,
+        landscape: Boolean,
+    ): Pair<Int, Int> = if (landscape) {
+        (if (maxWidthDp > 0) maxWidthDp else minWidthDp) to minHeightDp
+    } else {
+        minWidthDp to
+            (if (maxHeightDp > 0) maxHeightDp else minHeightDp)
+    }
+
+    /**
+     * 速度局部更新一帧怎么发（348 M7）：未连接/代次已过期
+     * （断开后迟到帧）整帧丢弃；布局与上一帧不一致（改
+     * 尺寸/转屏后当前画面还是旧布局）走全量重画，局部
+     * 更新套错布局只会静默不生效或刷错 id 集；其余局部
+     * 更新。lastLayout 为 null（本会话首帧）按局部更新：
+     * 连接/改尺寸的全量 render 已按同一 options 摆好
+     * 布局。紧凑布局无速度行由调用方先跳过。
+     */
+    fun speedFrameAction(
+        connected: Boolean,
+        generationCurrent: Boolean,
+        lastLayout: WidgetLayout?,
+        layout: WidgetLayout,
+    ): WidgetSpeedAction = when {
+        !connected || !generationCurrent -> WidgetSpeedAction.SKIP
+        lastLayout != null && lastLayout != layout ->
+            WidgetSpeedAction.FULL_REFRESH
+        else -> WidgetSpeedAction.PARTIAL
+    }
 
     /**
      * M10 去抖判定：距上次广播已满窗口才立刻发，否则等窗口尾

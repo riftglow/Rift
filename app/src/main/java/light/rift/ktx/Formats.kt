@@ -526,26 +526,84 @@ fun validateBean(bean: AbstractBean): String? {
                 if (pureRaw != null && pureRaw !is Boolean) {
                     return "invalid sudoku enable_pure_downlink"
                 }
+                // 348 M2：http_mask 别名与 enabled/multiplex
+                // 一并查，与核心 parseV2Options/NewOutbound
+                // 同口径。两拼写都在场时核心只认 httpmask，
+                // 但别名的类型错核心 JSON 解码同样会拒，
+                // 类型两边都查、语义只取生效那份。tls 认
+                // 布尔与 {enabled} 对象两形（核心 tlsFlag）。
                 val maskRawField = json.rawField("httpmask")
-                if (maskRawField != null &&
-                    maskRawField !is JSONObject
-                ) {
-                    return "invalid sudoku httpmask: expected object"
-                }
-                if (maskRawField is JSONObject) {
-                    for (field in listOf("disable", "tls")) {
-                        val raw = maskRawField.rawField(field)
+                val maskAliasRawField = json.rawField("http_mask")
+                for ((maskKey, rawField) in listOf(
+                    "httpmask" to maskRawField,
+                    "http_mask" to maskAliasRawField,
+                )) {
+                    if (rawField == null) continue
+                    if (rawField !is JSONObject) {
+                        return "invalid sudoku $maskKey: expected object"
+                    }
+                    for (field in listOf("disable", "enabled")) {
+                        val raw = rawField.rawField(field)
                         if (raw != null && raw !is Boolean) {
-                            return "invalid sudoku httpmask.$field"
+                            return "invalid sudoku $maskKey.$field"
                         }
                     }
-                    for (field in listOf("mode", "host", "path_root")) {
-                        val raw = maskRawField.rawField(field)
+                    for (field in listOf(
+                        "mode", "host", "path_root", "multiplex",
+                    )) {
+                        val raw = rawField.rawField(field)
                         if (raw != null && raw !is String) {
-                            return "invalid sudoku httpmask.$field"
+                            return "invalid sudoku $maskKey.$field"
                         }
+                    }
+                    when (val tlsRaw = rawField.rawField("tls")) {
+                        null, is Boolean -> Unit
+                        is JSONObject -> {
+                            val tlsEnabledRaw =
+                                tlsRaw.rawField("enabled")
+                            if (tlsEnabledRaw != null &&
+                                tlsEnabledRaw !is Boolean
+                            ) {
+                                return "invalid sudoku $maskKey.tls"
+                            }
+                        }
+                        else -> return "invalid sudoku $maskKey.tls"
                     }
                 }
+                val maskObject = (maskRawField as? JSONObject)
+                    ?: (maskAliasRawField as? JSONObject)
+                val maskIsAlias = maskRawField == null &&
+                    maskAliasRawField != null
+                val maskDisableRaw =
+                    maskObject?.rawField("disable") as? Boolean ?: false
+                val maskEnabledRaw =
+                    maskObject?.rawField("enabled") as? Boolean
+                // 生效启用态（核心口径）：v2 对象缺席即关、
+                // httpmask 拼写在场即开、http_mask 须
+                // enabled=true，disable 恒关；v1 缺席默认
+                // 开 legacy，enabled 在场以它为准，别名
+                // 缺 enabled 即关。
+                val maskEnabled = if (isV2) {
+                    maskObject != null && !maskDisableRaw &&
+                        (maskEnabledRaw ?: !maskIsAlias)
+                } else if (maskObject == null) {
+                    true
+                } else if (maskIsAlias) {
+                    !(maskDisableRaw ||
+                        (maskEnabledRaw?.let { !it } ?: true))
+                } else {
+                    !(maskEnabledRaw?.let { !it } ?: maskDisableRaw)
+                }
+                val maskTlsEnabled = when (
+                    val tlsRaw = maskObject?.rawField("tls")
+                ) {
+                    is Boolean -> tlsRaw
+                    is JSONObject ->
+                        tlsRaw.rawField("enabled") as? Boolean ?: false
+                    else -> false
+                }
+                fun maskString(field: String): String =
+                    (maskObject?.rawField(field) as? String) ?: ""
                 if (blank("key")) return "sudoku key required"
                 if (isV2) {
                     val keyRaw = json.opt("key")
@@ -581,8 +639,14 @@ fun validateBean(bean: AbstractBean): String? {
                     return "unsupported sudoku table_type: $table"
                 }
                 if (!isV2) {
-                    val mux = json.optString("multiplex")
+                    // multiplex 生效值：httpmask 内的非空值
+                    // 覆盖顶层（核心口径，348 M2 补查）；
+                    // v1 无论伪装开关核心都查这一项。
+                    val mux = maskString("multiplex")
                         .trim().lowercase()
+                        .takeIf { it.isNotEmpty() }
+                        ?: json.optString("multiplex")
+                            .trim().lowercase()
                     if (mux.isNotEmpty() && mux !in SUDOKU_MULTIPLEX_MODES) {
                         return "unsupported sudoku multiplex: $mux"
                     }
@@ -621,12 +685,29 @@ fun validateBean(bean: AbstractBean): String? {
                                 "at most 16 tables, got $distinct"
                         }
                     }
-                    val maskMode = json.optJSONObject("httpmask")
-                        ?.optString("mode")?.trim()?.lowercase() ?: ""
-                    if (maskMode.isNotEmpty() &&
-                        maskMode !in SUDOKU_HTTPMASK_MODES
-                    ) {
-                        return "unsupported sudoku httpmask mode: $maskMode"
+                    // mode/host/tls 只在伪装开时查（348 M2，
+                    // 核心口径）：关时是存量值不下发。host
+                    // 查空白/控制字符（Host 头注入，同核心
+                    // validateMaskHost）；tls=true 核心明确
+                    // 拒绝（legacy 包装不了 TLS）。
+                    if (maskEnabled) {
+                        val maskMode = maskString("mode")
+                            .trim().lowercase()
+                        if (maskMode.isNotEmpty() &&
+                            maskMode !in SUDOKU_HTTPMASK_MODES
+                        ) {
+                            return "unsupported sudoku httpmask mode: $maskMode"
+                        }
+                        if (maskString("host").trim()
+                                .any { it <= ' ' || it == '\u007f' }
+                        ) {
+                            return "invalid sudoku httpmask host"
+                        }
+                        if (maskTlsEnabled) {
+                            return "sudoku httpmask tls is not " +
+                                "supported yet: set httpmask tls " +
+                                "to false or disable httpmask"
+                        }
                     }
                     val paddingMin = json.optInt("padding_min", 10)
                     val paddingMax = json.optInt("padding_max", 30)
@@ -682,21 +763,21 @@ fun validateBean(bean: AbstractBean): String? {
                     }
                 }
                 // v2 httpmask 只认 disable/tls/host：伪装开时
-                // mode/path_root 与非法 host 核心明确拒绝，
-                // 自定义 JSON 原样进核心，导入期同口径点名。
-                if (isV2 && maskRawField is JSONObject &&
-                    !maskRawField.optBoolean("disable", false)
-                ) {
-                    for (field in listOf("mode", "path_root")) {
-                        if (maskRawField.optString(field)
-                                .isNotBlank()
-                        ) {
+                // mode/path_root/multiplex 与非法 host 核心
+                // 明确拒绝，自定义 JSON 原样进核心，导入期
+                // 同口径点名。启用态按别名/enabled 解析
+                // （348 M2）：http_mask 没写 enabled 是关，
+                // 不查存量字段。
+                if (isV2 && maskEnabled) {
+                    for (field in listOf(
+                        "mode", "path_root", "multiplex",
+                    )) {
+                        if (maskString(field).isNotBlank()) {
                             return "sudoku httpmask $field is " +
                                 "for v1; v2 takes disable, tls and host"
                         }
                     }
-                    val maskHost = maskRawField.optString("host")
-                    if (!isValidSudokuMaskAuthority(maskHost)) {
+                    if (!isValidSudokuMaskAuthority(maskString("host"))) {
                         return "invalid sudoku httpmask host: " +
                             "expected domain or domain:port"
                     }

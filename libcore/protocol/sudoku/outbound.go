@@ -244,7 +244,11 @@ func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, op
 		// session too, as they do without the mask.
 		tunnel = newHTTPHTDialer(mask, serverAddr.String(), options.ServerKey, dialTCP)
 		dialSession = func(ctx context.Context) (net.Conn, error) {
-			return tunnel.dial()
+			// ctx bounds the wait for the first pull's 200
+			// (H1); the pool's dial timeout and negative
+			// cache then apply to the tunnel as they do to
+			// a plain TCP dial.
+			return tunnel.dial(ctx)
 		}
 	}
 	pool := newV2Pool(cfg, conns, dialSession)

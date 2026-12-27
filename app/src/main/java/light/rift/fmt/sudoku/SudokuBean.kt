@@ -31,6 +31,40 @@ val SUDOKU_MULTIPLEX_MODES = setOf("off", "auto", "on")
 val SUDOKU_HTTPMASK_MODES = setOf("legacy", "stream", "poll", "auto", "ws")
 val SUDOKU_UDP_MODES = setOf("on", "off", "force")
 
+/**
+ * v2 httpmask host 合法形（与核心 validateMaskAuthority
+ * 同一把尺子）：domain / IPv4 / [IPv6]，可选 :port
+ * （1-65535）；空合法（用 server 地址）。
+ */
+fun isValidSudokuMaskAuthority(host: String): Boolean {
+    val text = host.trim()
+    if (text.isEmpty()) return true
+    if (text.any { it <= ' ' || it == '\u007f' }) return false
+    var name = text
+    if (text.startsWith("[")) {
+        val close = text.indexOf(']')
+        if (close < 0) return false
+        name = text.substring(1, close)
+        val rest = text.substring(close + 1)
+        if (rest.isNotEmpty()) {
+            if (!rest.startsWith(":")) return false
+            val port = rest.substring(1).toIntOrNull() ?: return false
+            if (port !in 1..65535) return false
+        }
+        return name.contains(':') &&
+            name.all { it.isLetterOrDigit() || it in ":." }
+    }
+    if (text.contains(':')) {
+        val parts = text.split(':')
+        if (parts.size != 2) return false
+        val port = parts[1].toIntOrNull() ?: return false
+        if (port !in 1..65535) return false
+        name = parts[0]
+    }
+    return name.isNotEmpty() &&
+        name.all { it.isLetterOrDigit() && it.code < 128 || it in "-._" }
+}
+
 /** custom_table 合法形：8 字符，恰好 2 个 x、2 个 p、4 个 v。 */
 fun isValidSudokuCustomTable(table: String): Boolean {
     val t = table.trim().lowercase()
@@ -142,9 +176,9 @@ class SudokuBean : AbstractBean() {
     var multiplex: String = "off" // "off", "auto", "on"
     var httpmaskDisable: Boolean = false
     var httpmaskMode: String = "legacy"
-    // 三态："" = 不指定（核心按端口推断）、"true" 强制 HTTPS、
-    // "false" 强制 HTTP。用 Boolean 存会把"没写"与"强制 HTTP"
-    // 混成一谈，导入 tls:false 再导出就变推断，语义漂移。
+    // 三态："" = 不指定（核心默认 HTTP，同 mihomo 无端口
+    // 推断）、"true" HTTPS、"false" 显式 HTTP。用 Boolean
+    // 存会把"没写"与"显式 HTTP"混成一谈，往返语义漂移。
     var httpmaskTls: String = ""
     var httpmaskHost: String = ""
     var httpmaskPathRoot: String = ""
@@ -152,7 +186,7 @@ class SudokuBean : AbstractBean() {
     // v2（339）：serverKey 是服务端公钥（非凭据，匿名备份
     // 保留，见 BackupContent）；非空即 v2。paddingRate 两版
     // 通用，>0 时出站不写 padding_min/max。udpMode/conns
-    // 只 v2 写出；force + v2 httpmask 启用核心会明确报错，
+    // 只 v2 写出；force（原生 QUIC）核心未实现会明确报错，
     // 应用层照常保存/写出不拦截（报错留给核心明示）。
     var serverKey: String = ""
     var paddingRate: Double = 0.0

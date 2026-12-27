@@ -771,7 +771,7 @@
     <string name="sudoku_httpmask_bare">伪装关：流量不走 HTTP 包装</string>
     <string name="sudoku_httpmask_mode">HTTP 伪装模式</string>
     <string name="sudoku_httpmask_tls">HTTP 伪装 TLS</string>
-    <string name="sudoku_httpmask_tls_auto">自动</string>
+    <string name="sudoku_httpmask_tls_auto">默认（关）</string>
     <string name="sudoku_httpmask_tls_on">开 (HTTPS)</string>
     <string name="sudoku_httpmask_tls_off">关 (HTTP)</string>
     <string name="sudoku_httpmask_host">HTTP 伪装 Host</string>

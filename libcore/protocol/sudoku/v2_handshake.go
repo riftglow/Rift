@@ -62,7 +62,7 @@ type v2Config struct {
 }
 
 func parseV2Key(field, s string) ([]byte, error) {
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(s))
+	b, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(s))
 	if err != nil || len(b) != 32 {
 		return nil, fmt.Errorf("sudoku: %s must be a 32-byte X25519 key in base64url (43 chars)", field)
 	}

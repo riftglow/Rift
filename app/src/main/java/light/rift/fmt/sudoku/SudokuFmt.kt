@@ -748,16 +748,16 @@ private fun SudokuBean.sudokuV2Uri(): String {
     if ((conns ?: 2) != 2) {
         params.add("conns" to conns.toString())
     }
-    if (httpmaskDisable == true) {
-        params.add("httpmask_disable" to "true")
-    } else {
-        params.add("httpmask_disable" to "false")
-        if (!httpmaskTls.isNullOrBlank()) {
-            params.add("httpmask_tls" to httpmaskTls.trim().lowercase())
-        }
-        if (!httpmaskHost.isNullOrBlank()) {
-            params.add("httpmask_host" to httpmaskHost.trim())
-        }
+    params.add(
+        "httpmask_disable" to
+            if (httpmaskDisable == true) "true" else "false"
+    )
+    // 关时也带 tls/host 存量，分享后重开伪装不丢（同 v1）。
+    if (!httpmaskTls.isNullOrBlank()) {
+        params.add("httpmask_tls" to httpmaskTls.trim().lowercase())
+    }
+    if (!httpmaskHost.isNullOrBlank()) {
+        params.add("httpmask_host" to httpmaskHost.trim())
     }
     return sudokuUriWithParams(params)
 }

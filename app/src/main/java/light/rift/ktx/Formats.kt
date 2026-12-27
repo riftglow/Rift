@@ -28,6 +28,7 @@ import light.rift.fmt.sudoku.SUDOKU_TABLE_TYPES_V2
 import light.rift.fmt.sudoku.SUDOKU_UDP_MODES
 import light.rift.fmt.sudoku.SudokuBean
 import light.rift.fmt.sudoku.isValidSudokuCustomTable
+import light.rift.fmt.sudoku.isValidSudokuMaskAuthority
 import light.rift.fmt.sudoku.isValidSudokuV2KeyFormat
 import light.rift.fmt.sudoku.parseSudoku
 import light.rift.fmt.trojan.TrojanBean
@@ -680,6 +681,26 @@ fun validateBean(bean: AbstractBean): String? {
                         return "invalid sudoku conns: $connsRaw"
                     }
                 }
+                // v2 httpmask 只认 disable/tls/host：伪装开时
+                // mode/path_root 与非法 host 核心明确拒绝，
+                // 自定义 JSON 原样进核心，导入期同口径点名。
+                if (isV2 && maskRawField is JSONObject &&
+                    !maskRawField.optBoolean("disable", false)
+                ) {
+                    for (field in listOf("mode", "path_root")) {
+                        if (maskRawField.optString(field)
+                                .isNotBlank()
+                        ) {
+                            return "sudoku httpmask $field is " +
+                                "for v1; v2 takes disable, tls and host"
+                        }
+                    }
+                    val maskHost = maskRawField.optString("host")
+                    if (!isValidSudokuMaskAuthority(maskHost)) {
+                        return "invalid sudoku httpmask host: " +
+                            "expected domain or domain:port"
+                    }
+                }
             }
         }
         return null
@@ -1024,9 +1045,9 @@ fun validateBean(bean: AbstractBean): String? {
                 "contains whitespace or control character"
         }
         // v2 host 只作 Host/SNI（domain 或 domain:port），
-        // 带路径核心明确拒绝，保存/导入期同口径点名。
+        // 非法形核心明确拒绝，保存/导入期同口径点名。
         if (isV2 && bean.httpmaskDisable != true &&
-            bean.httpmaskHost.contains('/')
+            !isValidSudokuMaskAuthority(bean.httpmaskHost)
         ) {
             return "invalid sudoku httpmask host: " +
                 "expected domain or domain:port"

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,49 @@ func validateMaskHost(host string) error {
 	for i := 0; i < len(host); i++ {
 		if host[i] <= ' ' || host[i] == 0x7f {
 			return fmt.Errorf("invalid httpmask host: contains whitespace or control character")
+		}
+	}
+	return nil
+}
+
+// validateMaskAuthority is the v2 httpmask host check: the value
+// becomes a URL authority and TLS SNI, so it must be a domain,
+// IPv4 or [IPv6] literal with an optional :port (1-65535). Empty
+// is allowed; the caller substitutes the server address.
+func validateMaskAuthority(host string) error {
+	if host == "" {
+		return nil
+	}
+	if err := validateMaskHost(host); err != nil {
+		return err
+	}
+	name := host
+	if h, port, err := net.SplitHostPort(host); err == nil {
+		n, perr := strconv.Atoi(port)
+		if perr != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("invalid httpmask host: port must be 1-65535")
+		}
+		name = h
+	} else if strings.HasPrefix(host, "[") {
+		if !strings.HasSuffix(host, "]") {
+			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
+		}
+		name = host[1 : len(host)-1]
+		if net.ParseIP(name) == nil {
+			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
+		}
+		return nil
+	} else if strings.Contains(host, ":") {
+		return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
+	}
+	if name == "" {
+		return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+			c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_') {
+			return fmt.Errorf("invalid httpmask host: expected domain or domain:port")
 		}
 	}
 	return nil

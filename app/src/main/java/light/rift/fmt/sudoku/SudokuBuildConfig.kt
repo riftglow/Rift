@@ -72,7 +72,7 @@ fun buildSingBoxOutboundSudokuBean(bean: SudokuBean): SingBoxOptions.Outbound_Su
             disable = bean.httpmaskDisable ?: false
             mode = bean.httpmaskMode?.trim()?.lowercase()
                 ?.takeIf { it.isNotEmpty() } ?: "legacy"
-            // tls 三态：空 = 不写（核心推断），true/false 显式。
+            // tls 三态：空 = 不写（核心默认 HTTP），true/false 显式。
             when (bean.httpmaskTls?.trim()?.lowercase()) {
                 "true" -> tls = true
                 "false" -> tls = false

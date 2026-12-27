@@ -241,6 +241,11 @@ func TestV2OptionsErrors(t *testing.T) {
 		{"httpmask multiplex", OutboundOptions{HTTPMask: &HTTPMaskOptions{Multiplex: "on"}}, true},
 		{"httpmask host slash", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com/x"}}, true},
 		{"httpmask host space", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "exa mple.com"}}, true},
+		{"httpmask enabled false", OutboundOptions{HTTPMask: &HTTPMaskOptions{Enabled: boolPtr(false)}}, false},
+		{"httpmask host query", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com?x"}}, true},
+		{"httpmask host userinfo", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "user@example.com"}}, true},
+		{"httpmask host bad port", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com:99999"}}, true},
+		{"httpmask host ipv6", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "[::1]:443"}}, false},
 		{"http_mask enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true)}}, false},
 		{"http_mask absent-enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{}}, false},
 		{"directional table", OutboundOptions{TableType: "up_ascii_down_entropy"}, true},
@@ -267,6 +272,12 @@ func TestV2OptionsErrors(t *testing.T) {
 	})
 	if err != nil || !mask.enabled || !mask.tls || mask.host != "example.com:443" {
 		t.Fatalf("httpmask resolve: mask %+v err %v", mask, err)
+	}
+	_, _, _, mask, err = parseV2Options(OutboundOptions{
+		HTTPMask: &HTTPMaskOptions{Enabled: boolPtr(false)},
+	})
+	if err != nil || mask.enabled {
+		t.Fatalf("httpmask enabled:false: mask %+v err %v", mask, err)
 	}
 }
 

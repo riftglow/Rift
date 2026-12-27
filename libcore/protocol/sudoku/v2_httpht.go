@@ -32,6 +32,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +51,11 @@ const (
 	httphtPushers   = 4         // push requests in flight per connection
 )
 
-var errHTTPHTStatus = errors.New("sudoku: httpmask tunnel: unexpected HTTP status")
+type errHTTPHTStatus struct{ code int }
+
+func (e errHTTPHTStatus) Error() string {
+	return "sudoku: httpmask tunnel: unexpected HTTP status " + strconv.Itoa(e.code)
+}
 
 // httphtDialer opens tunnel connections to one server. All of them
 // share one HTTP client, so over HTTP/2 they share one TCP
@@ -58,10 +64,23 @@ var errHTTPHTStatus = errors.New("sudoku: httpmask tunnel: unexpected HTTP statu
 // host is only the Host header and TLS SNI, the connection always
 // goes to the configured server.
 type httphtDialer struct {
-	base string // scheme://host/ prefix, token appended per request
-	key  []byte
-	hc   *http.Client
-	tr   *http.Transport
+	base    string // scheme://host/ prefix, token appended per request
+	key     []byte
+	mask    v2MaskOptions
+	host    string
+	dialTCP func(ctx context.Context) (net.Conn, error)
+
+	mu  sync.Mutex
+	gen *httphtGen
+}
+
+// httphtGen is one generation of HTTP client/transport. Rotating
+// to a fresh generation (network change, idle release) keeps new
+// sessions off connections bound to the old network while live
+// sessions finish on theirs.
+type httphtGen struct {
+	hc *http.Client
+	tr *http.Transport
 }
 
 func newHTTPHTDialer(mask v2MaskOptions, serverAddr string, serverKey string, dialTCP func(ctx context.Context) (net.Conn, error)) *httphtDialer {
@@ -73,25 +92,36 @@ func newHTTPHTDialer(mask v2MaskOptions, serverAddr string, serverKey string, di
 	if host == "" {
 		host = serverAddr
 	}
+	k := sha256.Sum256([]byte("tsudoku httpht" + strings.TrimSpace(serverKey)))
+	d := &httphtDialer{
+		base:    scheme + "://" + host + "/",
+		key:     k[:],
+		mask:    mask,
+		host:    host,
+		dialTCP: dialTCP,
+	}
+	d.gen = d.newGen()
+	return d
+}
+
+func (d *httphtDialer) newGen() *httphtGen {
 	tr := &http.Transport{
 		Proxy:               nil,
 		ForceAttemptHTTP2:   true,
 		MaxIdleConnsPerHost: 2*httphtPushers + 2,
 		IdleConnTimeout:     90 * time.Second,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialTCP(ctx)
+			return d.dialTCP(ctx)
 		},
 	}
-	if mask.tls {
+	if d.mask.tls {
 		tr.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
-			ServerName: hostOnly(host),
+			ServerName: hostOnly(d.host),
 		}
 	}
-	k := sha256.Sum256([]byte("tsudoku httpht" + strings.TrimSpace(serverKey)))
-	return &httphtDialer{
-		base: scheme + "://" + host + "/",
-		key:  k[:],
+	return &httphtGen{
+		tr: tr,
 		hc: &http.Client{
 			Transport: tr,
 			// A redirect would drop the token path; fail
@@ -100,8 +130,19 @@ func newHTTPHTDialer(mask v2MaskOptions, serverAddr string, serverKey string, di
 				return http.ErrUseLastResponse
 			},
 		},
-		tr: tr,
 	}
+}
+
+// rotate swaps in a fresh transport generation and closes the old
+// one's idle connections, now and again after in-flight requests
+// have had time to unwind back into its pool.
+func (d *httphtDialer) rotate() {
+	d.mu.Lock()
+	old := d.gen
+	d.gen = d.newGen()
+	d.mu.Unlock()
+	old.tr.CloseIdleConnections()
+	time.AfterFunc(5*time.Second, old.tr.CloseIdleConnections)
 }
 
 // hostOnly strips an optional :port from a host[:port] override for
@@ -114,13 +155,16 @@ func hostOnly(host string) string {
 }
 
 func (d *httphtDialer) close() {
-	d.tr.CloseIdleConnections()
+	d.rotate()
 }
 
 // dial returns a tunnel connection at once; the requests run in the
 // background and failures surface on Read and Write.
 func (d *httphtDialer) dial() (net.Conn, error) {
-	c := &httphtConn{d: d, acks: make(map[uint32]bool)}
+	d.mu.Lock()
+	gen := d.gen
+	d.mu.Unlock()
+	c := &httphtConn{d: d, hc: gen.hc, acks: make(map[uint32]bool)}
 	if _, err := rand.Read(c.sid[:]); err != nil {
 		return nil, err
 	}
@@ -164,6 +208,7 @@ func (d *httphtDialer) token(sid [16]byte, kind byte, seq uint32) string {
 // httphtConn is one carried session connection.
 type httphtConn struct {
 	d      *httphtDialer
+	hc     *http.Client
 	sid    [16]byte
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -198,13 +243,19 @@ func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, e
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
-	resp, err := c.d.hc.Do(req)
+	resp, err := c.hc.Do(req)
 	if err != nil {
+		// Strip the token URL out of the error before it can
+		// reach a log.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, errHTTPHTStatus
+		return nil, errHTTPHTStatus{code: resp.StatusCode}
 	}
 	return resp, nil
 }
@@ -215,6 +266,7 @@ func (c *httphtConn) post(kind byte, seq uint32, body []byte) (*http.Response, e
 func (c *httphtConn) pullLoop() {
 	buf := make([]byte, 32<<10)
 	for seq := uint32(0); ; seq++ {
+		started := time.Now()
 		resp, err := c.post(httphtPull, seq, nil)
 		if err == nil {
 			for {
@@ -240,6 +292,18 @@ func (c *httphtConn) pullLoop() {
 			}
 			resp.Body.Close()
 			if err == io.EOF {
+				// A pull that ends almost at once is a
+				// middlebox answering empty 200s, not the
+				// server's 20-40s rotation: back off
+				// instead of spinning POSTs.
+				if time.Since(started) < time.Second {
+					select {
+					case <-time.After(time.Second):
+					case <-c.ctx.Done():
+						c.fail(net.ErrClosed)
+						return
+					}
+				}
 				continue
 			}
 		}
@@ -337,6 +401,9 @@ func (c *httphtConn) Read(p []byte) (int, error) {
 func (c *httphtConn) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.writeDeadline.IsZero() && !time.Now().Before(c.writeDeadline) {
+		return 0, errHTTPHTTimeout{}
+	}
 	for len(c.wbuf) >= httphtMaxBuffer && c.err == nil {
 		if !c.writeDeadline.IsZero() {
 			remain := time.Until(c.writeDeadline)

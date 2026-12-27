@@ -283,7 +283,7 @@
     <string name="sudoku_httpmask_bare">Mask off: traffic is not wrapped in HTTP</string>
     <string name="sudoku_httpmask_mode">HTTP Mask Mode</string>
     <string name="sudoku_httpmask_tls">HTTP Mask TLS</string>
-    <string name="sudoku_httpmask_tls_auto">Auto</string>
+    <string name="sudoku_httpmask_tls_auto">Default (off)</string>
     <string name="sudoku_httpmask_tls_on">On (HTTPS)</string>
     <string name="sudoku_httpmask_tls_off">Off (HTTP)</string>
     <string name="sudoku_httpmask_host">HTTP Mask Host</string>

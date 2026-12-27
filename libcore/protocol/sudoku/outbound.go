@@ -190,16 +190,22 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 	if hm == nil {
 		hm, alias = options.HTTPMaskAlias, true
 	}
-	if hm != nil && !hm.Disable && (!alias || (hm.Enabled != nil && *hm.Enabled)) {
+	enabled := false
+	if hm != nil && !hm.Disable {
+		switch {
+		case hm.Enabled != nil:
+			enabled = *hm.Enabled
+		case !alias:
+			enabled = true
+		}
+	}
+	if enabled {
 		if strings.TrimSpace(hm.Mode) != "" || strings.TrimSpace(hm.PathRoot) != "" ||
 			strings.TrimSpace(hm.Multiplex) != "" {
 			return 0, 0, 0, mask, E.New("sudoku: httpmask mode, path_root and multiplex are for sudoku v1; v2 takes disable, tls and host")
 		}
 		host := strings.TrimSpace(hm.Host)
-		if strings.Contains(host, "/") {
-			return 0, 0, 0, mask, E.New("sudoku: httpmask host must be a domain or domain:port")
-		}
-		if err := validateMaskHost(host); err != nil {
+		if err := validateMaskAuthority(host); err != nil {
 			return 0, 0, 0, mask, err
 		}
 		mask = v2MaskOptions{enabled: true, tls: hm.tlsEnabled(), host: host}
@@ -558,6 +564,9 @@ func (h *Outbound) SetKeepIdleConnections(keep bool) {
 	if h.v2 != nil {
 		h.v2.setKeepIdleConnections(keep)
 	}
+	if !keep && h.httpht != nil {
+		h.httpht.rotate()
+	}
 }
 
 // CloseIdleConnections ends pooled v2 sessions that have no live
@@ -566,6 +575,11 @@ func (h *Outbound) SetKeepIdleConnections(keep bool) {
 func (h *Outbound) CloseIdleConnections() {
 	if h.v2 != nil {
 		h.v2.closeIdleConnections()
+	}
+	if h.httpht != nil {
+		// Live sessions keep their transport generation;
+		// idle HTTP connections are released.
+		h.httpht.rotate()
 	}
 }
 
@@ -576,8 +590,10 @@ func (h *Outbound) InterfaceUpdated(ctx context.Context) {
 		h.v2.closeSessions()
 	}
 	if h.httpht != nil {
-		// Idle HTTP connections are bound to the old network;
-		// drop them so the next session dials fresh ones.
-		h.httpht.close()
+		// HTTP connections are bound to the old network;
+		// rotate generations so the next session dials
+		// fresh ones instead of reusing half-dead pooled
+		// connections.
+		h.httpht.rotate()
 	}
 }

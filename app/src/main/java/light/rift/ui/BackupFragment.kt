@@ -800,8 +800,8 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp2px(24), dp2px(4), dp2px(24), dp2px(4))
             addView(warning)
-            addView(newInput)
-            addView(confirmInput)
+            addView(newInput.withPasswordToggle())
+            addView(confirmInput.withPasswordToggle())
         }
         val builder = RiftAlertDialogBuilder(context)
             .setTitle(R.string.backup_passphrase_set_title)
@@ -1108,7 +1108,7 @@ class BackupFragment : NamedFragment(R.layout.layout_backup) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp2px(24), dp2px(4), dp2px(24), dp2px(4))
             addView(message)
-            addView(input)
+            addView(input.withPasswordToggle())
         }
         var cancelled = false
         val dialog = RiftAlertDialogBuilder(context)

@@ -45,6 +45,8 @@ class WireGuardSettingsActivity : ProfileSettingsActivity<WireGuardBean>() {
         (serverPort.preference as EditTextPreference)
             .setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
         (privateKey.preference as EditTextPreference).summaryProvider = PasswordSummaryProvider
+        (peerPreSharedKey.preference as EditTextPreference).summaryProvider =
+            PasswordSummaryProvider
         (mtu.preference as EditTextPreference)
             .setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
     }

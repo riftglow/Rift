@@ -46,6 +46,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import light.rift.ktx.RiftAlertDialogBuilder
+import light.rift.ktx.withPasswordToggle
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
@@ -1839,7 +1840,8 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         val dialog = RiftAlertDialogBuilder(requireContext())
             .setTitle(R.string.warp_bind_license)
-            .setView(input)
+            // 直接 setView 无容器内边距，左右 24dp 同其它弹窗。
+            .setView(input.withPasswordToggle(horizontalMarginDp = 24))
             .setPositiveButton(R.string.confirm, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()

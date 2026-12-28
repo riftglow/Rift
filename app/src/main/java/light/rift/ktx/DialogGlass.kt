@@ -633,6 +633,32 @@ private fun applyEnglishInput(field: EditText) {
     }
 }
 
+/**
+ * 程序化密码输入框套显隐眼睛（2026-12-28 凭据统一）：
+ * 与 layout_password_dialog 同口径——隐藏+眼睛、框体由
+ * DialogGlass 中央上暖白圆角。调用方先把 inputType 设
+ * 密码型，再把返回的容器放进弹窗。
+ */
+fun EditText.withPasswordToggle(
+    horizontalMarginDp: Int = 0,
+): TextInputLayout {
+    val til = TextInputLayout(context)
+    til.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
+    til.isHintEnabled = false
+    til.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+    val margin = (horizontalMarginDp *
+        context.resources.displayMetrics.density).toInt()
+    til.layoutParams = ViewGroup.MarginLayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply {
+        marginStart = margin
+        marginEnd = margin
+    }
+    til.addView(this)
+    return til
+}
+
 private fun styleDialogButtons(dialog: AlertDialog) {
     val night = dialog.context.isNight
     val textColor = if (night) 0xFFF3EDE4.toInt() else 0xFF2C2621.toInt()

@@ -12,6 +12,7 @@
         app:key="localProxyAuth"
         app:title="@string/local_proxy_auth" />
     <EditTextPreference
+        app:dialogLayout="@layout/layout_password_dialog"
         app:icon="@drawable/ic_baseline_password_24"
         app:key="mixedInboundPass"
         app:title="@string/local_proxy_password" />

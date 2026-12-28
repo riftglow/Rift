@@ -41,10 +41,10 @@
             app:key="serverPassword"
             app:title="@string/password" />
         <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_vpn_key_24"
             app:key="serverPrivateKey"
-            app:title="@string/ssh_private_key"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/ssh_private_key" />
         <EditTextPreference
             app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_password_24"

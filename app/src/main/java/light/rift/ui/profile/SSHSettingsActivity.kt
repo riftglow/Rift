@@ -55,7 +55,9 @@ class SSHSettingsActivity : ProfileSettingsActivity<SSHBean>() {
         val password = pref<EditTextPreference>(Key.SERVER_PASSWORD).apply {
             summaryProvider = PasswordSummaryProvider
         }
-        val privateKey = pref<EditTextPreference>(Key.SERVER_PRIVATE_KEY)
+        val privateKey = pref<EditTextPreference>(Key.SERVER_PRIVATE_KEY).apply {
+            summaryProvider = PasswordSummaryProvider
+        }
         val privateKeyPassphrase = pref<EditTextPreference>(Key.SERVER_PASSWORD1).apply {
             summaryProvider = PasswordSummaryProvider
         }

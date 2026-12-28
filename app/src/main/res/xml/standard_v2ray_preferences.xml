@@ -33,9 +33,10 @@
             app:icon="@drawable/ic_settings_password"
             app:key="password"
             app:title="@string/password_opt" />
-        <!-- UUID 不是密码（289）：普通英文输入，不用密码
-             弹窗，免触发小米安全键盘；摘要仍掩码。 -->
+        <!-- UUID 是凭据（2026-12-28 用户定统一）：与密码同
+             口径隐藏+眼睛，摘要掩码。 -->
         <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_person_24"
             app:key="uuid"
             app:title="@string/uuid" />

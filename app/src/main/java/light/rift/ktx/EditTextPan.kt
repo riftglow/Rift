@@ -34,9 +34,23 @@ import light.rift.R
 private fun EditText.panInstalled(): Boolean =
     getTag(R.id.edit_text_pan_installed) == true
 
-/** 横滚上限：内容宽 + 左右内边距 - 框宽，不为负。纯函数可测。 */
-internal fun panMaxScroll(contentWidth: Int, padding: Int, viewWidth: Int): Int =
-    (contentWidth + padding - viewWidth).coerceAtLeast(0)
+/**
+ * 横滚上限：内容宽 + 左右内边距 - 框宽，不为负，再加尾部
+ * 余量。余量只在真溢出时加（357 真机：密码弹窗用户 ID
+ * 横滑到尾差一点、尾字贴着眼睛图标停住，光标定位却能再
+ * 滚一截）——上限按公式算刚好把尾字送到右内边距边缘，
+ * 没有光标宽/图标间隙的余地，看着像没拉到底。内容放得下
+ * 时仍为 0，短字段不许空滑。纯函数可测。
+ */
+internal fun panMaxScroll(
+    contentWidth: Int,
+    padding: Int,
+    viewWidth: Int,
+    endSlack: Int = 0,
+): Int {
+    val overflow = (contentWidth + padding - viewWidth).coerceAtLeast(0)
+    return if (overflow == 0) 0 else overflow + endSlack.coerceAtLeast(0)
+}
 
 /** 横滑落点钳制在 [0, maxScroll]。纯函数可测。 */
 internal fun panClamp(scroll: Int, maxScroll: Int): Int =
@@ -168,9 +182,15 @@ fun EditText.enableFingerPanScroll() {
         val layout = layout ?: return 0
         if (layout.lineCount == 0) return 0
         return panMaxScroll(
-            layout.getLineWidth(0).toInt(),
-            paddingLeft + paddingRight,
+            // 行宽向上取整：toInt 截断会少算近 1px，尾字差一线。
+            kotlin.math.ceil(layout.getLineWidth(0)).toInt(),
+            // compound padding 含尾图标等 drawable 预留，比
+            // 裸 padding 更接近系统光标定位的滚动口径。
+            compoundPaddingLeft + compoundPaddingRight,
             width,
+            // 尾部余量 16dp：尾字能拉离眼睛图标/右缘一截，
+            // 与光标落尾时系统滚到的位置同口径（357）。
+            endSlack = (16f * resources.displayMetrics.density + 0.5f).toInt(),
         )
     }
 

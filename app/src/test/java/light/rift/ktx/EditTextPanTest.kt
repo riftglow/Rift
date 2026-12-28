@@ -14,6 +14,10 @@ class EditTextPanTest {
         assertEquals(300, panMaxScroll(600, 32, 332))
         assertEquals(0, panMaxScroll(300, 32, 332))
         assertEquals(0, panMaxScroll(100, 32, 332))
+        // 尾部余量只在真溢出时加：溢出能多拉一截离尾图标，
+        // 放得下仍为 0 不空滑（357 密码弹窗拉不到尾）。
+        assertEquals(348, panMaxScroll(600, 32, 332, endSlack = 48))
+        assertEquals(0, panMaxScroll(300, 32, 332, endSlack = 48))
     }
 
     @Test

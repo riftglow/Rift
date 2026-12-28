@@ -31,6 +31,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/common/srs"
@@ -126,6 +127,56 @@ func ruleSetFormat(rs *option.RuleSet) string {
 	}
 }
 
+// validatedRuleSets caches positive usableSRS results per process,
+// keyed by path+format with the file's (size, mtime) at validation
+// time (358 optimization batch 2). Every box creation used to fully
+// srs.Read-parse every local rule-set (21 service families + geoip/
+// geosite/ads) and the kernel then parsed them again; reconnects and
+// batch probes paid that repeatedly for files that had not changed.
+//
+// Only positives are cached: a missing/corrupt file is rechecked on
+// every pass, so fallback/restore behaviour is unchanged. A download
+// replacement always moves mtime (and usually size), so it revalidates.
+// The one theoretical hole — content swapped in place preserving both
+// size and mtime — still fails loudly when the kernel itself parses
+// the file at load; it cannot silently route with wrong rules. It
+// does skip the backup/extract self-heal for that file until the
+// process restarts or size/mtime moves; downloads and extraction are
+// tmp+rename with advancing mtime, so this needs deliberate tampering
+// or a filesystem that preserves both while corrupting content.
+type validatedRuleSet struct {
+	size    int64
+	modTime time.Time
+}
+
+var validatedRuleSets = struct {
+	sync.Mutex
+	entries map[string]validatedRuleSet
+}{entries: make(map[string]validatedRuleSet)}
+
+const validatedRuleSetsCap = 512
+
+func ruleSetCacheHit(path, format string, info os.FileInfo) bool {
+	validatedRuleSets.Lock()
+	defer validatedRuleSets.Unlock()
+	entry, ok := validatedRuleSets.entries[path+"\x00"+format]
+	return ok && entry.size == info.Size() && entry.modTime.Equal(info.ModTime())
+}
+
+func ruleSetCacheStore(path, format string, info os.FileInfo) {
+	validatedRuleSets.Lock()
+	defer validatedRuleSets.Unlock()
+	if len(validatedRuleSets.entries) >= validatedRuleSetsCap {
+		// Bounded memory over precision: drop the whole cache rather
+		// than tracking LRU order for a few dozen real files.
+		clear(validatedRuleSets.entries)
+	}
+	validatedRuleSets.entries[path+"\x00"+format] = validatedRuleSet{
+		size:    info.Size(),
+		modTime: info.ModTime(),
+	}
+}
+
 // usableSRS reports whether path exists, is non-empty, and parses in
 // its format: binary .srs files go through a full srs.Read parse,
 // source (JSON) rule-sets must parse as a JSON object (B7). A binary
@@ -135,6 +186,21 @@ func usableSRS(path string, format string) bool {
 	if err != nil || info.Size() == 0 {
 		return false
 	}
+	if ruleSetCacheHit(path, format, info) {
+		return true
+	}
+	if !parseRuleSetFile(path, format) {
+		return false
+	}
+	// Cache only if the file did not change under the parse.
+	if after, err := os.Stat(path); err == nil &&
+		after.Size() == info.Size() && after.ModTime().Equal(info.ModTime()) {
+		ruleSetCacheStore(path, format, info)
+	}
+	return true
+}
+
+func parseRuleSetFile(path string, format string) bool {
 	if format == C.RuleSetFormatSource {
 		data, err := os.ReadFile(path)
 		if err != nil {

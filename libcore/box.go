@@ -150,10 +150,15 @@ type BoxInstance struct {
 	diagnosticID  uint64
 	diagnosticTag string
 	isURLTest     bool
+	// traceEnabled gates urlTestTrace formatting (358): traces only
+	// emit when the config log level is debug/trace, so the default
+	// panic level pays no Sprintf per probe/dial. Raising the log
+	// level in settings brings the traces back for diagnosis.
+	traceEnabled bool
 }
 
 func (b *BoxInstance) urlTestTrace(stage string, format string, args ...any) {
-	if b == nil || !b.isURLTest {
+	if b == nil || !b.isURLTest || !b.traceEnabled {
 		return
 	}
 	prefix := fmt.Sprintf("URLTestTrace goId=%d tag=%q stage=%s ", b.diagnosticID, b.diagnosticTag, stage)
@@ -173,12 +178,14 @@ func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *Box
 }
 
 // NewTestSingBoxInstance 供 URL 测速等一次性实例使用：不注册 PlatformLogWriter。
-// 官方内核在 PlatformLogWriter != nil 时无条件创建 CacheFile 与 ClashServer
-// （官方 box.go 的 needCacheFile/needClashAPI 分支）：主进程批量测速并发创建的
-// 大量实例曾共享默认 cache.db（bbolt）把 freelist 写坏，并在 bbolt 定时器
-// goroutine 里 panic 导致主进程闪退；即便退而求其次做文件隔离也是纯浪费——
-// 测速实例根本不需要 cache 与 Clash API。置 nil 后两者均不再创建，
-// box 日志回落到 stderr（logcat 仍可见）。
+// 官方内核在 PlatformLogWriter != nil 时无条件创建 CacheFile 与
+// trafficManager/clashMode（官方 box.go needCacheFile 分支；ClashServer
+// 只看配置 clash_api）：主进程批量测速并发创建的大量实例曾共享默认
+// cache.db（bbolt）把 freelist 写坏，并在 bbolt 定时器 goroutine 里
+// panic 导致主进程闪退；即便退而求其次做文件隔离也是纯浪费——测速
+// 实例根本不需要 cache。置 nil 后不再强制创建（配置自带
+// cache_file.enabled/clash_api 的仍按配置建）；核心日志被丢弃
+// （DefaultWriter=Discard），debug 排障靠 URLTestTrace。
 func NewTestSingBoxInstance(config string, localTransport LocalDNSTransport) (b *BoxInstance, err error) {
 	return newSingBoxInstance(config, localTransport, false)
 }
@@ -217,7 +224,19 @@ func newSingBoxInstance(config string, localTransport LocalDNSTransport, platfor
 		}
 		return nil, fmt.Errorf("decode config: %v", err)
 	}
-	if !platformLog {
+	// Trace gate (358): explicit debug/trace log level only.
+	// Generated configs always write a level; a custom config
+	// without one gets no traces (core logs are discarded for
+	// test instances either way). An invalid level is reported
+	// by box.New below.
+	traceEnabled := false
+	if options.Log != nil && options.Log.Level != "" {
+		if parsedLevel, parseErr := sblog.ParseLevel(options.Log.Level); parseErr == nil {
+			traceEnabled = parsedLevel >= sblog.LevelDebug
+		}
+	}
+	platformWrapper.traceEnabled = traceEnabled
+	if !platformLog && traceEnabled {
 		log.Printf("URLTestTrace goId=%d stage=parse-config ok elapsed=%s", diagnosticID, time.Since(createStarted))
 	}
 
@@ -290,6 +309,7 @@ func newSingBoxInstance(config string, localTransport LocalDNSTransport, platfor
 		diagnosticID:  diagnosticID,
 		diagnosticTag: diagnosticTag,
 		isURLTest:     !platformLog,
+		traceEnabled:  traceEnabled,
 	}
 	b.urlTestTrace("create-box", "ok elapsed=%s", time.Since(createStarted))
 
@@ -426,13 +446,21 @@ func (b *BoxInstance) Close() (err error) {
 		err = b.Box.Close()
 	}
 	if b.isURLTest {
+		// CAS throttle: concurrent batch closes must not each
+		// launch a GC+FreeOSMemory (358).
 		now := time.Now().UnixMilli()
-		if now-lastUrlTestGc.Load() > 2000 {
-			lastUrlTestGc.Store(now)
-			go func() {
-				runtime.GC()
-				debug.FreeOSMemory()
-			}()
+		for {
+			last := lastUrlTestGc.Load()
+			if now-last <= 2000 {
+				break
+			}
+			if lastUrlTestGc.CompareAndSwap(last, now) {
+				go func() {
+					runtime.GC()
+					debug.FreeOSMemory()
+				}()
+				break
+			}
 		}
 	}
 	return err
@@ -627,7 +655,13 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 	if i == nil {
 		i = mainInstance.Load()
 	}
-	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest link=%s timeout=%dms instance=%v", link, timeout, i != nil))
+	// 358: test-instance debug lines follow the trace gate, not
+	// the global platform level (whose initial value is trace and
+	// which test instances no longer overwrite).
+	debugLog := i == nil || !i.isURLTest || i.traceEnabled
+	if debugLog {
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest link=%s timeout=%dms instance=%v", link, timeout, i != nil))
+	}
 
 	if i == nil {
 		// 无实例不再静默直连测速：直连会暴露真实 IP。调用方必须传一个
@@ -639,7 +673,9 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 	latency, err = urlTestWithFallback(func(probeLink string, probeTimeout int32) (int32, error) {
 		return urlTest(i, probeLink, probeTimeout)
 	}, link, timeout)
-	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
+	if debugLog {
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
+	}
 	return
 }
 

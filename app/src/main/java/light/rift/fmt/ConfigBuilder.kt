@@ -181,7 +181,6 @@ internal fun ConfigBuildResult.persistRuntimeState(
 
 fun buildConfig(
     proxy: ProxyEntity, forTest: Boolean = false, forExport: Boolean = false,
-    testCachePath: String? = null,
     // 235：订阅更新后核心校验专用——forTest 本来只建选中节点一条
     // 链，组里非选中的坏节点检不出来；validateGroup 时整组成员
     // 都建成出站（仍无入站/cache/用户规则），一次 box.New 全检。
@@ -318,14 +317,19 @@ fun buildConfig(
                 secret = DataStore.clashApiSecret
             }
         } else {
-            // 测速临时核心（0.2.29 -14）：单独的缓存文件。
-            // sing-box 只要传了 PlatformLogWriter 就强制建 cache-file 服务，
-            // 不给路径就默认 cache.db；主实例连着 VPN 时占着它的 bbolt 锁，
-            // 临时核心 10 次重试都拿不到就报 initialize cache-file: timeout。
-            // 各用各的文件就不再抢；文件由 TestInstance.close() 删除。
+            // forTest 发 disabled 的 cache_file 作合并基底（358）：
+            // 测速/校验实例走 NewTestSingBoxInstance（writer=nil），
+            // needCacheFile = enabled || writer!=nil，两边不成立便
+            // 不建 bbolt、文件不会被创建。此前靠每实例一份临时
+            // 缓存绕开主实例锁，纯浪费。基底留 path 是防节点
+            // customConfigJson 只写 enabled=true 不写 path 时落到
+            // 默认 cache.db 与主实例抢锁/写主缓存——合并后落在
+            // 共享的 cache-test.db（仅该罕见自定义情形才建文件，
+            // 并发测速可能互等，但不碰主实例）。
             experimental = ExperimentalOptions().apply {
                 cache_file = CacheFile().apply {
-                    path = testCachePath
+                    enabled = false
+                    path = "cache-test.db"
                 }
             }
         }

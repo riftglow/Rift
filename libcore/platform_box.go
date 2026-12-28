@@ -43,12 +43,14 @@ type boxPlatformInterfaceWrapper struct {
 	diagnosticID   uint64
 	diagnosticTag  string
 	isURLTest      bool
+	// traceEnabled: see BoxInstance.traceEnabled (358).
+	traceEnabled bool
 }
 
 var _ adapter.PlatformInterface = (*boxPlatformInterfaceWrapper)(nil)
 
 func (w *boxPlatformInterfaceWrapper) urlTestTrace(stage string, format string, args ...any) {
-	if !w.isURLTest {
+	if !w.isURLTest || !w.traceEnabled {
 		return
 	}
 	prefix := fmt.Sprintf("URLTestTrace goId=%d tag=%q stage=%s ", w.diagnosticID, w.diagnosticTag, stage)

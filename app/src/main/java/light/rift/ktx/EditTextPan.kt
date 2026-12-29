@@ -38,10 +38,17 @@ private fun EditText.panInstalled(): Boolean =
  * 横滚上限：内容宽 + 左右内边距 - 框宽，不为负，再加尾部
  * 余量。余量只在真溢出时加（357 真机：密码弹窗用户 ID
  * 横滑到尾差一点、尾字贴着眼睛图标停住，光标定位却能再
- * 滚一截）——上限按公式算刚好把尾字送到右内边距边缘，
- * 没有光标宽/图标间隙的余地，看着像没拉到底。内容放得下
- * 时仍为 0，短字段不许空滑。纯函数可测。
+ * 滚一截）。内容放得下时仍为 0，短字段不许空滑。纯函数可测。
+ *
+ * 余量口径（359 真机量图校准）：compound padding 已含尾
+ * 图标预留，357 再加 16dp 是重复计算——横滑到尾尾字比
+ * 光标落尾位置多退约 16dp，尾后空白一大截。余量只留
+ * 光标宽 2dp：尾字刚完整露出、光标贴尾也放得下，与光标
+ * 落尾时系统滚到的位置基本一致，不多留空白。
  */
+internal fun panEndSlackPx(density: Float): Int =
+    (2f * density + 0.5f).toInt().coerceAtLeast(2)
+
 internal fun panMaxScroll(
     contentWidth: Int,
     padding: Int,
@@ -188,9 +195,9 @@ fun EditText.enableFingerPanScroll() {
             // 裸 padding 更接近系统光标定位的滚动口径。
             compoundPaddingLeft + compoundPaddingRight,
             width,
-            // 尾部余量 16dp：尾字能拉离眼睛图标/右缘一截，
-            // 与光标落尾时系统滚到的位置同口径（357）。
-            endSlack = (16f * resources.displayMetrics.density + 0.5f).toInt(),
+            // 尾部余量只留光标宽 2dp（359）：compound
+            // padding 已含眼睛预留，再多加尾后空白一大截。
+            endSlack = panEndSlackPx(resources.displayMetrics.density),
         )
     }
 

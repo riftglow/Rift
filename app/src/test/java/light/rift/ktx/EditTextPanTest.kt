@@ -18,6 +18,11 @@ class EditTextPanTest {
         // 放得下仍为 0 不空滑（357 密码弹窗拉不到尾）。
         assertEquals(348, panMaxScroll(600, 32, 332, endSlack = 48))
         assertEquals(0, panMaxScroll(300, 32, 332, endSlack = 48))
+        // 余量只留光标宽 2dp（359 量图校准）：compound
+        // padding 已含眼睛预留，16dp 重复计算尾后空白多。
+        assertEquals(2, panEndSlackPx(1f))
+        assertEquals(6, panEndSlackPx(2.75f))
+        assertEquals(2, panEndSlackPx(0.5f))
     }
 
     @Test

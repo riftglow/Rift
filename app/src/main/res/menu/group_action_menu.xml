@@ -1,29 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 分组 ⋮ 菜单 id 定义（实际菜单由 GroupFragment 代码构建玻璃菜单）：
+     2026-12-30 扁平化，分享订阅/导出不再套子菜单，四项直达。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:id="@+id/action_share_subscription"
-        android:title="@string/share_subscription">
-        <menu>
-            <item
-                android:id="@+id/action_universal_clipboard"
-                android:title="@string/action_export_clipboard" />
-            <item
-                android:id="@+id/action_universal_qr"
-                android:title="@string/share_qr_nfc" />
-        </menu>
-    </item>
+        android:id="@+id/action_universal_clipboard"
+        android:title="@string/copy_subscription_link" />
     <item
-        android:id="@+id/action_export"
-        android:title="@string/action_export">
-        <menu>
-            <item
-                android:id="@+id/action_export_clipboard"
-                android:title="@string/action_export_clipboard" />
-            <item
-                android:id="@+id/action_export_file"
-                android:title="@string/action_export_file" />
-        </menu>
-    </item>
+        android:id="@+id/action_universal_qr"
+        android:title="@string/subscription_qr" />
+    <item
+        android:id="@+id/action_export_clipboard"
+        android:title="@string/export_links_clipboard" />
+    <item
+        android:id="@+id/action_export_file"
+        android:title="@string/export_links_file" />
     <item
         android:id="@+id/action_clear"
         android:title="@string/clear_profiles" />

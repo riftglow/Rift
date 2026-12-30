@@ -5054,8 +5054,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val profileAccess = Mutex()
         val reloadAccess = Mutex()
 
-        inner class ConfigurationHolder(val view: View) : RecyclerView.ViewHolder(view),
-            PopupMenu.OnMenuItemClickListener {
+        inner class ConfigurationHolder(val view: View) : RecyclerView.ViewHolder(view) {
 
             lateinit var entity: ProxyEntity
 
@@ -5459,7 +5458,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
 
-            /** ⋮ 菜单（2026-11-13，0.2.23 -4）。链式节点没有链接，分享/二维码去掉；
+            /** ⋮ 菜单（2026-11-13，0.2.23 -4）。链式节点没有链接，复制链接/二维码去掉；
              * -125：正在跑的节点也能进编辑页（只读配置、保存进库，运行中的
              * 连接不受影响，改动下次连接生效）；删除仍置灰——删正在跑的
              * 节点会拆掉当前连接的配置。 */
@@ -5470,7 +5469,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 val started = selected && DataStore.serviceState.started &&
                     DataStore.currentProfile == proxyEntity.id
                 if (proxyEntity.type == ProxyEntity.TYPE_CHAIN || !proxyEntity.haveLink()) {
-                    popup.menu.removeItem(R.id.action_item_share)
+                    popup.menu.removeItem(R.id.action_item_copy_link)
                     popup.menu.removeItem(R.id.action_item_qr)
                 }
                 // 按节点设 DNS：链式行不是单个出站，没有可设的节点，
@@ -5507,7 +5506,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                     R.id.action_item_set_primary to R.drawable.ic_baseline_map_pin_24,
                     R.id.action_item_edit to R.drawable.ic_image_edit,
                     R.id.action_item_set_dns to R.drawable.ic_action_dns,
-                    R.id.action_item_share to R.drawable.ic_social_share,
+                    R.id.action_item_copy_link to R.drawable.ic_baseline_content_paste_24,
                     R.id.action_item_qr to R.drawable.ic_image_camera_alt,
                     R.id.action_item_warp_rescan to R.drawable.ic_baseline_refresh_24,
                     R.id.action_item_warp_license to R.drawable.ic_baseline_vpn_key_24,
@@ -5548,7 +5547,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         }
                         R.id.action_item_edit -> editProfile(proxyEntity)
                         R.id.action_item_set_dns -> showSetDnsDialog(proxyEntity)
-                        R.id.action_item_share -> showShare(anchor, proxyEntity)
+                        R.id.action_item_copy_link -> copyLink(proxyEntity)
                         R.id.action_item_qr -> showQrCode(proxyEntity)
                         R.id.action_item_warp_rescan ->
                             (parentFragment as? ConfigurationFragment)
@@ -5661,69 +5660,22 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
             }
 
-            /** ⋮ 菜单“分享”：原来卡上分享按钮弹的分享菜单。 */
-            private fun showShare(anchor: View, proxyEntity: ProxyEntity) {
-                val popup = PopupMenu(requireContext(), anchor)
-                popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
-
-                when {
-                    !proxyEntity.haveStandardLink() -> {
-                        popup.menu.findItem(R.id.action_group_qr).subMenu?.removeItem(R.id.action_standard_qr)
-                        popup.menu.findItem(R.id.action_group_clipboard).subMenu?.removeItem(
-                            R.id.action_standard_clipboard
-                        )
-                    }
-
-                    !proxyEntity.haveLink() -> {
-                        popup.menu.removeItem(R.id.action_group_qr)
-                        popup.menu.removeItem(R.id.action_group_clipboard)
-                    }
-                }
-
-                // 同节点菜单套 GlassMenu 磨砂（2026-12-21）：三组带
-                // 子菜单，显隐仍读原 menu 删项结果，点击把原 MenuItem
-                // 交回 onMenuItemClick，分享逻辑不变。
-                val groupIcons = mapOf(
-                    R.id.action_group_qr to R.drawable.ic_image_camera_alt,
-                    R.id.action_group_clipboard to R.drawable.ic_baseline_content_paste_24,
-                    R.id.action_group_configuration to R.drawable.ic_action_description,
-                )
-                val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
-                    .filter { it.isVisible }
-                    .map { group ->
-                        val sub = group.subMenu
-                        GlassMenuItem(
-                            group.itemId, group.title ?: "",
-                            groupIcons[group.itemId] ?: 0,
-                            enabled = group.isEnabled,
-                            submenu = if (sub == null) null else {
-                                {
-                                    listOf(
-                                        GlassMenuSection(
-                                            null,
-                                            (0 until sub.size()).map { sub.getItem(it) }
-                                                .filter { it.isVisible }
-                                                .map {
-                                                    GlassMenuItem(
-                                                        it.itemId, it.title ?: "",
-                                                        enabled = it.isEnabled,
-                                                    )
-                                                },
-                                        )
-                                    )
-                                }
-                            },
-                        )
-                    }
-                showGlassMenu(
-                    anchor, listOf(GlassMenuSection(null, items)),
-                    fillAlpha = 0xE6, // 90% 真半透明，盖白卡片透感稍强于右上角 92%
-                    onPopup = {
-                        (parentFragment as? ConfigurationFragment)
-                            ?.registerGlassPopup(it)
-                    },
-                ) { id ->
-                    popup.menu.findItemDeep(id)?.let { onMenuItemClick(it) }
+            /** ⋮ 菜单“复制链接”（2026-12-30 扁平化）：点完直接复制
+             * 标准链接并提示已复制，不再进分享四层菜单。无标准链接的
+             * 类型（SSH/WireGuard/ShadowTLS/自定义配置）toStdLink 本就
+             * 回退通用 SN Link，与二维码直达同口径；SN Link 与配置
+             * 导出收进编辑页底部「导出」卡。 */
+            private fun copyLink(proxyEntity: ProxyEntity) {
+                try {
+                    export(proxyEntity.toStdLink(), R.string.link_copied)
+                } catch (e: IllegalArgumentException) {
+                    // 非法 host/端口导出抛错：给本地化提示，不甩英文原文。
+                    Logs.w(e)
+                    (activity as MainActivity)
+                        .snackbar(getString(R.string.export_link_invalid)).show()
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    (activity as MainActivity).snackbar(e.readableMessage).show()
                 }
             }
 
@@ -5751,72 +5703,15 @@ class ConfigurationFragment @JvmOverloads constructor(
                 QRCodeDialog(link, currentName).showAllowingStateLoss(parentFragmentManager)
             }
 
-            fun export(link: String) {
+            fun export(link: String, successMsg: Int = R.string.action_export_msg) {
                 val success = RiftApp.trySetPrimaryClip(link)
-                (activity as MainActivity).snackbar(if (success) R.string.action_export_msg else R.string.action_export_err)
+                (activity as MainActivity).snackbar(if (success) successMsg else R.string.action_export_err)
                     .show()
             }
 
-            override fun onMenuItemClick(item: MenuItem): Boolean {
-                try {
-                    currentName = entity.displayName()!!
-                    when (item.itemId) {
-                        R.id.action_standard_qr -> showCode(entity.toStdLink())
-                        R.id.action_standard_clipboard -> export(entity.toStdLink())
-                        R.id.action_universal_qr -> showCode(entity.requireBean().toUniversalLink())
-                        R.id.action_universal_clipboard -> export(
-                            entity.requireBean().toUniversalLink()
-                        )
-
-                        R.id.action_config_export_clipboard -> export(entity.exportConfig().first)
-                        R.id.action_config_export_file -> {
-                            val cfg = entity.exportConfig()
-                            DataStore.serverConfig = cfg.first
-                            startFilesForResult(
-                                (parentFragment as ConfigurationFragment).exportConfig, cfg.second
-                            )
-                        }
-                    }
-                } catch (e: IllegalArgumentException) {
-                    // 非法 host/端口导出抛错：给本地化提示，不甩英文原文。
-                    Logs.w(e)
-                    (activity as MainActivity)
-                        .snackbar(getString(R.string.export_link_invalid)).show()
-                    return true
-                } catch (e: Exception) {
-                    Logs.w(e)
-                    (activity as MainActivity).snackbar(e.readableMessage).show()
-                    return true
-                }
-                return true
-            }
         }
 
     }
-
-    private val exportConfig =
-        registerForActivityResult(ActivityResultContracts.CreateDocument()) { data ->
-            if (data != null) {
-                runOnDefaultDispatcher {
-                    try {
-                        (requireActivity() as MainActivity).contentResolver.openOutputStream(data)!!
-                            .bufferedWriter()
-                            .use {
-                                it.write(DataStore.serverConfig)
-                            }
-                        onMainDispatcher {
-                            snackbar(getString(R.string.action_export_msg)).show()
-                        }
-                    } catch (e: Exception) {
-                        Logs.w(e)
-                        onMainDispatcher {
-                            snackbar(e.readableMessage).show()
-                        }
-                    }
-
-                }
-            }
-        }
 
     private fun cancelSearch(searchView: SearchView) {
         searchView.onActionViewCollapsed()

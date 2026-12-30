@@ -621,57 +621,32 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
             optionsButton.setOnClickListener { anchor ->
                 selectedGroup = proxyGroup
-                // 分组 ⋮ 改玻璃菜单（2026-12-21，同节点菜单）：
-                // 不再弹 PopupMenu 系统白框；子菜单（分享/导出）
-                // 走 GlassMenu 换层，点击仍回 handleGroupAction
-                // 原处理，行为不变。
+                // 分组 ⋮ 玻璃菜单（2026-12-21 改玻璃、2026-12-30
+                // 扁平化）：分享订阅/导出不再套子菜单，四项直达，
+                // 点击仍回 handleGroupAction 原处理，行为不变。
                 val ctx = anchor.context
                 val items = mutableListOf<GlassMenuItem>()
                 if (proxyGroup.type == GroupType.SUBSCRIPTION) {
                     items += GlassMenuItem(
-                        R.id.action_share_subscription,
-                        ctx.getString(R.string.share_subscription),
-                        R.drawable.ic_social_share,
-                        submenu = {
-                            listOf(
-                                GlassMenuSection(
-                                    null,
-                                    listOf(
-                                        GlassMenuItem(
-                                            R.id.action_universal_clipboard,
-                                            ctx.getString(R.string.action_export_clipboard),
-                                        ),
-                                        GlassMenuItem(
-                                            R.id.action_universal_qr,
-                                            ctx.getString(R.string.share_qr_nfc),
-                                        ),
-                                    )
-                                )
-                            )
-                        },
+                        R.id.action_universal_clipboard,
+                        ctx.getString(R.string.copy_subscription_link),
+                        R.drawable.ic_baseline_content_paste_24,
+                    )
+                    items += GlassMenuItem(
+                        R.id.action_universal_qr,
+                        ctx.getString(R.string.subscription_qr),
+                        R.drawable.ic_image_camera_alt,
                     )
                 }
                 items += GlassMenuItem(
-                    R.id.action_export,
-                    ctx.getString(R.string.action_export),
+                    R.id.action_export_clipboard,
+                    ctx.getString(R.string.export_links_clipboard),
                     R.drawable.ic_social_share,
-                    submenu = {
-                        listOf(
-                            GlassMenuSection(
-                                null,
-                                listOf(
-                                    GlassMenuItem(
-                                        R.id.action_export_clipboard,
-                                        ctx.getString(R.string.action_export_clipboard),
-                                    ),
-                                    GlassMenuItem(
-                                        R.id.action_export_file,
-                                        ctx.getString(R.string.action_export_file),
-                                    ),
-                                )
-                            )
-                        )
-                    },
+                )
+                items += GlassMenuItem(
+                    R.id.action_export_file,
+                    ctx.getString(R.string.export_links_file),
+                    R.drawable.ic_action_description,
                 )
                 items += GlassMenuItem(
                     R.id.action_clear,

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 节点卡 ⋮ 菜单（2026-11-13，0.2.23 -4）：节点卡改两行后，编辑/分享/删除收进这里；
-     测速只测这一个节点（不弹批量测速框）；二维码直接出码。 -->
+<!-- 节点卡 ⋮ 菜单（2026-11-13，0.2.23 -4）：节点卡改两行后，编辑/复制链接/删除收进这里；
+     测速只测这一个节点（不弹批量测速框）；复制链接直接复制标准链接、二维码直接出码，
+     SN Link 与配置导出在编辑页底部（2026-12-30 扁平化，原分享四层菜单已删）。 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/action_item_test"
@@ -15,8 +16,8 @@
         android:id="@+id/action_item_set_dns"
         android:title="@string/set_dns" />
     <item
-        android:id="@+id/action_item_share"
-        android:title="@string/share" />
+        android:id="@+id/action_item_copy_link"
+        android:title="@string/copy_link" />
     <item
         android:id="@+id/action_item_qr"
         android:title="@string/share_qr_nfc" />

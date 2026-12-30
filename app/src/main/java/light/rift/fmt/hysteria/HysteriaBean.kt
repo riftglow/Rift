@@ -31,7 +31,8 @@ class HysteriaBean : AbstractBean() {
     var streamReceiveWindow: Int = 0
     var connectionReceiveWindow: Int = 0
     var disableMtuDiscovery: Boolean = false
-    var hopInterval: Int = 10
+    // 默认 30 秒，与 sing-box/Hysteria 官方/mihomo 一致（2026-12-30 由 10 改）。
+    var hopInterval: Int = 30
     // Hysteria2 增强（2026-11-10，规划第 13 项）：0 / 空 / false = 未设，
     // 未设时用全局设置，全未设则不发字段。
     var hopIntervalMax: Int = 0
@@ -71,7 +72,7 @@ class HysteriaBean : AbstractBean() {
         if (streamReceiveWindow == null) streamReceiveWindow = 0
         if (connectionReceiveWindow == null) connectionReceiveWindow = 0
         if (disableMtuDiscovery == null) disableMtuDiscovery = false
-        if (hopInterval == null) hopInterval = 10
+        if (hopInterval == null) hopInterval = 30
         if (hopIntervalMax == null) hopIntervalMax = 0
         if (bbrProfile == null) bbrProfile = ""
         if (disableChromeParrot == null) disableChromeParrot = false

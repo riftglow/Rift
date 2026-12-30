@@ -150,6 +150,17 @@
     <string name="action_import">从剪贴板导入</string>
     <string name="action_import_file">从文件中导入</string>
     <string name="action_export_msg">导出成功!</string>
+    <string name="copy_link">复制链接</string>
+    <string name="link_copied">已复制链接</string>
+    <string name="copy_sn_link">复制 SN Link</string>
+    <string name="sn_link_qr">SN Link 二维码</string>
+    <string name="export_config_clipboard">导出配置到剪贴板</string>
+    <string name="export_config_file">导出配置到文件</string>
+    <string name="copy_subscription_link">复制订阅链接</string>
+    <string name="subscription_qr">订阅二维码</string>
+    <string name="export_links_clipboard">导出链接到剪贴板</string>
+    <string name="export_links_file">导出链接到文件</string>
+    <string name="export_unsaved_first">有未保存的修改，先保存再导出</string>
     <string name="copy_share_links">复制分享链接</string>
     <string name="delete_selected">删除所选</string>
     <string name="copy_share_links_ok">已复制 %1$d 条分享链接</string>

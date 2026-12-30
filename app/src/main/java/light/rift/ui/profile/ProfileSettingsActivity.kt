@@ -38,6 +38,7 @@ import light.rift.database.RiftDatabase
 import light.rift.database.preference.OnPreferenceDataStoreChangeListener
 import light.rift.fmt.AbstractBean
 import light.rift.fmt.KryoConverters
+import light.rift.fmt.toUniversalLink
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.shadowsocks.ShadowsocksBean
 import light.rift.ktx.*
@@ -51,6 +52,7 @@ import light.rift.ui.showGlassMenu
 import light.rift.ui.SettingsCardItemDecoration
 import light.rift.ui.ThemedActivity
 import light.rift.widget.ListListener
+import light.rift.widget.QRCodeDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.parcelize.Parcelize
 import kotlin.properties.Delegates
@@ -542,6 +544,10 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
 
     class MyPreferenceFragmentCompat : PreferenceFragmentCompat() {
 
+        companion object {
+            private var pendingExportConfigHolder: String? = null
+        }
+
         var activity: ProfileSettingsActivity<*>? = null
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -559,6 +565,8 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     if (useCardTemplate) {
                         applyCardStyling()
                         if (appendTemplateActions) runCatching { appendMoreActions() }
+                            .onFailure { Logs.e(it) }
+                        if (appendTemplateActions) runCatching { appendExportCard() }
                             .onFailure { Logs.e(it) }
                         if (appendTemplateDelete) runCatching { appendDeleteCard() }
                             .onFailure { Logs.e(it) }
@@ -796,6 +804,138 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 summary = getString(R.string.backup_passphrase_is_set),
             ) { editCustomJson(outbound = false) }
             if (rowCount == 0) screen.removePreference(actions)
+        }
+
+        // 「导出」卡（2026-12-30 分享扁平化）：节点 ⋮ 只留一键复制
+        // 标准链接与二维码直达，SN Link（复制/二维码）与配置导出
+        // （剪贴板/文件）收进编辑页底部、删除卡上方。只给已有且有
+        // 链接的节点：新建无实体、链式原分享入口本就不出，不新增
+        // 链式 SN Link（成员 id 跨设备无意义）。导出读已存实体，
+        // 有未保存改动先明示保存，不静默导出旧值。
+        // 待写出的配置文本放 companion：不能走 DataStore.serverConfig
+        // 中转（原分享菜单在列表页无此问题）——编辑页里写它会触发
+        // dirty 监听误报未保存，自定义配置节点还会把导出全文写进
+        // 自己的 config 字段。旋转重建 companion 不丢；进程被杀则
+        // 文本丢失、明示失败，不写空文件冒充成功。
+        private val exportConfigFile =
+            registerForActivityResult(ActivityResultContracts.CreateDocument()) { data ->
+                val text = pendingExportConfigHolder
+                pendingExportConfigHolder = null
+                if (data != null) {
+                    if (text == null) {
+                        Toast.makeText(
+                            requireContext(), R.string.action_export_err,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@registerForActivityResult
+                    }
+                    runOnDefaultDispatcher {
+                        try {
+                            requireActivity().contentResolver.openOutputStream(data)!!
+                                .bufferedWriter()
+                                .use { it.write(text) }
+                            onMainDispatcher {
+                                Toast.makeText(
+                                    requireContext(), R.string.action_export_msg,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        } catch (e: Exception) {
+                            Logs.w(e)
+                            onMainDispatcher {
+                                Toast.makeText(
+                                    requireContext(), e.readableMessage,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            }
+
+        private fun appendExportCard() {
+            val screen = preferenceScreen ?: return
+            if (DataStore.editingId == 0L) return
+            val host = requireActivity() as ProfileSettingsActivity<*>
+            val entity = runCatching { host.proxyEntity }.getOrNull() ?: return
+            if (!entity.haveLink()) return
+            val category = PreferenceCategory(requireContext()).apply {
+                key = "exportCategory"
+                title = getString(R.string.action_export)
+            }
+            // 同 appendMoreActions：先挂 screen 再加行。
+            screen.addPreference(category)
+
+            fun exportRow(key: String, titleRes: Int, iconRes: Int, action: () -> Unit) {
+                category.addPreference(Preference(requireContext()).apply {
+                    this.key = key
+                    title = getString(titleRes)
+                    setIcon(iconRes)
+                    setOnPreferenceClickListener {
+                        if (DataStore.dirty) {
+                            Toast.makeText(
+                                requireContext(), R.string.export_unsaved_first,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            runCatching { action() }.onFailure { e ->
+                                Logs.w(e)
+                                Toast.makeText(
+                                    requireContext(),
+                                    if (e is IllegalArgumentException) {
+                                        getString(R.string.export_link_invalid)
+                                    } else {
+                                        e.readableMessage
+                                    },
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        true
+                    }
+                })
+            }
+
+            fun copyToClipboard(text: String, successRes: Int) {
+                val success = RiftApp.trySetPrimaryClip(text)
+                Toast.makeText(
+                    requireContext(),
+                    if (success) successRes else R.string.action_export_err,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+
+            exportRow(
+                "exportSnLinkClipboard", R.string.copy_sn_link,
+                R.drawable.ic_baseline_content_paste_24,
+            ) {
+                copyToClipboard(
+                    entity.requireBean().toUniversalLink(), R.string.link_copied,
+                )
+            }
+            exportRow(
+                "exportSnLinkQr", R.string.sn_link_qr,
+                R.drawable.ic_image_camera_alt,
+            ) {
+                QRCodeDialog(
+                    entity.requireBean().toUniversalLink(),
+                    entity.displayName() ?: "",
+                ).showAllowingStateLoss(parentFragmentManager)
+            }
+            exportRow(
+                "exportConfigClipboard", R.string.export_config_clipboard,
+                R.drawable.ic_action_description,
+            ) {
+                copyToClipboard(entity.exportConfig().first, R.string.action_export_msg)
+            }
+            exportRow(
+                "exportConfigFile", R.string.export_config_file,
+                R.drawable.ic_action_description,
+            ) {
+                val cfg = entity.exportConfig()
+                pendingExportConfigHolder = cfg.first
+                exportConfigFile.launch(cfg.second)
+            }
         }
 
         private fun appendDeleteCard() {

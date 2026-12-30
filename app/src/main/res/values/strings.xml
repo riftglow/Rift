@@ -399,6 +399,17 @@
     <string name="action_import">Import from Clipboard</string>
     <string name="action_import_file">Import from file</string>
     <string name="action_export_msg">Successfully export!</string>
+    <string name="copy_link">Copy link</string>
+    <string name="link_copied">Link copied</string>
+    <string name="copy_sn_link">Copy SN Link</string>
+    <string name="sn_link_qr">SN Link QR code</string>
+    <string name="export_config_clipboard">Export configuration to clipboard</string>
+    <string name="export_config_file">Export configuration to file</string>
+    <string name="copy_subscription_link">Copy subscription link</string>
+    <string name="subscription_qr">Subscription QR code</string>
+    <string name="export_links_clipboard">Export links to clipboard</string>
+    <string name="export_links_file">Export links to file</string>
+    <string name="export_unsaved_first">Unsaved changes — save before exporting</string>
     <string name="copy_share_links">Copy share links</string>
     <string name="delete_selected">Delete selected</string>
     <string name="copy_share_links_ok">Copied %1$d share links</string>

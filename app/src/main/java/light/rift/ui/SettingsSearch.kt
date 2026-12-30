@@ -1,6 +1,7 @@
 package light.rift.ui
 
 import android.content.Context
+import android.content.res.XmlResourceParser
 import org.xmlpull.v1.XmlPullParser
 
 // 设置搜索（364）：索引直接解析六个 settings_*.xml 的
@@ -55,7 +56,7 @@ object SettingsSearch {
 
     // 属性可能是 @string 引用（编译后是资源 id）或字面量，
     // 两种都认；解析不到返回空串，不让一条坏属性拖垮索引。
-    private fun attrText(context: Context, parser: XmlPullParser, name: String): String {
+    private fun attrText(context: Context, parser: XmlResourceParser, name: String): String {
         val resId = parser.getAttributeResourceValue(APP_NS, name, 0)
         if (resId != 0) {
             return runCatching { context.getString(resId) }.getOrDefault("")

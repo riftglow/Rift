@@ -3,9 +3,22 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（共十一个 .patch 文件：一个 REALITY + 四个
+一起构成 Rift 的核心改动（共十二个 .patch 文件：一个 REALITY + 四个
 lx-urltest + 四个 lx-seam + 一个 clashapi loglevel + 一个
-networkquality 并行上限）。
+networkquality 并行上限 + 一个尾随点域名匹配）。
+
+## trailing-dot-domain-match.patch
+
+- 改动：上游 41d2ee50「Fix domain rules not matching names with a
+  trailing dot」（beta.7 已含，362 移植到 beta.2）。`adapter/inbound.go`
+  加 `DomainForMatch()`（去尾随点+小写），domain/domain_keyword/
+  domain_regex/adguard/preferred_by(_dns) 规则项统一走它；
+  `dns/client.go` Lookup 不再预先剥尾随点。
+- 原因：beta.2 上带尾随点的名字（example.com.）不匹配任何域名规则，
+  拦截/直连/服务分流 rule-set 三类都可绕过。
+- 验证：beta.2 干净树按 get_source 全序十二补丁依次打上无冲突
+  （362 本地实测）；真机待验尾随点域名命中规则。升到含 41d2ee50
+  的上游版本时删补丁与 get_source 登记段。
 
 ## clashapi-patch-configs-loglevel.patch
 
@@ -109,10 +122,11 @@ openvpn/openconnect/tailscale 同口径，明确不做）。option 面：
 逐项过，CI 的 gotest 作业（get_source 打后断言 + go.mod
 对齐 + go test）是第一道，清单是它查不到的部分：
 
-1. **十一个补丁**：能打上（get_source 失败即停）+ 打后 grep
+1. **十二个补丁**：能打上（get_source 失败即停）+ 打后 grep
    断言全过（`get_source.sh` 尾部）。断言红先查语义再改断言。
    REALITY 版本号查上游是否已 ≥1.8.3（是则删补丁）；
-   clashapi 查上游是否已实现 LogLevel（是则删补丁）。
+   clashapi 查上游是否已实现 LogLevel（是则删补丁）；
+   尾随点查上游是否已含 41d2ee50（是则删补丁）。
 2. **lx 四补丁 + 四 seam 补丁**：hook 点与新版
    `protocol/group/urltest.go` 对得上；`mode`/`balancer`/
    `tolerance: false` 三键当回归项真机验。seam 生产方四处

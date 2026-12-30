@@ -908,6 +908,7 @@
     <string name="backup_passphrase_title">备份密码</string>
     <string name="backup_passphrase_not_set">未设置</string>
     <string name="backup_passphrase_is_set">已设置</string>
+    <string name="config_is_set">已设置</string>
     <string name="backup_passphrase_set_title">设置备份密码</string>
     <string name="backup_passphrase_new">新密码</string>
     <string name="backup_passphrase_confirm">确认密码</string>
@@ -975,7 +976,6 @@
     <string name="landing_proxy">落地代理</string>
     <string name="protocol_version">协议版本</string>
     <string name="shadowtls_host">ShadowTLS 伪装域名</string>
-    <string name="share_subscription">分享订阅</string>
     <string name="show_group_in_notification">在通知中显示组名</string>
     <string name="reset_connections">重置</string>
     <string name="remove_duplicate">删除重复的服务器</string>

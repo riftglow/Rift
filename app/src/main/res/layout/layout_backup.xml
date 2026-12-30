@@ -255,12 +255,16 @@
                         app:hintEnabled="false"
                         app:passwordToggleEnabled="true">
 
-                        <EditText
+                        <!-- 页面字段不走 DialogGlass 的 48dp 眼睛
+                             预留，自己留尾 padding 防长密码横滑
+                             尾字钻到眼睛下（361 审核）。 -->
+                        <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/webdav_password"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:hint="@string/webdav_password"
-                            android:inputType="textPassword" />
+                            android:inputType="textPassword"
+                            android:paddingEnd="48dp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <TextView

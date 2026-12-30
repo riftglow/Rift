@@ -18,7 +18,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				t.Fatalf("unexpected probe %s %d", link, timeout)
 			}
 			return 68, nil
-		}, "http://cp.cloudflare.com/", 5000)
+		}, "http://cp.cloudflare.com/", 5000, false)
 		if err != nil || latency != 68 || calls != 1 {
 			t.Fatalf("latency=%d err=%v calls=%d", latency, err, calls)
 		}
@@ -34,7 +34,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, primaryErr
 			}
 			return 87, nil
-		}, "http://cp.cloudflare.com/", 5000)
+		}, "http://cp.cloudflare.com/", 5000, false)
 		if err != nil || latency != 87 {
 			t.Fatalf("latency=%d err=%v", latency, err)
 		}
@@ -52,7 +52,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, errors.New("fallback also failed")
 			}
 			return 0, primaryErr
-		}, "http://cp.cloudflare.com/", 5000)
+		}, "http://cp.cloudflare.com/", 5000, false)
 		if latency != 0 || !errors.Is(err, primaryErr) {
 			t.Fatalf("latency=%d err=%v", latency, err)
 		}

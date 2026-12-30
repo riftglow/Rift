@@ -260,7 +260,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         }
                         onMainDispatcher {
                             when {
-                                links.isEmpty() && skipped > 0 -> snackbar(
+                                links.isEmpty() -> snackbar(
                                     getString(R.string.export_link_invalid)
                                 ).show()
 
@@ -535,7 +535,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         }
                         onMainDispatcher {
                             when {
-                                links.isEmpty() && skipped > 0 -> snackbar(
+                                links.isEmpty() -> snackbar(
                                     getString(R.string.export_link_invalid)
                                 ).show()
 

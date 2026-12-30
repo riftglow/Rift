@@ -636,13 +636,15 @@ func fallbackProbeLink(link string) string {
 // RTT 口径，真实测量不造假；节点延迟本就是经该节点的往返，
 // 换探针 host 只换落点不换路径）。主备都失败返回主探原始
 // 错误，弹窗里仍可查主探失败原因。
-func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), link string, timeout int32) (int32, error) {
+func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), link string, timeout int32, debugLog bool) (int32, error) {
 	latency, err := probe(link, timeout)
 	if err == nil {
 		return latency, nil
 	}
 	fallback := fallbackProbeLink(link)
-	boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest primary failed: %v, trying fallback: %s", err, fallback))
+	if debugLog {
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest primary failed: %v, trying fallback: %s", err, fallback))
+	}
 	fallbackLatency, fallbackErr := probe(fallback, fallbackProbeTimeoutMs)
 	if fallbackErr != nil {
 		return 0, err
@@ -672,7 +674,7 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 	// 主探失败自动备用重试，总耗时封顶主预算+4s。
 	latency, err = urlTestWithFallback(func(probeLink string, probeTimeout int32) (int32, error) {
 		return urlTest(i, probeLink, probeTimeout)
-	}, link, timeout)
+	}, link, timeout, debugLog)
 	if debugLog {
 		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
 	}

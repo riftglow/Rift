@@ -566,8 +566,16 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                         applyCardStyling()
                         if (appendTemplateActions) runCatching { appendMoreActions() }
                             .onFailure { Logs.e(it) }
+                        // 导出卡是 SN/配置导出的唯一入口（360 起），
+                        // 挂载失败不能静默消失，明示给用户。
                         if (appendTemplateActions) runCatching { appendExportCard() }
-                            .onFailure { Logs.e(it) }
+                            .onFailure {
+                                Logs.e(it)
+                                Toast.makeText(
+                                    requireContext(), R.string.action_export_err,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                         if (appendTemplateDelete) runCatching { appendDeleteCard() }
                             .onFailure { Logs.e(it) }
                         // 追加卡的行也要套样式（更多操作/删除行）。
@@ -934,7 +942,13 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             ) {
                 val cfg = entity.exportConfig()
                 pendingExportConfigHolder = cfg.first
-                exportConfigFile.launch(cfg.second)
+                try {
+                    exportConfigFile.launch(cfg.second)
+                } catch (e: Exception) {
+                    // launch 失败清暂存（含凭据的配置全文不留）。
+                    pendingExportConfigHolder = null
+                    throw e
+                }
             }
         }
 
@@ -1356,7 +1370,22 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             return if (text.isNullOrBlank()) {
                 preference.context.getString(androidx.preference.R.string.not_set)
             } else {
-                "\u2022".repeat(text.length)
+                // 圆点封顶 16：长 UUID/私钥摘要不铺满整行。
+                "\u2022".repeat(minOf(text.length, 16))
+            }
+        }
+
+    }
+
+    /** 可含凭据的配置文本（extraHeaders/pluginConfig/xhttpExtra）：
+     *  摘要只显已设置/未设置，不铺原文（361 审核）。 */
+    object MaskedSummaryProvider : Preference.SummaryProvider<EditTextPreference> {
+
+        override fun provideSummary(preference: EditTextPreference): CharSequence {
+            return if (preference.text.isNullOrBlank()) {
+                preference.context.getString(androidx.preference.R.string.not_set)
+            } else {
+                preference.context.getString(R.string.config_is_set)
             }
         }
 

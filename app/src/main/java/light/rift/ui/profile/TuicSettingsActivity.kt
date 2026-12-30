@@ -65,6 +65,7 @@ class TuicSettingsActivity : ProfileSettingsActivity<TuicBean>() {
             true
         }
 
+        pref<EditTextPreference>(Key.SERVER_USERNAME).summaryProvider = PasswordSummaryProvider
         pref<EditTextPreference>(Key.SERVER_PASSWORD).summaryProvider = PasswordSummaryProvider
     }
 

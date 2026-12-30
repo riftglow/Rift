@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import com.google.zxing.BarcodeFormat
@@ -20,7 +21,6 @@ import light.rift.R
 import light.rift.ktx.Logs
 import light.rift.ktx.applyRiftGlass
 import light.rift.ktx.readableMessage
-import light.rift.ui.MainActivity
 import java.nio.charset.StandardCharsets
 import kotlin.math.roundToInt
 
@@ -112,7 +112,9 @@ class QRCodeDialog() : DialogFragment() {
         }
     } catch (e: WriterException) {
         Logs.w(e)
-        (activity as MainActivity).snackbar(e.readableMessage).show()
+        // 宿主不止 MainActivity（360 起编辑页也调）：snackbar
+        // 只在 MainActivity 有锚点，强转会闪退。Toast 全宿主可用。
+        Toast.makeText(requireContext(), e.readableMessage, Toast.LENGTH_SHORT).show()
         dismiss()
         null
     }

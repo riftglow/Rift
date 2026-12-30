@@ -109,8 +109,7 @@
         <EditTextPreference
             app:icon="@drawable/ic_baseline_code_24"
             app:key="xhttpExtra"
-            app:title="@string/xhttp_extra"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/xhttp_extra" />
         <light.rift.core.ui.SimpleMenuPreference
             app:entries="@array/transport_layer_encryption_value"
             app:entryValues="@array/transport_layer_encryption_value"

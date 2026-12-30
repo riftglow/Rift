@@ -51,6 +51,12 @@ class NaiveSettingsActivity : ProfileSettingsActivity<NaiveBean>() {
         findPreference<EditTextPreference>("password")!!.apply {
             summaryProvider = PasswordSummaryProvider
         }
+        // extraHeaders 可放 Authorization/Cookie，摘要不铺原文。
+        // 本页没调 pbm.setPreferenceFragment，binding.preference
+        // 会 NPE，走 findPreference（同上方密码行写法）。
+        findPreference<EditTextPreference>("extraHeaders")!!.apply {
+            summaryProvider = MaskedSummaryProvider
+        }
     }
 
 }

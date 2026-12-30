@@ -956,6 +956,7 @@
     <string name="backup_passphrase_title">Backup passphrase</string>
     <string name="backup_passphrase_not_set">Not set</string>
     <string name="backup_passphrase_is_set">Set</string>
+    <string name="config_is_set">Set</string>
     <string name="backup_passphrase_set_title">Set backup passphrase</string>
     <string name="backup_passphrase_new">New passphrase</string>
     <string name="backup_passphrase_confirm">Confirm passphrase</string>
@@ -1021,7 +1022,6 @@
     <string name="action_shadowtls" translatable="false">ShadowTLS</string>
     <string name="protocol_version">Protocol Version</string>
     <string name="shadowtls_host">ShadowTLS Host</string>
-    <string name="share_subscription">Share Subscription</string>
     <string name="show_group_in_notification">Show group name in notification</string>
     <string name="reset_connections">Reset</string>
     <string name="remove_duplicate">Remove duplicate servers</string>

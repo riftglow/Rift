@@ -77,8 +77,7 @@
         <EditTextPreference
             app:icon="@drawable/ic_action_settings"
             app:key="pluginConfig"
-            app:title="@string/plugin_configure"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/plugin_configure" />
         <SwitchPreference
             app:icon="@drawable/ic_baseline_swap_vert_24"
             app:key="sUoT"

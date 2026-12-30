@@ -179,6 +179,28 @@ internal fun ConfigBuildResult.persistRuntimeState(
     write(profileTagMap, routeWarning)
 }
 
+/**
+ * 测速/校验实例的隔离收口（361 审核）：customConfigJson 或整份
+ * 自定义配置显式写 cache_file.path 指向主 cache.db、或自带
+ * clash_api 绑 9090 时，合并基底堵不住——测速实例会与主实例
+ * 抢 bbolt 锁/端口。forTest 构建在合并后一律强制：cache_file
+ * 关死（不建文件、并发测速不互等不串话）、clash_api 摘掉。
+ */
+internal fun sanitizeForTest(configMap: MutableMap<String, Any?>) {
+    // experimental 写错类型（字符串/数组）时原样保留交核心
+    // 报错，不洗成合法配置让校验假通过；缺失/null 才新建。
+    val raw = configMap["experimental"]
+    if (raw != null && raw !is MutableMap<*, *>) return
+    @Suppress("UNCHECKED_CAST")
+    val experimental = (raw as? MutableMap<String, Any?>)
+        ?: mutableMapOf<String, Any?>().also { configMap["experimental"] = it }
+    experimental["cache_file"] = mutableMapOf<String, Any?>(
+        "enabled" to false,
+        "path" to "cache-test.db",
+    )
+    experimental.remove("clash_api")
+}
+
 fun buildConfig(
     proxy: ProxyEntity, forTest: Boolean = false, forExport: Boolean = false,
     // 235：订阅更新后核心校验专用——forTest 本来只建选中节点一条
@@ -203,8 +225,18 @@ fun buildConfig(
             // 只剩主节点 proxy 一条（中7，不留上次连接的 selector
             // 名残表误认），核心启动成功后由 launch 整表重写；
             // 临时构建与启动失败不碰运行中核心的表。
+            // forTest 时整份配置也要过隔离收口（自带 cache_file/
+            // clash_api 不许进测速实例）；JSON 坏了原样交核心
+            // 响亮报错，不在这里吞。
+            val configText = if (!forTest) bean.config else runCatching {
+                @Suppress("UNCHECKED_CAST")
+                val map = gson.fromJson(bean.config, MutableMap::class.java)
+                    as MutableMap<String, Any?>
+                sanitizeForTest(map)
+                gson.toJson(map)
+            }.getOrDefault(bean.config)
             return ConfigBuildResult(
-                bean.config,
+                configText,
                 listOf(),
                 proxy.id, //
                 mapOf(TAG_PROXY to listOf(proxy)), //
@@ -317,15 +349,11 @@ fun buildConfig(
                 secret = DataStore.clashApiSecret
             }
         } else {
-            // forTest 发 disabled 的 cache_file 作合并基底（358）：
-            // 测速/校验实例走 NewTestSingBoxInstance（writer=nil），
+            // forTest 发 disabled 的 cache_file（358）：测速/校验
+            // 实例走 NewTestSingBoxInstance（writer=nil），
             // needCacheFile = enabled || writer!=nil，两边不成立便
-            // 不建 bbolt、文件不会被创建。此前靠每实例一份临时
-            // 缓存绕开主实例锁，纯浪费。基底留 path 是防节点
-            // customConfigJson 只写 enabled=true 不写 path 时落到
-            // 默认 cache.db 与主实例抢锁/写主缓存——合并后落在
-            // 共享的 cache-test.db（仅该罕见自定义情形才建文件，
-            // 并发测速可能互等，但不碰主实例）。
+            // 不建 bbolt。customConfigJson 显式改 cache_file 的
+            // 情形由合并后 sanitizeForTest 强制关死（361）。
             experimental = ExperimentalOptions().apply {
                 cache_file = CacheFile().apply {
                     enabled = false
@@ -1771,6 +1799,7 @@ fun buildConfig(
     }.let {
         val configMap = it.asMap().toMutableMap()
         Util.mergeJSON(configMap, proxy.requireBean().customConfigJson)
+        if (forTest) sanitizeForTest(configMap)
         ConfigBuildResult(
             gson.toJson(configMap),
             externalIndexMap,

@@ -23,11 +23,13 @@
             app:key="serverPort"
             app:title="@string/server_port"
             app:useSimpleSummaryProvider="true" />
+        <!-- UUID 是凭据：与密码同口径隐藏+眼睛，摘要掩码
+             （361 审核补，356 漏了 TUIC 这一行）。 -->
         <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_person_24"
             app:key="serverUsername"
-            app:title="@string/uuid"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/uuid" />
         <EditTextPreference
             app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_settings_password"

@@ -56,8 +56,7 @@
         <EditTextPreference
             app:icon="@drawable/ic_baseline_tune_24"
             app:key="extraHeaders"
-            app:title="@string/extra_headers"
-            app:useSimpleSummaryProvider="true" />
+            app:title="@string/extra_headers" />
         <EditTextPreference
             app:icon="@drawable/ic_baseline_legend_toggle_24"
             app:key="insecureConcurrency"

@@ -19,6 +19,11 @@ object TypeMap : HashMap<String, Int>() {
             "masque" to ProxyEntity.TYPE_MASQUE,
             "naive" to ProxyEntity.TYPE_NAIVE,
             "sudoku" to ProxyEntity.TYPE_SUDOKU,
+            // 361 审核：此前缺 shadowtls，SN 链接拼成 sn://null
+            // 导出报成功、导入必失败。chain 不补：成员 id 跨设备
+            // 无意义，toUniversalLink 对链式明确报错、分组导出
+            // 按 skipped 计数明示。
+            "shadowtls" to ProxyEntity.TYPE_SHADOWTLS,
             "config" to ProxyEntity.TYPE_CONFIG
         ).forEach { (scheme, code) -> put(scheme, code) }
     }

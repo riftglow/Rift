@@ -191,6 +191,10 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         alterId.bindPortInput()
 
         uuid.preference.summaryProvider = PasswordSummaryProvider
+        // HTTP 密码行摘要掩码（361 审核：此前恒空白）；
+        // xhttpExtra 可含 headers，摘要只显已设置不铺原文。
+        password.preference.summaryProvider = PasswordSummaryProvider
+        xhttpExtra.preference.summaryProvider = MaskedSummaryProvider
 
         // rows that only make sense for some protocols
         type.preference.isVisible = !isHttp

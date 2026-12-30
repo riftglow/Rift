@@ -82,6 +82,9 @@ class ShadowsocksSettingsActivity : ProfileSettingsActivity<ShadowsocksBean>() {
             true
         }
 
+        // pluginConfig 可含凭据参数，摘要不铺原文（361 审核）。
+        pluginConfig.preference.summaryProvider = MaskedSummaryProvider
+
         // 插件未选时折叠插件配置行（2026-12-21），存值保留。
         fun updatePluginFold(plugin: String) {
             pluginConfig.preference.isVisible = plugin.isNotBlank()

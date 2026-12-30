@@ -1,6 +1,8 @@
+diff --git a/adapter/inbound.go b/adapter/inbound.go
+index ce33672..98dd29c 100644
 --- a/adapter/inbound.go
 +++ b/adapter/inbound.go
-@@ -60,6 +60,9 @@
+@@ -61,6 +61,9 @@ type InboundContext struct {
  	RouteOutbound string
  	OutboundChain []Outbound
  
@@ -9,4 +11,4 @@
 +
  	// sniffer
  
- 	Protocol      string
+ 	Protocol     string

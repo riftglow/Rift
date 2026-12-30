@@ -3,26 +3,13 @@
 官方 sing-box 源码由 `buildScript/lib/core/get_source.sh` 在构建时从上游
 克隆（验 tag 与 commit，不改官方源码）。这里的 `.patch` 文件在克隆、
 校验通过后依次打到 `../sing-box` 上，再编译。补丁与 libcore 内的 XHTTP graft
-一起构成 Rift 的核心改动（共十二个 .patch 文件：一个 REALITY + 四个
+一起构成 Rift 的核心改动（共十一个 .patch 文件：一个 REALITY + 四个
 lx-urltest + 四个 lx-seam + 一个 clashapi loglevel + 一个
-networkquality 并行上限 + 一个尾随点域名匹配）。
-
-## trailing-dot-domain-match.patch
-
-- 改动：上游 41d2ee50「Fix domain rules not matching names with a
-  trailing dot」（beta.7 已含，362 移植到 beta.2）。`adapter/inbound.go`
-  加 `DomainForMatch()`（去尾随点+小写），domain/domain_keyword/
-  domain_regex/adguard/preferred_by(_dns) 规则项统一走它；
-  `dns/client.go` Lookup 不再预先剥尾随点。
-- 原因：beta.2 上带尾随点的名字（example.com.）不匹配任何域名规则，
-  拦截/直连/服务分流 rule-set 三类都可绕过。
-- 验证：beta.2 干净树按 get_source 全序十二补丁依次打上无冲突
-  （362 本地实测）；真机待验尾随点域名命中规则。升到含 41d2ee50
-  的上游版本时删补丁与 get_source 登记段。
+networkquality 并行上限）。
 
 ## clashapi-patch-configs-loglevel.patch
 
-- 改动：`experimental/clashapi/configs.go`（sing-box v1.15.0-beta.2 复核仍适用）。
+- 改动：`experimental/clashapi/configs.go`（sing-box v1.15.0-beta.7 复核仍适用）。
   上游 `patchConfigs` 只处理 Mode，LogLevel 完全没实现（收到就回 204、
   什么都不做），仪表板里改日志级别永远不生效。补丁把 `logFactory` 传进
   `patchConfigs`，解析 `LogLevel` 调 `SetLevel`（silent → LevelPanic，
@@ -49,7 +36,7 @@ networkquality 并行上限 + 一个尾随点域名匹配）。
 
 ## reality-client-version-183.patch
 
-- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-beta.2 复核仍适用），仅一行：
+- 改动：`common/tls/reality_client.go`（sing-box v1.15.0-beta.7 复核仍适用），仅一行：
   `hello.SessionId[2] = 2` → `= 3`，即 REALITY 客户端版本号 1.8.2 → 1.8.3。
 - 原因：sing-box 的 REALITY 客户端握手里写死的版本号是 1.8.2（实现
   REALITY 时抄自当时 Xray 的版本，之后从未跟进）；设了 minclientver
@@ -97,11 +84,31 @@ lx urltest 嫁接的消费方在 graft 文件里，生产方原在 lx 的上游
 
 ## 已删的补丁
 
+- trailing-dot-domain-match.patch：363 随 beta.7 升级删除。上游
+  41d2ee50 已含 `DomainForMatch()` 尾随点修复（362 时移植到
+  beta.2）；get_source 打后断言保留，防上游回退静默丢修复。
+
 - reality-mlkem-keep-share.patch：2026-11-28 随 alpha.15 升级删除。
   上游 alpha.14 的 39501357a5 修了 sing-box #4520（不再从 ClientHello
   里去掉 X25519MLKEM768）；在 alpha.15 源码里逐行核实：`ClientHandshake`
   只做一次 `BuildHandshakeState()`，没有任何对 group/share 做
   `common.Filter` 的代码，旧补丁在 alpha.15 上也已打不上。
+
+## beta.7 升级记录（363，2026-12-30）
+
+beta.2 → v1.15.0-beta.7。十一补丁：删 trailing-dot（上游已含）；
+lx 三件重合——option-group（Tag Options 改 OutboundReference）、
+urltest（NewURLTest 改 bindMembers 取 tags、urlTest 尾加 ticker
+reset，lx 钩子逐项对位）、adapter-inbound（上下文漂移）；
+其余八件原样打上。REALITY 上游仍 1.8.2、clashapi LogLevel 仍
+未实现，两补丁保留。PlatformInterface `TailscaleHostname`
+改名 `DeviceHostname`，libcore wrapper 同步。VLESS 上游新增
+IPOnlyOutbound，graft 同步实现。WireGuard `allowed_ips` 废弃：
+生成配置不再发（单 peer 默认全隧道等价）。MASQUE capsule 改名
+Rift 无此字段；Naive 连接轮换不写字段、Android 默认 10 分钟
+自动换（真机须泡过轮换点）；NetBird 不加 with_netbird 标签、
+不注册。registry 仅多 NetBird 两行（明确不做）。go.mod 对齐
+上游（cronet-go/quic-go/sing 系等）。
 
 ## beta.2 升级记录（237，2026-12-19）
 
@@ -122,11 +129,10 @@ openvpn/openconnect/tailscale 同口径，明确不做）。option 面：
 逐项过，CI 的 gotest 作业（get_source 打后断言 + go.mod
 对齐 + go test）是第一道，清单是它查不到的部分：
 
-1. **十二个补丁**：能打上（get_source 失败即停）+ 打后 grep
+1. **十一个补丁**：能打上（get_source 失败即停）+ 打后 grep
    断言全过（`get_source.sh` 尾部）。断言红先查语义再改断言。
    REALITY 版本号查上游是否已 ≥1.8.3（是则删补丁）；
-   clashapi 查上游是否已实现 LogLevel（是则删补丁）；
-   尾随点查上游是否已含 41d2ee50（是则删补丁）。
+   clashapi 查上游是否已实现 LogLevel（是则删补丁）。
 2. **lx 四补丁 + 四 seam 补丁**：hook 点与新版
    `protocol/group/urltest.go` 对得上；`mode`/`balancer`/
    `tolerance: false` 三键当回归项真机验。seam 生产方四处

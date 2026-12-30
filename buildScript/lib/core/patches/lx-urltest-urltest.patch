@@ -1,6 +1,8 @@
+diff --git a/protocol/group/urltest.go b/protocol/group/urltest.go
+index 2bd5573..0be03f8 100644
 --- a/protocol/group/urltest.go
 +++ b/protocol/group/urltest.go
-@@ -49,6 +49,7 @@
+@@ -49,6 +49,7 @@ type URLTest struct {
  	group                        *URLTestGroup
  	checkAccess                  sync.Mutex
  	interruptExternalConnections bool
@@ -8,8 +10,8 @@
  }
  
  func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.URLTestOutboundOptions) (adapter.Outbound, error) {
-@@ -60,10 +61,13 @@
- 		tags:                         options.Outbounds,
+@@ -64,10 +65,13 @@ func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLo
+ 		tags:                         tags,
  		link:                         options.URL,
  		interval:                     time.Duration(options.Interval),
 -		tolerance:                    options.Tolerance,
@@ -20,10 +22,10 @@
 +	if err := outbound.initLx(logger, options); err != nil { // lx: SPEC 019, SPEC 116 — the mode of the group
 +		return nil, err
 +	}
- 	if len(outbound.tags) == 0 {
- 		return nil, E.New("missing tags")
- 	}
-@@ -93,6 +97,7 @@
+ 	return outbound, nil
+ }
+ 
+@@ -86,6 +90,7 @@ func (s *URLTest) Start(stage adapter.StartStage, scope *adapter.Scope) error {
  		if err != nil {
  			return err
  		}
@@ -31,7 +33,7 @@
  		s.group = group
  	case adapter.StartStateStarted:
  		s.group.PostStart()
-@@ -108,9 +113,9 @@
+@@ -101,9 +106,9 @@ func (s *URLTest) All() []string {
  func (s *URLTest) Selected(network string) adapter.Outbound {
  	var outbound adapter.Outbound
  	if network == N.NetworkUDP {
@@ -43,7 +45,7 @@
  	}
  	if outbound == nil {
  		outbound, _ = s.group.Select(network)
-@@ -137,6 +142,7 @@
+@@ -130,6 +135,7 @@ func (s *URLTest) References() ([]string, []string) {
  	if selectedOutboundUDP != nil && selectedOutboundUDP != selectedOutboundTCP {
  		references = append(references, selectedOutboundUDP.Tag())
  	}
@@ -51,7 +53,7 @@
  	return references, nil
  }
  
-@@ -145,16 +151,20 @@
+@@ -138,16 +144,20 @@ func (s *URLTest) URLTest(ctx context.Context) (map[string]uint16, error) {
  }
  
  func (s *URLTest) CheckOutbounds() {
@@ -73,7 +75,7 @@
  	group := s.group
  	if group == nil {
  		return
-@@ -162,12 +172,16 @@
+@@ -155,12 +165,16 @@ func (s *URLTest) InterfaceUpdated(ctx context.Context) {
  	if group.pause.IsDevicePaused() || group.pause.IsNetworkPaused() {
  		return
  	}
@@ -90,7 +92,7 @@
  		group.CheckOutbounds(ctx, true)
  	}()
  }
-@@ -175,11 +189,12 @@
+@@ -168,11 +182,12 @@ func (s *URLTest) InterfaceUpdated(ctx context.Context) {
  func (s *URLTest) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
  	s.group.Touch()
  	var outbound adapter.Outbound
@@ -105,7 +107,7 @@
  	default:
  		return nil, E.Extend(N.ErrUnknownNetwork, network)
  	}
-@@ -189,35 +204,67 @@
+@@ -182,35 +197,67 @@ func (s *URLTest) DialContext(ctx context.Context, network string, destination M
  	if outbound == nil {
  		return nil, E.New("missing supported outbound")
  	}
@@ -180,7 +182,7 @@
  	}
  	return nil, err
  }
-@@ -246,6 +289,7 @@
+@@ -239,6 +286,7 @@ type URLTestGroup struct {
  	started                      atomic.Bool
  	closed                       atomic.Bool
  	lastActive                   common.TypedValue[time.Time]
@@ -188,7 +190,7 @@
  }
  
  func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManager, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, tolerance uint16, idleTimeout time.Duration, interruptExternalConnections bool) (*URLTestGroup, error) {
-@@ -287,6 +331,7 @@
+@@ -280,6 +328,7 @@ func (g *URLTestGroup) PostStart() {
  	defer g.access.Unlock()
  	g.started.Store(true)
  	g.lastActive.Store(time.Now())
@@ -196,7 +198,7 @@
  	go g.CheckOutbounds(g.ctx, false)
  }
  
-@@ -312,6 +357,7 @@
+@@ -305,6 +354,7 @@ func (g *URLTestGroup) Touch() {
  func (g *URLTestGroup) Close() error {
  	g.access.Lock()
  	defer g.access.Unlock()
@@ -204,7 +206,7 @@
  	if g.closed.Swap(true) {
  		return nil
  	}
-@@ -367,7 +413,7 @@
+@@ -360,7 +410,7 @@ func (g *URLTestGroup) Select(network string) (adapter.Outbound, bool) {
  }
  
  func (g *URLTestGroup) loopCheck(ticker *time.Ticker, closeChan <-chan struct{}) {
@@ -213,7 +215,7 @@
  		g.lastActive.Store(time.Now())
  		g.CheckOutbounds(g.ctx, false)
  	}
-@@ -388,16 +434,19 @@
+@@ -381,16 +431,19 @@ func (g *URLTestGroup) loopCheck(ticker *time.Ticker, closeChan <-chan struct{})
  			g.access.Unlock()
  			return
  		}
@@ -235,7 +237,7 @@
  }
  
  func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
-@@ -405,8 +454,11 @@
+@@ -398,8 +451,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
  		return make(map[string]uint16), nil
  	}
  	defer g.checking.Store(false)
@@ -247,9 +249,9 @@
 +	result := g.testNodes(ctx, g.outbounds, force) // lx: SPEC 019, SPEC 054, SPEC 125 — the probe hook, the tick freshness
 +	g.afterTestLx(force)                           // lx: SPEC 019 — round_robin rebuilds the pool; SPEC 116 — a forced run re-selects in failover
  	g.history.NotifyUpdated()
- 	return result, nil
- }
-@@ -437,7 +489,7 @@
+ 	g.access.Lock()
+ 	if g.ticker != nil && !g.pause.IsPaused() {
+@@ -435,7 +491,7 @@ func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
  }
  
  func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
@@ -258,7 +260,7 @@
  	testBatch := &urlTestBatch{
  		ctx:      ctx,
  		outbound: outboundManager,
-@@ -466,6 +518,9 @@
+@@ -464,6 +520,9 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  		if b.checked[tag] {
  			continue
  		}
@@ -268,7 +270,7 @@
  		switch nested := detour.(type) {
  		case *URLTest:
  			b.checked[tag] = true
-@@ -509,6 +564,7 @@
+@@ -507,6 +566,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  						return nil, nil
  					}
  					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
@@ -276,7 +278,7 @@
  					b.access.Lock()
  					b.deleted = append(b.deleted, tag)
  					b.access.Unlock()
-@@ -521,6 +577,7 @@
+@@ -519,6 +579,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  					}
  					b.result[tag] = testResult.delay
  					b.access.Unlock()
@@ -284,7 +286,7 @@
  				}
  				return nil, nil
  			})
-@@ -529,6 +586,10 @@
+@@ -527,6 +588,10 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  }
  
  func (g *URLTestGroup) performUpdateCheck() bool {
@@ -295,7 +297,7 @@
  	g.updateAccess.Lock()
  	defer g.updateAccess.Unlock()
  	var (
-@@ -536,7 +597,7 @@
+@@ -534,7 +599,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  		selected bool
  	)
  	selectedOutboundTCP := g.selectedOutboundTCP.Load()
@@ -304,7 +306,7 @@
  		if selectedOutboundTCP != nil {
  			updated = true
  		}
-@@ -544,7 +605,7 @@
+@@ -542,7 +607,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  		selected = true
  	}
  	selectedOutboundUDP := g.selectedOutboundUDP.Load()
@@ -313,7 +315,7 @@
  		if selectedOutboundUDP != nil {
  			updated = true
  		}
-@@ -554,5 +615,8 @@
+@@ -552,5 +617,8 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  	if updated {
  		g.interruptGroup.Interrupt(g.interruptExternalConnections)
  	}

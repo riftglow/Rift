@@ -79,6 +79,7 @@ func RegisterOutbound(registry *outbound.Registry) {
 }
 
 var (
+	_ adapter.IPOnlyOutbound          = (*Outbound)(nil)
 	_ adapter.OutboundWithMultiplex   = (*Outbound)(nil)
 	_ adapter.InterfaceUpdateListener = (*Outbound)(nil)
 	_ adapter.IdleConnectionKeeper    = (*Outbound)(nil)
@@ -162,6 +163,12 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		return nil, err
 	}
 	return outbound, nil
+}
+
+// IPOnly 与上游 beta.7 protocol/vless/outbound.go 同步：UDP 无多路
+// 复用且 packetaddr 编码时目的地只认 IP，域名先解析再进。
+func (h *Outbound) IPOnly(metadata *adapter.InboundContext) bool {
+	return metadata.Network == N.NetworkUDP && h.multiplexDialer == nil && h.packetAddr
 }
 
 func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {

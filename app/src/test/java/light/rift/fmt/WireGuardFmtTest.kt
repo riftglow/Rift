@@ -101,6 +101,8 @@ class WireGuardFmtTest {
         val peer = endpoint.peers!!.single()
         assertEquals(WIREGUARD_KEEPALIVE_SECONDS, peer.persistent_keepalive_interval)
         assertEquals(25, peer.persistent_keepalive_interval)
+        // beta.7：allowed_ips 不再发出，核心默认全隧道。
+        assertEquals(null, peer.allowed_ips)
         assertEquals(
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             endpoint.private_key,

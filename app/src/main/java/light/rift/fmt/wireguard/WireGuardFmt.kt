@@ -27,7 +27,9 @@ fun buildWireGuardEndpoint(bean: WireGuardBean): SingBoxOptions.Endpoint_WireGua
                     pre_shared_key = normalizeWireGuardKey(bean.peerPreSharedKey)
                         ?: bean.peerPreSharedKey.trim()
                 }
-                allowed_ips = mutableListOf("0.0.0.0/0", "::/0")
+                // allowed_ips 不发：beta.5 起废弃（1.17 移除），单 peer
+                // 不写即默认全隧道 0.0.0.0/0+::/0，与旧写法等价；
+                // 发了反而走 legacy 路由并报废弃警告。
                 parseWireGuardReserved(bean.reserved)?.let {
                     reserved = it.toMutableList()
                 }

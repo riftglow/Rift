@@ -367,7 +367,8 @@ func (w *boxPlatformInterfaceWrapper) ReadSystemSSHHostKey() ([]byte, error) {
 	return nil, os.ErrInvalid
 }
 
-func (w *boxPlatformInterfaceWrapper) TailscaleHostname() string {
+// beta.7 上游把 TailscaleHostname 改名为 DeviceHostname。
+func (w *boxPlatformInterfaceWrapper) DeviceHostname() string {
 	return ""
 }
 

@@ -119,18 +119,6 @@ for patch in lx-urltest-option-group lx-urltest-urltest lx-urltest-constant-prox
 done
 echo ">> lx urltest patches applied"
 
-# trailing-dot-domain-match（362）：上游 41d2ee50（beta.7 已含）修复
-# 域名规则不匹配带尾随点的名字——beta.2 上 example.com. 可绕过
-# 拦截/直连/服务分流 rule-set 三类域名规则。补丁给 InboundContext
-# 加 DomainForMatch()（去尾随点+小写），各域名规则项统一走它。
-# 升到含 41d2ee50 的上游版本时删本段与补丁文件。
-if [ ! -f "$PATCH_DIR/trailing-dot-domain-match.patch" ]; then
-  echo "!! Missing required patch: $PATCH_DIR/trailing-dot-domain-match.patch" >&2
-  exit 1
-fi
-echo ">> Applying Rift patch: trailing-dot-domain-match"
-git apply "$PATCH_DIR/trailing-dot-domain-match.patch"
-echo ">> Patch applied"
 # 先清掉上次残留的 graft 文件（checkout --force 不清 untracked 文件，
 # lx 文件删减后旧文件会滞留），再按上游目录结构拷入。
 rm -f protocol/group/*_lx.go option/urltest_tolerance_lx.go \
@@ -181,6 +169,8 @@ assert_grep 'pickLx' protocol/group/urltest.go
 assert_grep 'json:"balancer,omitempty"' option/group.go
 assert_grep 'URLTestModeBalancer' constant/proxy.go
 assert_grep 'ActualOutboundLx' adapter/inbound.go
+# 尾随点 DomainForMatch：beta.7 上游已含 41d2ee50，362 的
+# trailing-dot 补丁已删；断言保留，防上游回退静默丢修复。
 assert_grep 'func (c *InboundContext) DomainForMatch() string' adapter/inbound.go
 assert_grep 'metadata.DomainForMatch()' route/rule/rule_item_domain.go
 # #7 四条缝生产方：

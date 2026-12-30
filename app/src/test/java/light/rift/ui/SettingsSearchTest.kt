@@ -1,8 +1,11 @@
 package light.rift.ui
 
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 
 /** 设置搜索匹配（364）：标题前缀 > 标题包含 > 摘要/分组/分类。 */
 class SettingsSearchTest {
@@ -56,6 +59,70 @@ class SettingsSearchTest {
     fun blankAndNoMatchReturnEmpty() {
         assertTrue(SettingsSearch.search(index, "  ").isEmpty())
         assertTrue(SettingsSearch.search(index, "不存在的设置").isEmpty())
+    }
+
+    /**
+     * 索引全覆盖（365）：六个 settings_*.xml 实文件喂纯索引
+     * 构建，71 行全进、key 全非空且不重复（含 android:
+     * 命名空间的 TUN 实现行与路由资源更新源行）；新增设置
+     * 项忘给 key 或改名，这里先红。SDK<28 少 metered 一行。
+     */
+    @Test
+    fun indexCoversAllSettingsXmlRows() {
+        val xmlDir = listOf(
+            File("src/main/res/xml"),
+            File("app/src/main/res/xml"),
+        ).firstOrNull { it.isDirectory }
+            ?: error("settings xml dir not found from ${File(".").absolutePath}")
+        val files = listOf(
+            SettingsPreferenceFragment.Category.GENERAL to "settings_general.xml",
+            SettingsPreferenceFragment.Category.ROUTE to "settings_route.xml",
+            SettingsPreferenceFragment.Category.DNS to "settings_dns.xml",
+            SettingsPreferenceFragment.Category.PROTOCOL to "settings_protocol.xml",
+            SettingsPreferenceFragment.Category.INBOUND to "settings_inbound.xml",
+            SettingsPreferenceFragment.Category.MISC to "settings_misc.xml",
+        )
+        fun entries(sdkInt: Int) = files.flatMap { (category, name) ->
+            SettingsSearch.entriesFromTags(
+                category = category,
+                categoryTitle = category.name,
+                tags = parseTags(File(xmlDir, name)),
+                sdkInt = sdkInt,
+            )
+        }
+        val all = entries(sdkInt = 28)
+        assertEquals(71, all.size)
+        assertTrue(all.all { it.key.isNotBlank() && it.title.isNotBlank() })
+        assertEquals(71, all.map { it.key }.distinct().size)
+        assertTrue(all.any { it.key == "tunImplementation" })
+        assertTrue(all.any { it.key == "rulesProvider" })
+        assertTrue(all.any { it.key == "egressAutoQuery" })
+        val sdk27 = entries(sdkInt = 27)
+        assertEquals(70, sdk27.size)
+        assertTrue(sdk27.none { it.key == "meteredNetwork" })
+    }
+
+    private fun parseTags(file: File): List<SettingsSearch.Tag> {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }
+        val doc = factory.newDocumentBuilder().parse(file)
+        val nodes = doc.getElementsByTagName("*")
+        val appNs = "http://schemas.android.com/apk/res-auto"
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        fun Element.attr(name: String): String =
+            getAttributeNS(appNs, name).ifEmpty {
+                getAttributeNS(androidNs, name)
+            }
+        return (0 until nodes.length).map { i ->
+            val element = nodes.item(i) as Element
+            SettingsSearch.Tag(
+                name = element.tagName,
+                key = element.attr("key"),
+                title = element.attr("title"),
+                summary = element.attr("summary"),
+            )
+        }
     }
 
     @Test

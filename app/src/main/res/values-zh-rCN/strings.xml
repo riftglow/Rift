@@ -107,8 +107,11 @@
     <string name="danger_block_stun_off">WebRTC STUN 将不再拦截，可能探到真实 IP。仍要关闭吗？</string>
     <string name="dns_self_check">连接后 DNS 自检</string>
     <string name="egress_auto_query">出口 IP 自动查询</string>
+    <string name="egress_auto_query_summary">关后点按状态卡出口行手动查询</string>
     <string name="egress_tap_to_query">出口 IP · 点按查询</string>
     <string name="egress_querying">出口 IP · 查询中…</string>
+    <string name="egress_requerying">查询中…</string>
+    <string name="egress_query_failed">出口 IP 查询失败，点按出口行可重试</string>
     <string name="settings_search_hint">搜索设置</string>
     <string name="settings_search_empty">没有匹配的设置</string>
     <string name="dns_self_check_summary_proxy_only">仅 VPN 模式生效</string>

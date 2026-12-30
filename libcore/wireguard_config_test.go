@@ -151,6 +151,41 @@ func TestWireGuardSingleEndpointConfig(t *testing.T) {
 	}
 }
 
+// 365：beta.7 起 allowed_ips 废弃，Rift 生成配置不再发——
+// 无 allowed_ips 的单 peer 配置（默认全隧道）须能建实例。
+func TestWireGuardConfigWithoutAllowedIPs(t *testing.T) {
+	const config = `{
+  "log": { "disabled": true },
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "wireguard-main",
+      "address": ["10.0.0.2/32", "fd00::2/128"],
+      "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "peers": [
+        {
+          "address": "198.51.100.10",
+          "port": 51820,
+          "public_key": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+          "persistent_keepalive_interval": 25
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": { "final": "wireguard-main" }
+}`
+	instance, err := checkConfig(config)
+	if err != nil {
+		t.Fatalf("WireGuard config without allowed_ips check failed: %v", err)
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatalf("close checked instance: %v", err)
+	}
+}
+
 func TestWireGuardTopologyConfigs(t *testing.T) {
 	testCases := []struct {
 		name   string

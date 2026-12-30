@@ -886,13 +886,13 @@ class MainActivity : ThemedActivity(),
         // 断开藏起，不要断开后还留着能点。
         refreshNavMenu(DataStore.enableClashAPI)
 
-        // 首页状态卡（电源开关/已连接/延时徽章）跟状态走；人不在首页
-        // 时收不到，回首页时 ConfigurationFragment 按 serviceState 同步。
-        currentConfigurationFragment()?.onServiceStateChanged(state)
         if (state == BaseService.State.Connected) {
-            // 新会话出口缓存标过期（无条件，人不在首页也标）：
-            // 断开没被观测到时上一会话出口不许顶新会话，回
-            // 首页立即复核；在途旧查询代次作废。
+            // 新会话出口缓存标过期（无条件，人不在首页也标），
+            // 且必须在转发状态卡刷新之前：刷新里发起的查询要
+            // 用新代次，先刷新后标过期会把刚发起的查询作废。
+            // 断开没被观测到时上一会话出口不许顶新会话；
+            // 自动查询关时 markExitCacheStale 直接清缓存，
+            // 出口行回点按入口、不顶旧 IP。
             ConfigurationFragment.markExitCacheStale()
             // -131 D2：重连后第一次速度回调就重算 failover 成员名。
             lastActiveOutboundTag = null
@@ -902,46 +902,23 @@ class MainActivity : ThemedActivity(),
             // 服务分流预取（三个时机之一：会话连上；启动时 VPN 往往还没
             // 起来，下载会被 reset，连上后再跑一次才可靠）。
             ServiceMap.prefetch()
-            // 状态卡出口 IP 行（国旗 + IP + 国家 + 城市）：走现有出口
-            // 自检通路（EgressIp 经 mixed 入站），不新增直连请求。
-            // 静默失败：查不到就只显示节点名，不打扰用户。
-            // 364：自动查询开关关时连上不查，状态卡点按手动查。
-            // 发起时捕获实际出口节点（failover 成员）与代次，
-            // 结果传回时核对：查询期间切成员/断开重连，旧
-            // 结果丢弃，不按到达时成员冒名记账。
-            val displayIdAtStart = failoverDisplayNodeId(this)
-            val generationAtStart =
-                ConfigurationFragment.currentExitFetchGeneration()
-            if (DataStore.egressAutoQuery) runOnDefaultDispatcher {
-                val nodeIdAtStart = DataStore.selectedProxy
-                val info = EgressIp.fetch()
-                onMainDispatcher {
-                    if (!isFinishing && !isDestroyed) {
-                        // 2026-11-22 -57: 只认发起查询时那个节点的结果；
-                        // 切节点后才回来的旧查询直接丢掉，不让它把旧 IP 写回界面。
-                        // 快速连点时旧查询会比新查询晚到，没有这道关就一直顶旧 IP。
-                        if (DataStore.selectedProxy != nodeIdAtStart) return@onMainDispatcher
-                        if (!DataStore.serviceState.connected) {
-                            return@onMainDispatcher
-                        }
-                        currentConfigurationFragment()?.onExitIpChanged(
-                            info?.ip, info?.countryCode, info?.city,
-                            displayIdAtStart, generationAtStart,
-                        )
-                    }
-                }
-            }
+            // 出口 IP 查询只有 ConfigurationFragment 一路
+            //（状态卡刷新/手动点按发起）：此前这里另发一路，
+            // 连上双发且本路失败会清掉那路的成功缓存。人不在
+            // 首页时不查，回首页刷新时补查。
         } else {
             // 断开时清掉状态卡的出口 IP：缓存是 companion 的，
             // 无条件清（人不在首页 fragment 不存在也要清，
-            // 否则同节点重连顶上一会话出口）；在首页再转发
-            // 一次刷界面。
+            // 否则同节点重连顶上一会话出口）；在途查询一并
+            // 作废，fetching 标志重置。
             ConfigurationFragment.clearExitCache()
-            currentConfigurationFragment()?.onExitIpChanged(null, null, null)
             // -149：断开时成员 id 也清掉，否则状态卡断开后还显示旧成员
             // （refreshStatusCard 每秒跑，断开态也会按成员 id 取名）。
             currentFailoverMemberId = null
         }
+        // 首页状态卡（电源开关/已连接/延时徽章）跟状态走；人不在首页
+        // 时收不到，回首页时 ConfigurationFragment 按 serviceState 同步。
+        currentConfigurationFragment()?.onServiceStateChanged(state)
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
     }
 

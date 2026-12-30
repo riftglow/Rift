@@ -53,14 +53,14 @@
 * **Traffic Stats**: Daily, billing-cycle (customizable settlement day), and 30-day traffic totals, plus per-node breakdowns.
 * **Notification & Quick Settings Tile**: Live speed and traffic in the notification, routing-mode switching without opening the app, and a one-tap Quick Settings tile.
 * **WebDAV Backup**: Manual uploads, or automatic backups 5 minutes after config changes (keeping the latest 5 copies), with optional passphrase encryption.
-* **Connections & Logs**: Live view of every active connection; core logs are available from the drawer at any time.
+* **Connections & Logs**: Live view of every active connection; core logs are available from the drawer at any time. Settings are searchable across categories — tap a result to jump straight to it, highlighted.
 * **Dual Mode & Easy Import**: Standard VPN mode or local-proxy-only mode; import nodes via subscription link, QR code, or clipboard.
 
 ---
 
 ## Supported Protocols
 
-* **Native**: **VLESS** (REALITY / XHTTP) · **VMess** · **Trojan** · **Shadowsocks** · **SOCKS** · **HTTP** · **SSH** · **ShadowTLS** · **AnyTLS** · **Hysteria2** · **TUIC** · **Snell** · **MASQUE** · **Naive** · **Sudoku** (incl. v2 server-key) · **WireGuard**
+* **Built-in**: **VLESS** (REALITY / XHTTP) · **VMess** · **Trojan** · **Shadowsocks** · **SOCKS** · **HTTP** · **SSH** · **ShadowTLS** · **AnyTLS** · **Hysteria2** · **TUIC** · **Snell** · **MASQUE** · **Naive** · **Sudoku** (incl. v2 server-key) · **WireGuard**
 * **WireGuard**: Supported as an endpoint; imports `.conf`, Clash, and sing-box formats.
 
 ---

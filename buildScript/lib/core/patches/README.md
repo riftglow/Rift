@@ -99,7 +99,9 @@ lx urltest 嫁接的消费方在 graft 文件里，生产方原在 lx 的上游
 beta.2 → v1.15.0-beta.7。十一补丁：删 trailing-dot（上游已含）；
 lx 三件重合——option-group（Tag Options 改 OutboundReference）、
 urltest（NewURLTest 改 bindMembers 取 tags、urlTest 尾加 ticker
-reset，lx 钩子逐项对位）、adapter-inbound（上下文漂移）；
+reset，lx 钩子逐项对位；365 补 lx handled 路径返回前同样
+reset ticker，不绕过上游尾部 reset，graft 单测钉住）、
+adapter-inbound（上下文漂移）；
 其余八件原样打上。REALITY 上游仍 1.8.2、clashapi LogLevel 仍
 未实现，两补丁保留。PlatformInterface `TailscaleHostname`
 改名 `DeviceHostname`，libcore wrapper 同步。VLESS 上游新增
@@ -154,8 +156,8 @@ openvpn/openconnect/tailscale 同口径，明确不做）。option 面：
    （`TestRegistryTypeSets`），VLESS 覆盖有断言
    （`TestVLESSRegisteredByGraft`）。
 5. **build tags**（`libcore/build.sh`）：与上游
-   `release/DEFAULT_BUILD_TAGS` 对照；四个上游 tag
-   （quic/wireguard/utls/clash_api）存在性有 get_source
+   `release/DEFAULT_BUILD_TAGS` 对照；五个上游 tag
+   （quic/wireguard/utls/clash_api/naive_outbound）存在性有 get_source
    断言。`with_gvisor`/`with_conntrack` 是 sing-tun 依赖的
    tag，升 sing-tun 时查。仪表板靠 libcore 空导入
    `experimental/clashapi` 注册构造器，不靠 tag，不会因

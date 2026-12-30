@@ -121,7 +121,7 @@ echo ">> lx urltest patches applied"
 
 # 先清掉上次残留的 graft 文件（checkout --force 不清 untracked 文件，
 # lx 文件删减后旧文件会滞留），再按上游目录结构拷入。
-rm -f protocol/group/*_lx.go option/urltest_tolerance_lx.go \
+rm -f protocol/group/*_lx.go protocol/group/*_lx_test.go option/urltest_tolerance_lx.go \
   common/urltest/history_lx.go common/urltest/measure_lx.go adapter/*_lx.go \
   protocol/socks/destination_refused_lx.go \
   protocol/http/destination_refused_lx.go \
@@ -136,6 +136,7 @@ for f in protocol/group option common/urltest common/lxtrace adapter \
   fi
 done
 cp "$LX_DIR"/protocol/group/*_lx.go protocol/group/
+cp "$LX_DIR"/protocol/group/*_lx_test.go protocol/group/
 cp "$LX_DIR"/option/urltest_tolerance_lx.go option/
 cp "$LX_DIR"/common/urltest/history_lx.go "$LX_DIR"/common/urltest/measure_lx.go common/urltest/
 cp "$LX_DIR"/adapter/*_lx.go adapter/
@@ -166,13 +167,23 @@ assert_grep 'logLevelStr = "warning"' experimental/clashapi/configs.go
 assert_grep 'maxConnections:      4,' common/networkquality/networkquality.go
 assert_grep 'initLx' protocol/group/urltest.go
 assert_grep 'pickLx' protocol/group/urltest.go
+# lx handled 路径（round_robin/failover）返回前同样 reset ticker，
+# 不绕过上游 urlTest 尾部的 ticker reset（365）。
+assert_grep 'g.resetTickerLx()' protocol/group/urltest.go
 assert_grep 'json:"balancer,omitempty"' option/group.go
+assert_grep 'json:"mode,omitempty"' option/group.go
+assert_grep 'json:"tolerance,omitempty"' option/group.go
 assert_grep 'URLTestModeBalancer' constant/proxy.go
 assert_grep 'ActualOutboundLx' adapter/inbound.go
 # 尾随点 DomainForMatch：beta.7 上游已含 41d2ee50，362 的
 # trailing-dot 补丁已删；断言保留，防上游回退静默丢修复。
+# 六个域名规则文件逐个断言，任一处回退到裸 Domain 匹配都拦下。
 assert_grep 'func (c *InboundContext) DomainForMatch() string' adapter/inbound.go
-assert_grep 'metadata.DomainForMatch()' route/rule/rule_item_domain.go
+for rule_file in rule_item_domain rule_item_domain_keyword \
+  rule_item_domain_regex rule_item_adguard \
+  rule_item_preferred_by rule_item_preferred_by_dns; do
+  assert_grep 'metadata.DomainForMatch()' "route/rule/$rule_file.go"
+done
 # #7 四条缝生产方：
 assert_grep 'ctx = WithMeasureLx(ctx)' common/urltest/urltest.go
 assert_grep 'h.lxDestinationRefused(' protocol/socks/outbound.go
@@ -180,7 +191,7 @@ assert_grep 'lxDestinationRefused(h.Tag(), err)' protocol/http/outbound.go
 assert_grep 'd.recordCarrierLx(ctx, dialer)' common/dialer/detour.go
 assert_grep 'MustRegister[adapter.ReachabilityReporter]' box.go
 assert_grep 'MustRegister[adapter.ReachabilityInvalidator]' box.go
-# 审核 #27 build tags：libcore/build.sh 的四个上游 tag 若被
+# 审核 #27 build tags：libcore/build.sh 的五个上游 tag 若被
 # 上游改名，相关功能会静默变 stub。断言 tag 仍出现在上游
 # go:build 行里（with_gvisor/with_conntrack 是 sing-tun 依赖
 # 的 tag，不在 sing-box 树内，不在此查）。

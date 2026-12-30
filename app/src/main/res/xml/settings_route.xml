@@ -62,10 +62,12 @@
             app:icon="@drawable/ic_baseline_fact_check_24"
             app:key="dnsSelfCheck"
             app:title="@string/dns_self_check" />
-        <!-- 路由资源更新源只做显示、不可选：源只剩 Rift 自编译一个，没什么好选的（用户 2026-11-23 定）。 -->
+        <!-- 路由资源更新源只做显示、不可选：源只剩 Rift 自编译一个，没什么好选的（用户 2026-11-23 定）。
+             key 只供设置搜索定位高亮（无值落盘）。 -->
         <Preference
             android:selectable="false"
             app:icon="@drawable/ic_baseline_rule_folder_24"
+            app:key="rulesProvider"
             app:summary="@string/rules_provider_rift"
             app:title="@string/route_rules_provider" />
     </PreferenceCategory>

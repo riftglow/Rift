@@ -73,4 +73,18 @@ func tickFreshWindow(interval time.Duration, lastEnd, now time.Time) time.Durati
 	return since
 }
 
+// resetTickerLx mirrors the tail of upstream urlTest (beta.7): a finished
+// run re-arms the ticker for a full interval, unless paused. The lx handled
+// paths (round_robin / failover scheduled and forced runs, the tickTooSoon
+// skip) return before that tail, so they call this instead — without it the
+// ticker keeps firing on its start-anchored schedule and a long handled run
+// is followed at once by the buffered tick.
+func (g *URLTestGroup) resetTickerLx() {
+	g.access.Lock()
+	defer g.access.Unlock()
+	if g.ticker != nil && (g.pause == nil || !g.pause.IsPaused()) {
+		g.ticker.Reset(g.interval)
+	}
+}
+
 // lx:end SPEC 125

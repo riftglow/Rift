@@ -3,9 +3,11 @@ package light.rift.ui
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -109,7 +111,12 @@ class SettingsHubFragment : Fragment() {
                 holder.subtitle.text = listOf(entry.categoryTitle, entry.groupTitle)
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
-                holder.itemView.setOnClickListener {
+                holder.itemView.setOnClickListener { item ->
+                    // 跳子页前收键盘，不让键盘盖住定位到的行。
+                    val imm = item.context
+                        .getSystemService(Context.INPUT_METHOD_SERVICE)
+                        as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(item.windowToken, 0)
                     (activity as MainActivity?)?.displayFragment(
                         SettingsCategoryFragment.newInstance(entry.category, entry.key)
                     )

@@ -237,13 +237,14 @@ index 2bd5573..0be03f8 100644
  }
  
  func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint16, error) {
-@@ -398,8 +451,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
+@@ -398,8 +451,12 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
  		return make(map[string]uint16), nil
  	}
  	defer g.checking.Store(false)
 -	result := urlTestOutbounds(ctx, g.outbound, g.history, g.logger, g.outbounds, g.link, g.interval, force)
 -	g.performUpdateCheck()
 +	if result, handled := g.urlTestLx(ctx, force); handled { // lx: SPEC 019, SPEC 116, SPEC 125 — the scheduled run of round_robin / failover, the tick pause
++		g.resetTickerLx() // lx: SPEC 125 — the handled return skips the upstream ticker reset at the tail of urlTest; re-arm it here
 +		return result, nil
 +	}
 +	result := g.testNodes(ctx, g.outbounds, force) // lx: SPEC 019, SPEC 054, SPEC 125 — the probe hook, the tick freshness
@@ -251,7 +252,7 @@ index 2bd5573..0be03f8 100644
  	g.history.NotifyUpdated()
  	g.access.Lock()
  	if g.ticker != nil && !g.pause.IsPaused() {
-@@ -435,7 +491,7 @@ func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
+@@ -435,7 +492,7 @@ func URLTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManag
  }
  
  func urlTestOutbounds(ctx context.Context, outboundManager adapter.OutboundManager, history *urltest.HistoryStorage, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, force bool) map[string]uint16 {
@@ -260,7 +261,7 @@ index 2bd5573..0be03f8 100644
  	testBatch := &urlTestBatch{
  		ctx:      ctx,
  		outbound: outboundManager,
-@@ -464,6 +520,9 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+@@ -464,6 +521,9 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  		if b.checked[tag] {
  			continue
  		}
@@ -270,7 +271,7 @@ index 2bd5573..0be03f8 100644
  		switch nested := detour.(type) {
  		case *URLTest:
  			b.checked[tag] = true
-@@ -507,6 +566,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+@@ -507,6 +567,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  						return nil, nil
  					}
  					b.logger.Debug("outbound ", tag, " unavailable: ", testResult.err)
@@ -278,7 +279,7 @@ index 2bd5573..0be03f8 100644
  					b.access.Lock()
  					b.deleted = append(b.deleted, tag)
  					b.access.Unlock()
-@@ -519,6 +579,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+@@ -519,6 +580,7 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  					}
  					b.result[tag] = testResult.delay
  					b.access.Unlock()
@@ -286,7 +287,7 @@ index 2bd5573..0be03f8 100644
  				}
  				return nil, nil
  			})
-@@ -527,6 +588,10 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
+@@ -527,6 +589,10 @@ func (b *urlTestBatch) test(outbounds []adapter.Outbound, link string, interval
  }
  
  func (g *URLTestGroup) performUpdateCheck() bool {
@@ -297,7 +298,7 @@ index 2bd5573..0be03f8 100644
  	g.updateAccess.Lock()
  	defer g.updateAccess.Unlock()
  	var (
-@@ -534,7 +599,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
+@@ -534,7 +600,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  		selected bool
  	)
  	selectedOutboundTCP := g.selectedOutboundTCP.Load()
@@ -306,7 +307,7 @@ index 2bd5573..0be03f8 100644
  		if selectedOutboundTCP != nil {
  			updated = true
  		}
-@@ -542,7 +607,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
+@@ -542,7 +608,7 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  		selected = true
  	}
  	selectedOutboundUDP := g.selectedOutboundUDP.Load()
@@ -315,7 +316,7 @@ index 2bd5573..0be03f8 100644
  		if selectedOutboundUDP != nil {
  			updated = true
  		}
-@@ -552,5 +617,8 @@ func (g *URLTestGroup) performUpdateCheck() bool {
+@@ -552,5 +618,8 @@ func (g *URLTestGroup) performUpdateCheck() bool {
  	if updated {
  		g.interruptGroup.Interrupt(g.interruptExternalConnections)
  	}

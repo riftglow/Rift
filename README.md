@@ -53,14 +53,14 @@
 * **用量统计**：提供今日、本期（可自定义结算日）、最近 30 天的流量统计，以及每个节点的详细消耗明细。
 * **常驻通知与快捷磁贴**：通知栏实时显示当前网速、本次与今日流量，支持直接切换分流模式；下拉快捷磁贴一键连接 / 断开。
 * **自动备份**：支持 WebDAV 手动上传，或在配置修改 5 分钟后自动同步备份（默认保留最近 5 份），支持口令加密。
-* **连接与日志**：实时查看每一条活跃连接，内核日志可在侧边抽屉菜单随时调阅。
+* **连接与日志**：实时查看每一条活跃连接，内核日志可在侧边抽屉菜单随时调阅；设置页可跨分类搜索设置项，点结果直达并高亮。
 * **双模运行与便捷导入**：支持标准 VPN 模式或仅开启本地代理端口（不接管整机流量）；支持订阅链接、扫描二维码、剪贴板粘贴快速导入节点。
 
 ---
 
 ## 支持协议
 
-* **原生支持**：**VLESS**（REALITY / XHTTP） · **VMess** · **Trojan** · **Shadowsocks** · **SOCKS** · **HTTP** · **SSH** · **ShadowTLS** · **AnyTLS** · **Hysteria2** · **TUIC** · **Snell** · **MASQUE** · **Naive** · **Sudoku**（含 v2 server-key） · **WireGuard**
+* **内置支持**：**VLESS**（REALITY / XHTTP） · **VMess** · **Trojan** · **Shadowsocks** · **SOCKS** · **HTTP** · **SSH** · **ShadowTLS** · **AnyTLS** · **Hysteria2** · **TUIC** · **Snell** · **MASQUE** · **Naive** · **Sudoku**（含 v2 server-key） · **WireGuard**
 * **WireGuard**：以 endpoint 形态支持，可导入 `.conf`、Clash、sing-box 格式配置。
 
 ---

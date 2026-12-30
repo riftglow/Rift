@@ -1,6 +1,10 @@
 package light.rift.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
@@ -79,6 +83,13 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 变了才提示重连。
     private var lastSeenGlobalCustomConfig: String? = null
 
+    // 设置搜索跳入要定位的 key：折叠隐藏的子项（认证密码、
+    // 乐观 DNS 缓存期、自动测速子项、局域网地址）跳入时
+    // 临时展开显示，syncFoldVisibility/refreshLanAddress
+    // 重算显隐时不许把它又藏回去。只改显示、不拨父开关、
+    // 不动存值；下次普通进页按父开关原样折叠。
+    private var highlightKey: String? = null
+
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -92,51 +103,79 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         // 卡片装饰六版改法都动不到它。卡内行间分隔线由 SettingsCardItemDecoration 自己画，不受影响。
         setDivider(null)
         // 364 设置搜索跳入：滚动到命中项并闪一下高亮，
-        // 让眼睛立刻落到那一行。key 对不上（动态隐藏等）
-        // 就只停在页顶，不报错。
-        val highlightKey = arguments?.getString(ARG_HIGHLIGHT_KEY)
-        if (!highlightKey.isNullOrBlank()) {
+        // 让眼睛立刻落到那一行。折叠隐藏的子项先临时展开
+        // 显示（不拨父开关、不动存值），否则搜到也落不到。
+        // key 对不上就只停在页顶，不报错。
+        val key = arguments?.getString(ARG_HIGHLIGHT_KEY)
+        if (!key.isNullOrBlank()) {
+            highlightKey = key
             view.post {
                 if (!isAdded) return@post
-                scrollToPreference(highlightKey)
-                highlightPreference(highlightKey)
+                findPreference<Preference>(key)?.isVisible = true
+                if (key == "lanAddress") refreshLanAddress()
+                scrollToPreference(key)
+                highlightPreference(key)
             }
         }
     }
 
-    private fun highlightPreference(key: String) {
+    /**
+     * 高亮命中行：滚动落位前 holder 取不到，不猜固定延时——
+     * 每 100ms 重算 position 并重试取 holder，最多约 2 秒；
+     * 取到才开动画。背景用 20dp 圆角 drawable（与卡片同
+     * 圆角，不直角出界），动画结束/取消恢复行原背景。
+     */
+    private fun highlightPreference(key: String, attempt: Int = 0) {
+        if (!isAdded) return
         val pref = findPreference<Preference>(key) ?: return
         val adapter = listView.adapter as? PreferenceGroupAdapter ?: return
         val position = adapter.getPreferenceAdapterPosition(pref)
-        if (position < 0) return
-        // 等 scrollToPreference 的滚动落位再取 holder，
-        // 太早取到的是滚动前的旧行。
-        listView.postDelayed({
-            if (!isAdded) return@postDelayed
-            val itemView = listView.findViewHolderForAdapterPosition(position)
-                ?.itemView ?: return@postDelayed
-            val highlight = requireContext().getColor(R.color.color_rift_text_highlight)
-            val animator = android.animation.ValueAnimator.ofArgb(highlight, 0)
-            animator.duration = 1200
-            animator.addUpdateListener {
-                // 动画中用户滚动导致行被回收复用时停手，
-                // 不把高亮刷到别的设置行上。
-                if (listView.findViewHolderForAdapterPosition(position)
-                        ?.itemView !== itemView
-                ) {
-                    it.cancel()
-                    itemView.background = null
-                    return@addUpdateListener
-                }
-                itemView.setBackgroundColor(it.animatedValue as Int)
+        val itemView = if (position >= 0) {
+            listView.findViewHolderForAdapterPosition(position)?.itemView
+        } else {
+            null
+        }
+        if (itemView == null) {
+            if (attempt < 20) {
+                listView.postDelayed(
+                    { highlightPreference(key, attempt + 1) }, 100
+                )
             }
-            animator.addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    itemView.background = null
-                }
-            })
-            animator.start()
-        }, 350)
+            return
+        }
+        val originalBackground = itemView.background
+        val highlight = requireContext()
+            .getColor(R.color.color_rift_text_highlight)
+        val drawable = GradientDrawable().apply {
+            cornerRadius = 20f * resources.displayMetrics.density
+            setColor(highlight)
+        }
+        itemView.background = drawable
+        val animator = ValueAnimator.ofArgb(highlight, 0)
+        animator.duration = 1200
+        animator.addUpdateListener {
+            // 动画中用户滚动导致行被回收复用时停手，
+            // 不把高亮刷到别的设置行上。
+            val currentPosition = adapter.getPreferenceAdapterPosition(pref)
+            if (currentPosition < 0 ||
+                listView.findViewHolderForAdapterPosition(currentPosition)
+                    ?.itemView !== itemView
+            ) {
+                it.cancel()
+                return@addUpdateListener
+            }
+            drawable.setColor(it.animatedValue as Int)
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                itemView.background = originalBackground
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+                itemView.background = originalBackground
+            }
+        })
+        animator.start()
     }
 
     private val reloadListener = Preference.OnPreferenceChangeListener { _, _ ->
@@ -552,7 +591,10 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         // 地址行展开了也是假的，两开关都开才显示。
         val allow = findPreference<SwitchPreference>(Key.ALLOW_ACCESS)
         val auth = findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)
-        pref.isVisible = allow?.isChecked == true && auth?.isChecked == true
+        // 搜索跳入定位本行时临时展开（见 highlightKey），
+        // 地址摘要照常算，开关存值不动。
+        pref.isVisible = (allow?.isChecked == true &&
+            auth?.isChecked == true) || highlightKey == "lanAddress"
         if (!pref.isVisible) return
         val cm = RiftApp.connectivity
         val wifiIp = cm.allNetworks.firstNotNullOfOrNull { network ->
@@ -685,16 +727,19 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
     // 开关显示都会是旧的。父开关 display-only 同步到存值（不落盘、
     // 不触发 change 监听的副作用），子项显隐随存值走。
     private fun syncFoldVisibility() {
+        // 搜索跳入定位的子项保持展开（见 highlightKey），
+        // 其余按父开关存值折叠。
         findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)?.let { auth ->
             val value = DataStore.localProxyAuthEnabled
             setCheckedDisplayOnly(auth, value)
-            findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)?.isVisible = value
+            findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)?.isVisible =
+                value || highlightKey == Key.MIXED_INBOUND_PASS
         }
         findPreference<SwitchPreference>(Key.DNS_OPTIMISTIC_ENABLED)?.let { enabled ->
             val value = DataStore.dnsOptimisticEnabled
             setCheckedDisplayOnly(enabled, value)
             findPreference<SimpleMenuPreference>(Key.DNS_OPTIMISTIC_TIMEOUT)?.isVisible =
-                value
+                value || highlightKey == Key.DNS_OPTIMISTIC_TIMEOUT
         }
         findPreference<SwitchPreference>(Key.AUTO_SPEED_TEST_ENABLED)?.let { enabled ->
             val value = DataStore.autoSpeedTestEnabled
@@ -705,7 +750,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
                 Key.AUTO_SPEED_TEST_MODE,
                 Key.AUTO_SPEED_TEST_LAST_TIME,
             ).forEach { key ->
-                findPreference<Preference>(key)?.isVisible = value
+                findPreference<Preference>(key)?.isVisible =
+                    value || highlightKey == key
             }
         }
     }

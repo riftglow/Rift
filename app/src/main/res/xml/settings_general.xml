@@ -38,11 +38,14 @@
             app:title="@string/kill_switch" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/settings_group_network_core">
+        <!-- key 只供设置搜索定位高亮（不可选、无值落盘）；
+             title/summary 用 android: 命名空间，索引两边都认。 -->
         <Preference
             android:icon="@drawable/ic_baseline_swap_horiz_24"
             android:selectable="false"
             android:summary="@string/tun_implementation_sing_tun"
-            android:title="@string/tun_implementation" />
+            android:title="@string/tun_implementation"
+            app:key="tunImplementation" />
         <light.rift.core.ui.MTUPreference
             app:defaultValue="1400"
             app:entries="@array/mtu_select"
@@ -91,6 +94,7 @@
             app:defaultValue="true"
             app:icon="@drawable/baseline_public_24"
             app:key="egressAutoQuery"
+            app:summary="@string/egress_auto_query_summary"
             app:title="@string/egress_auto_query" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/subscriptions">

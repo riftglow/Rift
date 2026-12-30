@@ -1,13 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 设置分类总表（2026-11-11 -9，2026-11-13 -12）：根视图就是列表，
-     底色跟随主题 windowBackground（白天暖米灰 #F4F1EB、夜间 #121212），
-     不再写死 colorPrimary（旧冷灰 #F2F4F3），否则跟 -11 的暖底内页脱节。 -->
-<androidx.recyclerview.widget.RecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/hub_list"
+<!-- 设置分类总表（2026-11-11 -9，2026-11-13 -12）：底色跟随主题
+     windowBackground（白天暖米灰 #F4F1EB、夜间 #121212），
+     不再写死 colorPrimary（旧冷灰 #F2F4F3），否则跟 -11 的暖底内页脱节。
+     364：顶部加搜索框（与日志页同款 bg_log_search），输入后
+     列表切搜索结果，清空回分类总表。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipToPadding="false"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp"
-    android:paddingTop="16dp"
-    android:paddingBottom="16dp" />
+    android:orientation="vertical">
+
+    <EditText
+        android:id="@+id/hub_search"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_log_search"
+        android:drawableStart="@drawable/ic_baseline_search_24"
+        android:drawablePadding="8dp"
+        android:hint="@string/settings_search_hint"
+        android:importantForAutofill="no"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:textColor="@color/color_rift_primary_text"
+        android:textColorHint="@color/color_rift_secondary_text"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/hub_search_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="32dp"
+        android:text="@string/settings_search_empty"
+        android:textColor="@color/color_rift_secondary_text"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/hub_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="16dp" />
+</LinearLayout>

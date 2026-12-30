@@ -670,6 +670,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             DataStore.lastRouteWarning = ""
             refreshStatusCard()
         }
+        // 364：点出口行手动查一次（自动查询关时是唯一入口，
+        // 开时点按也可立即复核，不等 5 分钟周期）。
+        statusExit.setOnClickListener {
+            if (DataStore.serviceState.connected) fetchExitIpIfNeeded(manual = true)
+        }
         statusUsed = view.findViewById(R.id.home_status_used)
         // 点延时徽章重测（MainActivity.retestCurrentNode）。
         // 只接一次，不放进每秒跑的 refreshStatusCard。
@@ -766,7 +771,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
         val now = SystemClock.elapsedRealtime()
         val connected = DataStore.serviceState.connected
-        val exitDue = connected && (
+        // 364：自动查询关时出口空白/过期都不触发整卡复核，
+        // 免得每秒整卡刷新空转；手动点按出口行才查。
+        val exitDue = connected && DataStore.egressAutoQuery && (
             (cachedExitIp.isNullOrBlank() && now - lastExitIpAttemptAt >= 30_000) ||
                 (!cachedExitIp.isNullOrBlank() &&
                     now - cachedExitCheckedAt > 5 * 60_000L)
@@ -1042,9 +1049,9 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (connected && !cachedExitIp.isNullOrBlank() && cachedExitNodeId != displayId) {
             clearExitCache()
         }
-        if (connected && cachedExitIp.isNullOrBlank()) {
+        if (connected && DataStore.egressAutoQuery && cachedExitIp.isNullOrBlank()) {
             fetchExitIpIfNeeded()
-        } else if (connected &&
+        } else if (connected && DataStore.egressAutoQuery &&
             SystemClock.elapsedRealtime() - cachedExitCheckedAt > 5 * 60_000L
         ) {
             // 缓存超过 5 分钟后台复核一次（别页断开重连同节点时
@@ -1070,6 +1077,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                 country,
                 cachedExitCity.orEmpty(),
             ).filter { it.isNotBlank() }.joinToString(" · ")
+        } else if (connected && fetchingExitIp) {
+            getString(R.string.egress_querying)
+        } else if (connected && !DataStore.egressAutoQuery) {
+            // 364：自动查询关且无缓存，出口行留点按入口，
+            // 手动查一次才显示 IP，不连上就发请求。
+            getString(R.string.egress_tap_to_query)
         } else {
             ""
         }
@@ -1180,12 +1193,15 @@ class ConfigurationFragment @JvmOverloads constructor(
         }
     }
 
-    private fun fetchExitIpIfNeeded() {
+    private fun fetchExitIpIfNeeded(manual: Boolean = false) {
         if (fetchingExitIp) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastExitIpAttemptAt < 30_000) return
+        // 手动点按绕过 30 秒自动重试节流（用户明确要查），
+        // fetchingExitIp 仍挡并发重复请求。
+        if (!manual && now - lastExitIpAttemptAt < 30_000) return
         lastExitIpAttemptAt = now
         fetchingExitIp = true
+        if (manual) refreshStatusCard()
         // 268：记下发起查询时的实际出口节点，落缓存时带上标识；
         // 查询期间切页（fragment 已销毁）结果照常进 companion
         // 缓存，回首页直接显示，不再重查一遍。
@@ -1231,6 +1247,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                         cachedExitCity = null
                         cachedExitNodeId = -1L
                         onExitCacheChanged()
+                    } else {
+                        // 手动查失败：出口行从「查询中」退回点按入口。
+                        refreshStatusCard()
                     }
                 }
             }

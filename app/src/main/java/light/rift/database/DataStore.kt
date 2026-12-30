@@ -538,6 +538,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // 进程现读，不进核心配置，故设置页不接 reloadListener；与
     // settings_route.xml 的 app:defaultValue="true" 一致。
     var dnsSelfCheck by configurationStore.boolean(Key.DNS_SELF_CHECK) { true }
+    // 出口 IP 自动查询（364）：默认开，与 settings_general.xml 的
+    // app:defaultValue="true" 一致。连上/状态卡现读，关后只挡
+    // 自动查询，手动点按与泄露检测照常查。
+    var egressAutoQuery by configurationStore.boolean(Key.EGRESS_AUTO_QUERY) { true }
     // 首启地区预设（185）：默认 false = 还没处理过。应用预设/跳过后
     // 置 true 永不再弹；老用户升级由 FirstLaunchPreset 静默盖章。
     var firstLaunchPresetHandled by configurationStore.boolean(Key.FIRST_LAUNCH_PRESET_HANDLED) { false }

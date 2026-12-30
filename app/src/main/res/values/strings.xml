@@ -154,6 +154,11 @@
     <string name="danger_force_dot_proxy_off">DoT/DoQ (port 853) will follow routing rules again and may go direct, bypassing the DNS policy. Turn it off anyway?</string>
     <string name="danger_block_stun_off">WebRTC STUN will no longer be blocked and may reveal your real IP. Turn it off anyway?</string>
     <string name="dns_self_check">DNS check after connecting</string>
+    <string name="egress_auto_query">Auto egress IP query</string>
+    <string name="egress_tap_to_query">Egress IP · tap to query</string>
+    <string name="egress_querying">Egress IP · querying…</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_empty">No matching settings</string>
     <string name="dns_self_check_summary_proxy_only">Only works in VPN mode</string>
     <string name="dns_self_check_title">DNS check</string>
     <string name="dns_self_check_message">DNS may be bypassing the tunnel — tap to open leak check</string>

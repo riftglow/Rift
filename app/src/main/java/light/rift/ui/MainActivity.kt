@@ -905,13 +905,14 @@ class MainActivity : ThemedActivity(),
             // 状态卡出口 IP 行（国旗 + IP + 国家 + 城市）：走现有出口
             // 自检通路（EgressIp 经 mixed 入站），不新增直连请求。
             // 静默失败：查不到就只显示节点名，不打扰用户。
+            // 364：自动查询开关关时连上不查，状态卡点按手动查。
             // 发起时捕获实际出口节点（failover 成员）与代次，
             // 结果传回时核对：查询期间切成员/断开重连，旧
             // 结果丢弃，不按到达时成员冒名记账。
             val displayIdAtStart = failoverDisplayNodeId(this)
             val generationAtStart =
                 ConfigurationFragment.currentExitFetchGeneration()
-            runOnDefaultDispatcher {
+            if (DataStore.egressAutoQuery) runOnDefaultDispatcher {
                 val nodeIdAtStart = DataStore.selectedProxy
                 val info = EgressIp.fetch()
                 onMainDispatcher {

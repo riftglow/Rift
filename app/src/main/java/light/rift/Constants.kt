@@ -170,6 +170,10 @@ object Key {
     // 连后 DNS 自检（184）：默认开，通过沉默、明确异常才通知；
     // 只在连上时现读，不影响核心配置，改了下次连接生效。
     const val DNS_SELF_CHECK = "dnsSelfCheck"
+    // 出口 IP 自动查询（364）：默认开，连上自动查状态卡出口行；
+    // 关后不自动查，状态卡点按手动查、泄露检测手动查不受影响。
+    // 不进核心配置，拨动即时生效，不接 reloadListener。
+    const val EGRESS_AUTO_QUERY = "egressAutoQuery"
     // 首启地区预设（185）：用户应用预设或跳过后落盘，之后永不再弹；
     // 老用户升级时静默盖章。只在全新安装首启出现一次。
     const val FIRST_LAUNCH_PRESET_HANDLED = "firstLaunchPresetHandled"

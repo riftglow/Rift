@@ -13,11 +13,21 @@ class SettingsCategoryFragment : ToolbarFragment(R.layout.layout_config_settings
 
     companion object {
         private const val ARG_CATEGORY = "category"
+        private const val ARG_HIGHLIGHT_KEY = "highlightKey"
 
-        fun newInstance(category: SettingsPreferenceFragment.Category) =
-            SettingsCategoryFragment().apply {
-                arguments = Bundle().apply { putString(ARG_CATEGORY, category.name) }
+        // highlightKey：设置搜索跳入时要滚动高亮的设置项 key，
+        // 普通点分类进页不传。
+        fun newInstance(
+            category: SettingsPreferenceFragment.Category,
+            highlightKey: String? = null,
+        ) = SettingsCategoryFragment().apply {
+            arguments = Bundle().apply {
+                putString(ARG_CATEGORY, category.name)
+                if (!highlightKey.isNullOrBlank()) {
+                    putString(ARG_HIGHLIGHT_KEY, highlightKey)
+                }
             }
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -39,7 +49,12 @@ class SettingsCategoryFragment : ToolbarFragment(R.layout.layout_config_settings
         }
 
         parentFragmentManager.beginTransaction()
-            .replace(R.id.settings, SettingsPreferenceFragment.newInstance(category))
+            .replace(
+                R.id.settings,
+                SettingsPreferenceFragment.newInstance(
+                    category, arguments?.getString(ARG_HIGHLIGHT_KEY)
+                )
+            )
             .commitAllowingStateLoss()
     }
 

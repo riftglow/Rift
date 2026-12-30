@@ -49,6 +49,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
 
     companion object {
         private const val ARG_CATEGORY = "category"
+        private const val ARG_HIGHLIGHT_KEY = "highlightKey"
 
         private val ROUTE_SWITCH_KEYS = setOf(
             Key.PROXY_APPS, Key.SYSTEM_TRAFFIC_PROTECTION,
@@ -57,9 +58,15 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
             Key.BLOCK_DOT, Key.DNS_SELF_CHECK,
         )
 
-        fun newInstance(category: Category) = SettingsPreferenceFragment().apply {
-            arguments = Bundle().apply { putString(ARG_CATEGORY, category.name) }
-        }
+        fun newInstance(category: Category, highlightKey: String? = null) =
+            SettingsPreferenceFragment().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_CATEGORY, category.name)
+                    if (!highlightKey.isNullOrBlank()) {
+                        putString(ARG_HIGHLIGHT_KEY, highlightKey)
+                    }
+                }
+            }
     }
 
     private lateinit var isProxyApps: SwitchPreference
@@ -84,6 +91,52 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         // 每组末行下面那条正好落在卡片底边上，横贯全宽——就是用户说的那条线。
         // 卡片装饰六版改法都动不到它。卡内行间分隔线由 SettingsCardItemDecoration 自己画，不受影响。
         setDivider(null)
+        // 364 设置搜索跳入：滚动到命中项并闪一下高亮，
+        // 让眼睛立刻落到那一行。key 对不上（动态隐藏等）
+        // 就只停在页顶，不报错。
+        val highlightKey = arguments?.getString(ARG_HIGHLIGHT_KEY)
+        if (!highlightKey.isNullOrBlank()) {
+            view.post {
+                if (!isAdded) return@post
+                scrollToPreference(highlightKey)
+                highlightPreference(highlightKey)
+            }
+        }
+    }
+
+    private fun highlightPreference(key: String) {
+        val pref = findPreference<Preference>(key) ?: return
+        val adapter = listView.adapter as? PreferenceGroupAdapter ?: return
+        val position = adapter.getPreferenceAdapterPosition(pref)
+        if (position < 0) return
+        // 等 scrollToPreference 的滚动落位再取 holder，
+        // 太早取到的是滚动前的旧行。
+        listView.postDelayed({
+            if (!isAdded) return@postDelayed
+            val itemView = listView.findViewHolderForAdapterPosition(position)
+                ?.itemView ?: return@postDelayed
+            val highlight = requireContext().getColor(R.color.color_rift_text_highlight)
+            val animator = android.animation.ValueAnimator.ofArgb(highlight, 0)
+            animator.duration = 1200
+            animator.addUpdateListener {
+                // 动画中用户滚动导致行被回收复用时停手，
+                // 不把高亮刷到别的设置行上。
+                if (listView.findViewHolderForAdapterPosition(position)
+                        ?.itemView !== itemView
+                ) {
+                    it.cancel()
+                    itemView.background = null
+                    return@addUpdateListener
+                }
+                itemView.setBackgroundColor(it.animatedValue as Int)
+            }
+            animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    itemView.background = null
+                }
+            })
+            animator.start()
+        }, 350)
     }
 
     private val reloadListener = Preference.OnPreferenceChangeListener { _, _ ->

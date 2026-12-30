@@ -87,6 +87,11 @@
             app:icon="@drawable/ic_baseline_visibility_24"
             app:key="alwaysShowAddress"
             app:title="@string/always_show_address" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/baseline_public_24"
+            app:key="egressAutoQuery"
+            app:title="@string/egress_auto_query" />
     </PreferenceCategory>
     <PreferenceCategory app:title="@string/subscriptions">
         <light.rift.core.ui.SimpleMenuPreference

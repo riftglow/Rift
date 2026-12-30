@@ -44,8 +44,10 @@ class SettingsSearchTest {
             listOf("autoSpeedTestEnabled"),
             SettingsSearch.search(index, "测速").map { it.key },
         )
+        // 「自动测速」标题前缀命中排在「出口 IP 自动查询」
+        // 标题包含命中之前。
         assertEquals(
-            listOf("egressAutoQuery", "autoSpeedTestEnabled"),
+            listOf("autoSpeedTestEnabled", "egressAutoQuery"),
             SettingsSearch.search(index, "自动").map { it.key },
         )
     }

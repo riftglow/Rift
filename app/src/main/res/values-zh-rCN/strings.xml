@@ -994,6 +994,7 @@
     <string name="mux_type">Mux 协议</string>
     <string name="auto_select_proxy_apps">自动选择需要代理的应用</string>
     <string name="auto_select_proxy_apps_short">自动选择</string>
+    <string name="auto_select_proxy_apps_hint">需要代理的应用自动勾选</string>
     <string name="proxy_preset_all">全部常用</string>
     <string name="first_launch_preset_title">首次设置</string>
     <string name="first_launch_preset_message">常用国外应用走代理，其余应用与局域网直连，并拦截 WebRTC STUN。</string>

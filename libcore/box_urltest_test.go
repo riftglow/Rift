@@ -68,6 +68,9 @@ func TestUrlTestWithFallback(t *testing.T) {
 	})
 
 	t.Run("either not-ready wins over ordinary failure", func(t *testing.T) {
+		oldInterval := endpointReadyRetryInterval
+		endpointReadyRetryInterval = time.Millisecond
+		defer func() { endpointReadyRetryInterval = oldInterval }()
 		notReady := errors.New(`Get "http://cp.cloudflare.com/": endpoint is not ready yet`)
 		// 主探未就绪、备用普通失败：返回未就绪落未知。
 		_, err := urlTestWithFallback(func(link string, timeout int32) (int32, error) {
@@ -75,7 +78,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, errors.New("fallback also failed")
 			}
 			return 0, notReady
-		}, nil, "http://cp.cloudflare.com/", 5000, false)
+		}, nil, "http://cp.cloudflare.com/", 100, false)
 		if !errors.Is(err, notReady) {
 			t.Fatalf("err=%v", err)
 		}
@@ -85,7 +88,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, notReady
 			}
 			return 0, primaryErr
-		}, nil, "http://cp.cloudflare.com/", 5000, false)
+		}, nil, "http://cp.cloudflare.com/", 100, false)
 		if !errors.Is(err, notReady) {
 			t.Fatalf("err=%v", err)
 		}
@@ -150,13 +153,14 @@ func TestProbeWaitingEndpoint(t *testing.T) {
 			func(link string, timeout int32) (int32, error) {
 				calls++
 				return 0, notReady
-			}, "http://cp.cloudflare.com/", 5,
-			now.Add(5*time.Millisecond), now.Add(5*time.Millisecond), false)
+			}, "http://cp.cloudflare.com/", 50,
+			now.Add(50*time.Millisecond), now.Add(50*time.Millisecond), false)
 		if !errors.Is(err, notReady) {
 			t.Fatalf("err=%v", err)
 		}
-		// 5ms 预算、1ms 间隔：重试数个位数，不无限循环。
-		if calls < 2 || calls > 10 {
+		// 50ms 预算、1ms 间隔：重试数十次量级，
+		// 不无限循环（窗放宽防 CI 调度抖动误杀）。
+		if calls < 2 || calls > 100 {
 			t.Fatalf("calls=%d", calls)
 		}
 	})

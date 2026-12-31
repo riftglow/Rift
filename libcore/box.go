@@ -814,7 +814,10 @@ func probeWaitingEndpoint(probe func(link string, timeout int32) (int32, error),
 		rounds++
 		attemptTimeout := timeout
 		if remaining := time.Until(budgetDeadline); remaining < time.Duration(timeout)*time.Millisecond {
-			attemptTimeout = int32(remaining.Milliseconds())
+			// 向上取整到毫秒：首轮 remaining 只差
+			// 亚毫秒执行耗时，向下截断会把原始
+			// timeout 平白少 1ms。
+			attemptTimeout = int32((remaining + time.Millisecond - 1) / time.Millisecond)
 		}
 		if attemptTimeout <= 0 {
 			return 0, fmt.Errorf("%w: probe budget exhausted", errEndpointNotReady)

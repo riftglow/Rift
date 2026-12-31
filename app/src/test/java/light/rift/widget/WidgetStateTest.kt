@@ -304,6 +304,29 @@ class WidgetStateTest {
     }
 
     @Test
+    fun `wide protocol max width shrinks before mode pill is squeezed`() {
+        // 366 真机：约 320dp 宽、延时胶囊约 74dp、模式
+        // 胶囊约 50dp，协议静态上限 76dp 超左列、模式被
+        // 挤成空白药丸；动态上限收到 54dp 保模式完整。
+        assertEquals(54, WidgetState.wideProtocolMaxWidthDp(320, 74, 50))
+        // 够宽给满上限，不误截。
+        assertEquals(74, WidgetState.wideProtocolMaxWidthDp(340, 74, 50))
+        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(342, 74, 50))
+        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(400, 74, 50))
+        // 预算刚够成形（40dp）显，再窄整颗藏。
+        assertEquals(40, WidgetState.wideProtocolMaxWidthDp(306, 74, 50))
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(305, 74, 50))
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(300, 74, 50))
+        // 英文模式文案更宽（约 70dp），同宽先藏协议。
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(320, 74, 70))
+        assertEquals(44, WidgetState.wideProtocolMaxWidthDp(330, 74, 70))
+        // 字体放大胶囊变宽，预算跟着收。
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(320, 90, 60))
+        // 宽度未知照旧口径给满上限，不误藏/误截。
+        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(0, 74, 50))
+    }
+
+    @Test
     fun `bar narrowest widths hide down speed and status then ping pill`() {
         // <200 ↓ 速度与状态文案一起让位（第二行整行空），
         // 200 起显（此时 ↑/模式仍按旧档隐藏）。

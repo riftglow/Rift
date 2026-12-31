@@ -297,6 +297,30 @@ object WidgetState {
         minWidthDp <= 0 || minWidthDp >= 270
 
     /**
+     * 宽布局协议胶囊可用上限（366 修空白模式胶囊）：左列宽
+     * = 总宽 - 128（左右 padding 40 + 电源键 72 + 间距 16），
+     * 标签行延时胶囊 + 协议（上限 76）+ 模式胶囊 + 两处
+     * 6dp 间距，约 320dp 宽配长协议名（Shadowsocks）时
+     * 总和超左列，排最后的模式胶囊被挤到只剩 padding、
+     * 字全被 ellipsize 吞掉成空白橙药丸。协议先让位：
+     * 按实际总宽与延时/模式胶囊实测宽算协议上限（留 2dp
+     * 余量防 1px 挤压），模式恒完整；预算 <40dp 协议
+     * 成不了形，返回 null 整颗藏掉。宽度未知（<=0）照
+     * 旧口径给满 76，不误藏/误截。
+     */
+    fun wideProtocolMaxWidthDp(
+        totalWidthDp: Int,
+        pingPillDp: Int,
+        modePillDp: Int,
+    ): Int? {
+        if (totalWidthDp <= 0) return WIDE_PROTOCOL_MAX_DP
+        val budget = totalWidthDp - 128 - pingPillDp - modePillDp - 12 - 2
+        return if (budget < 40) null else minOf(WIDE_PROTOCOL_MAX_DP, budget)
+    }
+
+    const val WIDE_PROTOCOL_MAX_DP = 76
+
+    /**
      * 当前方向下的小部件尺寸（348 M5）：AppWidget options
      * 的 min/max 不是同一方向的上下限——竖屏尺寸是
      * minWidth × maxHeight、横屏是 maxWidth × minHeight

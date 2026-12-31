@@ -9,12 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.format.Formatter
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -564,9 +566,32 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                 }
                 when (layout) {
                     WidgetLayout.WIDE -> {
-                        if (protocolText != null && WidgetState.wideShowProtocol(minWidth)) {
+                        // 366：协议上限按实际总宽动态算（判定在
+                        // WidgetState.wideProtocolMaxWidthDp），
+                        // 延时/模式胶囊宽按 14sp 实测 + 左右
+                        // padding 22dp；预算不够整颗藏协议，
+                        // 模式胶囊不再被挤成空白药丸。宽度
+                        // 未知（rawWidth<=0）给满上限旧口径。
+                        val protocolMaxDp = if (protocolText != null) {
+                            WidgetState.wideProtocolMaxWidthDp(
+                                rawWidth,
+                                pillWidthDp(context, pingText),
+                                pillWidthDp(context, modeText),
+                            )
+                        } else {
+                            null
+                        }
+                        if (protocolText != null && protocolMaxDp != null &&
+                            WidgetState.wideShowProtocol(minWidth)
+                        ) {
                             views.setViewVisibility(R.id.widget_protocol_wrap, View.VISIBLE)
                             views.setViewVisibility(R.id.widget_protocol, View.VISIBLE)
+                            views.setInt(
+                                R.id.widget_protocol, "setMaxWidth",
+                                (protocolMaxDp *
+                                    context.resources.displayMetrics.density)
+                                    .toInt().coerceAtLeast(1),
+                            )
                             views.setTextViewText(R.id.widget_protocol, protocolText)
                         } else {
                             views.setViewVisibility(R.id.widget_protocol_wrap, View.GONE)
@@ -714,6 +739,22 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                 if (!refreshGate.isCurrent(id, generation)) continue
                 manager.updateAppWidget(id, views)
             }
+        }
+
+        /**
+         * 宽布局标签胶囊实测宽（366）：14sp 文案宽（按系统
+         * 字体缩放）+ 左右 padding 22dp，向上取整。启动器
+         * 与本进程同字体缩放口径，估算误差由预算余量兜。
+         */
+        private fun pillWidthDp(context: Context, text: String): Int {
+            val metrics = context.resources.displayMetrics
+            val paint = Paint().apply {
+                textSize = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, 14f, metrics,
+                )
+            }
+            val textDp = paint.measureText(text) / metrics.density
+            return kotlin.math.ceil(textDp).toInt() + 22
         }
 
         /** 电源键底+图标按开/关刷（352 双层 visibility）。 */

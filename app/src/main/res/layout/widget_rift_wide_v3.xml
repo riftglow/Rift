@@ -136,9 +136,12 @@
                 android:textSize="14sp" />
 
             <!-- 352：协议框 wrap 不吃弹性宽，模式胶囊紧跟
-                 协议（同条形规则钉位口径）；协议 maxWidth
-                 ellipsize 截断保模式完整，349 的 weight 框
-                 会把模式推到行尾留空。 -->
+                 协议（同条形规则钉位口径）；349 的 weight 框
+                 会把模式推到行尾留空。366：静态 maxWidth
+                 76dp 在约 320dp 宽配长协议名时仍超左列、
+                 模式被挤成空白药丸，provider 按实际总宽
+                 动态 setMaxWidth 收协议（预算不够整颗藏），
+                 此处 76dp 只是上限与未知宽口径。 -->
             <FrameLayout
                 android:id="@+id/widget_protocol_wrap"
                 android:layout_width="wrap_content"

@@ -1041,7 +1041,11 @@ fun validateBean(bean: AbstractBean): String? {
             } else {
                 ""
             }
-            if (!isValidHeaderName(key)) {
+            if (!isValidHeaderName(key) ||
+                line.any {
+                    (it < ' ' && it != '\t') || it == '\u007f'
+                }
+            ) {
                 return "invalid naive extra-headers line: " +
                     line.trim().take(32)
             }
@@ -1270,7 +1274,9 @@ fun validateBean(bean: AbstractBean): String? {
                 ""
             }
             if (!isValidHeaderName(key) ||
-                line.any { it < ' ' && it != '\t' }
+                line.any {
+                    (it < ' ' && it != '\t') || it == '\u007f'
+                }
             ) {
                 return "invalid masque headers: " +
                     "expected 'Key: Value' per line"

@@ -1,6 +1,8 @@
 package light.rift.group
 
+import light.rift.database.ProxyEntity
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.parseUniversal
 import light.rift.fmt.masque.hasFieldsOutsideStandardLink
 import light.rift.fmt.masque.toUri
 import light.rift.ktx.validateBean
@@ -608,6 +610,16 @@ class RawUpdaterMasqueImportTest {
             allowInsecure = true
         }
         assertFalse(plain.hasFieldsOutsideStandardLink())
+        // toStdLink 路径本身（单节点复制/整组导出直调
+        // 它、不查 haveStandardLink）：纯账号型标准
+        // 链接，haveStandardLink 与之一致。
+        val plainEntity = ProxyEntity(
+            type = ProxyEntity.TYPE_MASQUE, masqueBean = plain,
+        )
+        assertTrue(plainEntity.haveStandardLink())
+        assertTrue(
+            plainEntity.toStdLink().startsWith("masque://")
+        )
         val variants: List<MasqueBean.() -> Unit> = listOf(
             { protocol = "cf-connect-ip" },
             { headers = "Host: example.com" },
@@ -630,6 +642,79 @@ class RawUpdaterMasqueImportTest {
                 mutate()
             }
             assertTrue(bean.hasFieldsOutsideStandardLink())
+            // 带链接外字段 toStdLink 直接回退 SN Link
+            // 整 Bean，不走会丢字段的标准链接；
+            // haveStandardLink 同口径为 false。
+            val entity = ProxyEntity(
+                type = ProxyEntity.TYPE_MASQUE, masqueBean = bean,
+            )
+            assertFalse(entity.haveStandardLink())
+            assertTrue(entity.toStdLink().startsWith("sn://"))
         }
+        // SN Link 整 Bean 往返不丢链接外字段。
+        val withHeaders = MasqueBean().apply {
+            serverAddress = "m.example.com"
+            serverPort = 443
+            username = "u"
+            headers = "Host: example.com"
+            address = "172.16.0.2/32"
+        }
+        val link = ProxyEntity(
+            type = ProxyEntity.TYPE_MASQUE,
+            masqueBean = withHeaders,
+        ).toStdLink()
+        val restored = parseUniversal(link) as MasqueBean
+        assertEquals("Host: example.com", restored.headers)
+        assertEquals("172.16.0.2/32", restored.address)
+    }
+
+    @Test
+    fun masqueOnDemandNoteOnlyAfterValidatePasses() {
+        // on_demand=false 明示等 validate 通过后才写：
+        // 校验没过的节点整条跳过，不留「已按
+        // on_demand=true 导入」假明示。
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"bad","server":"m.example.com",""" +
+                    """"server_port":443,"on_demand":false,""" +
+                    """"protocol":"bogus"}]}"""
+            ),
+            skipped,
+        )
+        assertTrue(beans.isEmpty())
+        assertTrue(skipped.any { it.contains("protocol") })
+        assertTrue(
+            skipped.none { it.contains("on_demand=false") }
+        )
+    }
+
+    @Test
+    fun masqueHeadersValueDelRejected() {
+        // headers 值含 DEL（0x7f）：validateBean 与
+        // JSON 导入两处都点名拒绝，不进库不发核心。
+        val bean = MasqueBean().apply {
+            serverAddress = "m.example.com"
+            serverPort = 443
+            headers = "X-Test: a\u007fb"
+        }
+        assertTrue(
+            validateBean(bean)!!.contains("masque headers")
+        )
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"del","server":"m.example.com",""" +
+                    """"server_port":443,"headers":""" +
+                    """{"X-Test":"a\u007fb"}}]}"""
+            ),
+            skipped,
+        )
+        assertTrue(beans.isEmpty())
+        assertTrue(
+            skipped.any { it.contains("invalid header") }
+        )
     }
 }

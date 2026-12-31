@@ -3298,6 +3298,14 @@ object RawUpdater : GroupUpdater() {
             if (reason == null) {
                 bean.initializeDefaultValues()
                 valid.add(bean)
+                // on_demand=false 明示等 validate 通过后
+                // 才写：没过的节点整条跳过，不留假明示。
+                if (bean is MasqueBean &&
+                    bean.onDemandImportNote.isNotEmpty()
+                ) {
+                    skipped.add(bean.onDemandImportNote)
+                    bean.onDemandImportNote = ""
+                }
             } else {
                 skipped.add("${bean.displayName()} (invalid: $reason)")
             }
@@ -3435,7 +3443,11 @@ object RawUpdater : GroupUpdater() {
                 }
                 when (val value = headersRaw.opt(key)) {
                     is String -> {
-                        if (value.any { it < ' ' && it != '\t' }) {
+                        if (value.any {
+                                (it < ' ' && it != '\t') ||
+                                    it == '\u007f'
+                            }
+                        ) {
                             return invalidHeader()
                         }
                         headerLines.add("$key: $value")
@@ -3447,7 +3459,8 @@ object RawUpdater : GroupUpdater() {
                                 return invalidType("headers.$key")
                             }
                             if (item.any {
-                                    it < ' ' && it != '\t'
+                                    (it < ' ' && it != '\t') ||
+                                        it == '\u007f'
                                 }
                             ) {
                                 return invalidHeader()
@@ -3573,11 +3586,12 @@ object RawUpdater : GroupUpdater() {
         ) {
             // 生成配置恒 on_demand=true（等隧道就绪，
             // 见 MasqueFmt）；源配置写 false 行为不同，
-            // 明示不静默。
-            skipped.add(
+            // 明示不静默。先暂存 Bean，validate 通过后
+            // 由 validateAndInit 写进 skipped——校验
+            // 没过的节点不留「已导入」假明示。
+            bean.onDemandImportNote =
                 "$label on_demand=false " +
                     "(imported with on_demand=true)"
-            )
         }
         if (tls != null) {
             bean.serverName = tls.getStr("server_name") ?: ""

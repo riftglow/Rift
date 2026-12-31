@@ -310,7 +310,16 @@ data class ProxyEntity(
             is TuicBean -> toUri()
             is AnyTLSBean -> toUri()
             is SnellBean -> toUri()
-            is MasqueBean -> toUri()
+            // 带链接外字段的 MASQUE 在此直接回退 SN Link
+            // 整 Bean，与 haveStandardLink 同口径收口：
+            // 单节点复制/整组导出直调 toStdLink 不查
+            // haveStandardLink，走标准链接会静默丢
+            // 证书/headers/隧道地址等字段。
+            is MasqueBean -> if (hasFieldsOutsideStandardLink()) {
+                toUniversalLink()
+            } else {
+                toUri()
+            }
             is NaiveBean -> toUri()
             is SudokuBean -> toUri()
             else -> toUniversalLink()

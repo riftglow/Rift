@@ -642,17 +642,33 @@ func fallbackProbeLink(link string) string {
 // 实测好节点 6–11 秒），测速实例刚启动就发探针会撞
 // "endpoint is not ready yet" 或在探针 ctx 里等满
 // deadline 被误判不可用（选中连接却正常）。
-// 现行改法（正式版前审核）：等就绪与探针拆开。链含
-// masque-client 时先预热拨号（prewarmEndpoint，独立
-// 15 秒等就绪窗，不计入延迟），预热超时返回
-// errEndpointNotReady 哨兵落未知；预热成功后主备探针
-// 只给原始 timeout，慢节点不再被探针 deadline 判死，
-// 阶段二黑洞也只拖原始 timeout。自定义配置无
-// on_demand 时核心立刻报 not-ready，预热与探针两处
-// 都保留短间隔退避重试到窗满。普通节点不预热，只
-// 保留 min(timeout,3s) 内 not-ready 退避，且每轮
-// attemptTimeout 按主预算剩余收缩，主探总耗时封顶
-// timeout、主备总封顶 timeout+4s（不含预热窗）。
+// 现行改法（正式版前审核）：等就绪与探针拆开。判定
+// 分两档（endpointWaitOf）：确定档（选中链含
+// masque-client）先预热拨号（prewarmEndpoint，独立
+// 15 秒等就绪窗，不计入延迟）；不确定档（balancer
+// 逐连接选成员、或组暂无选中，任一成员链含
+// masque-client）预热窗缩短到 min(timeout,3s)。
+// selector 与 urltest fastest/failover 只跟选中链
+// 判定——组里未选中的 MASQUE 不预热普通选中节点，
+// 选中普通死节点照常主探 timeout + 备用 4s 判死，
+// 不拖预热窗、不落未知。预热失败一律降级走正常
+// 主备探针、不短路：预热拨主探 host:80 失败（含
+// 80 端口异常挂满窗的哨兵）时备用 https 探针仍有
+// 机会救活。主备全败才定性：探针撞 not-ready 落
+// 未知；确定档预热哨兵落未知——这是取舍不是能
+// 区分：链含 MASQUE 时整链黑洞（前置普通节点
+// 黑洞、MASQUE 服务器黑洞、隧道慢）拨号都只会
+// 挂满窗，分不清，一律落未知不判死，代价是真死
+// 的 MASQUE 链清不掉。不确定档的预热哨兵不作数
+// （可能拨的是普通成员），主备普通失败照常判死。
+// 预热成功后主备探针只给原始 timeout，慢节点不再
+// 被探针 deadline 判死，阶段二黑洞也只拖原始
+// timeout。自定义配置无 on_demand 时核心立刻报
+// not-ready，预热与探针两处都保留短间隔退避重试
+// 到窗满。普通节点不预热，只保留 min(timeout,3s)
+// 内 not-ready 退避，且每轮 attemptTimeout 按主
+// 预算剩余收缩，主探总耗时封顶 timeout、主备总
+// 封顶 timeout+4s（不含预热窗）。
 // interval 做成 var 供单测缩短。
 var endpointReadyRetryInterval = 400 * time.Millisecond
 
@@ -674,54 +690,141 @@ func isEndpointNotReadyError(err error) bool {
 			strings.Contains(err.Error(), "endpoint is not ready yet"))
 }
 
-// isEndpointOutbound 判断默认出站的整条链是否含
-// masque-client（隧道建立慢、测速要先预热等就绪）。
-// 沿 Dependencies() 递归：链式前置是 detour 依赖，
-// 分组（selector/urltest）的 Dependencies 是成员表，
-// 任一成员链含 masque 即算（含组模式当前没选中的
-// 成员——测速中途可能切过去）。WireGuard 不在此列：
-// 它没有 on_demand 等就绪语义，死 WG 不该被拖满
-// 15 秒预热窗。resolve 按 tag 查出站（OutboundManager
-// .Outbound，endpoint 也查得到）；查不到时分组退回
-// 看 Selected。visited 防环，深度封顶防空 tag 环。
-func isEndpointOutbound(detour adapter.Outbound, resolve func(tag string) (adapter.Outbound, bool)) bool {
-	visited := make(map[string]bool)
-	var walk func(node adapter.Outbound, depth int) bool
-	walk = func(node adapter.Outbound, depth int) bool {
-		if node == nil || depth > 64 {
-			return false
-		}
-		if tag := node.Tag(); tag != "" {
-			if visited[tag] {
-				return false
-			}
-			visited[tag] = true
-		}
-		if node.Type() == constant.TypeMASQUEClient {
-			return true
-		}
+// endpointWaitKind 是测速预热判定档位：none 不预热；
+// definite 选中链确定含 masque-client（15 秒预热窗、
+// 预热哨兵可定性落未知）；uncertain 选中成员定不
+// 下来但任一成员链含 masque-client（预热窗缩短、
+// 预热哨兵不作数，见 urlTestWithFallback）。
+type endpointWaitKind uint8
+
+const (
+	endpointWaitNone endpointWaitKind = iota
+	endpointWaitUncertain
+	endpointWaitDefinite
+)
+
+func (k endpointWaitKind) String() string {
+	switch k {
+	case endpointWaitUncertain:
+		return "uncertain"
+	case endpointWaitDefinite:
+		return "definite"
+	default:
+		return "none"
+	}
+}
+
+// prewarmWindowMs 给 UrlTest 预热窗：确定档满窗
+// 15 秒覆盖建隧道；不确定档缩短到 min(timeout,3s)，
+// 普通成员黑洞最多多拖这一截就降级探针判死。
+func prewarmWindowMs(kind endpointWaitKind, timeout int32) int32 {
+	if kind == endpointWaitDefinite {
+		return endpointWaitWindowMs
+	}
+	if timeout > 0 && timeout < endpointReadyWaitCapMs {
+		return timeout
+	}
+	return endpointReadyWaitCapMs
+}
+
+// endpointWaitOf 判断默认出站的链是否含 masque-client
+// （隧道建立慢、测速要先预热等就绪）及档位。
+// selector 与 urltest fastest/failover 只跟 Selected
+// 成员链判定：组内未选中的 MASQUE 不预热普通选中
+// 节点（选中普通死节点须照常 3s+4s 判死，不拖
+// 15 秒、不落未知）。balancer 逐连接选成员、
+// Selected 只是上次落点，定不下来：任一成员链含
+// masque 即算，但封顶不确定档；组暂无选中同理。
+// 非组出站沿 Dependencies() 递归（链式前置是
+// detour 依赖），各依赖取最高档。WireGuard 不在
+// 此列：它没有 on_demand 等就绪语义，死 WG 不该
+// 被拖预热窗。resolve 按 tag 查出站
+// （OutboundManager.Outbound，endpoint 也查得到）；
+// balancer 成员全查不到时退回看 Selected（仍封顶
+// 不确定档）。memo 记每节点本征
+// 档位（封顶在祖先处做），visiting 防环，深度
+// 封顶防空 tag 环。
+func endpointWaitOf(detour adapter.Outbound, resolve func(tag string) (adapter.Outbound, bool)) endpointWaitKind {
+	memo := make(map[string]endpointWaitKind)
+	visiting := make(map[string]bool)
+	var walk func(node adapter.Outbound, depth int) endpointWaitKind
+	// anyMember 任一成员链判定，封顶不确定档：选中
+	// 定不下来时，成员含 masque 也不能把预热哨兵
+	// 套到可能实际拨的普通成员头上。
+	anyMember := func(node adapter.Outbound, selected adapter.Outbound, depth int) endpointWaitKind {
+		result := endpointWaitNone
 		resolvedAny := false
-		unresolved := false
 		for _, dependency := range node.Dependencies() {
 			if resolve == nil {
-				unresolved = true
 				break
 			}
 			next, ok := resolve(dependency)
 			if !ok || next == nil {
-				unresolved = true
 				continue
 			}
 			resolvedAny = true
-			if walk(next, depth+1) {
-				return true
+			if kind := walk(next, depth+1); kind > result {
+				result = kind
 			}
 		}
-		if group, isGroup := node.(adapter.OutboundGroup); isGroup &&
-			(!resolvedAny || unresolved) {
-			return walk(group.Selected("tcp"), depth+1)
+		if !resolvedAny && selected != nil {
+			result = walk(selected, depth+1)
 		}
-		return false
+		if result > endpointWaitUncertain {
+			result = endpointWaitUncertain
+		}
+		return result
+	}
+	walk = func(node adapter.Outbound, depth int) endpointWaitKind {
+		if node == nil || depth > 64 {
+			return endpointWaitNone
+		}
+		tag := node.Tag()
+		if tag != "" {
+			if kind, ok := memo[tag]; ok {
+				return kind
+			}
+			if visiting[tag] {
+				return endpointWaitNone
+			}
+			visiting[tag] = true
+			defer delete(visiting, tag)
+		}
+		result := endpointWaitNone
+		if node.Type() == constant.TypeMASQUEClient {
+			result = endpointWaitDefinite
+		} else if group, isGroup := node.(adapter.OutboundGroup); isGroup {
+			selected := group.Selected("tcp")
+			// balancer 逐连接选成员（Mode 由 lx
+			// 嫁接导出）：Selected 定不下下一拨
+			// 落谁，任一成员判定、封顶不确定。
+			moder, hasMode := node.(interface{ Mode() string })
+			if node.Type() == constant.TypeURLTest && hasMode &&
+				moder.Mode() == constant.URLTestModeBalancer {
+				result = anyMember(node, selected, depth)
+			} else if selected != nil {
+				result = walk(selected, depth+1)
+			} else {
+				result = anyMember(node, nil, depth)
+			}
+		} else {
+			for _, dependency := range node.Dependencies() {
+				if resolve == nil {
+					break
+				}
+				next, ok := resolve(dependency)
+				if !ok || next == nil {
+					continue
+				}
+				if kind := walk(next, depth+1); kind > result {
+					result = kind
+				}
+			}
+		}
+		if tag != "" {
+			memo[tag] = result
+		}
+		return result
 	}
 	return walk(detour, 0)
 }
@@ -749,14 +852,16 @@ func probeHostPort(link string) string {
 
 // prewarmEndpoint 经默认出站拨一次探针 host:port 把
 // endpoint 隧道建起来，等就绪与探针计时拆开。独立
-// ctx 给满 window（UrlTest 15 秒；DownloadTest 取
-// 剩余预算与 15 秒的较小者）：on_demand 时核心
-// WaitReady 在窗内等隧道；无 on_demand（自定义
-// 配置）立刻报 not-ready，短间隔退避重试到窗满。
-// 窗满仍未就绪返回 errEndpointNotReady 哨兵（落
-// 未知不判死）；其它拨号错误（认证失败、目标拒绝
-// 等真实失败）原样返回。成功即关连接——隧道本身
-// 保持就绪，探针随后走已建好的隧道。
+// ctx 给满 window（UrlTest 确定档 15 秒、不确定档
+// 缩短；DownloadTest 取剩余预算与档位窗的较小者）：
+// on_demand 时核心 WaitReady 在窗内等隧道；无
+// on_demand（自定义配置）立刻报 not-ready，短间隔
+// 退避重试到窗满。窗满仍未就绪返回
+// errEndpointNotReady 哨兵；其它拨号错误（认证
+// 失败、目标拒绝等）原样返回。两类失败都不在此
+// 定性，调用方一律降级走正常探针/下载再定性
+// （见 urlTestWithFallback）。成功即关连接——隧道
+// 本身保持就绪，探针随后走已建好的隧道。
 func prewarmEndpoint(outbound adapter.Outbound, link string, window time.Duration, debugLog bool) error {
 	if outbound == nil {
 		return E.New("no default outbound")
@@ -787,9 +892,13 @@ func prewarmEndpoint(outbound adapter.Outbound, link string, window time.Duratio
 			time.Sleep(endpointReadyRetryInterval)
 			continue
 		}
-		// 自己的等就绪 ctx 到期（核心 WaitReady 随之
-		// 返回 deadline）：哨兵落未知。链内其它节点
-		// 更短的拨号超时不算等就绪超时，原样返回。
+		// 自己的等就绪 ctx 到期：哨兵。分不清是隧道
+		// 慢、MASQUE 服务器黑洞，还是链内前置普通
+		// 节点黑洞——拨号都只会挂满窗。确定档整链
+		// 黑洞落未知不判死是取舍（见
+		// urlTestWithFallback 头注释），不宣称能
+		// 区分；链内更短的拨号超时先于窗满返回，
+		// 原样返回走降级探针定性。
 		if ctxErr == context.DeadlineExceeded {
 			if debugLog {
 				boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.prewarmEndpoint wait timeout target=%s rounds=%d err=%v", target, rounds, err))
@@ -840,13 +949,21 @@ func probeWaitingEndpoint(probe func(link string, timeout int32) (int32, error),
 	}
 }
 
-func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), prewarm func(link string) error, link string, timeout int32, debugLog bool) (int32, error) {
+// prewarmSentinelAuthoritative 为真（确定档）时预热
+// 哨兵在主备全败后定性落未知；不确定档为假，哨兵
+// 不作数、主备普通失败照常判死。
+func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), prewarm func(link string) error, link string, timeout int32, prewarmSentinelAuthoritative bool, debugLog bool) (int32, error) {
 	// 链含 masque-client 先预热等就绪（独立窗、不计
-	// 延迟）；预热失败直接返回（哨兵落未知、真实
-	// 拨号错误判失败），不再发探针。
+	// 延迟）；预热失败不短路，降级走正常主备探针：
+	// 预热拨主探 host:80 失败（80 端口异常、目标
+	// 拒绝、挂满窗哨兵）时备用 https 探针仍可救活，
+	// 探针成功报实测延迟。失败原因先记下，主备全败
+	// 再按档位定性（见函数尾）。
+	var prewarmErr error
 	if prewarm != nil {
-		if err := prewarm(link); err != nil {
-			return 0, err
+		prewarmErr = prewarm(link)
+		if prewarmErr != nil && debugLog {
+			boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest prewarm failed, degrading to probes: %v", prewarmErr))
 		}
 	}
 	// not-ready 退避窗 min(timeout,3s)；主探总预算
@@ -880,6 +997,14 @@ func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), 
 		if isEndpointNotReadyError(fallbackErr) {
 			return 0, fallbackErr
 		}
+		// 确定档预热哨兵 + 主备全败：整链黑洞落未知
+		// 不判死（取舍，分不清黑洞在哪一环，见头
+		// 注释）。不确定档哨兵不作数，落到主探
+		// 普通错误判死。
+		if prewarmSentinelAuthoritative &&
+			isEndpointNotReadyError(prewarmErr) {
+			return 0, prewarmErr
+		}
 		return 0, err
 	}
 	return fallbackLatency, nil
@@ -904,23 +1029,26 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 		return 0, errors.New("box not running")
 	}
 	// 批量（TestInstance，5s）与单点（BaseService，3s）共用此路，
-	// 主探失败自动备用重试，探针总耗时封顶主预算+4s；链含
-	// masque-client 时探针前另加 15 秒预热等就绪窗（不计
-	// 延迟，见 urlTestWithFallback）。
-	endpointWait := isEndpointOutbound(i.Outbound().Default(), i.Outbound().Outbound)
+	// 主探失败自动备用重试，探针总耗时封顶主预算+4s；选中链
+	// 含 masque-client 时探针前另加预热等就绪窗（确定档
+	// 15 秒、不确定档缩短，不计延迟，见 urlTestWithFallback）。
+	// 组内未选中的 MASQUE 不触发预热（endpointWaitOf）。
+	waitKind := endpointWaitOf(i.Outbound().Default(), i.Outbound().Outbound)
+	endpointWait := waitKind != endpointWaitNone
 	if debugLog {
-		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest endpointWait=%v", endpointWait))
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest endpointWait=%s", waitKind))
 	}
 	var prewarm func(link string) error
 	if endpointWait {
+		windowMs := prewarmWindowMs(waitKind, timeout)
 		prewarm = func(probeLink string) error {
 			return prewarmEndpoint(i.Outbound().Default(), probeLink,
-				endpointWaitWindowMs*time.Millisecond, debugLog)
+				time.Duration(windowMs)*time.Millisecond, debugLog)
 		}
 	}
 	latency, err = urlTestWithFallback(func(probeLink string, probeTimeout int32) (int32, error) {
 		return urlTest(i, probeLink, probeTimeout, endpointWait)
-	}, prewarm, link, timeout, debugLog)
+	}, prewarm, link, timeout, waitKind == endpointWaitDefinite, debugLog)
 	if debugLog {
 		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
 	}
@@ -1328,23 +1456,33 @@ func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	debugLog := !i.isURLTest || i.traceEnabled
-	endpointWait := isEndpointOutbound(outbound, i.Outbound().Outbound)
+	waitKind := endpointWaitOf(outbound, i.Outbound().Outbound)
 	if debugLog {
-		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.DownloadTest link=%s maxSeconds=%d endpointWait=%v", link, maxSeconds, endpointWait))
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.DownloadTest link=%s maxSeconds=%d endpointWait=%s", link, maxSeconds, waitKind))
 	}
-	// 链含 masque-client 先预热等就绪再起表，速度
+	// 选中链含 masque-client 先预热等就绪再起表，速度
 	// 不含建隧道时间（同 UrlTest 预热口径）；预热窗
-	// 取剩余预算与 15 秒较小者。就绪后剩余不足 2 秒
-	// 报未就绪哨兵，不拿残余时间测出假速度。
-	if endpointWait {
+	// 取剩余预算与档位窗（确定档 15 秒、不确定档
+	// 3 秒）较小者。就绪后剩余不足 2 秒报未就绪
+	// 哨兵，不拿残余时间测出假速度。预热失败不
+	// 短路，降级直接下载再定性（同 UrlTest H3
+	// 口径）：确定档预热哨兵在下载普通失败后定性
+	// 落未知，不确定档哨兵不作数。
+	var prewarmErr error
+	if waitKind != endpointWaitNone {
+		windowCap := endpointWaitWindowMs * time.Millisecond
+		if waitKind == endpointWaitUncertain {
+			windowCap = endpointReadyWaitCapMs * time.Millisecond
+		}
 		window := time.Until(deadline)
-		if window > endpointWaitWindowMs*time.Millisecond {
-			window = endpointWaitWindowMs * time.Millisecond
+		if window > windowCap {
+			window = windowCap
 		}
-		if err := prewarmEndpoint(outbound, link, window, debugLog); err != nil {
-			return "", err
+		prewarmErr = prewarmEndpoint(outbound, link, window, debugLog)
+		if prewarmErr != nil && debugLog {
+			boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.DownloadTest prewarm failed, degrading to download: %v", prewarmErr))
 		}
-		if time.Until(deadline) < 2*time.Second {
+		if prewarmErr == nil && time.Until(deadline) < 2*time.Second {
 			return "", fmt.Errorf("%w: less than 2s left after tunnel ready", errEndpointNotReady)
 		}
 	}
@@ -1392,6 +1530,11 @@ func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32)
 			break
 		}
 		if !isEndpointNotReadyError(err) || ctx.Err() != nil {
+			if waitKind == endpointWaitDefinite &&
+				isEndpointNotReadyError(prewarmErr) &&
+				!isEndpointNotReadyError(err) {
+				return "", prewarmErr
+			}
 			return "", err
 		}
 		if debugLog {

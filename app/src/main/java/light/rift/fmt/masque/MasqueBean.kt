@@ -52,6 +52,13 @@ class MasqueBean : AbstractBean() {
     var tlsEngine: String = ""
     var tlsAlpn: String = ""
 
+    // 导入期暂存的 on_demand=false 明示（不序列化）：
+    // parseMasqueEntry 先记这里，validateBean 通过后
+    // 才写进 skipped——校验没过的节点整条跳过，
+    // 不能留一条「已按 on_demand=true 导入」的假明示。
+    @Transient
+    var onDemandImportNote: String = ""
+
     // MASQUE 跑在 QUIC/UDP 上，TCP 拨测速必失败（与 Hysteria2/TUIC 同理）。
     override fun canTCPing(): Boolean {
         return false

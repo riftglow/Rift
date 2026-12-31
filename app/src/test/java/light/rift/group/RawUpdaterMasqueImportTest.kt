@@ -115,8 +115,10 @@ class RawUpdaterMasqueImportTest {
         )
         // 非法 version 整条跳过点名；存不下的字段明示丢弃，
         // tls 关按开导入明示，节点本身照常进来。
+        // tls.alpn 自 369 起正式导入落 Bean，不再记丢弃。
         assertEquals(1, beans.size)
         assertEquals("extra", beans[0].name)
+        assertEquals("h3", (beans[0] as MasqueBean).tlsAlpn)
         assertTrue(
             skipped.any { it.contains("bad") && it.contains("version") }
         )
@@ -124,7 +126,7 @@ class RawUpdaterMasqueImportTest {
             skipped.any { it.contains("extra") && it.contains("network") }
         )
         assertTrue(
-            skipped.any { it.contains("extra") && it.contains("tls.alpn") }
+            skipped.none { it.contains("tls.alpn") }
         )
         assertTrue(
             skipped.any { it.contains("tls.enabled=false") }

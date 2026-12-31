@@ -7,6 +7,7 @@ import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
 import light.rift.fmt.requireLinkPort
+import light.rift.fmt.hysteria.certificateSha256ToBase64
 import light.rift.ktx.urlSafe
 
 // 第 6 批 MASQUE：核心里 MASQUE 是 endpoint（"masque-client"），
@@ -24,14 +25,57 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
             enabled = true
             insecure = bean.allowInsecure || DataStore.globalAllowInsecure
             if (bean.serverName.isNotBlank()) server_name = bean.serverName
+            // 368 Issue #1：证书认证三件套。证书/私钥 PEM
+            // 原样发；公钥 pin 一行一个，hex 形转 Base64、
+            // Base64 形原样（核心 Listable[[]byte] 口径）。
+            if (bean.clientCertificate.isNotBlank()) {
+                client_certificate = bean.clientCertificate
+            }
+            if (bean.clientKey.isNotBlank()) {
+                client_key = bean.clientKey
+            }
+            val pins = bean.certificatePublicKeySha256.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .map { pin ->
+                    certificateSha256ToBase64(
+                        pin.filter { c -> c != ':' && c != ' ' }
+                            .lowercase()
+                    ) ?: pin
+                }
+                .toMutableList()
+            if (pins.isNotEmpty()) {
+                certificate_public_key_sha256 = pins
+            }
         }
+        if (bean.protocol.isNotBlank()) protocol = bean.protocol
         if (bean.path.isNotBlank()) path = bean.path
+        // headers 一行一个 "Key: Value"；同名头逗号合并
+        // （HTTP 语义），无冒号的行丢弃（同 Naive 口径）。
+        val headerMap = linkedMapOf<String, String>()
+        bean.headers.lineSequence().forEach { line ->
+            val idx = line.indexOf(':')
+            if (idx <= 0) return@forEach
+            val key = line.substring(0, idx).trim()
+            val value = line.substring(idx + 1).trim()
+            if (key.isEmpty()) return@forEach
+            headerMap[key] = headerMap[key]?.let { "$it, $value" }
+                ?: value
+        }
+        if (headerMap.isNotEmpty()) headers = headerMap
         version = bean.version
+        val addresses = bean.address.lineSequence()
+            .map { it.trim() }.filter { it.isNotEmpty() }
+            .toMutableList()
+        if (addresses.isNotEmpty()) address = addresses
+        if (bean.mtu > 0) mtu = bean.mtu
     }
 }
 
 // URI 格式: masque://username:password@server:port?path=/xxx&version=3&sni=example.com&allowInsecure=1#name
 // 无统一标准链接格式（订阅一般不下发 MASQUE），此格式只用于 Rift 自身导出/剪贴板导入。
+// 368：证书/私钥/headers/隧道地址不进链接（私钥绝不塞
+// URL 参数）；证书型节点完整迁移走 SN Link（整 Bean
+// 序列化，同 AnyTLS/SSH 口径）或整份 JSON 导入。
 // 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
 // 拆解器；端口缺省 443，导出恒显式写端口。旧版借道 HttpUrl 后
 // 又 unUrlSafe 二次解码，字面 + 会被读成空格；现单次解码。

@@ -1153,6 +1153,10 @@
     <string name="snell_mode">模式</string>
     <string name="masque_version">版本</string>
     <string name="masque_path">路径</string>
+    <string name="masque_protocol">协议标识</string>
+    <string name="masque_headers">请求头</string>
+    <string name="masque_address">隧道地址</string>
+    <string name="masque_public_key_pin">公钥 SHA-256 固定</string>
     <string name="snell_reuse">复用</string>
     <string name="snell_reuse_summary">仅适用于 v4-v6</string>
     <string name="dns_optimistic">乐观 DNS</string>

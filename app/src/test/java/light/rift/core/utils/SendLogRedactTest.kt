@@ -117,4 +117,20 @@ class SendLogRedactTest {
             assertTrue(line, redacted.contains("***"))
         }
     }
+
+    @Test
+    fun masqueClientCertificateAndKeyRedacted() {
+        // 368 Issue #1：MASQUE 证书/私钥进配置转储日志时
+        // JSON 形掩盖（PEM 的 \\n 转义形同理，值内无裸引号）。
+        val cert = "-----BEGIN CERTIFICATE-----\\nFAKECERT"
+        val key = "-----BEGIN PRIVATE KEY-----\\nFAKEKEY"
+        val json = SendLog.redactLog(
+            "{\"client_certificate\":\"$cert\"," +
+                "\"client_key\":\"$key\",\"mtu\":1280}"
+        )
+        assertFalse(json.contains("FAKECERT"))
+        assertFalse(json.contains("FAKEKEY"))
+        assertTrue(json.contains("\"client_certificate\":\"***\""))
+        assertTrue(json.contains("\"client_key\":\"***\""))
+    }
 }

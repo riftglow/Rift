@@ -38,6 +38,26 @@
             app:key="path"
             app:title="@string/masque_path"
             app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_route_24"
+            app:key="protocol"
+            app:title="@string/masque_protocol"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_baseline_article_24"
+            app:key="headers"
+            app:title="@string/masque_headers" />
+        <EditTextPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="address"
+            app:title="@string/masque_address"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_hash_24"
+            app:key="mtu"
+            app:title="@string/mtu"
+            app:useSimpleSummaryProvider="true" />
         <light.rift.core.ui.SimpleMenuPreference
             app:defaultValue="3"
             app:entries="@array/masque_versions_entry"
@@ -60,6 +80,21 @@
             app:icon="@drawable/ic_baseline_security_24"
             app:key="allowInsecure"
             app:title="@string/allow_insecure" />
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_baseline_encrypted_24"
+            app:key="clientCertificate"
+            app:title="@string/client_certificate" />
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_baseline_password_24"
+            app:key="clientKey"
+            app:title="@string/client_key" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_fingerprint_24"
+            app:key="certificatePublicKeySha256"
+            app:title="@string/masque_public_key_pin"
+            app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
 
 </PreferenceScreen>

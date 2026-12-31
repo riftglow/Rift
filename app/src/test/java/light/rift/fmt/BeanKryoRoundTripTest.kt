@@ -2,6 +2,7 @@ package light.rift.fmt
 
 import light.rift.core.proxy.anytls.AnyTLSBean
 import light.rift.fmt.hysteria.HysteriaBean
+import light.rift.fmt.masque.MasqueBean
 import light.rift.fmt.sudoku.SudokuBean
 import light.rift.ktx.byteBuffer
 import org.junit.Assert.assertEquals
@@ -235,5 +236,37 @@ class BeanKryoRoundTripTest {
         assertEquals(0.0, restored.paddingRate, 0.0)
         assertEquals("on", restored.udpMode)
         assertEquals(2, restored.conns)
+    }
+
+    @Test
+    fun masque_certificateFieldsSurviveRoundTrip() {
+        // 368 Issue #1：v2 尾追加字段往返无损（备份/SN
+        // Link 同走 Kryo 序列化，字段随节点一起走）。
+        val bean = MasqueBean().apply {
+            name = "cert-node"
+            serverAddress = "masque.example.com"
+            serverPort = 443
+            protocol = "cf-connect-ip"
+            headers = "Host: example.com"
+            address = "172.16.0.2/32"
+            mtu = 1280
+            clientCertificate = "FAKECERT"
+            clientKey = "FAKEKEY"
+            certificatePublicKeySha256 =
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+        }
+        val restored = KryoConverters.deserialize(
+            MasqueBean(), KryoConverters.serialize(bean)
+        )
+        assertEquals("cf-connect-ip", restored.protocol)
+        assertEquals("Host: example.com", restored.headers)
+        assertEquals("172.16.0.2/32", restored.address)
+        assertEquals(1280, restored.mtu)
+        assertEquals("FAKECERT", restored.clientCertificate)
+        assertEquals("FAKEKEY", restored.clientKey)
+        assertEquals(
+            bean.certificatePublicKeySha256,
+            restored.certificatePublicKeySha256,
+        )
     }
 }

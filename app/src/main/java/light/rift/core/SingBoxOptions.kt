@@ -1911,6 +1911,12 @@ class SingBoxOptions {
 
         var client_key: String? = null
 
+        // 368 Issue #1：服务端公钥 SHA-256 pin（sing-box
+        // option/tls.go CertificatePublicKeySHA256，
+        // Listable[[]byte]——JSON 里是 Base64 字符串数组）。
+        // MASQUE 证书型节点靠它认服务端，只用于 MASQUE。
+        var certificate_public_key_sha256: MutableList<String>? = null
+
         var ech: OutboundECHOptions? = null
 
         var utls: OutboundUTLSOptions? = null
@@ -4942,10 +4948,23 @@ class SingBoxOptions {
 
         var tls: OutboundTLSOptions? = null
 
+        // 368 Issue #1：beta.7 masque-client 原生字段
+        // （option/masque.go）。protocol 为空走核心默认
+        // connect-ip，证书型节点写 cf-connect-ip；headers
+        // 额外请求头；address 静态隧道地址（CIDR 数组）；
+        // mtu 隧道 MTU，不发走核心默认 1280。
+        var protocol: String? = null
+
         var path: String? = null
+
+        var headers: MutableMap<String, String>? = null
 
         // 上游 enum 0,1,2,3；0 = 默认 3。Rift 的 bean 默认 3，直接发。
         var version: Int? = null
+
+        var address: MutableList<String>? = null
+
+        var mtu: Int? = null
 
     }
 

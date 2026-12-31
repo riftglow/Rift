@@ -27,6 +27,17 @@ class MasqueSettingsActivity : ProfileSettingsActivity<MasqueBean>() {
     private val allowInsecure = pbm.add(PreferenceBinding(Type.Bool, "allowInsecure"))
     private val path = pbm.add(PreferenceBinding(Type.Text, "path"))
     private val version = pbm.add(PreferenceBinding(Type.TextToInt, "version"))
+    // 368 Issue #1：证书型节点字段可看可改，保存不丢。
+    private val protocol = pbm.add(PreferenceBinding(Type.Text, "protocol"))
+    private val headers = pbm.add(PreferenceBinding(Type.Text, "headers"))
+    private val address = pbm.add(PreferenceBinding(Type.Text, "address"))
+    private val mtu = pbm.add(PreferenceBinding(Type.TextToInt, "mtu"))
+    private val clientCertificate =
+        pbm.add(PreferenceBinding(Type.Text, "clientCertificate"))
+    private val clientKey = pbm.add(PreferenceBinding(Type.Text, "clientKey"))
+    private val certificatePublicKeySha256 = pbm.add(
+        PreferenceBinding(Type.Text, "certificatePublicKeySha256")
+    )
 
     override fun MasqueBean.init() {
         pbm.writeToCacheAll(this)
@@ -48,6 +59,13 @@ class MasqueSettingsActivity : ProfileSettingsActivity<MasqueBean>() {
 
         findPreference<EditTextPreference>("password")!!.apply {
             summaryProvider = PasswordSummaryProvider
+        }
+        // 证书/私钥/headers（可能含认证头）摘要一律掩码，
+        // 弹窗 layout_password_dialog 隐藏+眼睛（356 口径）。
+        for (key in listOf("clientCertificate", "clientKey", "headers")) {
+            findPreference<EditTextPreference>(key)!!.apply {
+                summaryProvider = PasswordSummaryProvider
+            }
         }
     }
 

@@ -407,6 +407,12 @@ object BackupContent {
             is MasqueBean -> {
                 bean.username = ""
                 bean.password = ""
+                // 368：证书/私钥/headers（可能含认证头）/
+                // 隧道地址不外发；protocol/mtu/pin 非凭据保留。
+                bean.headers = ""
+                bean.address = ""
+                bean.clientCertificate = ""
+                bean.clientKey = ""
             }
             is NaiveBean -> {
                 bean.username = ""

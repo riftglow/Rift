@@ -313,6 +313,10 @@
     <string name="snell_reuse">Reuse</string>
     <string name="masque_version">Version</string>
     <string name="masque_path">Path</string>
+    <string name="masque_protocol">Protocol</string>
+    <string name="masque_headers">Headers</string>
+    <string name="masque_address">Tunnel address</string>
+    <string name="masque_public_key_pin">Public key SHA-256 pin</string>
     <string name="snell_reuse_summary">v4-v6 only</string>
     <string name="action_hysteria" translatable="false">Hysteria</string>
     <string name="action_ssh" translatable="false">SSH</string>

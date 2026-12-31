@@ -1155,6 +1155,43 @@ fun validateBean(bean: AbstractBean): String? {
         if (bean.version !in 1..3) {
             return "unsupported masque version: ${bean.version}"
         }
+        // 368 Issue #1：证书型字段坏值同样点名跳过，
+        // 不带进库让核心启动整组报错、也不静默丢弃
+        // 降级成无认证连接。mtu 0 = 核心默认。
+        if (bean.mtu != 0 && bean.mtu !in 576..16000) {
+            return "invalid masque mtu"
+        }
+        for (line in bean.address.lineSequence()) {
+            val cidr = line.trim()
+            if (cidr.isEmpty()) continue
+            if (!light.rift.fmt.CustomConfigItems.isValidCidr(cidr)) {
+                return "invalid masque address"
+            }
+        }
+        for (line in bean.certificatePublicKeySha256
+            .lineSequence()) {
+            val pin = line.trim()
+            if (pin.isEmpty()) continue
+            val deSep = pin.filter { it != ':' && it != ' ' }
+            val hexForm = deSep.length == 64 && deSep.all {
+                it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F'
+            }
+            val base64Form = pin.length == 44 && pin.all {
+                it in 'A'..'Z' || it in 'a'..'z' ||
+                    it in '0'..'9' || it == '+' || it == '/' ||
+                    it == '='
+            }
+            if (!hexForm && !base64Form) {
+                return "invalid masque certificate public key pin"
+            }
+        }
+        // 证书与私钥须成对：只给一半核心握手必失败，
+        // 点名跳过好过导进来连不上查不出原因。
+        if (bean.clientCertificate.isBlank() !=
+            bean.clientKey.isBlank()
+        ) {
+            return "masque client certificate and key must pair"
+        }
     }
     if (bean is WireGuardBean) {
         // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、

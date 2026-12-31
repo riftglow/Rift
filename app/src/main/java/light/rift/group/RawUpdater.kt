@@ -3314,6 +3314,12 @@ object RawUpdater : GroupUpdater() {
      * 非法值记 skipped 跳过（同 shadowtls 口径，不静默改写）；
      * Bean 存不下的字段（tls.alpn/certificate 等、顶层未知键）
      * 明示丢弃。detour 由调用方记 FrontLink。
+     * 368 Issue #1：protocol/headers/address/mtu 与
+     * tls.client_certificate/client_key/
+     * certificate_public_key_sha256 正式解析落 Bean
+     * （证书型节点必需，此前明示丢弃后节点连不上）；
+     * Listable 字段字符串/字符串数组两种写法都认，
+     * 类型错逐个点名跳过整条。
      * 已知字段类型错误（password 写数字、tls.insecure 写
      * 字符串、tls 非对象、server_port 浮点等）逐个查类型，
      * 错则整条 skipped 跳过——旧写法 getStr/optBoolean/
@@ -3333,6 +3339,7 @@ object RawUpdater : GroupUpdater() {
         // 字符串字段：写了就须是字符串（null 视同没写）。
         for (field in listOf(
             "tag", "server", "username", "password", "path", "detour",
+            "protocol",
         )) {
             val raw = entry.opt(field)
             if (raw != null && raw != JSONObject.NULL && raw !is String) {
@@ -3345,6 +3352,62 @@ object RawUpdater : GroupUpdater() {
             (portRaw !is Number || portRaw.toDouble() % 1.0 != 0.0)
         ) {
             return invalidType("server_port")
+        }
+        // mtu 须整数（同 server_port 口径）；区间交
+        // validateBean 点名。
+        val mtuRaw = entry.opt("mtu")
+        if (mtuRaw != null && mtuRaw != JSONObject.NULL &&
+            (mtuRaw !is Number || mtuRaw.toDouble() % 1.0 != 0.0)
+        ) {
+            return invalidType("mtu")
+        }
+        // Listable[string] 字段：字符串或字符串数组，
+        // 其余类型（含数组里混非字符串）点名跳过。
+        // 返回 null = 类型错；没写返回空串。
+        fun listableString(
+            obj: JSONObject,
+            field: String,
+        ): String? {
+            return when (val raw = obj.opt(field)) {
+                null, JSONObject.NULL -> ""
+                is String -> raw
+                is JSONArray -> {
+                    val parts = ArrayList<String>()
+                    for (i in 0 until raw.length()) {
+                        val item = raw.opt(i)
+                        if (item !is String) return null
+                        parts.add(item)
+                    }
+                    parts.joinToString("\n")
+                }
+                else -> null
+            }
+        }
+        val addressText = listableString(entry, "address")
+            ?: return invalidType("address")
+        // headers：对象，值字符串或字符串数组，落
+        // "Key: Value" 行（同 Naive extraHeaders 形）。
+        val headersRaw = entry.opt("headers")
+        val headerLines = ArrayList<String>()
+        if (headersRaw != null && headersRaw != JSONObject.NULL) {
+            if (headersRaw !is JSONObject) {
+                return invalidType("headers")
+            }
+            for (key in headersRaw.keys()) {
+                when (val value = headersRaw.opt(key)) {
+                    is String -> headerLines.add("$key: $value")
+                    is JSONArray -> {
+                        for (i in 0 until value.length()) {
+                            val item = value.opt(i)
+                            if (item !is String) {
+                                return invalidType("headers.$key")
+                            }
+                            headerLines.add("$key: $item")
+                        }
+                    }
+                    else -> return invalidType("headers.$key")
+                }
+            }
         }
         val tlsRaw = entry.opt("tls")
         if (tlsRaw != null && tlsRaw != JSONObject.NULL &&
@@ -3370,6 +3433,31 @@ object RawUpdater : GroupUpdater() {
                 return invalidType("tls.server_name")
             }
         }
+        // 证书三件套先验类型再落 Bean（tls 缺失时为空）。
+        val clientCertificate: String? = if (tls == null) {
+            ""
+        } else {
+            listableString(tls, "client_certificate")
+        }
+        if (clientCertificate == null) {
+            return invalidType("tls.client_certificate")
+        }
+        val clientKey: String? = if (tls == null) {
+            ""
+        } else {
+            listableString(tls, "client_key")
+        }
+        if (clientKey == null) {
+            return invalidType("tls.client_key")
+        }
+        val publicKeyPin: String? = if (tls == null) {
+            ""
+        } else {
+            listableString(tls, "certificate_public_key_sha256")
+        }
+        if (publicKeyPin == null) {
+            return invalidType("tls.certificate_public_key_sha256")
+        }
         val versionRaw = entry.opt("version")
         // 浮点 version（2.5）不截断成整数静默导入，点名跳过。
         val version = parseMasqueVersion(
@@ -3386,6 +3474,18 @@ object RawUpdater : GroupUpdater() {
             password = entry.getStr("password") ?: ""
             path = entry.getStr("path") ?: ""
             this.version = version
+            protocol = entry.getStr("protocol") ?: ""
+            headers = headerLines.joinToString("\n")
+            address = addressText.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString("\n")
+            mtu = (mtuRaw as? Number)?.toInt() ?: 0
+            this.clientCertificate = clientCertificate.trim()
+            this.clientKey = clientKey.trim()
+            certificatePublicKeySha256 = publicKeyPin
+                .lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString("\n")
             name = tag
         }
         if (tls != null) {
@@ -3397,7 +3497,13 @@ object RawUpdater : GroupUpdater() {
                 skipped.add("$label tls.enabled=false (imported with TLS on)")
             }
             val droppedTls = tls.keys().asSequence()
-                .filter { it !in setOf("enabled", "server_name", "insecure") }
+                .filter {
+                    it !in setOf(
+                        "enabled", "server_name", "insecure",
+                        "client_certificate", "client_key",
+                        "certificate_public_key_sha256",
+                    )
+                }
                 .toList()
             if (droppedTls.isNotEmpty()) {
                 skipped.add(
@@ -3408,6 +3514,7 @@ object RawUpdater : GroupUpdater() {
         val known = setOf(
             "type", "tag", "server", "server_port", "username",
             "password", "path", "version", "tls", "detour",
+            "protocol", "headers", "address", "mtu",
         )
         val dropped = entry.keys().asSequence()
             .filter { it !in known }

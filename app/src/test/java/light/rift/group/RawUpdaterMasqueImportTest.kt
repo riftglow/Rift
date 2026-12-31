@@ -1,6 +1,7 @@
 package light.rift.group
 
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.masque.toUri
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -192,5 +193,122 @@ class RawUpdaterMasqueImportTest {
         )
         assertEquals(1, okBeans.size)
         assertTrue((okBeans[0] as MasqueBean).allowInsecure)
+    }
+
+    @Test
+    fun masqueCertificateFieldsImported() {
+        // 368 Issue #1：证书认证型节点整份 JSON 导入，
+        // protocol/headers/address/mtu 与 tls 证书三件套
+        // 全部落 Bean，不再记 not imported。样本脱敏假数据。
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """
+                {"endpoints":[
+                  {"type":"masque-client","tag":"cert-node",
+                   "server":"masque.example.com","server_port":443,
+                   "protocol":"cf-connect-ip",
+                   "path":"https://example.com/masque",
+                   "headers":{"Host":"example.com",
+                              "cf-connect-proto":"cf-connect-ip"},
+                   "address":["172.16.0.2/32","2606:4700::2/128"],
+                   "mtu":1280,"version":3,
+                   "tls":{"enabled":true,
+                          "server_name":"masque.example.com",
+                          "client_certificate":
+                            "-----BEGIN CERTIFICATE-----\nFAKECERT\n-----END CERTIFICATE-----",
+                          "client_key":
+                            ["-----BEGIN PRIVATE KEY-----",
+                             "FAKEKEY",
+                             "-----END PRIVATE KEY-----"],
+                          "certificate_public_key_sha256":
+                            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="}}]}
+                """.trimIndent()
+            ),
+            skipped,
+        )
+        assertEquals(1, beans.size)
+        val bean = beans[0] as MasqueBean
+        assertEquals("cf-connect-ip", bean.protocol)
+        assertTrue(bean.headers.contains("Host: example.com"))
+        assertTrue(
+            bean.headers.contains("cf-connect-proto: cf-connect-ip")
+        )
+        assertEquals(
+            "172.16.0.2/32\n2606:4700::2/128", bean.address
+        )
+        assertEquals(1280, bean.mtu)
+        assertTrue(bean.clientCertificate.contains("FAKECERT"))
+        // 数组形 PEM 按行拼回。
+        assertTrue(
+            bean.clientKey.contains(
+                "-----BEGIN PRIVATE KEY-----\nFAKEKEY"
+            )
+        )
+        assertEquals(
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            bean.certificatePublicKeySha256,
+        )
+        assertTrue(skipped.none { it.contains("not imported") })
+        // 复制链接不带私钥/证书/headers。
+        val uri = bean.toUri()
+        assertTrue(!uri.contains("FAKEKEY"))
+        assertTrue(!uri.contains("FAKECERT"))
+        assertTrue(!uri.contains("cf-connect-proto"))
+    }
+
+    @Test
+    fun masqueCertificateFieldTypeErrorsSkipped() {
+        // 新字段类型错逐个点名跳过整条；证书私钥不成对、
+        // 坏 CIDR、坏 pin、mtu 越界由 validateBean 点名。
+        fun entry(extra: String) =
+            """{"type":"masque-client","tag":"bad",""" +
+                """"server":"m.example.com","server_port":443""" +
+                (if (extra.isEmpty()) "" else ",$extra") + "}"
+        for ((extra, field) in listOf(
+            """"protocol":123""" to "protocol",
+            """"mtu":"1280" """ .trim() to "mtu",
+            """"address":123""" to "address",
+            """"address":["172.16.0.2/32",123]""" to "address",
+            """"headers":"Host: x" """ .trim() to "headers",
+            """"headers":{"Host":123}""" to "headers.Host",
+            """"tls":{"client_key":123}""" to "tls.client_key",
+            """"tls":{"client_certificate":[123]}""" to
+                "tls.client_certificate",
+            """"tls":{"certificate_public_key_sha256":123}""" to
+                "tls.certificate_public_key_sha256",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(extra)}]}"""),
+                skipped,
+            )
+            assertTrue(extra, beans.isEmpty())
+            assertTrue(
+                extra,
+                skipped.any {
+                    it.contains("bad") && it.contains(field) &&
+                        it.contains("invalid type")
+                },
+            )
+        }
+        for (extra in listOf(
+            // 只有私钥没证书。
+            """"tls":{"client_key":"FAKEKEY"}""",
+            // 坏 CIDR。
+            """"address":["999.0.0.2/32"]""",
+            // 坏 pin。
+            """"tls":{"certificate_public_key_sha256":"not-a-pin"}""",
+            // mtu 越界。
+            """"mtu":100""",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(extra)}]}"""),
+                skipped,
+            )
+            assertTrue(extra, beans.isEmpty())
+            assertTrue(extra, skipped.any { it.contains("invalid") })
+        }
     }
 }

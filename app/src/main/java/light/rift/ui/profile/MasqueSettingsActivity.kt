@@ -74,12 +74,36 @@ class MasqueSettingsActivity : ProfileSettingsActivity<MasqueBean>() {
         findPreference<EditTextPreference>("password")!!.apply {
             summaryProvider = PasswordSummaryProvider
         }
-        // 证书/私钥/headers（可能含认证头）摘要一律掩码，
-        // 弹窗 layout_password_dialog 隐藏+眼睛（356 口径）。
-        for (key in listOf("clientCertificate", "clientKey", "headers")) {
+        // 多行字段绑 Multiline（minLines=3）：DialogGlass
+        // 只认 minLines>1 为真多行，不绑会被中央单行化
+        // （横滑一条、回车不换行、多行粘贴被压成一行），
+        // address/pin/alpn 一行一个、headers/证书/私钥
+        // 逐行看改都靠它。headers/证书/私钥不再走
+        // layout_password_dialog 单行密码形态——弹窗内
+        // 明文逐行可编辑（同点眼睛看明文口径），摘要
+        // 掩码只显已设置/未设置不铺原文。
+        for (key in listOf(
+            "address", "certificatePublicKeySha256",
+            "tlsAlpn", "headers", "clientCertificate",
+            "clientKey",
+        )) {
             findPreference<EditTextPreference>(key)!!.apply {
-                summaryProvider = PasswordSummaryProvider
+                setOnBindEditTextListener(
+                    EditTextPreferenceModifiers.Multiline
+                )
             }
+        }
+        for (key in listOf(
+            "clientCertificate", "clientKey", "headers",
+        )) {
+            findPreference<EditTextPreference>(key)!!.apply {
+                summaryProvider = MaskedSummaryProvider
+            }
+        }
+        findPreference<EditTextPreference>("mtu")!!.apply {
+            setOnBindEditTextListener(
+                EditTextPreferenceModifiers.Number
+            )
         }
     }
 

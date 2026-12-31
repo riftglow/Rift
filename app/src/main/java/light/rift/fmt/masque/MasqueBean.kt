@@ -43,8 +43,9 @@ class MasqueBean : AbstractBean() {
     // http2ConnectMode "" = 核心默认 extended，H2 节点
     // 需 plain；disableVersionFallback 关版本回退；
     // disableCapsuleContextId 关 capsule context ID；
-    // tlsEngine "" = 核心默认 go（enum go/apple/windows）；
-    // tlsAlpn 一行一个 ALPN 协议名。均非凭据。
+    // tlsEngine "" = 核心默认 go（核心 enum 还有
+    // apple/windows，安卓不支持，validateBean 点名
+    // 拒）；tlsAlpn 一行一个 ALPN 协议名。均非凭据。
     var http2ConnectMode: String = ""
     var disableVersionFallback: Boolean = false
     var disableCapsuleContextId: Boolean = false
@@ -95,9 +96,10 @@ class MasqueBean : AbstractBean() {
         output.writeBoolean(allowInsecure)
         output.writeString(path)
         output.writeInt(version)
-        // v2 尾追加（368）：旧版读新数据读到 version 即止、
-        // 尾部字节忽略，降级不崩（备份 v4 容忍口径）；
-        // 新版读旧数据 version=1 走默认值。
+        // v2 尾追加（368）：旧版读新数据只读它认识的
+        // v1 字段、尾部字节忽略，降级不崩（备份 v4
+        // 容忍口径）；新版读旧数据（version<2）这批
+        // 字段走默认值。
         output.writeString(protocol)
         output.writeString(headers)
         output.writeString(address)

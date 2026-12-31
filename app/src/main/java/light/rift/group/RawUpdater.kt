@@ -3312,7 +3312,7 @@ object RawUpdater : GroupUpdater() {
      * 此前 endpoints 只认 wireguard，MASQUE 整节点被 skipped
      * 丢掉、导入不进来。version 缺省/0 = 核心默认 3，写了
      * 非法值记 skipped 跳过（同 shadowtls 口径，不静默改写）；
-     * Bean 存不下的字段（tls.alpn/certificate 等、顶层未知键）
+     * Bean 存不下的字段（tls 路径形 *_path、顶层未知键等）
      * 明示丢弃。detour 由调用方记 FrontLink。
      * 368 Issue #1：protocol/headers/address/mtu 与
      * tls.client_certificate/client_key/
@@ -3352,7 +3352,8 @@ object RawUpdater : GroupUpdater() {
         // 369：两个 disable 开关须布尔（同 tls.insecure 口径）。
         // 370：on_demand 同须布尔；值不落 Bean，生成配置
         // 恒发 true（等隧道就绪，见 MasqueFmt），导入写
-        // false 也按 true 跑，不记丢弃。
+        // false 也按 true 跑，行为不同记一条 skipped 明示
+        // （同 tls.enabled=false 口径，见下方）。
         for (field in listOf(
             "disable_version_fallback",
             "disable_capsule_context_id",
@@ -3365,18 +3366,26 @@ object RawUpdater : GroupUpdater() {
                 return invalidType(field)
             }
         }
-        // server_port 须整数：浮点不截断、字符串不强转。
+        // server_port 须整数：浮点不截断、字符串不强转；
+        // 超 Int 区间先拦——Long 直接 toInt 会截断回绕
+        // 成另一个合法端口静默导入。
         val portRaw = entry.opt("server_port")
         if (portRaw != null && portRaw != JSONObject.NULL &&
-            (portRaw !is Number || portRaw.toDouble() % 1.0 != 0.0)
+            (portRaw !is Number || portRaw.toDouble() % 1.0 != 0.0 ||
+                portRaw.toDouble() < Int.MIN_VALUE ||
+                portRaw.toDouble() > Int.MAX_VALUE)
         ) {
             return invalidType("server_port")
         }
-        // mtu 须整数（同 server_port 口径）；区间交
-        // validateBean 点名。
+        // mtu 须整数（同 server_port 口径，含 Long 溢出
+        // 回绕守卫：2^32+1280 的 mtu toInt 会变回 1280
+        // 蒙混过 validateBean）；值区间交 validateBean
+        // 点名。
         val mtuRaw = entry.opt("mtu")
         if (mtuRaw != null && mtuRaw != JSONObject.NULL &&
-            (mtuRaw !is Number || mtuRaw.toDouble() % 1.0 != 0.0)
+            (mtuRaw !is Number || mtuRaw.toDouble() % 1.0 != 0.0 ||
+                mtuRaw.toDouble() < Int.MIN_VALUE ||
+                mtuRaw.toDouble() > Int.MAX_VALUE)
         ) {
             return invalidType("mtu")
         }
@@ -3406,20 +3415,42 @@ object RawUpdater : GroupUpdater() {
             ?: return invalidType("address")
         // headers：对象，值字符串或字符串数组，落
         // "Key: Value" 行（同 Naive extraHeaders 形）。
+        // key/value 含控制字符（含 CR/LF）、空 key、
+        // key 非 token 字符的整条点名跳过：落进多行
+        // 文本后一行变两行、后半截被当成新头，静默
+        // 改义（甚至注入认证头）。不回显原文。
         val headersRaw = entry.opt("headers")
         val headerLines = ArrayList<String>()
         if (headersRaw != null && headersRaw != JSONObject.NULL) {
             if (headersRaw !is JSONObject) {
                 return invalidType("headers")
             }
+            fun invalidHeader(): MasqueBean? {
+                skipped.add("$label (masque headers invalid header)")
+                return null
+            }
             for (key in headersRaw.keys()) {
+                if (!isValidHeaderName(key)) {
+                    return invalidHeader()
+                }
                 when (val value = headersRaw.opt(key)) {
-                    is String -> headerLines.add("$key: $value")
+                    is String -> {
+                        if (value.any { it < ' ' && it != '\t' }) {
+                            return invalidHeader()
+                        }
+                        headerLines.add("$key: $value")
+                    }
                     is JSONArray -> {
                         for (i in 0 until value.length()) {
                             val item = value.opt(i)
                             if (item !is String) {
                                 return invalidType("headers.$key")
+                            }
+                            if (item.any {
+                                    it < ' ' && it != '\t'
+                                }
+                            ) {
+                                return invalidHeader()
                             }
                             headerLines.add("$key: $item")
                         }
@@ -3509,7 +3540,10 @@ object RawUpdater : GroupUpdater() {
             password = entry.getStr("password") ?: ""
             path = entry.getStr("path") ?: ""
             this.version = version
-            protocol = entry.getStr("protocol") ?: ""
+            // protocol 归一 trim/小写落库（核心 enum
+            // 精确小写）；白名单交 validateBean 点名。
+            protocol = (entry.getStr("protocol") ?: "")
+                .trim().lowercase()
             headers = headerLines.joinToString("\n")
             address = addressText.lineSequence()
                 .map { it.trim() }.filter { it.isNotEmpty() }
@@ -3533,6 +3567,17 @@ object RawUpdater : GroupUpdater() {
                 .map { it.trim() }.filter { it.isNotEmpty() }
                 .joinToString("\n")
             name = tag
+        }
+        if (entry.has("on_demand") &&
+            !entry.optBoolean("on_demand", true)
+        ) {
+            // 生成配置恒 on_demand=true（等隧道就绪，
+            // 见 MasqueFmt）；源配置写 false 行为不同，
+            // 明示不静默。
+            skipped.add(
+                "$label on_demand=false " +
+                    "(imported with on_demand=true)"
+            )
         }
         if (tls != null) {
             bean.serverName = tls.getStr("server_name") ?: ""

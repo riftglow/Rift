@@ -44,7 +44,6 @@
             app:title="@string/masque_protocol"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
-            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_article_24"
             app:key="headers"
             app:title="@string/masque_headers" />
@@ -96,12 +95,10 @@
             app:key="allowInsecure"
             app:title="@string/allow_insecure" />
         <EditTextPreference
-            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_encrypted_24"
             app:key="clientCertificate"
             app:title="@string/client_certificate" />
         <EditTextPreference
-            app:dialogLayout="@layout/layout_password_dialog"
             app:icon="@drawable/ic_baseline_password_24"
             app:key="clientKey"
             app:title="@string/client_key" />

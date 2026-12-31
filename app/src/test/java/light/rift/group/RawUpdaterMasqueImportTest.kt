@@ -1,9 +1,13 @@
 package light.rift.group
 
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.masque.hasFieldsOutsideStandardLink
 import light.rift.fmt.masque.toUri
+import light.rift.ktx.validateBean
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -396,6 +400,236 @@ class RawUpdaterMasqueImportTest {
             )
             assertTrue(extra, beans.isEmpty())
             assertTrue(extra, skipped.any { it.contains("invalid") })
+        }
+    }
+
+    @Test
+    fun masqueHeadersPollutionSkipped() {
+        // headers key/value 含 CR/LF、空 key、key 非
+        // token 字符：落进多行文本会改义/注入，整条
+        // 点名跳过，不静默改义导入。
+        fun entry(headers: String) =
+            """{"type":"masque-client","tag":"bad",""" +
+                """"server":"m.example.com","server_port":443,""" +
+                """"headers":$headers}"""
+        for (headers in listOf(
+            """{"X-Test":"a\nInjected: b"}""",
+            """{"X-Test":"a\rInjected: b"}""",
+            """{"X-Test":["ok","a\nInjected: b"]}""",
+            """{"":"value"}""",
+            """{"Bad Key":"value"}""",
+            """{"Bad:Key":"value"}""",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(headers)}]}"""),
+                skipped,
+            )
+            assertTrue(headers, beans.isEmpty())
+            assertTrue(
+                headers,
+                skipped.any {
+                    it.contains("bad") && it.contains("headers") &&
+                        it.contains("invalid")
+                },
+            )
+            // 不回显注入内容。
+            assertTrue(skipped.none { it.contains("Injected") })
+        }
+    }
+
+    @Test
+    fun masqueProtocolNormalizedAndWhitelisted() {
+        // protocol 导入 trim/小写落库；白名单外点名跳过。
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"p1","server":"m.example.com",""" +
+                    """"server_port":443,""" +
+                    """"protocol":" CF-Connect-IP "}]}"""
+            ),
+            skipped,
+        )
+        assertEquals(1, beans.size)
+        assertEquals("cf-connect-ip", (beans[0] as MasqueBean).protocol)
+
+        val badSkipped = mutableListOf<String>()
+        val badBeans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"p2","server":"m.example.com",""" +
+                    """"server_port":443,"protocol":"bogus"}]}"""
+            ),
+            badSkipped,
+        )
+        assertTrue(badBeans.isEmpty())
+        assertTrue(
+            badSkipped.any {
+                it.contains("protocol") && it.contains("bogus")
+            }
+        )
+    }
+
+    @Test
+    fun masqueMtuOverflowAndOnDemandNote() {
+        // mtu Long 溢出（2^32+1280）不许 toInt 回绕成
+        // 1280 蒙混导入；on_demand=false 明示一条。
+        val overflowSkipped = mutableListOf<String>()
+        val overflowBeans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"bad","server":"m.example.com",""" +
+                    """"server_port":443,"mtu":4294968576}]}"""
+            ),
+            overflowSkipped,
+        )
+        assertTrue(overflowBeans.isEmpty())
+        assertTrue(overflowSkipped.any { it.contains("mtu") })
+
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """{"endpoints":[{"type":"masque-client",""" +
+                    """"tag":"od","server":"m.example.com",""" +
+                    """"server_port":443,"on_demand":false}]}"""
+            ),
+            skipped,
+        )
+        assertEquals(1, beans.size)
+        assertTrue(
+            skipped.any { it.contains("on_demand=false") }
+        )
+    }
+
+    @Test
+    fun masqueValidateBeanNewRules() {
+        fun bean(block: MasqueBean.() -> Unit) = MasqueBean().apply {
+            serverAddress = "m.example.com"
+            serverPort = 443
+            block()
+        }
+        // 纯账号型与合法证书型放行。
+        assertNull(validateBean(bean { username = "u" }))
+        assertNull(
+            validateBean(
+                bean {
+                    headers = "Host: example.com\nX-Test: v"
+                    clientCertificate =
+                        "-----BEGIN CERTIFICATE-----\n" +
+                            "FAKECERT\n" +
+                            "-----END CERTIFICATE-----"
+                    clientKey =
+                        "-----BEGIN PRIVATE KEY-----\n" +
+                            "FAKEKEY\n" +
+                            "-----END PRIVATE KEY-----"
+                    protocol = " Connect-IP "
+                }
+            )
+        )
+        // headers 坏行点名且不回显值。
+        val badHeaders = validateBean(
+            bean { headers = "Bad Key: fake-secret" }
+        )
+        assertTrue(badHeaders!!.contains("headers"))
+        assertFalse(badHeaders.contains("fake-secret"))
+        assertTrue(
+            validateBean(bean { headers = "no-colon-line" })!!
+                .contains("headers")
+        )
+        // 证书/私钥非 PEM 点名。
+        assertTrue(
+            validateBean(
+                bean {
+                    clientCertificate = "FAKECERT"
+                    clientKey =
+                        "-----BEGIN PRIVATE KEY-----\n" +
+                            "FAKEKEY\n" +
+                            "-----END PRIVATE KEY-----"
+                }
+            )!!.contains("client certificate")
+        )
+        assertTrue(
+            validateBean(
+                bean {
+                    clientCertificate =
+                        "-----BEGIN CERTIFICATE-----\n" +
+                            "FAKECERT\n" +
+                            "-----END CERTIFICATE-----"
+                    clientKey = "FAKEKEY"
+                }
+            )!!.contains("client key")
+        )
+        // pin Base64 形钉死 43 字符 + 尾 '='。
+        assertTrue(
+            validateBean(
+                bean {
+                    certificatePublicKeySha256 =
+                        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+                }
+            )!!.contains("pin")
+        )
+        assertNull(
+            validateBean(
+                bean {
+                    certificatePublicKeySha256 =
+                        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+                }
+            )
+        )
+        // alpn 逗号形拒绝；tls.engine apple/windows
+        // 安卓不支持点名拒，go 放行。
+        assertTrue(
+            validateBean(bean { tlsAlpn = "h2,http/1.1" })!!
+                .contains("alpn")
+        )
+        for (engine in listOf("apple", "windows")) {
+            assertTrue(
+                engine,
+                validateBean(bean { tlsEngine = engine })!!
+                    .contains("tls engine"),
+            )
+        }
+        assertNull(validateBean(bean { tlsEngine = "go" }))
+    }
+
+    @Test
+    fun masqueStandardLinkFields() {
+        // 纯账号密码型走标准链接；带任一链接外字段
+        // 走 SN Link（hasFieldsOutsideStandardLink）。
+        val plain = MasqueBean().apply {
+            serverAddress = "m.example.com"
+            serverPort = 443
+            username = "u"
+            password = "p"
+            path = "/masque"
+            version = 2
+            serverName = "sni.example.com"
+            allowInsecure = true
+        }
+        assertFalse(plain.hasFieldsOutsideStandardLink())
+        val variants: List<MasqueBean.() -> Unit> = listOf(
+            { protocol = "cf-connect-ip" },
+            { headers = "Host: example.com" },
+            { address = "172.16.0.2/32" },
+            { mtu = 1280 },
+            { clientCertificate = "cert" },
+            { clientKey = "key" },
+            { certificatePublicKeySha256 = "pin" },
+            { http2ConnectMode = "plain" },
+            { disableVersionFallback = true },
+            { disableCapsuleContextId = true },
+            { tlsEngine = "go" },
+            { tlsAlpn = "h3" },
+        )
+        for (mutate in variants) {
+            val bean = MasqueBean().apply {
+                serverAddress = "m.example.com"
+                serverPort = 443
+                username = "u"
+                mutate()
+            }
+            assertTrue(bean.hasFieldsOutsideStandardLink())
         }
     }
 }

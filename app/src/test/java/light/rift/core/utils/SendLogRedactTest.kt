@@ -119,6 +119,34 @@ class SendLogRedactTest {
     }
 
     @Test
+    fun masqueHeadersObjectRedacted() {
+        // MASQUE 字段名就叫 headers：自定义头名（不带
+        // 任何凭据词干）也整体掩盖，相邻字段保留；
+        // 数组值形（Listable）与字符串形同掩。
+        val json = SendLog.redactLog(
+            """{"type":"masque-client","headers":{"X-Custom-Sign":""" +
+                """"fake-sign","cf-connect-proto":"cf-connect-ip"},""" +
+                """"mtu":1280}"""
+        )
+        assertFalse(json.contains("fake-sign"))
+        assertFalse(json.contains("cf-connect-proto"))
+        assertTrue(json.contains("\"headers\":***"))
+        assertTrue(json.contains("\"mtu\":1280"))
+        val arrayValued = SendLog.redactLog(
+            """{"headers":{"X-Custom":["fake-one","fake-two"]},""" +
+                """"version":3}"""
+        )
+        assertFalse(arrayValued.contains("fake-one"))
+        assertFalse(arrayValued.contains("fake-two"))
+        assertTrue(arrayValued.contains("\"headers\":***"))
+        assertTrue(arrayValued.contains("\"version\":3"))
+        val text = SendLog.redactLog(
+            """{"headers":"X-Custom-Sign: fake-sign"}"""
+        )
+        assertFalse(text.contains("fake-sign"))
+    }
+
+    @Test
     fun masqueClientCertificateAndKeyRedacted() {
         // 368 Issue #1：MASQUE 证书/私钥进配置转储日志时
         // JSON 形掩盖（PEM 的 \\n 转义形同理，值内无裸引号）。
@@ -132,5 +160,18 @@ class SendLogRedactTest {
         assertFalse(json.contains("FAKEKEY"))
         assertTrue(json.contains("\"client_certificate\":\"***\""))
         assertTrue(json.contains("\"client_key\":\"***\""))
+        // Listable 数组形：逐行 PEM 整体掩盖，不漏行。
+        val array = SendLog.redactLog(
+            """{"client_certificate":["-----BEGIN CERTIFICATE-----",""" +
+                """"FAKECERT","-----END CERTIFICATE-----"],""" +
+                """"client_key":["-----BEGIN PRIVATE KEY-----",""" +
+                """"FAKEKEY","-----END PRIVATE KEY-----"],""" +
+                """"mtu":1280}"""
+        )
+        assertFalse(array.contains("FAKECERT"))
+        assertFalse(array.contains("FAKEKEY"))
+        assertTrue(array.contains("\"client_certificate\":***"))
+        assertTrue(array.contains("\"client_key\":***"))
+        assertTrue(array.contains("\"mtu\":1280"))
     }
 }

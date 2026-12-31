@@ -291,6 +291,70 @@ private fun isValidCertificatePem(text: String): Boolean {
     }
 }
 
+/**
+ * HTTP 头名 token 字符集（RFC 9110 tchar）：Naive
+ * extraHeaders 与 MASQUE headers 共用一把尺子。
+ * 空名、含空格/冒号/CR/LF 等一律非法——落进
+ * "Key: Value" 行文本后会改义或冲出行注入。
+ */
+internal fun isValidHeaderName(key: String): Boolean =
+    key.isNotEmpty() && key.all {
+        it in 'a'..'z' || it in 'A'..'Z' ||
+            it in '0'..'9' || it in "!#\$%&'*+-.^_`|~"
+    }
+
+/**
+ * PEM 私钥形校验（MasqueBean.clientKey）：至少一对
+ * BEGIN/END … PRIVATE KEY 且标签配对（RSA/EC/
+ * OPENSSH/ENCRYPTED 等前缀都认），体内非空、逐行
+ * 只含 base64 字符（旧式 PEM 头行 "Key: value"
+ * 容忍在 base64 之前）；标记外文本容忍，同
+ * isValidCertificatePem 口径。
+ */
+private fun isValidPrivateKeyPem(text: String): Boolean {
+    val beginRegex =
+        Regex("-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----")
+    var index = 0
+    var count = 0
+    while (true) {
+        val begin = beginRegex.find(text, index)
+        val strayEnd = text.indexOf("PRIVATE KEY-----", index)
+        if (begin == null) {
+            return count > 0 && strayEnd < 0
+        }
+        // BEGIN 之前留着没配对的 END 标记：非法。
+        if (strayEnd in 0 until begin.range.first) return false
+        val label = begin.groupValues[1]
+        val endMarker = "-----END $label-----"
+        val bodyStart = begin.range.last + 1
+        val bodyEnd = text.indexOf(endMarker, bodyStart)
+        if (bodyEnd < 0) return false
+        val body = text.substring(bodyStart, bodyEnd)
+        var seenBase64 = false
+        for (rawLine in body.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val isBase64 = line.all {
+                it in 'A'..'Z' || it in 'a'..'z' ||
+                    it in '0'..'9' || it == '+' || it == '/' ||
+                    it == '='
+            }
+            if (isBase64) {
+                seenBase64 = true
+                continue
+            }
+            // 旧式 PEM 头（Proc-Type:/DEK-Info:）只许
+            // 出现在 base64 之前。
+            val isPemHeader = !seenBase64 &&
+                Regex("[A-Za-z][A-Za-z0-9-]*:.*").matches(line)
+            if (!isPemHeader) return false
+        }
+        if (!seenBase64) return false
+        count++
+        index = bodyEnd + endMarker.length
+    }
+}
+
 fun validateBean(bean: AbstractBean): String? {
     // 审核 #15：ConfigBean 以前零校验，坏条目（未知 type、缺
     // server/port）进组后整组连不上且不点名。导入期按白名单验，
@@ -977,12 +1041,7 @@ fun validateBean(bean: AbstractBean): String? {
             } else {
                 ""
             }
-            if (key.isEmpty() ||
-                !key.all {
-                    it in 'a'..'z' || it in 'A'..'Z' ||
-                        it in '0'..'9' || it in "!#\$%&'*+-.^_`|~"
-                }
-            ) {
+            if (!isValidHeaderName(key)) {
                 return "invalid naive extra-headers line: " +
                     line.trim().take(32)
             }
@@ -1176,13 +1235,45 @@ fun validateBean(bean: AbstractBean): String? {
             val hexForm = deSep.length == 64 && deSep.all {
                 it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F'
             }
-            val base64Form = pin.length == 44 && pin.all {
-                it in 'A'..'Z' || it in 'a'..'z' ||
-                    it in '0'..'9' || it == '+' || it == '/' ||
-                    it == '='
-            }
+            // Base64 形钉死 32 字节规范形：43 个 base64
+            // 字符 + 尾单个 '='（旧尺子只数总长 44，
+            // '=' 出现在中间也放行，核心解码才报错）。
+            val base64Form = pin.length == 44 &&
+                pin.endsWith("=") &&
+                pin.dropLast(1).all {
+                    it in 'A'..'Z' || it in 'a'..'z' ||
+                        it in '0'..'9' || it == '+' || it == '/'
+                }
             if (!hexForm && !base64Form) {
                 return "invalid masque certificate public key pin"
+            }
+        }
+        // protocol 是核心 enum：归一 trim/小写落库，
+        // 白名单外点名（坏值发过去整组起不来）。
+        bean.protocol = bean.protocol.trim().lowercase()
+        if (bean.protocol !in
+            setOf("", "connect-ip", "cf-connect-ip")
+        ) {
+            return "unsupported masque protocol: " +
+                bean.protocol.take(32)
+        }
+        // headers 每行须是 "Key: Value" 形，头名 token
+        // 字符集同 Naive extraHeaders 一把尺子；坏行
+        // 构建期会被静默丢弃，保存/导入在此点名。
+        // 不回显行内容（可能含认证头）。
+        for (line in bean.headers.lineSequence()) {
+            if (line.isBlank()) continue
+            val colon = line.indexOf(':')
+            val key = if (colon > 0) {
+                line.substring(0, colon).trim()
+            } else {
+                ""
+            }
+            if (!isValidHeaderName(key) ||
+                line.any { it < ' ' && it != '\t' }
+            ) {
+                return "invalid masque headers: " +
+                    "expected 'Key: Value' per line"
             }
         }
         // 证书与私钥须成对：只给一半核心握手必失败，
@@ -1192,24 +1283,47 @@ fun validateBean(bean: AbstractBean): String? {
         ) {
             return "masque client certificate and key must pair"
         }
-        // 369 Issue #1：http2_connect_mode / tls.engine 是
-        // 核心 enum，坏值发过去整组起不来，点名跳过；
-        // 大小写不敏感（构建期归一小写）。alpn 一行一个
-        // 协议名，行内不许带空白。
+        // 证书/私钥非空须是完整 PEM（同 Naive
+        // certificates 尺子）：截断/粘错原样发给核心
+        // 整份配置起不来，导入/保存期点名。
+        if (bean.clientCertificate.isNotBlank() &&
+            !isValidCertificatePem(bean.clientCertificate)
+        ) {
+            return "invalid masque client certificate: " +
+                "expected PEM certificate"
+        }
+        if (bean.clientKey.isNotBlank() &&
+            !isValidPrivateKeyPem(bean.clientKey)
+        ) {
+            return "invalid masque client key: " +
+                "expected PEM private key"
+        }
+        // 369 Issue #1：http2_connect_mode 是核心 enum，
+        // 坏值发过去整组起不来，点名跳过；大小写不
+        // 敏感（构建期归一小写）。tls.engine 只认空/go：
+        // apple 是 Apple 平台 Network.framework、
+        // windows 是 Windows Schannel（beta.7 源码
+        // apple_client.go 限 darwin、windows_client.go
+        // 限 windows，其余平台 stub 直接报错），安卓
+        // 上写了必连不上，点名拒不静默改 go。alpn
+        // 一行一个协议名，行内不许带空白或逗号
+        // （逗号形是别家写法，整行发过去核心不认）。
         if (bean.http2ConnectMode.trim().lowercase() !in
             setOf("", "extended", "plain")
         ) {
             return "invalid masque http2 connect mode"
         }
         if (bean.tlsEngine.trim().lowercase() !in
-            setOf("", "go", "apple", "windows")
+            setOf("", "go")
         ) {
-            return "invalid masque tls engine"
+            return "unsupported masque tls engine: " +
+                bean.tlsEngine.trim().lowercase().take(32) +
+                " (only go on Android)"
         }
         for (line in bean.tlsAlpn.lineSequence()) {
             val alpn = line.trim()
             if (alpn.isEmpty()) continue
-            if (alpn.any { it.isWhitespace() }) {
+            if (alpn.any { it.isWhitespace() || it == ',' }) {
                 return "invalid masque tls alpn"
             }
         }

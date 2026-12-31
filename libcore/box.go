@@ -635,89 +635,228 @@ func fallbackProbeLink(link string) string {
 // 备用成功报的是备用地址的实测延迟（同为两阶段复用连接
 // RTT 口径，真实测量不造假；节点延迟本就是经该节点的往返，
 // 换探针 host 只换落点不换路径）。主备都失败返回主探原始
-// 错误，弹窗里仍可查主探失败原因。
-// 369/370 Issue #1：MASQUE 等 endpoint 型节点隧道建立
-// 慢，测速实例刚启动就发探针会撞 "endpoint is not
-// ready yet" 立刻失败，节点被误判不可用（选中连接却
-// 正常）。369 退避重试封顶 3 秒，370 真机实测好节点
-// 建隧道要 6–11 秒，3+3 秒主备各等一截仍不够。
-// 370 改法：等待预算独立于探针超时，主备共享一个
-// 15 秒等待窗（与上游 waitReady 的 TCPTimeout 同量
-// 级）；endpoint 型出站（masque-client/wireguard）的
-// 探针 ctx 延长到「剩余等待窗 + 探针超时」，配合
-// 生成配置 on_demand=true，核心 WaitReady 在窗内等
-// 隧道就绪再发请求，延迟仍是阶段二复用连接 RTT、
-// 不含建隧道时间。普通节点不延长 ctx、只保留 369
-// 的 3 秒内 not-ready 退避，死节点不被拖长。最终仍
-// 未就绪的错误原样返回，Kotlin 侧落未知态不判死。
+// 错误，弹窗里仍可查主探失败原因；例外：任一失败是
+// endpoint 未就绪时返回那个未就绪错误，Kotlin 侧落未知
+// 态不判死（隧道没建好不证明节点死了）。
+// 369/370 Issue #1：MASQUE endpoint 隧道建立慢（真机
+// 实测好节点 6–11 秒），测速实例刚启动就发探针会撞
+// "endpoint is not ready yet" 或在探针 ctx 里等满
+// deadline 被误判不可用（选中连接却正常）。
+// 现行改法（正式版前审核）：等就绪与探针拆开。链含
+// masque-client 时先预热拨号（prewarmEndpoint，独立
+// 15 秒等就绪窗，不计入延迟），预热超时返回
+// errEndpointNotReady 哨兵落未知；预热成功后主备探针
+// 只给原始 timeout，慢节点不再被探针 deadline 判死，
+// 阶段二黑洞也只拖原始 timeout。自定义配置无
+// on_demand 时核心立刻报 not-ready，预热与探针两处
+// 都保留短间隔退避重试到窗满。普通节点不预热，只
+// 保留 min(timeout,3s) 内 not-ready 退避，且每轮
+// attemptTimeout 按主预算剩余收缩，主探总耗时封顶
+// timeout、主备总封顶 timeout+4s（不含预热窗）。
 // interval 做成 var 供单测缩短。
 var endpointReadyRetryInterval = 400 * time.Millisecond
 
 const (
 	endpointReadyWaitCapMs = 3000
-	// endpoint 型出站主备共享等待窗：覆盖实测 6–11
-	// 秒建隧道，封顶与上游 TCPTimeout 15 秒一致。
+	// 预热等就绪窗：覆盖实测 6–11 秒建隧道，封顶与
+	// 上游 waitReady 的 TCPTimeout 15 秒一致。
 	endpointWaitWindowMs = 15000
 )
 
-// isEndpointOutbound 解到真实出站看类型：endpoint 型
-// （masque-client/wireguard）隧道建立慢，测速要等就绪。
-func isEndpointOutbound(detour adapter.Outbound) bool {
+// errEndpointNotReady 是等就绪超时的哨兵错误：消息含
+// "endpoint is not ready yet"，Kotlin 侧
+// NodeFilter.isEndpointNotReady 据此落未知态。
+var errEndpointNotReady = errors.New("endpoint is not ready yet")
+
+func isEndpointNotReadyError(err error) bool {
+	return err != nil &&
+		(errors.Is(err, errEndpointNotReady) ||
+			strings.Contains(err.Error(), "endpoint is not ready yet"))
+}
+
+// isEndpointOutbound 判断默认出站的整条链是否含
+// masque-client（隧道建立慢、测速要先预热等就绪）。
+// 沿 Dependencies() 递归：链式前置是 detour 依赖，
+// 分组（selector/urltest）的 Dependencies 是成员表，
+// 任一成员链含 masque 即算（含组模式当前没选中的
+// 成员——测速中途可能切过去）。WireGuard 不在此列：
+// 它没有 on_demand 等就绪语义，死 WG 不该被拖满
+// 15 秒预热窗。resolve 按 tag 查出站（OutboundManager
+// .Outbound，endpoint 也查得到）；查不到时分组退回
+// 看 Selected。visited 防环，深度封顶防空 tag 环。
+func isEndpointOutbound(detour adapter.Outbound, resolve func(tag string) (adapter.Outbound, bool)) bool {
 	visited := make(map[string]bool)
-	for detour != nil {
-		tag := detour.Tag()
-		if visited[tag] {
+	var walk func(node adapter.Outbound, depth int) bool
+	walk = func(node adapter.Outbound, depth int) bool {
+		if node == nil || depth > 64 {
 			return false
 		}
-		visited[tag] = true
-		if group, isGroup := detour.(adapter.OutboundGroup); isGroup {
-			selected := group.Selected("tcp")
-			if selected == nil {
+		if tag := node.Tag(); tag != "" {
+			if visited[tag] {
 				return false
 			}
-			detour = selected
-			continue
+			visited[tag] = true
 		}
-		switch detour.Type() {
-		case "masque-client", "wireguard":
+		if node.Type() == constant.TypeMASQUEClient {
 			return true
+		}
+		resolvedAny := false
+		unresolved := false
+		for _, dependency := range node.Dependencies() {
+			if resolve == nil {
+				unresolved = true
+				break
+			}
+			next, ok := resolve(dependency)
+			if !ok || next == nil {
+				unresolved = true
+				continue
+			}
+			resolvedAny = true
+			if walk(next, depth+1) {
+				return true
+			}
+		}
+		if group, isGroup := node.(adapter.OutboundGroup); isGroup &&
+			(!resolvedAny || unresolved) {
+			return walk(group.Selected("tcp"), depth+1)
 		}
 		return false
 	}
-	return false
+	return walk(detour, 0)
 }
 
-func probeWaitingEndpoint(probe func(link string, timeout int32) (int32, error), link string, timeout int32, waitDeadline time.Time, extendAttempt bool) (int32, error) {
+// probeHostPort 从探针链接取预热拨号目标 host:port；
+// 链接为空/坏时退回默认探针。端口缺省按 scheme。
+func probeHostPort(link string) string {
+	if link == "" {
+		link = defaultFallbackURL
+	}
+	linkURL, err := url.Parse(link)
+	if err != nil || linkURL.Hostname() == "" {
+		linkURL, _ = url.Parse(defaultFallbackURL)
+	}
+	port := linkURL.Port()
+	if port == "" {
+		if linkURL.Scheme == "http" {
+			port = "80"
+		} else {
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(linkURL.Hostname(), port)
+}
+
+// prewarmEndpoint 经默认出站拨一次探针 host:port 把
+// endpoint 隧道建起来，等就绪与探针计时拆开。独立
+// ctx 给满 window（UrlTest 15 秒；DownloadTest 取
+// 剩余预算与 15 秒的较小者）：on_demand 时核心
+// WaitReady 在窗内等隧道；无 on_demand（自定义
+// 配置）立刻报 not-ready，短间隔退避重试到窗满。
+// 窗满仍未就绪返回 errEndpointNotReady 哨兵（落
+// 未知不判死）；其它拨号错误（认证失败、目标拒绝
+// 等真实失败）原样返回。成功即关连接——隧道本身
+// 保持就绪，探针随后走已建好的隧道。
+func prewarmEndpoint(outbound adapter.Outbound, link string, window time.Duration, debugLog bool) error {
+	if outbound == nil {
+		return E.New("no default outbound")
+	}
+	target := probeHostPort(link)
+	deadline := time.Now().Add(window)
+	rounds := 0
 	for {
-		attemptTimeout := timeout
-		if extendAttempt {
-			if remaining := time.Until(waitDeadline); remaining > 0 {
-				attemptTimeout = timeout + int32(remaining.Milliseconds())
+		rounds++
+		ctx, cancel := context.WithTimeout(context.Background(), time.Until(deadline))
+		conn, err := outbound.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr(target))
+		ctxErr := ctx.Err()
+		cancel()
+		if err == nil {
+			_ = conn.Close()
+			if debugLog {
+				boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.prewarmEndpoint ready target=%s rounds=%d", target, rounds))
 			}
+			return nil
+		}
+		if isEndpointNotReadyError(err) {
+			if time.Now().Add(endpointReadyRetryInterval).After(deadline) {
+				if debugLog {
+					boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.prewarmEndpoint not ready target=%s rounds=%d err=%v", target, rounds, err))
+				}
+				return fmt.Errorf("%w: tunnel did not become ready within %s", errEndpointNotReady, window)
+			}
+			time.Sleep(endpointReadyRetryInterval)
+			continue
+		}
+		// 自己的等就绪 ctx 到期（核心 WaitReady 随之
+		// 返回 deadline）：哨兵落未知。链内其它节点
+		// 更短的拨号超时不算等就绪超时，原样返回。
+		if ctxErr == context.DeadlineExceeded {
+			if debugLog {
+				boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.prewarmEndpoint wait timeout target=%s rounds=%d err=%v", target, rounds, err))
+			}
+			return fmt.Errorf("%w: tunnel did not become ready within %s", errEndpointNotReady, window)
+		}
+		if debugLog {
+			boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.prewarmEndpoint failed target=%s rounds=%d err=%v", target, rounds, err))
+		}
+		return err
+	}
+}
+
+// probeWaitingEndpoint 发一轮探针；撞 not-ready（无
+// on_demand 的自定义配置、或隧道中途掉线）时短间隔
+// 退避重试，但只在 retryDeadline 前开新一轮，且每轮
+// attemptTimeout 按 budgetDeadline 剩余收缩——整轮
+// 总耗时封顶 timeout，不因重试叠加。其它错误不重试。
+func probeWaitingEndpoint(probe func(link string, timeout int32) (int32, error), link string, timeout int32, retryDeadline time.Time, budgetDeadline time.Time, debugLog bool) (int32, error) {
+	rounds := 0
+	for {
+		rounds++
+		attemptTimeout := timeout
+		if remaining := time.Until(budgetDeadline); remaining < time.Duration(timeout)*time.Millisecond {
+			attemptTimeout = int32(remaining.Milliseconds())
+		}
+		if attemptTimeout <= 0 {
+			return 0, fmt.Errorf("%w: probe budget exhausted", errEndpointNotReady)
 		}
 		latency, err := probe(link, attemptTimeout)
-		if err == nil || !strings.Contains(err.Error(), "endpoint is not ready yet") {
+		if err == nil || !isEndpointNotReadyError(err) {
+			if debugLog && rounds > 1 {
+				boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.probeWaitingEndpoint link=%s rounds=%d latency=%dms err=%v", link, rounds, latency, err))
+			}
 			return latency, err
 		}
-		if time.Now().Add(endpointReadyRetryInterval).After(waitDeadline) {
+		if time.Now().Add(endpointReadyRetryInterval).After(retryDeadline) ||
+			!time.Now().Before(budgetDeadline) {
+			if debugLog {
+				boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.probeWaitingEndpoint not ready link=%s rounds=%d err=%v", link, rounds, err))
+			}
 			return latency, err
 		}
 		time.Sleep(endpointReadyRetryInterval)
 	}
 }
 
-func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), link string, timeout int32, debugLog bool, endpointWait bool) (int32, error) {
-	// 主备共享同一等待窗：endpoint 型 15 秒，普通节点
-	// 沿 369 口径 min(timeout, 3s) 内退避。
-	waitMs := int32(endpointWaitWindowMs)
-	if !endpointWait {
-		waitMs = timeout
-		if waitMs > endpointReadyWaitCapMs {
-			waitMs = endpointReadyWaitCapMs
+func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), prewarm func(link string) error, link string, timeout int32, debugLog bool) (int32, error) {
+	// 链含 masque-client 先预热等就绪（独立窗、不计
+	// 延迟）；预热失败直接返回（哨兵落未知、真实
+	// 拨号错误判失败），不再发探针。
+	if prewarm != nil {
+		if err := prewarm(link); err != nil {
+			return 0, err
 		}
 	}
-	waitDeadline := time.Now().Add(time.Duration(waitMs) * time.Millisecond)
-	latency, err := probeWaitingEndpoint(probe, link, timeout, waitDeadline, endpointWait)
+	// not-ready 退避窗 min(timeout,3s)；主探总预算
+	// timeout、备用总预算 fallbackProbeTimeoutMs，
+	// 每轮 attemptTimeout 按剩余收缩（见上）。
+	retryWaitMs := timeout
+	if retryWaitMs > endpointReadyWaitCapMs {
+		retryWaitMs = endpointReadyWaitCapMs
+	}
+	now := time.Now()
+	latency, err := probeWaitingEndpoint(probe, link, timeout,
+		now.Add(time.Duration(retryWaitMs)*time.Millisecond),
+		now.Add(time.Duration(timeout)*time.Millisecond), debugLog)
 	if err == nil {
 		return latency, nil
 	}
@@ -725,8 +864,19 @@ func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), 
 	if debugLog {
 		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest primary failed: %v, trying fallback: %s", err, fallback))
 	}
-	fallbackLatency, fallbackErr := probeWaitingEndpoint(probe, fallback, fallbackProbeTimeoutMs, waitDeadline, endpointWait)
+	fallbackNow := time.Now()
+	fallbackLatency, fallbackErr := probeWaitingEndpoint(probe, fallback, fallbackProbeTimeoutMs,
+		fallbackNow.Add(time.Duration(endpointReadyWaitCapMs)*time.Millisecond),
+		fallbackNow.Add(time.Duration(fallbackProbeTimeoutMs)*time.Millisecond), debugLog)
 	if fallbackErr != nil {
+		// 主备任一未就绪：返回未就绪错误落未知，
+		// 不被另一发的普通失败盖成判死。
+		if isEndpointNotReadyError(err) {
+			return 0, err
+		}
+		if isEndpointNotReadyError(fallbackErr) {
+			return 0, fallbackErr
+		}
 		return 0, err
 	}
 	return fallbackLatency, nil
@@ -751,11 +901,23 @@ func UrlTest(i *BoxInstance, link string, timeout int32) (latency int32, err err
 		return 0, errors.New("box not running")
 	}
 	// 批量（TestInstance，5s）与单点（BaseService，3s）共用此路，
-	// 主探失败自动备用重试，总耗时封顶主预算+4s；endpoint 型
-	// 出站另加主备共享 15 秒等就绪窗（370，见上）。
+	// 主探失败自动备用重试，探针总耗时封顶主预算+4s；链含
+	// masque-client 时探针前另加 15 秒预热等就绪窗（不计
+	// 延迟，见 urlTestWithFallback）。
+	endpointWait := isEndpointOutbound(i.Outbound().Default(), i.Outbound().Outbound)
+	if debugLog {
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest endpointWait=%v", endpointWait))
+	}
+	var prewarm func(link string) error
+	if endpointWait {
+		prewarm = func(probeLink string) error {
+			return prewarmEndpoint(i.Outbound().Default(), probeLink,
+				endpointWaitWindowMs*time.Millisecond, debugLog)
+		}
+	}
 	latency, err = urlTestWithFallback(func(probeLink string, probeTimeout int32) (int32, error) {
-		return urlTest(i, probeLink, probeTimeout)
-	}, link, timeout, debugLog, isEndpointOutbound(i.Outbound().Default()))
+		return urlTest(i, probeLink, probeTimeout, endpointWait)
+	}, prewarm, link, timeout, debugLog)
 	if debugLog {
 		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest result latency=%dms err=%v", latency, err))
 	}
@@ -772,7 +934,10 @@ func UrlTestFull(i *BoxInstance, link string, timeout int32) (latency int32, err
 // 两个阶段均为 GET 请求（无 HEAD 探测）：第一次 GET 预热建连，第二次 GET 复用
 // 连接池中已就绪的长连接发送探测，测得纯 1-RTT 网络往返时延（~150-250ms），
 // 彻底消除冷启动握手与 TLS 重建带来的额外虚高延迟，且严格保持真实低延迟水平不退化。
-func urlTest(instance *BoxInstance, link string, timeout int32) (int32, error) {
+// endpointWait（链含 masque-client）时阶段二失败不回退
+// 阶段一耗时：阶段一可能含隧道重建等待，回退会把建
+// 隧道时间报成延迟；报错让备用探针接手。
+func urlTest(instance *BoxInstance, link string, timeout int32, endpointWait bool) (int32, error) {
 	outbound := instance.Outbound().Default()
 	if outbound == nil {
 		return 0, E.New("no default outbound")
@@ -850,7 +1015,18 @@ func urlTest(instance *BoxInstance, link string, timeout int32) (int32, error) {
 				}
 				return latency, nil
 			}
+			err2 = fmt.Errorf("HTTP error %d", resp2.StatusCode)
+		} else {
+			err2 = err2Do
 		}
+	}
+	if endpointWait {
+		// 不回退阶段一（见函数头注释）；阶段二错误
+		// 原样返回，备用探针再试一发。
+		if err2 != nil {
+			return 0, err2
+		}
+		return 0, E.New("url test second pass failed")
 	}
 
 	// 备选回退：若远端不支持 Keep-Alive，则使用第一阶段耗时
@@ -1145,8 +1321,30 @@ func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32)
 		maxSeconds = 30
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(maxSeconds)*time.Second)
+	deadline := time.Now().Add(time.Duration(maxSeconds) * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
+	debugLog := !i.isURLTest || i.traceEnabled
+	endpointWait := isEndpointOutbound(outbound, i.Outbound().Outbound)
+	if debugLog {
+		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.DownloadTest link=%s maxSeconds=%d endpointWait=%v", link, maxSeconds, endpointWait))
+	}
+	// 链含 masque-client 先预热等就绪再起表，速度
+	// 不含建隧道时间（同 UrlTest 预热口径）；预热窗
+	// 取剩余预算与 15 秒较小者。就绪后剩余不足 2 秒
+	// 报未就绪哨兵，不拿残余时间测出假速度。
+	if endpointWait {
+		window := time.Until(deadline)
+		if window > endpointWaitWindowMs*time.Millisecond {
+			window = endpointWaitWindowMs * time.Millisecond
+		}
+		if err := prewarmEndpoint(outbound, link, window, debugLog); err != nil {
+			return "", err
+		}
+		if time.Until(deadline) < 2*time.Second {
+			return "", fmt.Errorf("%w: less than 2s left after tunnel ready", errEndpointNotReady)
+		}
+	}
 
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -1171,14 +1369,15 @@ func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32)
 		},
 	}
 
-	// 370 Issue #1：下载测速补同款等就绪。on_demand 后
-	// MASQUE 拨号在 ctx 内等隧道（maxSeconds 默认 30
-	// 秒盖得住 6–11 秒建隧道）；其它 endpoint 撞
-	// not-ready 立刻失败的，退避重试到 ctx 封顶，
-	// start 随每轮重置，速度不含等就绪时间。
+	// 无 on_demand 的自定义配置（或隧道中途掉线）撞
+	// not-ready 立刻失败：退避重试到 ctx 封顶，start
+	// 随每轮重置，速度不含等就绪；重试后剩余不足
+	// 2 秒报未就绪哨兵，不测假速度。
 	var resp *http.Response
 	var start time.Time
+	rounds := 0
 	for {
+		rounds++
 		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 		if reqErr != nil {
 			return "", reqErr
@@ -1189,14 +1388,19 @@ func DownloadTest(i *BoxInstance, link string, maxBytes int64, maxSeconds int32)
 		if err == nil {
 			break
 		}
-		if !strings.Contains(err.Error(), "endpoint is not ready yet") ||
-			ctx.Err() != nil {
+		if !isEndpointNotReadyError(err) || ctx.Err() != nil {
 			return "", err
+		}
+		if debugLog {
+			boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.DownloadTest not ready round=%d err=%v", rounds, err))
 		}
 		select {
 		case <-ctx.Done():
-			return "", err
+			return "", fmt.Errorf("%w: tunnel did not become ready within %ds", errEndpointNotReady, maxSeconds)
 		case <-time.After(endpointReadyRetryInterval):
+		}
+		if time.Until(deadline) < 2*time.Second {
+			return "", fmt.Errorf("%w: less than 2s left after waiting for tunnel", errEndpointNotReady)
 		}
 	}
 	defer resp.Body.Close()

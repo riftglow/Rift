@@ -15,6 +15,7 @@ import light.rift.fmt.shadowsocks.*
 import light.rift.fmt.snell.SnellBean
 import light.rift.fmt.snell.toUri
 import light.rift.fmt.masque.MasqueBean
+import light.rift.fmt.masque.hasFieldsOutsideStandardLink
 import light.rift.fmt.masque.toUri
 import light.rift.fmt.naive.NaiveBean
 import light.rift.fmt.naive.toUri
@@ -285,11 +286,15 @@ data class ProxyEntity(
     }
 
     fun haveStandardLink(): Boolean {
-        return when (requireBean()) {
+        return when (val bean = requireBean()) {
             is SSHBean -> false
             is WireGuardBean -> false
             is ShadowTLSBean -> false
             is ConfigBean -> false
+            // MASQUE 带链接外字段（证书/headers/隧道地址
+            // 等）走 SN Link 整 Bean，标准链接会静默丢
+            // 字段；纯账号密码型照常标准链接。
+            is MasqueBean -> !bean.hasFieldsOutsideStandardLink()
             else -> true
         }
     }

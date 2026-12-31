@@ -56,7 +56,12 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
                 .toMutableList()
             if (alpns.isNotEmpty()) alpn = alpns
         }
-        if (bean.protocol.isNotBlank()) protocol = bean.protocol
+        // protocol 归一小写（核心 enum 精确小写，同
+        // http2_connect_mode/tls.engine 口径）；白名单
+        // 由 validateBean 把关。
+        if (bean.protocol.isNotBlank()) {
+            protocol = bean.protocol.trim().lowercase()
+        }
         if (bean.path.isNotBlank()) path = bean.path
         // headers 一行一个 "Key: Value"；同名头逗号合并
         // （HTTP 语义），无冒号的行丢弃（同 Naive 口径）。
@@ -106,6 +111,25 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
 // 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
 // 拆解器；端口缺省 443，导出恒显式写端口。旧版借道 HttpUrl 后
 // 又 unUrlSafe 二次解码，字面 + 会被读成空格；现单次解码。
+/**
+ * 是否带 masque:// 链接装不下的字段（368/369 的
+ * protocol/headers/address/mtu/证书三件套与 http2
+ * 五字段）。带任一非默认值的节点复制链接必须走
+ * SN Link（整 Bean），走标准链接会把这些字段静默
+ * 丢掉、导回来连不上；纯账号密码型（链接字段齐全）
+ * 返回 false 照常走标准链接。
+ */
+fun MasqueBean.hasFieldsOutsideStandardLink(): Boolean =
+    protocol.isNotBlank() || headers.isNotBlank() ||
+        address.isNotBlank() || mtu != 0 ||
+        clientCertificate.isNotBlank() ||
+        clientKey.isNotBlank() ||
+        certificatePublicKeySha256.isNotBlank() ||
+        http2ConnectMode.isNotBlank() ||
+        disableVersionFallback ||
+        disableCapsuleContextId ||
+        tlsEngine.isNotBlank() || tlsAlpn.isNotBlank()
+
 fun parseMasque(url: String): MasqueBean {
     val link = ProxyLink.parse(url, defaultPort = 443)
         ?.takeIf { it.scheme == "masque" }

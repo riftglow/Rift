@@ -3230,9 +3230,25 @@ class ConfigurationFragment @JvmOverloads constructor(
                         if (message.contains("use of closed network connection", ignoreCase = true) ||
                             message.contains("not started", ignoreCase = true)
                         ) return@runOnDefaultDispatcher
-                        profile.status = 2
-                        profile.error = message
-                        applyUnknownIfNetworkSuspect(profile, netStart)
+                        // endpoint 隧道等满等待窗仍未就绪落
+                        // 未知不判死，同批量 URL 测速口径
+                        // （此前单测漏了这条，慢建隧道的
+                        // MASQUE 节点单测必标红）。
+                        if (NodeFilter.isEndpointNotReady(message)) {
+                            profile.status =
+                                NodeFilter.STATUS_UNKNOWN
+                            profile.ping = 0
+                            profile.error = getString(
+                                R.string
+                                    .connection_test_tunnel_establishing
+                            )
+                        } else {
+                            profile.status = 2
+                            profile.error = message
+                            applyUnknownIfNetworkSuspect(
+                                profile, netStart
+                            )
+                        }
                         writeTestResult(profile)
                     }
                 }
@@ -3752,7 +3768,21 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 throw CancellationException()
                             }
                             profile.downloadSpeed = 0
-                            profile.error = e.readableMessage
+                            // endpoint 未就绪不是节点死了，
+                            // 行文案同延迟测速明说隧道建立
+                            // 中，不甩英文哨兵原文。
+                            profile.error = if (
+                                NodeFilter.isEndpointNotReady(
+                                    e.readableMessage
+                                )
+                            ) {
+                                getString(
+                                    R.string
+                                        .connection_test_tunnel_establishing
+                                )
+                            } else {
+                                e.readableMessage
+                            }
                         }
                         consumedBytes.addAndGet(consumedThis)
                         testedCount.incrementAndGet()

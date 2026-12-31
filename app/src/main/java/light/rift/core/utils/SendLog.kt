@@ -76,20 +76,40 @@ object SendLog {
         // 这类带前缀的头名（词干不在引号后第一位）。
         Regex("(?i)(\"(?:[^\"]*(?:api[-_]?key|cookie)|password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|server[_-]?key|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
 
-    // naive extra_headers 整体掩盖：配置转储里是字符串→字符串
-    // 的对象，头名任意（Authorization / X-Api-Key / Cookie /
-    // 自定义签名头），逐个锚定词干总有漏的，对象整体掩盖；
-    // 字符串形（extraHeaders 多行文本转储）同样整段掩盖。
+    // naive extra_headers / MASQUE headers 整体掩盖：配置
+    // 转储里是字符串→字符串（或字符串数组，Listable 形）
+    // 的对象，头名任意（Authorization / X-Api-Key /
+    // Cookie / 自定义签名头），逐个锚定词干总有漏的，
+    // 对象整体掩盖；字符串形（extraHeaders/headers 多行
+    // 文本转储）同样整段掩盖。MASQUE 的字段名就叫
+    // headers（368），不加它自定义头名整行漏网。
     // 对象形按 JSON 字符串结构匹配（"键":"值" 逐对，转义
     // 认 \\.）：值里含花括号（签名头常见）不会在第一个 }
     // 截断把后半截明文留下，旧 [^{}]* 写法正是这么漏的。
     // 先于 jsonCredentialRegex 跑。
     private val extraHeadersRegex =
         Regex(
-            "(?i)(\"(?:extra_headers|extra-headers|extraHeaders)\"\\s*:\\s*)" +
-                "(?:\\{(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
-                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\}" +
+            "(?i)(\"(?:extra_headers|extra-headers|extraHeaders|headers)\"\\s*:\\s*)" +
+                "(?:\\{(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*" +
+                "(?:\"(?:\\\\.|[^\"\\\\])*\"" +
+                "|\\[(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
+                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\])" +
+                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\"\\s*:\\s*" +
+                "(?:\"(?:\\\\.|[^\"\\\\])*\"" +
+                "|\\[(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
+                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\]))*)?\\s*\\}" +
                 "|\"(?:\\\\.|[^\"\\\\])*\")"
+        )
+
+    // MASQUE 证书/私钥的 Listable 数组形：
+    // "client_key":["-----BEGIN...","..."]。jsonCredentialRegex
+    // 只认字符串值，数组形逐行 PEM 会整段漏网；数组整体
+    // 掩盖，先于 jsonCredentialRegex 跑。
+    private val pemArrayRegex =
+        Regex(
+            "(?i)(\"(?:client_?certificate|client_?key)\"\\s*:\\s*)" +
+                "\\[(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
+                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\]"
         )
 
     // 日志脱敏：掩盖公网 IP、UUID、节点链接与带凭证的 URL；内网 / Fake-IP 段与回环保留（排障要看 DNS 走了哪段）。
@@ -120,6 +140,7 @@ object SendLog {
             }
         }
         redacted = extraHeadersRegex.replace(redacted, "$1***")
+        redacted = pemArrayRegex.replace(redacted, "$1***")
         redacted = jsonCredentialRegex.replace(redacted, "$1***$2")
         redacted = cookieRegex.replace(redacted, "$1***")
         redacted = credentialRegex.replace(redacted, "$1=***")

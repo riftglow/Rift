@@ -1880,6 +1880,11 @@ class SingBoxOptions {
 
         var enabled: Boolean? = null
 
+        // 369 Issue #1：TLS 引擎（beta.7 option/tls.go
+        // Engine，enum go/apple/windows）。只用于 MASQUE
+        // 导入透传，不发走核心默认 go。
+        var engine: String? = null
+
         var disable_sni: Boolean? = null
 
         var server_name: String? = null
@@ -4965,6 +4970,16 @@ class SingBoxOptions {
         var address: MutableList<String>? = null
 
         var mtu: Int? = null
+
+        // 369 Issue #1 第二轮：beta.7 masque-client 原生
+        // 字段。http2_connect_mode enum extended/plain
+        // （H2 节点需 plain）；两个 disable 开关不发走
+        // 核心默认 false。
+        var http2_connect_mode: String? = null
+
+        var disable_version_fallback: Boolean? = null
+
+        var disable_capsule_context_id: Boolean? = null
 
     }
 

@@ -311,4 +311,86 @@ class RawUpdaterMasqueImportTest {
             assertTrue(extra, skipped.any { it.contains("invalid") })
         }
     }
+
+    @Test
+    fun masqueH2AndTlsFieldsImported() {
+        // 369 Issue #1 第二轮：http2_connect_mode（H2 需
+        // plain）、两个 disable 开关、tls.engine/alpn
+        // 全部落 Bean，不再记 not imported。
+        val skipped = mutableListOf<String>()
+        val beans = RawUpdater.parseJSON(
+            JSONObject(
+                """
+                {"endpoints":[
+                  {"type":"masque-client","tag":"h2-node",
+                   "server":"masque.example.com","server_port":443,
+                   "version":2,
+                   "http2_connect_mode":"plain",
+                   "disable_version_fallback":true,
+                   "disable_capsule_context_id":true,
+                   "tls":{"enabled":true,
+                          "server_name":"masque.example.com",
+                          "engine":"go",
+                          "alpn":["h2","http/1.1"]}}]}
+                """.trimIndent()
+            ),
+            skipped,
+        )
+        assertEquals(1, beans.size)
+        val bean = beans[0] as MasqueBean
+        assertEquals("plain", bean.http2ConnectMode)
+        assertTrue(bean.disableVersionFallback)
+        assertTrue(bean.disableCapsuleContextId)
+        assertEquals("go", bean.tlsEngine)
+        assertEquals("h2\nhttp/1.1", bean.tlsAlpn)
+        assertTrue(skipped.none { it.contains("not imported") })
+    }
+
+    @Test
+    fun masqueH2AndTlsFieldErrorsSkipped() {
+        // 类型错逐个点名；enum 坏值与带空白的 alpn 由
+        // validateBean 点名跳过整条。
+        fun entry(extra: String) =
+            """{"type":"masque-client","tag":"bad",""" +
+                """"server":"m.example.com","server_port":443""" +
+                (if (extra.isEmpty()) "" else ",$extra") + "}"
+        for ((extra, field) in listOf(
+            """"http2_connect_mode":123""" to
+                "http2_connect_mode",
+            """"disable_version_fallback":"true" """ .trim() to
+                "disable_version_fallback",
+            """"disable_capsule_context_id":1""" to
+                "disable_capsule_context_id",
+            """"tls":{"engine":123}""" to "tls.engine",
+            """"tls":{"alpn":123}""" to "tls.alpn",
+            """"tls":{"alpn":["h2",123]}""" to "tls.alpn",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(extra)}]}"""),
+                skipped,
+            )
+            assertTrue(extra, beans.isEmpty())
+            assertTrue(
+                extra,
+                skipped.any {
+                    it.contains("bad") && it.contains(field) &&
+                        it.contains("invalid type")
+                },
+            )
+        }
+        for (extra in listOf(
+            """"http2_connect_mode":"bogus"""",
+            """"tls":{"engine":"bogus"}""",
+            """"tls":{"alpn":["h2 http/1.1"]}""",
+        )) {
+            val skipped = mutableListOf<String>()
+            val beans = RawUpdater.parseJSON(
+                JSONObject("""{"endpoints":[${entry(extra)}]}"""),
+                skipped,
+            )
+            assertTrue(extra, beans.isEmpty())
+            assertTrue(extra, skipped.any { it.contains("invalid") })
+        }
+    }
 }

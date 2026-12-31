@@ -46,6 +46,15 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
             if (pins.isNotEmpty()) {
                 certificate_public_key_sha256 = pins
             }
+            // 369 Issue #1：tls.engine/alpn 透传；engine
+            // 归一小写（核心 enum 精确小写），alpn 一行一个。
+            if (bean.tlsEngine.isNotBlank()) {
+                engine = bean.tlsEngine.trim().lowercase()
+            }
+            val alpns = bean.tlsAlpn.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .toMutableList()
+            if (alpns.isNotEmpty()) alpn = alpns
         }
         if (bean.protocol.isNotBlank()) protocol = bean.protocol
         if (bean.path.isNotBlank()) path = bean.path
@@ -68,6 +77,18 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
             .toMutableList()
         if (addresses.isNotEmpty()) address = addresses
         if (bean.mtu > 0) mtu = bean.mtu
+        // 369 Issue #1：H2 连接模式与两个 disable 开关，
+        // 只发非默认（mode 归一小写、开关 true 才发）。
+        if (bean.http2ConnectMode.isNotBlank()) {
+            http2_connect_mode =
+                bean.http2ConnectMode.trim().lowercase()
+        }
+        if (bean.disableVersionFallback) {
+            disable_version_fallback = true
+        }
+        if (bean.disableCapsuleContextId) {
+            disable_capsule_context_id = true
+        }
     }
 }
 

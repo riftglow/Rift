@@ -3,6 +3,7 @@ package libcore
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 // 248：主探（明文 cp.cloudflare）失败后换备用 https 地址重试，
@@ -64,6 +65,60 @@ func TestUrlTestWithFallback(t *testing.T) {
 		}
 		if got := fallbackProbeLink(""); got != defaultFallbackURL {
 			t.Fatalf("fallback=%s", got)
+		}
+	})
+}
+
+// 369 Issue #1：endpoint 未就绪时退避重试同一探针，
+// 就绪后报实测延迟；其它错误不重试；一直未就绪到
+// 等待封顶返回原错误，不无限等。
+func TestProbeWaitingEndpoint(t *testing.T) {
+	oldInterval := endpointReadyRetryInterval
+	endpointReadyRetryInterval = time.Millisecond
+	defer func() { endpointReadyRetryInterval = oldInterval }()
+
+	notReady := errors.New(`Get "http://cp.cloudflare.com/": endpoint is not ready yet`)
+
+	t.Run("retries until endpoint ready", func(t *testing.T) {
+		calls := 0
+		latency, err := probeWaitingEndpoint(
+			func(link string, timeout int32) (int32, error) {
+				calls++
+				if calls < 3 {
+					return 0, notReady
+				}
+				return 174, nil
+			}, "http://cp.cloudflare.com/", 5000)
+		if err != nil || latency != 174 || calls != 3 {
+			t.Fatalf("latency=%d err=%v calls=%d", latency, err, calls)
+		}
+	})
+
+	t.Run("other errors do not retry", func(t *testing.T) {
+		calls := 0
+		_, err := probeWaitingEndpoint(
+			func(link string, timeout int32) (int32, error) {
+				calls++
+				return 0, errors.New("context deadline exceeded")
+			}, "http://cp.cloudflare.com/", 5000)
+		if err == nil || calls != 1 {
+			t.Fatalf("err=%v calls=%d", err, calls)
+		}
+	})
+
+	t.Run("gives up at wait cap", func(t *testing.T) {
+		calls := 0
+		_, err := probeWaitingEndpoint(
+			func(link string, timeout int32) (int32, error) {
+				calls++
+				return 0, notReady
+			}, "http://cp.cloudflare.com/", 5)
+		if !errors.Is(err, notReady) {
+			t.Fatalf("err=%v", err)
+		}
+		// 5ms 预算、1ms 间隔：重试数个位数，不无限循环。
+		if calls < 2 || calls > 10 {
+			t.Fatalf("calls=%d", calls)
 		}
 	})
 }

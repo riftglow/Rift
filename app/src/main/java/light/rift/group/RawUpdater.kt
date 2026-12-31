@@ -3319,7 +3319,10 @@ object RawUpdater : GroupUpdater() {
      * certificate_public_key_sha256 正式解析落 Bean
      * （证书型节点必需，此前明示丢弃后节点连不上）；
      * Listable 字段字符串/字符串数组两种写法都认，
-     * 类型错逐个点名跳过整条。
+     * 类型错逐个点名跳过整条。369 第二轮补齐
+     * http2_connect_mode/disable_version_fallback/
+     * disable_capsule_context_id 与 tls.engine/alpn
+     * （H2 节点靠 plain 模式，此前丢弃后连不上）。
      * 已知字段类型错误（password 写数字、tls.insecure 写
      * 字符串、tls 非对象、server_port 浮点等）逐个查类型，
      * 错则整条 skipped 跳过——旧写法 getStr/optBoolean/
@@ -3339,10 +3342,22 @@ object RawUpdater : GroupUpdater() {
         // 字符串字段：写了就须是字符串（null 视同没写）。
         for (field in listOf(
             "tag", "server", "username", "password", "path", "detour",
-            "protocol",
+            "protocol", "http2_connect_mode",
         )) {
             val raw = entry.opt(field)
             if (raw != null && raw != JSONObject.NULL && raw !is String) {
+                return invalidType(field)
+            }
+        }
+        // 369：两个 disable 开关须布尔（同 tls.insecure 口径）。
+        for (field in listOf(
+            "disable_version_fallback",
+            "disable_capsule_context_id",
+        )) {
+            val raw = entry.opt(field)
+            if (raw != null && raw != JSONObject.NULL &&
+                raw !is Boolean
+            ) {
                 return invalidType(field)
             }
         }
@@ -3432,6 +3447,13 @@ object RawUpdater : GroupUpdater() {
             ) {
                 return invalidType("tls.server_name")
             }
+            val engineRaw = tls.opt("engine")
+            if (engineRaw != null &&
+                engineRaw != JSONObject.NULL &&
+                engineRaw !is String
+            ) {
+                return invalidType("tls.engine")
+            }
         }
         // 证书三件套先验类型再落 Bean（tls 缺失时为空）。
         val clientCertificate: String? = if (tls == null) {
@@ -3457,6 +3479,15 @@ object RawUpdater : GroupUpdater() {
         }
         if (publicKeyPin == null) {
             return invalidType("tls.certificate_public_key_sha256")
+        }
+        // 369：tls.alpn 是 Listable[string]，同证书字段口径。
+        val tlsAlpn: String? = if (tls == null) {
+            ""
+        } else {
+            listableString(tls, "alpn")
+        }
+        if (tlsAlpn == null) {
+            return invalidType("tls.alpn")
         }
         val versionRaw = entry.opt("version")
         // 浮点 version（2.5）不截断成整数静默导入，点名跳过。
@@ -3486,11 +3517,24 @@ object RawUpdater : GroupUpdater() {
                 .lineSequence()
                 .map { it.trim() }.filter { it.isNotEmpty() }
                 .joinToString("\n")
+            // 369：enum 字段归一小写落库（核心精确小写）。
+            http2ConnectMode =
+                (entry.getStr("http2_connect_mode") ?: "")
+                    .trim().lowercase()
+            disableVersionFallback =
+                entry.optBoolean("disable_version_fallback", false)
+            disableCapsuleContextId =
+                entry.optBoolean("disable_capsule_context_id", false)
+            this.tlsAlpn = tlsAlpn.lineSequence()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString("\n")
             name = tag
         }
         if (tls != null) {
             bean.serverName = tls.getStr("server_name") ?: ""
             bean.allowInsecure = tls.optBoolean("insecure", false)
+            bean.tlsEngine = (tls.getStr("engine") ?: "")
+                .trim().lowercase()
             if (tls.has("enabled") && !tls.optBoolean("enabled", true)) {
                 // MASQUE 跑 HTTP/3+QUIC，TLS 必开；源配置写关
                 // 也按开导入，行为不同明示。
@@ -3502,6 +3546,7 @@ object RawUpdater : GroupUpdater() {
                         "enabled", "server_name", "insecure",
                         "client_certificate", "client_key",
                         "certificate_public_key_sha256",
+                        "engine", "alpn",
                     )
                 }
                 .toList()
@@ -3515,6 +3560,8 @@ object RawUpdater : GroupUpdater() {
             "type", "tag", "server", "server_port", "username",
             "password", "path", "version", "tls", "detour",
             "protocol", "headers", "address", "mtu",
+            "http2_connect_mode", "disable_version_fallback",
+            "disable_capsule_context_id",
         )
         val dropped = entry.keys().asSequence()
             .filter { it !in known }

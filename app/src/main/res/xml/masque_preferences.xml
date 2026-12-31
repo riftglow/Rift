@@ -66,6 +66,21 @@
             app:key="version"
             app:title="@string/masque_version"
             app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_route_24"
+            app:key="http2ConnectMode"
+            app:title="@string/masque_http2_connect_mode"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="disableVersionFallback"
+            app:title="@string/masque_disable_version_fallback" />
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="disableCapsuleContextId"
+            app:title="@string/masque_disable_capsule_context_id" />
     </PreferenceCategory>
 
     <PreferenceCategory
@@ -94,6 +109,16 @@
             app:icon="@drawable/ic_baseline_fingerprint_24"
             app:key="certificatePublicKeySha256"
             app:title="@string/masque_public_key_pin"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_encrypted_24"
+            app:key="tlsEngine"
+            app:title="@string/masque_tls_engine"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/baseline_public_24"
+            app:key="tlsAlpn"
+            app:title="@string/masque_tls_alpn"
             app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
 

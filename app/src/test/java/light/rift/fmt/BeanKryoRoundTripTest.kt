@@ -254,6 +254,12 @@ class BeanKryoRoundTripTest {
             clientKey = "FAKEKEY"
             certificatePublicKeySha256 =
                 "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+            // 369：v3 尾追加五字段同往返。
+            http2ConnectMode = "plain"
+            disableVersionFallback = true
+            disableCapsuleContextId = true
+            tlsEngine = "go"
+            tlsAlpn = "h2"
         }
         val restored = KryoConverters.deserialize(
             MasqueBean(), KryoConverters.serialize(bean)
@@ -268,5 +274,10 @@ class BeanKryoRoundTripTest {
             bean.certificatePublicKeySha256,
             restored.certificatePublicKeySha256,
         )
+        assertEquals("plain", restored.http2ConnectMode)
+        assertTrue(restored.disableVersionFallback)
+        assertTrue(restored.disableCapsuleContextId)
+        assertEquals("go", restored.tlsEngine)
+        assertEquals("h2", restored.tlsAlpn)
     }
 }

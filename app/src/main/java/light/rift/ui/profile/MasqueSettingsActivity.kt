@@ -38,6 +38,20 @@ class MasqueSettingsActivity : ProfileSettingsActivity<MasqueBean>() {
     private val certificatePublicKeySha256 = pbm.add(
         PreferenceBinding(Type.Text, "certificatePublicKeySha256")
     )
+    // 369 Issue #1 第二轮：五字段可看可改，保存不丢；
+    // 均非凭据，普通行不掩码。
+    private val http2ConnectMode =
+        pbm.add(PreferenceBinding(Type.Text, "http2ConnectMode"))
+    private val disableVersionFallback = pbm.add(
+        PreferenceBinding(Type.Bool, "disableVersionFallback")
+    )
+    private val disableCapsuleContextId = pbm.add(
+        PreferenceBinding(Type.Bool, "disableCapsuleContextId")
+    )
+    private val tlsEngine =
+        pbm.add(PreferenceBinding(Type.Text, "tlsEngine"))
+    private val tlsAlpn =
+        pbm.add(PreferenceBinding(Type.Text, "tlsAlpn"))
 
     override fun MasqueBean.init() {
         pbm.writeToCacheAll(this)

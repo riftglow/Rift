@@ -636,8 +636,38 @@ func fallbackProbeLink(link string) string {
 // RTT 口径，真实测量不造假；节点延迟本就是经该节点的往返，
 // 换探针 host 只换落点不换路径）。主备都失败返回主探原始
 // 错误，弹窗里仍可查主探失败原因。
+// 369 Issue #1：MASQUE 等 endpoint 型节点隧道建立比普通
+// 出站晚约 1–2 秒，测速实例刚启动就发探针会撞
+// "endpoint is not ready yet" 立刻失败，主备探针都在就绪
+// 窗口内快速失败、节点被误判不可用（选中连接却正常）。
+// 撞到该错误退避重试同一探针，等 endpoint 就绪；普通
+// 节点不撞此错误、零额外等待。等待封顶 3 秒（出口探测
+// 329 退避 1.8 秒同量级），死 endpoint 不把批量测速
+// 拖满主备预算。interval 做成 var 供单测缩短。
+var endpointReadyRetryInterval = 400 * time.Millisecond
+
+const endpointReadyWaitCapMs = 3000
+
+func probeWaitingEndpoint(probe func(link string, timeout int32) (int32, error), link string, timeout int32) (int32, error) {
+	waitMs := timeout
+	if waitMs > endpointReadyWaitCapMs {
+		waitMs = endpointReadyWaitCapMs
+	}
+	deadline := time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+	for {
+		latency, err := probe(link, timeout)
+		if err == nil || !strings.Contains(err.Error(), "endpoint is not ready yet") {
+			return latency, err
+		}
+		if time.Now().Add(endpointReadyRetryInterval).After(deadline) {
+			return latency, err
+		}
+		time.Sleep(endpointReadyRetryInterval)
+	}
+}
+
 func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), link string, timeout int32, debugLog bool) (int32, error) {
-	latency, err := probe(link, timeout)
+	latency, err := probeWaitingEndpoint(probe, link, timeout)
 	if err == nil {
 		return latency, nil
 	}
@@ -645,7 +675,7 @@ func urlTestWithFallback(probe func(link string, timeout int32) (int32, error), 
 	if debugLog {
 		boxPlatformLogWriter.WriteMessage(sblog.LevelDebug, fmt.Sprintf("box.UrlTest primary failed: %v, trying fallback: %s", err, fallback))
 	}
-	fallbackLatency, fallbackErr := probe(fallback, fallbackProbeTimeoutMs)
+	fallbackLatency, fallbackErr := probeWaitingEndpoint(probe, fallback, fallbackProbeTimeoutMs)
 	if fallbackErr != nil {
 		return 0, err
 	}

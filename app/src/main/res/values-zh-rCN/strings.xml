@@ -1157,6 +1157,11 @@
     <string name="masque_headers">请求头</string>
     <string name="masque_address">隧道地址</string>
     <string name="masque_public_key_pin">公钥 SHA-256 固定</string>
+    <string name="masque_http2_connect_mode">HTTP/2 连接模式</string>
+    <string name="masque_disable_version_fallback">禁用版本回退</string>
+    <string name="masque_disable_capsule_context_id">禁用 capsule context ID</string>
+    <string name="masque_tls_engine">TLS 引擎</string>
+    <string name="masque_tls_alpn">TLS ALPN</string>
     <string name="snell_reuse">复用</string>
     <string name="snell_reuse_summary">仅适用于 v4-v6</string>
     <string name="dns_optimistic">乐观 DNS</string>

@@ -1192,6 +1192,27 @@ fun validateBean(bean: AbstractBean): String? {
         ) {
             return "masque client certificate and key must pair"
         }
+        // 369 Issue #1：http2_connect_mode / tls.engine 是
+        // 核心 enum，坏值发过去整组起不来，点名跳过；
+        // 大小写不敏感（构建期归一小写）。alpn 一行一个
+        // 协议名，行内不许带空白。
+        if (bean.http2ConnectMode.trim().lowercase() !in
+            setOf("", "extended", "plain")
+        ) {
+            return "invalid masque http2 connect mode"
+        }
+        if (bean.tlsEngine.trim().lowercase() !in
+            setOf("", "go", "apple", "windows")
+        ) {
+            return "invalid masque tls engine"
+        }
+        for (line in bean.tlsAlpn.lineSequence()) {
+            val alpn = line.trim()
+            if (alpn.isEmpty()) continue
+            if (alpn.any { it.isWhitespace() }) {
+                return "invalid masque tls alpn"
+            }
+        }
     }
     if (bean is WireGuardBean) {
         // WARP 批：WG endpoint 的密钥必须是 base64 32 字节、

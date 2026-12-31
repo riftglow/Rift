@@ -317,6 +317,11 @@
     <string name="masque_headers">Headers</string>
     <string name="masque_address">Tunnel address</string>
     <string name="masque_public_key_pin">Public key SHA-256 pin</string>
+    <string name="masque_http2_connect_mode">HTTP/2 connect mode</string>
+    <string name="masque_disable_version_fallback">Disable version fallback</string>
+    <string name="masque_disable_capsule_context_id">Disable capsule context ID</string>
+    <string name="masque_tls_engine">TLS engine</string>
+    <string name="masque_tls_alpn">TLS ALPN</string>
     <string name="snell_reuse_summary">v4-v6 only</string>
     <string name="action_hysteria" translatable="false">Hysteria</string>
     <string name="action_ssh" translatable="false">SSH</string>

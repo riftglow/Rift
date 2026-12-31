@@ -38,6 +38,18 @@ class MasqueBean : AbstractBean() {
     var clientCertificate: String = ""
     var clientKey: String = ""
     var certificatePublicKeySha256: String = ""
+    // 369 Issue #1 第二轮：提出者验过 368 后报的剩余丢弃
+    // 字段（beta.7 option/masque.go、option/tls.go 原生）。
+    // http2ConnectMode "" = 核心默认 extended，H2 节点
+    // 需 plain；disableVersionFallback 关版本回退；
+    // disableCapsuleContextId 关 capsule context ID；
+    // tlsEngine "" = 核心默认 go（enum go/apple/windows）；
+    // tlsAlpn 一行一个 ALPN 协议名。均非凭据。
+    var http2ConnectMode: String = ""
+    var disableVersionFallback: Boolean = false
+    var disableCapsuleContextId: Boolean = false
+    var tlsEngine: String = ""
+    var tlsAlpn: String = ""
 
     // MASQUE 跑在 QUIC/UDP 上，TCP 拨测速必失败（与 Hysteria2/TUIC 同理）。
     override fun canTCPing(): Boolean {
@@ -61,12 +73,21 @@ class MasqueBean : AbstractBean() {
         if (certificatePublicKeySha256 == null) {
             certificatePublicKeySha256 = ""
         }
+        if (http2ConnectMode == null) http2ConnectMode = ""
+        if (disableVersionFallback == null) {
+            disableVersionFallback = false
+        }
+        if (disableCapsuleContextId == null) {
+            disableCapsuleContextId = false
+        }
+        if (tlsEngine == null) tlsEngine = ""
+        if (tlsAlpn == null) tlsAlpn = ""
 
         super.initializeDefaultValues()
     }
 
     override fun serialize(output: ByteBufferOutput) {
-        output.writeInt(2) // version
+        output.writeInt(3) // version
         super.serialize(output)
         output.writeString(username)
         output.writeString(password)
@@ -84,6 +105,13 @@ class MasqueBean : AbstractBean() {
         output.writeString(clientCertificate)
         output.writeString(clientKey)
         output.writeString(certificatePublicKeySha256)
+        // v3 尾追加（369）：同 v2 口径，旧版读到 v2 字段
+        // 即止、尾部忽略；新版读旧数据走默认值。
+        output.writeString(http2ConnectMode)
+        output.writeBoolean(disableVersionFallback)
+        output.writeBoolean(disableCapsuleContextId)
+        output.writeString(tlsEngine)
+        output.writeString(tlsAlpn)
     }
 
     override fun deserialize(input: ByteBufferInput) {
@@ -111,6 +139,19 @@ class MasqueBean : AbstractBean() {
             clientCertificate = ""
             clientKey = ""
             certificatePublicKeySha256 = ""
+        }
+        if (version >= 3) {
+            http2ConnectMode = input.readString()
+            disableVersionFallback = input.readBoolean()
+            disableCapsuleContextId = input.readBoolean()
+            tlsEngine = input.readString()
+            tlsAlpn = input.readString()
+        } else {
+            http2ConnectMode = ""
+            disableVersionFallback = false
+            disableCapsuleContextId = false
+            tlsEngine = ""
+            tlsAlpn = ""
         }
     }
 

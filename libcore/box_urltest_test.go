@@ -429,14 +429,17 @@ func TestEndpointWaitOf(t *testing.T) {
 	); kind != endpointWaitUncertain {
 		t.Fatalf("selector no selected kind=%s", kind)
 	}
-	// urltest fastest/failover 同 selector 只跟选中链。
+	// urltest fastest/failover 拨号会落非选中成员：
+	// 选中普通但任一成员含 MASQUE 即确定档（满
+	// 15 秒预热窗），暂无选中同理；成员全普通才
+	// 不预热。selector 选中普通仍 none（见上）。
 	for _, mode := range []string{
 		constant.URLTestModeFastest, constant.URLTestModeFailover,
 	} {
 		if kind := endpointWaitOf(
 			group(constant.TypeURLTest, "ut-plain-"+mode, mode, vless), resolve,
-		); kind != endpointWaitNone {
-			t.Fatalf("urltest %s selected plain kind=%s", mode, kind)
+		); kind != endpointWaitDefinite {
+			t.Fatalf("urltest %s selected plain with masque member kind=%s", mode, kind)
 		}
 		if kind := endpointWaitOf(
 			group(constant.TypeURLTest, "ut-masque-"+mode, mode, masque), resolve,
@@ -445,8 +448,33 @@ func TestEndpointWaitOf(t *testing.T) {
 		}
 		if kind := endpointWaitOf(
 			group(constant.TypeURLTest, "ut-none-"+mode, mode, nil), resolve,
-		); kind != endpointWaitUncertain {
+		); kind != endpointWaitDefinite {
 			t.Fatalf("urltest %s no selected kind=%s", mode, kind)
+		}
+		plainMembers := &fakeGroup{
+			fakeOutbound: &fakeOutbound{
+				typ: constant.TypeURLTest, tag: "ut-no-masque-" + mode,
+				deps: []string{"vless-out", "wg-out"},
+			},
+			all:      []string{"vless-out", "wg-out"},
+			selected: vless,
+			mode:     mode,
+		}
+		if kind := endpointWaitOf(plainMembers, resolve); kind != endpointWaitNone {
+			t.Fatalf("urltest %s without masque kind=%s", mode, kind)
+		}
+		// 成员是链到 MASQUE 的普通节点同样确定档。
+		chainMember := &fakeGroup{
+			fakeOutbound: &fakeOutbound{
+				typ: constant.TypeURLTest, tag: "ut-chain-member-" + mode,
+				deps: []string{"vless-out", "chain-out"},
+			},
+			all:      []string{"vless-out", "chain-out"},
+			selected: vless,
+			mode:     mode,
+		}
+		if kind := endpointWaitOf(chainMember, resolve); kind != endpointWaitDefinite {
+			t.Fatalf("urltest %s chain member kind=%s", mode, kind)
 		}
 	}
 	// balancer 逐连接选成员：任一成员含 masque 即
@@ -509,7 +537,9 @@ func TestEndpointWaitOf(t *testing.T) {
 	}
 	// resolve 缺失时 selector 退回看 Selected（确定
 	// 档）；balancer 成员查不到退回 Selected 仍封顶
-	// 不确定档。
+	// 不确定档；fastest 成员查不到只剩 Selected
+	// 可判（选中 MASQUE 确定档、选中普通 none，
+	// 查不到的成员含不含 MASQUE 无从得知）。
 	groupNoResolve := &fakeGroup{
 		fakeOutbound: &fakeOutbound{typ: constant.TypeSelector, tag: "proxy2"},
 		all:          []string{"masque-out"},
@@ -526,6 +556,24 @@ func TestEndpointWaitOf(t *testing.T) {
 	}
 	if kind := endpointWaitOf(balancerNoResolve, nil); kind != endpointWaitUncertain {
 		t.Fatalf("balancer selected masque no resolve kind=%s", kind)
+	}
+	fastestNoResolve := &fakeGroup{
+		fakeOutbound: &fakeOutbound{typ: constant.TypeURLTest, tag: "proxy4"},
+		all:          []string{"masque-out"},
+		selected:     masque,
+		mode:         constant.URLTestModeFastest,
+	}
+	if kind := endpointWaitOf(fastestNoResolve, nil); kind != endpointWaitDefinite {
+		t.Fatalf("fastest selected masque no resolve kind=%s", kind)
+	}
+	fastestNoResolvePlain := &fakeGroup{
+		fakeOutbound: &fakeOutbound{typ: constant.TypeURLTest, tag: "proxy5"},
+		all:          []string{"vless-out"},
+		selected:     vless,
+		mode:         constant.URLTestModeFastest,
+	}
+	if kind := endpointWaitOf(fastestNoResolvePlain, nil); kind != endpointWaitNone {
+		t.Fatalf("fastest selected plain no resolve kind=%s", kind)
 	}
 }
 

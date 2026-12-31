@@ -70,7 +70,7 @@
 新协议的链接规范各家尚未统一，同一条链接在不同客户端上结果可能不同。导入或连接失败时，先确认客户端版本与链接口径，再判断是不是节点本身的问题。
 
 * **Sudoku v2**：链接目前主要在 Rift 与新版 mihomo（v1.19.36 起）上可用；没有 v2 支持的旧客户端握手会被服务端拒绝。HTTP 伪装参数为 `httpmask_disable` / `httpmask_tls` / `httpmask_host`，v2 没有 v1 的 mode / path_root 模式。
-* **MASQUE**：`masque://` 链接为 Rift 口径；Rift 同时认整份 sing-box JSON 配置导入，其它客户端多用 JSON 形式。
+* **MASQUE**：`masque://` 链接为 Rift 口径，不带证书字段；账号密码型节点可用链接导入与分享，证书型节点（客户端证书 / 私钥 / 公钥固定）须用整份 sing-box JSON 配置导入，其它客户端也多用 JSON 形式。
 * **Snell**：服务端 v5 的节点链接写 `version=4` 即可（v4/v5 TCP 线协议相同，v5 只多 QUIC Proxy 模式）；服务端 v6 选 6。
 * **XHTTP**：Rift 的嫁接实现，链接参数与 3x-ui / Xray 口径对齐。
 

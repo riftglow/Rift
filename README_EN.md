@@ -70,7 +70,7 @@
 Link formats for newer protocols are not yet standardized across clients, so the same link may behave differently in different apps. If an import or connection fails, check the client version and link format first before assuming the node itself is broken.
 
 * **Sudoku v2**: Links currently work mainly in Rift and recent mihomo (v1.19.36+); older clients without v2 support will have the handshake rejected by the server. HTTP masking parameters are `httpmask_disable` / `httpmask_tls` / `httpmask_host`; v2 has no mode / path_root options from v1.
-* **MASQUE**: The `masque://` link format is Rift's convention; Rift also accepts full sing-box JSON configs, which is what most other clients use.
+* **MASQUE**: The `masque://` link format is Rift's convention and carries no certificate fields; username/password nodes can be imported and shared via links, while certificate-based nodes (client certificate / private key / public-key pin) must be imported as a full sing-box JSON config, which is also what most other clients use.
 * **Snell**: For a v5 server, links use `version=4` (the v4/v5 TCP wire protocol is identical; v5 only adds a QUIC proxy mode). Use 6 for a v6 server.
 * **XHTTP**: A grafted implementation in Rift; link parameters follow the 3x-ui / Xray convention.
 

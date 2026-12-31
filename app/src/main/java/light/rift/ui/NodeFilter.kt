@@ -20,6 +20,16 @@ object NodeFilter {
 
     /** 「只重测失败」入选：确凿失败 + 未知（网络回来后捞回重测）。 */
     fun isRetestable(status: Int): Boolean = isFailed(status) || isUnknown(status)
+
+    /**
+     * 370 Issue #1：endpoint 隧道等满等待窗仍未就绪。
+     * 这只证明隧道还没建好，不证明节点死了（选中连接
+     * 可能正常），落未知（4）不判不可用，清理跳过、
+     * 只重测失败捞回。抄 Hiddify 未就绪不记测速错误
+     * 的语义。
+     */
+    fun isEndpointNotReady(message: String): Boolean =
+        message.contains("endpoint is not ready yet", ignoreCase = true)
 }
 
 /**

@@ -9,6 +9,23 @@ import org.junit.Test
 class NodeFilterTest {
 
     @Test
+    fun endpointNotReadyIsUnknownNotFailed() {
+        // 370：等满等待窗仍未就绪只证明隧道没建好，
+        // 落未知不判死；其它失败不沾边。
+        assertTrue(
+            NodeFilter.isEndpointNotReady(
+                "Get \"http://cp.cloudflare.com/\": " +
+                    "endpoint is not ready yet"
+            )
+        )
+        assertFalse(
+            NodeFilter.isEndpointNotReady("context deadline exceeded")
+        )
+        assertFalse(NodeFilter.isFailed(NodeFilter.STATUS_UNKNOWN))
+        assertTrue(NodeFilter.isRetestable(NodeFilter.STATUS_UNKNOWN))
+    }
+
+    @Test
     fun speedSort_fastestFirstUntestedLastStable() {
         // (名字, status, 速度)：f 延迟失败但残留高速，不许参与排名。
         val items = listOf(

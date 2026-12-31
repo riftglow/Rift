@@ -330,6 +330,7 @@ class RawUpdaterMasqueImportTest {
                    "http2_connect_mode":"plain",
                    "disable_version_fallback":true,
                    "disable_capsule_context_id":true,
+                   "on_demand":false,
                    "tls":{"enabled":true,
                           "server_name":"masque.example.com",
                           "engine":"go",
@@ -363,6 +364,8 @@ class RawUpdaterMasqueImportTest {
                 "disable_version_fallback",
             """"disable_capsule_context_id":1""" to
                 "disable_capsule_context_id",
+            """"on_demand":"true" """ .trim() to
+                "on_demand",
             """"tls":{"engine":123}""" to "tls.engine",
             """"tls":{"alpn":123}""" to "tls.alpn",
             """"tls":{"alpn":["h2",123]}""" to "tls.alpn",

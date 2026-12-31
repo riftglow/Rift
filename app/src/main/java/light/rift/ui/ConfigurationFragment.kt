@@ -3406,9 +3406,26 @@ class ConfigurationFragment @JvmOverloads constructor(
                             throw e
                         } catch (e: Exception) {
                             if (!isActive) break
-                            profile.status = 3
-                            profile.error = e.readableMessage
-                            applyUnknownIfNetworkSuspect(profile, netStart)
+                            // 370：endpoint 等满等待窗仍未就绪
+                            // 落未知不判死（见 NodeFilter）。
+                            if (NodeFilter.isEndpointNotReady(
+                                    e.readableMessage
+                                )
+                            ) {
+                                profile.status =
+                                    NodeFilter.STATUS_UNKNOWN
+                                profile.ping = 0
+                                profile.error = getString(
+                                    R.string
+                                        .connection_test_tunnel_establishing
+                                )
+                            } else {
+                                profile.status = 3
+                                profile.error = e.readableMessage
+                                applyUnknownIfNetworkSuspect(
+                                    profile, netStart
+                                )
+                            }
                         }
 
                         writeTestResult(profile)

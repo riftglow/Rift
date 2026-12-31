@@ -19,7 +19,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				t.Fatalf("unexpected probe %s %d", link, timeout)
 			}
 			return 68, nil
-		}, "http://cp.cloudflare.com/", 5000, false)
+		}, "http://cp.cloudflare.com/", 5000, false, false)
 		if err != nil || latency != 68 || calls != 1 {
 			t.Fatalf("latency=%d err=%v calls=%d", latency, err, calls)
 		}
@@ -35,7 +35,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, primaryErr
 			}
 			return 87, nil
-		}, "http://cp.cloudflare.com/", 5000, false)
+		}, "http://cp.cloudflare.com/", 5000, false, false)
 		if err != nil || latency != 87 {
 			t.Fatalf("latency=%d err=%v", latency, err)
 		}
@@ -53,7 +53,7 @@ func TestUrlTestWithFallback(t *testing.T) {
 				return 0, errors.New("fallback also failed")
 			}
 			return 0, primaryErr
-		}, "http://cp.cloudflare.com/", 5000, false)
+		}, "http://cp.cloudflare.com/", 5000, false, false)
 		if latency != 0 || !errors.Is(err, primaryErr) {
 			t.Fatalf("latency=%d err=%v", latency, err)
 		}
@@ -88,7 +88,7 @@ func TestProbeWaitingEndpoint(t *testing.T) {
 					return 0, notReady
 				}
 				return 174, nil
-			}, "http://cp.cloudflare.com/", 5000)
+			}, "http://cp.cloudflare.com/", 5000, time.Now().Add(3*time.Second), false)
 		if err != nil || latency != 174 || calls != 3 {
 			t.Fatalf("latency=%d err=%v calls=%d", latency, err, calls)
 		}
@@ -100,7 +100,7 @@ func TestProbeWaitingEndpoint(t *testing.T) {
 			func(link string, timeout int32) (int32, error) {
 				calls++
 				return 0, errors.New("context deadline exceeded")
-			}, "http://cp.cloudflare.com/", 5000)
+			}, "http://cp.cloudflare.com/", 5000, time.Now().Add(3*time.Second), false)
 		if err == nil || calls != 1 {
 			t.Fatalf("err=%v calls=%d", err, calls)
 		}
@@ -112,13 +112,56 @@ func TestProbeWaitingEndpoint(t *testing.T) {
 			func(link string, timeout int32) (int32, error) {
 				calls++
 				return 0, notReady
-			}, "http://cp.cloudflare.com/", 5)
+			}, "http://cp.cloudflare.com/", 5, time.Now().Add(5*time.Millisecond), false)
 		if !errors.Is(err, notReady) {
 			t.Fatalf("err=%v", err)
 		}
 		// 5ms 预算、1ms 间隔：重试数个位数，不无限循环。
 		if calls < 2 || calls > 10 {
 			t.Fatalf("calls=%d", calls)
+		}
+	})
+}
+
+// 370 Issue #1：endpoint 型出站探针 ctx 延长到剩余
+// 等待窗+探针超时（on_demand WaitReady 在窗内等隧道
+// 6–11 秒）；普通节点不延长。主备共享同一等待窗，
+// 主探耗尽窗后备用不再延长。
+func TestEndpointWaitWindow(t *testing.T) {
+	oldInterval := endpointReadyRetryInterval
+	endpointReadyRetryInterval = time.Millisecond
+	defer func() { endpointReadyRetryInterval = oldInterval }()
+
+	t.Run("endpoint probe ctx extended by wait window", func(t *testing.T) {
+		var timeouts []int32
+		latency, err := urlTestWithFallback(func(link string, timeout int32) (int32, error) {
+			timeouts = append(timeouts, timeout)
+			return 215, nil
+		}, "http://cp.cloudflare.com/", 3000, false, true)
+		if err != nil || latency != 215 {
+			t.Fatalf("latency=%d err=%v", latency, err)
+		}
+		// 3000 探针 + 约 15000 等待窗，容忍执行耗时。
+		if len(timeouts) != 1 || timeouts[0] < 17000 || timeouts[0] > 18000 {
+			t.Fatalf("timeouts=%v", timeouts)
+		}
+	})
+
+	t.Run("fallback shares exhausted window", func(t *testing.T) {
+		var timeouts []int32
+		notReady := errors.New(`Get "http://cp.cloudflare.com/": endpoint is not ready yet`)
+		_, err := probeWaitingEndpoint(
+			func(link string, timeout int32) (int32, error) {
+				timeouts = append(timeouts, timeout)
+				return 0, notReady
+			}, "http://cp.cloudflare.com/", 4000,
+			time.Now().Add(-time.Second), true)
+		if !errors.Is(err, notReady) {
+			t.Fatalf("err=%v", err)
+		}
+		// 窗已耗尽：不延长、不重试。
+		if len(timeouts) != 1 || timeouts[0] != 4000 {
+			t.Fatalf("timeouts=%v", timeouts)
 		}
 	})
 }

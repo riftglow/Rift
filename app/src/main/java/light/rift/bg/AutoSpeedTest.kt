@@ -26,6 +26,7 @@ import light.rift.ktx.Logs
 import light.rift.ktx.app
 import light.rift.ktx.isIpAddress
 import light.rift.ktx.readableMessage
+import light.rift.ui.NodeFilter
 import light.rift.ui.TcpTestVerdict
 import light.rift.widget.RiftWidgetProvider
 
@@ -243,13 +244,29 @@ object AutoSpeedTest {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                val status = failureStatus(3)
+                                // 370：endpoint 未就绪落未知
+                                // 不判死（见 NodeFilter）。
+                                val notReady = NodeFilter
+                                    .isEndpointNotReady(
+                                        e.readableMessage
+                                    )
+                                val status = if (notReady) {
+                                    NodeFilter.STATUS_UNKNOWN
+                                } else {
+                                    failureStatus(3)
+                                }
                                 writeResult(
                                     profile.id, status, 0,
-                                    if (status == 4) {
-                                        app.getString(R.string.connection_test_unknown)
-                                    } else {
-                                        e.readableMessage
+                                    when {
+                                        notReady -> app.getString(
+                                            R.string
+                                                .connection_test_tunnel_establishing
+                                        )
+                                        status == 4 -> app.getString(
+                                            R.string
+                                                .connection_test_unknown
+                                        )
+                                        else -> e.readableMessage
                                     }
                                 )
                                 results[profile.id] = status

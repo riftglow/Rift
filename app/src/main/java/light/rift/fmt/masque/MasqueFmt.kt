@@ -89,6 +89,12 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
         if (bean.disableCapsuleContextId) {
             disable_capsule_context_id = true
         }
+        // 370 Issue #1：on_demand 恒 true（导入值忽略，
+        // 不落 Bean）。好节点建隧道实测 6–11 秒，false
+        // 时测速探针在就绪前立刻失败误判不可用；true
+        // 时核心等就绪再拨，测速等待窗在 libcore 侧
+        // 独立给够（见 box.go endpointWaitWindowMs）。
+        on_demand = true
     }
 }
 

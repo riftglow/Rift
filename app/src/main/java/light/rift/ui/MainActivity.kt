@@ -773,8 +773,23 @@ class MainActivity : ThemedActivity(),
                             "use of closed network connection", ignoreCase = true
                         )
                     ) {
+                        // 370：endpoint 等满等待窗仍未就绪
+                        // 不是节点死了，明说隧道建立中。
                         snackbar(
-                            getString(R.string.connection_test_error, e.readableMessage)
+                            if (NodeFilter.isEndpointNotReady(
+                                    e.readableMessage
+                                )
+                            ) {
+                                getString(
+                                    R.string
+                                        .connection_test_tunnel_establishing
+                                )
+                            } else {
+                                getString(
+                                    R.string.connection_test_error,
+                                    e.readableMessage,
+                                )
+                            }
                         ).show()
                     }
                 }

@@ -74,37 +74,44 @@ object EgressIp {
 
     fun queryJson(): JSONObject {
         val connected = DataStore.serviceState.connected
-        val startedAt = System.currentTimeMillis()
-        try {
-            return queryOnce(connected)
-        } catch (e: Exception) {
-            // 329：MASQUE 等 endpoint 节点握手比普通出站晚约 1 秒，
-            // 连上瞬间首轮探测撞 endpoint is not ready yet，三源
-            // 立刻 EOF 全灭，出口 IP 要等下一轮定时刷新才出来。
-            // 整链快速失败（见 shouldRetryAfterFastFailure）就退避
-            // 1.8 秒整链重试一次；慢失败不重试，节点真不通时不
-            // 把等待翻倍。mixed 未就绪同理退避重试（连上瞬间
-            // 入站还没监听，探端口立刻被拒，旧写法直接报错、
-            // 不给重试机会）。重试仍失败抛重试的错，不顶旧 IP。
-            if (!shouldRetryAfterFastFailure(
-                    connected,
-                    System.currentTimeMillis() - startedAt,
-                    mixedUnready = e is MixedUnreadyException,
-                )
-            ) {
-                throw e
-            }
+        var attempt = 0
+        while (true) {
+            val startedAt = System.currentTimeMillis()
             try {
-                Thread.sleep(RETRY_DELAY_MS)
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw e
+                return queryOnce(connected)
+            } catch (e: Exception) {
+                // 329/370：MASQUE 等 endpoint 节点建隧道慢
+                // （370 实测好节点 6–11 秒），连上瞬间首轮
+                // 探测撞 endpoint 未就绪，三源立刻 EOF 全
+                // 灭。整链快速失败就退避整链重试，退避逐轮
+                // 拉长盖住建隧道时间（1.8+3+5 秒量级）；
+                // 慢失败不重试，节点真不通时不把等待翻倍。
+                // mixed 未就绪同理（连上瞬间入站还没监听）。
+                // 重试仍失败抛最后一轮的错，不顶旧 IP。
+                if (attempt >= RETRY_DELAYS_MS.size ||
+                    !shouldRetryAfterFastFailure(
+                        connected,
+                        System.currentTimeMillis() - startedAt,
+                        mixedUnready = e is MixedUnreadyException,
+                    )
+                ) {
+                    throw e
+                }
+                try {
+                    Thread.sleep(RETRY_DELAYS_MS[attempt])
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+                attempt++
+                // 重试前复核连接快照：退避期间已断开（或
+                // 状态翻转）就不重试——拿旧快照走 mixed
+                // 只会再失败，改走直连更会把直连 IP 误标
+                // 出口 IP。抛本轮的错。
+                if (DataStore.serviceState.connected != connected) {
+                    throw e
+                }
             }
-            // 重试前复核连接快照：退避期间已断开（或状态翻转）
-            // 就不重试——拿旧快照走 mixed 只会再失败，改走直连
-            // 更会把直连 IP 误标出口 IP。抛首轮的错。
-            if (DataStore.serviceState.connected != connected) throw e
-            return queryOnce(connected)
         }
     }
 
@@ -124,8 +131,13 @@ object EgressIp {
         return queryChain(connected)
     }
 
-    /** 首轮整链快速失败的退避间隔：盖住 endpoint 约 1 秒的握手。 */
-    const val RETRY_DELAY_MS = 1800L
+    /**
+     * 整链快速失败的逐轮退避间隔：370 实测好节点建
+     * 隧道 6–11 秒，1.8+3+5 秒退避加各轮查询耗时盖
+     * 得住；on_demand 后拨号本身也会等就绪，退避是
+     * 双保险。
+     */
+    val RETRY_DELAYS_MS = longArrayOf(1800L, 3000L, 5000L)
 
     /**
      * 是否退避重试：仅连接状态且整链在 2 秒内全灭才算

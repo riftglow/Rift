@@ -453,6 +453,7 @@
     <string name="connection_test_timeout">超时</string>
     <string name="connection_test_unreachable">不可达</string>
     <string name="connection_test_unknown">未知</string>
+    <string name="connection_test_tunnel_establishing">隧道建立中，稍后再测</string>
     <string name="subscription_successor_connected">正在用的节点已下架，已接续到同名新节点并重载：%1$s</string>
     <string name="subscription_successor_selected">选中的节点已不在订阅中，已改选同名新节点（下次连接生效）：%1$s</string>
     <string name="subscription_successor_kept_old">正在用的节点已不在订阅中，且无唯一同名新节点可接续，已保留旧节点：%1$s</string>

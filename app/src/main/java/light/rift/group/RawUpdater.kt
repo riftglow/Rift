@@ -3350,9 +3350,13 @@ object RawUpdater : GroupUpdater() {
             }
         }
         // 369：两个 disable 开关须布尔（同 tls.insecure 口径）。
+        // 370：on_demand 同须布尔；值不落 Bean，生成配置
+        // 恒发 true（等隧道就绪，见 MasqueFmt），导入写
+        // false 也按 true 跑，不记丢弃。
         for (field in listOf(
             "disable_version_fallback",
             "disable_capsule_context_id",
+            "on_demand",
         )) {
             val raw = entry.opt(field)
             if (raw != null && raw != JSONObject.NULL &&
@@ -3561,7 +3565,7 @@ object RawUpdater : GroupUpdater() {
             "password", "path", "version", "tls", "detour",
             "protocol", "headers", "address", "mtu",
             "http2_connect_mode", "disable_version_fallback",
-            "disable_capsule_context_id",
+            "disable_capsule_context_id", "on_demand",
         )
         val dropped = entry.keys().asSequence()
             .filter { it !in known }

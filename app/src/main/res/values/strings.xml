@@ -536,6 +536,7 @@
     <string name="connection_test_unreachable">Unreachable</string>
     <string name="connection_test_timeout">Timeout</string>
     <string name="connection_test_unknown">Unknown</string>
+    <string name="connection_test_tunnel_establishing">Tunnel establishing, test again later</string>
     <string name="subscription_successor_connected">Running profile was removed; switched to the new profile with the same name and reloaded: %1$s</string>
     <string name="subscription_successor_selected">Selected profile is no longer in the subscription; switched selection to the new profile with the same name (applies on next connection): %1$s</string>
     <string name="subscription_successor_kept_old">Running profile is no longer in the subscription and no unique same-name replacement exists; kept the old profile: %1$s</string>

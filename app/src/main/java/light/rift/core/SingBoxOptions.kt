@@ -4981,6 +4981,16 @@ class SingBoxOptions {
 
         var disable_capsule_context_id: Boolean? = null
 
+        // 370 Issue #1：on_demand 恒发 true。false 时隧道
+        // 未建好拨号立刻报 endpoint is not ready yet，
+        // 测速/出口探测/真实流量首包全撞；true 时核心
+        // WaitReady 事件驱动等隧道就绪（上限 min(ctx,
+        // 15s)），session 失败回真实错误。副作用核过：
+        // 未被引用的 endpoint 才会被 suspend，选中在用
+        // 的被 proxy 引用不会挂起；代价是死 endpoint
+        // 拨号等到超时而非立刻失败。
+        var on_demand: Boolean? = null
+
     }
 
     // WARP 批：WireGuard 以 endpoint 形态复活（核心 endpoint

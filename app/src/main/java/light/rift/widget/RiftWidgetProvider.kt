@@ -470,13 +470,7 @@ open class RiftWidgetProvider : AppWidgetProvider() {
             val protocolText = WidgetState.protocolLabel(
                 shown?.let { runCatching { it.displayType() }.getOrNull() }
             )
-            val modeText = context.getString(
-                when (WidgetState.routeMode(DataStore.routeMode)) {
-                    WidgetRouteMode.GLOBAL -> R.string.route_mode_global
-                    WidgetRouteMode.DIRECT -> R.string.route_mode_direct
-                    WidgetRouteMode.RULE -> R.string.route_mode_rule
-                }
-            )
+            val modeText = modeText(context)
 
             for ((id, generation) in generations) {
                 // M12：更新的刷新已启动，这帧旧结果整帧丢弃。
@@ -569,7 +563,7 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                         // 366：协议上限按实际总宽动态算（判定在
                         // WidgetState.wideProtocolMaxWidthDp），
                         // 延时/模式胶囊宽按 14sp 实测 + 左右
-                        // padding 22dp；预算不够整颗藏协议，
+                        // padding 18dp；预算不够整颗藏协议，
                         // 模式胶囊不再被挤成空白药丸。宽度
                         // 未知（rawWidth<=0）给满上限旧口径。
                         val protocolMaxDp = if (protocolText != null) {
@@ -597,7 +591,14 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_protocol_wrap, View.GONE)
                             views.setViewVisibility(R.id.widget_protocol, View.GONE)
                         }
+                        // 366 设计图：模式胶囊必带文字，每次
+                        // 刷新都写（速度局部帧同）；文本为空
+                        // 整颗 GONE，绝不留空白胶囊。
                         views.setTextViewText(R.id.widget_mode, modeText)
+                        views.setViewVisibility(
+                            R.id.widget_mode,
+                            if (modeText.isBlank()) View.GONE else View.VISIBLE,
+                        )
                         // 速度行与错误行共用一行高：有失败原因时错误
                         // 优先（未连接才有错误行）；其余显速度行，
                         // 先摆「—」占位，已连接时下一轮流量事件的
@@ -660,7 +661,9 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_bar_spacer, View.VISIBLE)
                             views.setViewVisibility(
                                 R.id.widget_mode,
-                                if (WidgetState.barShowMode(minWidth)) {
+                                if (modeText.isNotBlank() &&
+                                    WidgetState.barShowMode(minWidth)
+                                ) {
                                     View.VISIBLE
                                 } else {
                                     View.GONE
@@ -741,9 +744,18 @@ open class RiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        /** 模式胶囊文案（全量 render 与速度局部帧共用）。 */
+        private fun modeText(context: Context): String = context.getString(
+            when (WidgetState.routeMode(DataStore.routeMode)) {
+                WidgetRouteMode.GLOBAL -> R.string.route_mode_global
+                WidgetRouteMode.DIRECT -> R.string.route_mode_direct
+                WidgetRouteMode.RULE -> R.string.route_mode_rule
+            }
+        )
+
         /**
          * 宽布局标签胶囊实测宽（366）：14sp 文案宽（按系统
-         * 字体缩放）+ 左右 padding 22dp，向上取整。启动器
+         * 字体缩放）+ 左右 padding 18dp，向上取整。启动器
          * 与本进程同字体缩放口径，估算误差由预算余量兜。
          */
         private fun pillWidthDp(context: Context, text: String): Int {
@@ -754,7 +766,7 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                 )
             }
             val textDp = paint.measureText(text) / metrics.density
-            return kotlin.math.ceil(textDp).toInt() + 22
+            return kotlin.math.ceil(textDp).toInt() + 18
         }
 
         /** 电源键底+图标按开/关刷（352 双层 visibility）。 */
@@ -946,8 +958,9 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                         // 已连接才有速度帧：第二行切回状态+模式+
                         // 速度（错误文案让位），窄宽降级逐项同
                         // 全量 render（状态/↓/↑/模式/延迟胶囊），
-                        // 已隐藏的不刷回；模式文案不重设，局部
-                        // 更新保留。
+                        // 已隐藏的不刷回；模式文案每帧重写
+                        // （366：局部帧不写会留空白胶囊），
+                        // 文本为空整颗 GONE。
                         views.setViewVisibility(
                             R.id.widget_status,
                             if (WidgetState.barShowStatus(minWidth)) {
@@ -958,9 +971,13 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                         )
                         views.setViewVisibility(R.id.widget_error, View.GONE)
                         views.setViewVisibility(R.id.widget_bar_spacer, View.VISIBLE)
+                        val barModeText = modeText(appContext)
+                        views.setTextViewText(R.id.widget_mode, barModeText)
                         views.setViewVisibility(
                             R.id.widget_mode,
-                            if (WidgetState.barShowMode(minWidth)) {
+                            if (barModeText.isNotBlank() &&
+                                WidgetState.barShowMode(minWidth)
+                            ) {
                                 View.VISIBLE
                             } else {
                                 View.GONE
@@ -995,6 +1012,18 @@ open class RiftWidgetProvider : AppWidgetProvider() {
                     } else {
                         views.setViewVisibility(R.id.widget_speed_row, View.VISIBLE)
                         views.setViewVisibility(R.id.widget_error, View.GONE)
+                        // 366 设计图：模式文字每帧重写，空则
+                        // 整颗 GONE，不留空白胶囊。
+                        val wideModeText = modeText(appContext)
+                        views.setTextViewText(R.id.widget_mode, wideModeText)
+                        views.setViewVisibility(
+                            R.id.widget_mode,
+                            if (wideModeText.isBlank()) {
+                                View.GONE
+                            } else {
+                                View.VISIBLE
+                            },
+                        )
                     }
                     views.setTextViewText(R.id.widget_speed_down, down)
                     views.setTextViewText(R.id.widget_speed_up, up)

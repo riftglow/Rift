@@ -83,11 +83,11 @@
                 android:id="@+id/widget_ping_good"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="5dp"
                 android:background="@drawable/widget_ping_pill_good"
-                android:paddingStart="11dp"
+                android:paddingStart="9dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="11dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_ping_good_text"
                 android:textSize="14sp"
@@ -97,11 +97,11 @@
                 android:id="@+id/widget_ping_ok"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="5dp"
                 android:background="@drawable/widget_ping_pill_ok"
-                android:paddingStart="11dp"
+                android:paddingStart="9dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="11dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_ping_ok_text"
                 android:textSize="14sp"
@@ -111,11 +111,11 @@
                 android:id="@+id/widget_ping_bad"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="5dp"
                 android:background="@drawable/widget_ping_pill_bad"
-                android:paddingStart="11dp"
+                android:paddingStart="9dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="11dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_ping_bad_text"
                 android:textSize="14sp"
@@ -125,11 +125,11 @@
                 android:id="@+id/widget_ping_none"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="5dp"
                 android:background="@drawable/widget_ping_pill_none"
-                android:paddingStart="11dp"
+                android:paddingStart="9dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="11dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="2dp"
                 android:text="— ms"
                 android:textColor="@color/widget_ping_none_text"
@@ -137,16 +137,18 @@
 
             <!-- 352：协议框 wrap 不吃弹性宽，模式胶囊紧跟
                  协议（同条形规则钉位口径）；349 的 weight 框
-                 会把模式推到行尾留空。366：静态 maxWidth
-                 76dp 在约 320dp 宽配长协议名时仍超左列、
-                 模式被挤成空白药丸，provider 按实际总宽
-                 动态 setMaxWidth 收协议（预算不够整颗藏），
-                 此处 76dp 只是上限与未知宽口径。 -->
+                 会把模式推到行尾留空。366 设计图：协议
+                 上限放宽 112dp 完整显示 Shadowsocks、过长
+                 只截协议名，规则胶囊必带文字（空则整颗藏，
+                 provider 全量与速度局部帧都写模式文字）；
+                 胶囊左右 padding 11→9dp、间距 6→5dp 腾宽，
+                 provider 再按实际总宽动态 setMaxWidth 收
+                 协议保模式完整（预算不够整颗藏协议）。 -->
             <FrameLayout
                 android:id="@+id/widget_protocol_wrap"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="5dp"
                 android:visibility="gone">
 
                 <TextView
@@ -156,10 +158,10 @@
                     android:background="@drawable/widget_tag_pill"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:maxWidth="76dp"
-                    android:paddingStart="11dp"
+                    android:maxWidth="112dp"
+                    android:paddingStart="9dp"
                     android:paddingTop="2dp"
-                    android:paddingEnd="11dp"
+                    android:paddingEnd="9dp"
                     android:paddingBottom="2dp"
                     android:textColor="@color/widget_protocol_text"
                     android:textSize="14sp"
@@ -173,9 +175,9 @@
                 android:background="@drawable/widget_mode_pill"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:paddingStart="11dp"
+                android:paddingStart="9dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="11dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="2dp"
                 android:textColor="@color/widget_mode_text"
                 android:textSize="14sp" />

@@ -305,25 +305,24 @@ class WidgetStateTest {
 
     @Test
     fun `wide protocol max width shrinks before mode pill is squeezed`() {
-        // 366 真机：约 320dp 宽、延时胶囊约 74dp、模式
-        // 胶囊约 50dp，协议静态上限 76dp 超左列、模式被
-        // 挤成空白药丸；动态上限收到 54dp 保模式完整。
-        assertEquals(54, WidgetState.wideProtocolMaxWidthDp(320, 74, 50))
-        // 够宽给满上限，不误截。
-        assertEquals(74, WidgetState.wideProtocolMaxWidthDp(340, 74, 50))
-        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(342, 74, 50))
-        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(400, 74, 50))
+        // 366 真机+设计图：协议上限放宽 112dp 完整显示
+        // Shadowsocks，延时胶囊约 70dp、模式胶囊约 46dp
+        // （padding 收窄后）；宽够给满，窄了只截协议名、
+        // 模式保固有宽，预算 <40dp 整颗藏协议。
+        assertEquals(112, WidgetState.wideProtocolMaxWidthDp(368, 70, 46))
+        assertEquals(112, WidgetState.wideProtocolMaxWidthDp(400, 70, 46))
+        assertEquals(84, WidgetState.wideProtocolMaxWidthDp(340, 70, 46))
+        assertEquals(64, WidgetState.wideProtocolMaxWidthDp(320, 70, 46))
         // 预算刚够成形（40dp）显，再窄整颗藏。
-        assertEquals(40, WidgetState.wideProtocolMaxWidthDp(306, 74, 50))
-        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(305, 74, 50))
-        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(300, 74, 50))
-        // 英文模式文案更宽（约 70dp），同宽先藏协议。
-        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(320, 74, 70))
-        assertEquals(44, WidgetState.wideProtocolMaxWidthDp(330, 74, 70))
+        assertEquals(40, WidgetState.wideProtocolMaxWidthDp(296, 70, 46))
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(295, 70, 46))
+        // 英文模式文案更宽（约 66dp），同宽协议先让位。
+        assertEquals(44, WidgetState.wideProtocolMaxWidthDp(320, 70, 66))
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(315, 70, 66))
         // 字体放大胶囊变宽，预算跟着收。
-        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(320, 90, 60))
+        assertEquals(null, WidgetState.wideProtocolMaxWidthDp(320, 86, 56))
         // 宽度未知照旧口径给满上限，不误藏/误截。
-        assertEquals(76, WidgetState.wideProtocolMaxWidthDp(0, 74, 50))
+        assertEquals(112, WidgetState.wideProtocolMaxWidthDp(0, 70, 46))
     }
 
     @Test

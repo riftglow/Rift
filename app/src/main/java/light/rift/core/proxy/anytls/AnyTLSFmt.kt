@@ -63,17 +63,21 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
     }
 }
 
-// anytls://[密码@]host[:port]/?[insecure=1&sni=..&fp=..][#名称]
+// anytls://[密码@]host[:port]/?[insecure=1&sni=..&alpn=..&fp=..][#名称]
 // 解析与导出为 Rift 自有实现（去 NekoBox 化阶段 2），走 ProxyLink
 // 拆解器；端口缺省 443，导出恒显式写端口。
 fun AnyTLSBean.toUri(): String {
-    // 参数顺序与旧版导出一致：insecure、sni、fp，有才加。
+    // 参数顺序：insecure、sni、alpn、fp，有才加（alpn 376 补，
+    // 与 Trojan 链接同名同形，逗号分隔）。
     val params = mutableListOf<Pair<String, String>>()
     if (allowInsecure) {
         params.add("insecure" to "1")
     }
     if (!sni.isNullOrBlank()) {
         params.add("sni" to sni)
+    }
+    alpn.blankAsNull()?.let {
+        params.add("alpn" to it.replace("\n", ","))
     }
     if (!utlsFingerprint.isNullOrBlank()) {
         params.add("fp" to utlsFingerprint.trim().lowercase())
@@ -107,6 +111,7 @@ fun parseAnytls(url: String): AnyTLSBean {
         // （%3A 编码的冒号完整保留在密码里）。
         password = link.username
         sni = link.queryParameter("sni") ?: ""
+        link.queryParameter("alpn")?.let { alpn = it }
         link.queryParameter("insecure")?.also {
             allowInsecure = it == "1" || it.equals("true", ignoreCase = true)
         }

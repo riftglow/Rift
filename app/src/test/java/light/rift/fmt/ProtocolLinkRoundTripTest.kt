@@ -688,19 +688,23 @@ class ProtocolLinkRoundTripTest {
     fun anytlsRoundTrip() {
         val bean = parseAnytls(
             "anytls://fake-password@example.com:443?sni=example.com" +
-                "&insecure=1&fp=chrome#golden-anytls"
+                "&insecure=1&alpn=h2,http/1.1&fp=chrome#golden-anytls"
         )
         assertEquals("fake-password", bean.password)
         assertEquals("example.com", bean.serverAddress)
         assertEquals(443, bean.serverPort)
         assertEquals("example.com", bean.sni)
         assertTrue(bean.allowInsecure)
+        assertEquals("h2,http/1.1", bean.alpn)
         assertEquals("chrome", bean.utlsFingerprint)
 
+        // 导出字面形：逗号/斜杠百分号编码，生态通行形。
+        assertTrue(bean.anytlsToUri().contains("alpn=h2%2Chttp%2F1.1"))
         val again = parseAnytls(bean.anytlsToUri())
         assertEquals(bean.password, again.password)
         assertEquals(bean.sni, again.sni)
         assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.alpn, again.alpn)
         assertEquals(bean.utlsFingerprint, again.utlsFingerprint)
         assertEquals(bean.name, again.name)
     }
@@ -716,8 +720,19 @@ class ProtocolLinkRoundTripTest {
         assertTrue(bean.allowInsecure)
         val exported = bean.anytlsToUri()
         assertTrue(exported.startsWith("anytls://fake-password@example.com:443/?"))
-        // 参数顺序 insecure、sni、fp，与旧版导出一致。
+        // 参数顺序 insecure、sni、alpn、fp。
         assertTrue(exported.contains("?insecure=1&sni=example.com#"))
+
+        // alpn 多行存值导出逗号形，往返不丢（376）。
+        val multi = parseAnytls(
+            "anytls://fake-password@example.com:443?alpn=h2#x"
+        ).apply { alpn = "h2\nhttp/1.1" }
+        assertEquals("h2,http/1.1", parseAnytls(multi.anytlsToUri()).alpn)
+        // 无 alpn 不导出空参数。
+        assertFalse(
+            parseAnytls("anytls://fake-password@example.com:443#x")
+                .anytlsToUri().contains("alpn=")
+        )
 
         // insecure 非 1/true 不开。
         assertFalse(

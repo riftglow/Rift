@@ -1,6 +1,5 @@
 package light.rift.fmt.v2ray
 
-import android.text.TextUtils
 import com.google.gson.Gson
 import light.rift.database.DataStore
 import light.rift.fmt.ProxyLink
@@ -55,7 +54,33 @@ data class VmessQRCode(
     var sni: String = "",
     var alpn: String = "",
     var fp: String = "",
+    // 跳过证书验证：脚本/其它客户端在 base64 JSON 里写
+    // allowInsecure（布尔或字符串），也有 insecure /
+    // allow_insecure 拼写。Any 承接布尔/数字/字符串三形，
+    // 解析时统一归一；导出恒写 allowInsecure 布尔形。
+    var allowInsecure: Any? = null,
+    var insecure: Any? = null,
+    var allow_insecure: Any? = null,
 )
+
+/**
+ * allowInsecure 多拼写多类型归一：true/1/"1"/"true" 为开。
+ * 多拼写并存时主拼写优先、首个非空值定案——显式关不被
+ * 别名盖掉（安全开关不 fail-open）。
+ */
+internal fun vmessInsecureFlag(vararg values: Any?): Boolean {
+    val first = values.firstOrNull {
+        it != null && !(it is String && it.isBlank())
+    } ?: return false
+    return when (first) {
+        is Boolean -> first
+        is Number -> first.toDouble() == 1.0
+        is String -> first.trim().let { s ->
+            s == "1" || s.equals("true", ignoreCase = true)
+        }
+        else -> false
+    }
+}
 
 fun StandardV2RayBean.isTLS(): Boolean {
     // 大小写不敏感：存量/外部导入的 security=TLS 不能被当
@@ -123,6 +148,10 @@ internal fun parseV2RayStd(link: String): VMessBean {
                 }
             }
         }
+
+        listOf("allowInsecure", "insecure", "allow_insecure")
+            .firstNotNullOfOrNull { url.queryParameter(it)?.takeIf { v -> v.isNotBlank() } }
+            ?.let { bean.allowInsecure = vmessInsecureFlag(it) }
 
         // type 存归一后的传输名（ws 而非 ws+tls）：旧口径存原样
         // 会被 validateBean 的传输白名单整条拒掉，序列化也对不上
@@ -244,10 +273,6 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
     when (security) {
         "tls", "reality" -> {
             security = "tls"
-            url.queryParameter("allowInsecure")?.let {
-                allowInsecure = it == "1" ||
-                    it.equals("true", ignoreCase = true)
-            }
             url.queryParameter("sni")?.let {
                 sni = it
             }
@@ -268,6 +293,12 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
             }
         }
     }
+
+    // 跳过验证认 allowInsecure/insecure/allow_insecure 三拼写
+    // （通用口径）；无 TLS 也落 Bean，编辑页开 TLS 后仍生效。
+    listOf("allowInsecure", "insecure", "allow_insecure")
+        .firstNotNullOfOrNull { url.queryParameter(it)?.takeIf { v -> v.isNotBlank() } }
+        ?.let { allowInsecure = vmessInsecureFlag(it) }
 
     when (type) {
         "http" -> {
@@ -391,12 +422,9 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
         url.queryParameter("alterId")?.apply { toIntOrNull()?.let { alterId = it } }
         url.queryParameter("path")?.apply { path = this }
         url.queryParameter("tls")?.apply { security = "tls" }
-        url.queryParameter("allowInsecure")
-            ?.apply {
-                if (this == "1" || equals("true", ignoreCase = true)) {
-                    allowInsecure = true
-                }
-            }
+        listOf("allowInsecure", "insecure", "allow_insecure")
+            .firstNotNullOfOrNull { url.queryParameter(it)?.takeIf { v -> v.isNotBlank() } }
+            ?.let { if (vmessInsecureFlag(it)) allowInsecure = true }
         url.queryParameter("obfs")?.apply {
             type = trim().lowercase()
                 .replace("websocket", "ws").replace("none", "tcp")
@@ -420,14 +448,20 @@ fun parseV2RayN(link: String): VMessBean {
     if (result.contains("= vmess")) {
         return parseCsvVMess(result)
     }
+    return parseVmessQRCodeJson(result)
+}
+
+/** v2rayN base64 JSON 本体（纯字段解析，JVM 单测可跑）。 */
+internal fun parseVmessQRCodeJson(result: String): VMessBean {
     val bean = VMessBean()
     val vmessQRCode = Gson().fromJson(result, VmessQRCode::class.java)
+        ?: throw Exception("invalid VmessQRCode")
 
     // Although VmessQRCode fields are non null, looks like Gson may still create null fields
-    if (TextUtils.isEmpty(vmessQRCode.add)
-        || TextUtils.isEmpty(vmessQRCode.port)
-        || TextUtils.isEmpty(vmessQRCode.id)
-        || TextUtils.isEmpty(vmessQRCode.net)
+    if (vmessQRCode.add.isNullOrEmpty()
+        || vmessQRCode.port.isNullOrEmpty()
+        || vmessQRCode.id.isNullOrEmpty()
+        || vmessQRCode.net.isNullOrEmpty()
     ) {
         throw Exception("invalid VmessQRCode")
     }
@@ -464,6 +498,13 @@ fun parseV2RayN(link: String): VMessBean {
             bean.utlsFingerprint = vmessQRCode.fp?.trim()?.lowercase() ?: ""
         }
     }
+    // 跳过验证三拼写任一为真即开（无 TLS 时也落 Bean，
+    // 编辑页开 TLS 后仍生效；链式/前置同走 Bean 构建）。
+    bean.allowInsecure = vmessInsecureFlag(
+        vmessQRCode.allowInsecure,
+        vmessQRCode.insecure,
+        vmessQRCode.allow_insecure,
+    )
 
     return bean
 }
@@ -487,6 +528,10 @@ private fun parseCsvVMess(csv: String): VMessBean {
         when {
             it.equals("over-tls=true", ignoreCase = true) ->
                 bean.security = "tls"
+            it.substringBefore("=").trim().lowercase() in
+                listOf("allowinsecure", "insecure", "allow_insecure") &&
+                vmessInsecureFlag(it.substringAfter("=", "")) ->
+                bean.allowInsecure = true
             it.startsWith("tls-host=") -> bean.host = it.substringAfter("=")
             it.startsWith("obfs=") ->
                 bean.type = it.substringAfter("=").trim().lowercase()
@@ -508,9 +553,13 @@ private fun parseCsvVMess(csv: String): VMessBean {
 
 }
 
-fun VMessBean.toV2rayN(): String {
+fun VMessBean.toV2rayN(): String =
+    "vmess://" + NGUtil.encode(Gson().toJson(vmessQRCodeOf()))
+
+/** 导出 JSON 本体（纯字段组装，JVM 单测可跑）。 */
+internal fun VMessBean.vmessQRCodeOf(): VmessQRCode {
     val bean = this
-    return "vmess://" + VmessQRCode().apply {
+    return VmessQRCode().apply {
         v = "2"
         ps = bean.name
         add = normalizeHostForExport(bean.serverAddress)
@@ -542,8 +591,8 @@ fun VMessBean.toV2rayN(): String {
         sni = bean.sni
         alpn = bean.alpn.replace("\n", ",")
         fp = bean.utlsFingerprint.trim().lowercase()
-    }.let {
-        NGUtil.encode(Gson().toJson(it))
+        // 跳过验证恒写明布尔形，换壳/导出不丢默认值。
+        allowInsecure = bean.allowInsecure
     }
 }
 

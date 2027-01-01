@@ -37,6 +37,8 @@ import light.rift.fmt.tuic.parseTuic
 import light.rift.fmt.tuic.toUri as tuicToUri
 import light.rift.fmt.v2ray.VMessBean
 import light.rift.fmt.v2ray.parseV2RayStd
+import light.rift.fmt.v2ray.parseVmessQRCodeJson
+import light.rift.fmt.v2ray.vmessQRCodeOf
 import light.rift.fmt.v2ray.toUri as vlessToUri
 import light.rift.ktx.mergeShadowTlsPlugin
 import light.rift.ktx.parseShadowTlsPluginOpts
@@ -147,6 +149,47 @@ class ProtocolLinkRoundTripTest {
         assertEquals("/vmess", bean.path)
         assertEquals("tls", bean.security)
         assertEquals("golden-vmess", bean.name)
+    }
+
+    @Test
+    fun vmessAllowInsecureAliasesAndRoundTrip() {
+        // base64 JSON 三拼写 × 布尔/字符串/数字形都认，
+        // 不只认脚本格式；导出恒写 allowInsecure 布尔形。
+        fun json(extra: String) =
+            """{"v":"2","ps":"golden","add":"example.com","port":"443",""" +
+                """"id":"$uuid","aid":"0","scy":"auto","net":"ws","type":"none",""" +
+                """"host":"example.com","path":"/vmess","tls":"tls",""" +
+                """"sni":"example.com",$extra}"""
+        assertTrue(parseVmessQRCodeJson(json(""""allowInsecure":true""")).allowInsecure)
+        assertTrue(parseVmessQRCodeJson(json(""""allowInsecure":"true"""")).allowInsecure)
+        assertTrue(parseVmessQRCodeJson(json(""""insecure":1""")).allowInsecure)
+        assertTrue(parseVmessQRCodeJson(json(""""allow_insecure":"1"""")).allowInsecure)
+        assertFalse(parseVmessQRCodeJson(json(""""allowInsecure":false""")).allowInsecure)
+        assertFalse(parseVmessQRCodeJson(json(""""allowInsecure":"0"""")).allowInsecure)
+        // 多拼写冲突：主拼写优先，显式关不被别名盖掉。
+        assertFalse(
+            parseVmessQRCodeJson(
+                json(""""allowInsecure":false,"insecure":true""")
+            ).allowInsecure
+        )
+        assertTrue(
+            parseVmessQRCodeJson(
+                json(""""allowInsecure":true,"insecure":false""")
+            ).allowInsecure
+        )
+
+        val bean = parseVmessQRCodeJson(json(""""insecure":true"""))
+        assertEquals(true, bean.vmessQRCodeOf().allowInsecure)
+        bean.allowInsecure = false
+        assertEquals(false, bean.vmessQRCodeOf().allowInsecure)
+
+        // ducksoft 查询形三拼写同认。
+        for (key in listOf("allowInsecure", "insecure", "allow_insecure")) {
+            val duck = parseV2RayStd(
+                "vmess://$uuid@example.com:443?type=ws&security=tls&$key=1#x"
+            )
+            assertTrue(key, duck.allowInsecure)
+        }
     }
 
     @Test

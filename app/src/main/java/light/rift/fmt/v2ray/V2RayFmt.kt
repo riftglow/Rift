@@ -9,6 +9,8 @@ import light.rift.fmt.hostForLink
 import light.rift.fmt.normalizeHostForExport
 import light.rift.fmt.requireLinkPort
 import light.rift.fmt.http.HttpBean
+import light.rift.fmt.hysteria.certificateSha256ToBase64
+import light.rift.fmt.hysteria.normalizeCertificateSha256List
 import light.rift.fmt.percentDecode
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.ktx.*
@@ -61,6 +63,9 @@ data class VmessQRCode(
     var allowInsecure: Any? = null,
     var insecure: Any? = null,
     var allow_insecure: Any? = null,
+    // 377：证书 pin 与 ECH config（通用 TLS 链接 pcs/ech）。
+    var pcs: String? = null,
+    var ech: String? = null,
 )
 
 /**
@@ -80,6 +85,77 @@ internal fun vmessInsecureFlag(vararg values: Any?): Boolean {
         }
         else -> false
     }
+}
+
+/** pcs 多拼写（pcs/pinnedPeerCertSha256）归一落 Bean，非法原样存待校验点名。 */
+internal fun StandardV2RayBean.applyPinnedCert(raw: String?) {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return
+    pinnedCertSha256 = normalizeCertificateSha256List(value) ?: value
+}
+
+/**
+ * ECH config 归一（377 审计 H1）：链接/clash 的 ech 是 base64
+ * ECHConfigList，库内/核心要 PEM（ECH CONFIGS 块）。两形都认，
+ * 统一存 PEM；非法返回 null，调用方原样存待 validate 点名。
+ */
+fun normalizeEchConfig(raw: String): String? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    val body = if (value.contains("ECH CONFIGS")) {
+        val lines = value.lineSequence().map { it.trim() }
+            .filter { it.isNotEmpty() }.toList()
+        if (lines.firstOrNull() != "-----BEGIN ECH CONFIGS-----" ||
+            lines.lastOrNull() != "-----END ECH CONFIGS-----" ||
+            lines.count { it.startsWith("-----") } != 2
+        ) return null
+        lines.drop(1).dropLast(1).joinToString("")
+    } else {
+        value.filter { !it.isWhitespace() }
+    }
+    // 严格字母表/填充（MIME 解码器会吞杂质，不能用）。
+    val normalized = body.replace('-', '+').replace('_', '/')
+    if (normalized.length % 4 != 0 ||
+        !normalized.matches(Regex("[A-Za-z0-9+/]+={0,2}"))
+    ) return null
+    val bytes = try {
+        java.util.Base64.getDecoder().decode(normalized)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    // ECHConfigList 结构：u16 总长 + 条目(version fe0d + u16 长 + 内容)。
+    if (bytes.size < 8) return null
+    fun u16(i: Int) = ((bytes[i].toInt() and 0xFF) shl 8) or
+        (bytes[i + 1].toInt() and 0xFF)
+    if (u16(0) != bytes.size - 2) return null
+    var pos = 2
+    while (pos < bytes.size) {
+        if (pos + 4 > bytes.size || u16(pos) != 0xFE0D) return null
+        val len = u16(pos + 2)
+        pos += 4 + len
+        if (pos > bytes.size) return null
+    }
+    if (pos != bytes.size) return null
+    val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
+    return buildString {
+        append("-----BEGIN ECH CONFIGS-----\n")
+        b64.chunked(64).forEach { append(it).append('\n') }
+        append("-----END ECH CONFIGS-----")
+    }
+}
+
+/** 库内 PEM → 链接 ech 的 base64 形。 */
+fun echConfigToLink(pem: String): String =
+    pem.lineSequence().map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("-----") }
+        .joinToString("")
+
+/** ech 参数即 ECH config，非空才开（空值不误开）。 */
+internal fun StandardV2RayBean.applyEch(raw: String?) {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return
+    enableECH = true
+    echConfig = normalizeEchConfig(value) ?: value
 }
 
 fun StandardV2RayBean.isTLS(): Boolean {
@@ -152,6 +228,13 @@ internal fun parseV2RayStd(link: String): VMessBean {
         listOf("allowInsecure", "insecure", "allow_insecure")
             .firstNotNullOfOrNull { url.queryParameter(it)?.takeIf { v -> v.isNotBlank() } }
             ?.let { bean.allowInsecure = vmessInsecureFlag(it) }
+        bean.applyPinnedCert(
+            listOf("pcs", "pinnedPeerCertSha256", "pinSHA256")
+                .firstNotNullOfOrNull {
+                    url.queryParameter(it)?.takeIf { v -> v.isNotBlank() }
+                }
+        )
+        bean.applyEch(url.queryParameter("ech"))
 
         // type 存归一后的传输名（ws 而非 ws+tls）：旧口径存原样
         // 会被 validateBean 的传输白名单整条拒掉，序列化也对不上
@@ -291,6 +374,14 @@ internal fun VMessBean.parseDuckSoft(url: ProxyLink) {
             url.queryParameter("sid")?.let {
                 realityShortId = it
             }
+            applyPinnedCert(
+                listOf("pcs", "pinnedPeerCertSha256", "pinSHA256")
+                    .firstNotNullOfOrNull {
+                        url.queryParameter(it)
+                            ?.takeIf { v -> v.isNotBlank() }
+                    }
+            )
+            applyEch(url.queryParameter("ech"))
         }
     }
 
@@ -425,6 +516,13 @@ private fun tryResolveVmess4Kitsunebi(server: String): VMessBean {
         listOf("allowInsecure", "insecure", "allow_insecure")
             .firstNotNullOfOrNull { url.queryParameter(it)?.takeIf { v -> v.isNotBlank() } }
             ?.let { if (vmessInsecureFlag(it)) allowInsecure = true }
+        applyPinnedCert(
+            listOf("pcs", "pinnedPeerCertSha256", "pinSHA256")
+                .firstNotNullOfOrNull {
+                    url.queryParameter(it)?.takeIf { v -> v.isNotBlank() }
+                }
+        )
+        applyEch(url.queryParameter("ech"))
         url.queryParameter("obfs")?.apply {
             type = trim().lowercase()
                 .replace("websocket", "ws").replace("none", "tcp")
@@ -505,6 +603,8 @@ internal fun parseVmessQRCodeJson(result: String): VMessBean {
         vmessQRCode.insecure,
         vmessQRCode.allow_insecure,
     )
+    bean.applyPinnedCert(vmessQRCode.pcs)
+    bean.applyEch(vmessQRCode.ech)
 
     return bean
 }
@@ -532,6 +632,10 @@ private fun parseCsvVMess(csv: String): VMessBean {
                 listOf("allowinsecure", "insecure", "allow_insecure") &&
                 vmessInsecureFlag(it.substringAfter("=", "")) ->
                 bean.allowInsecure = true
+            it.startsWith("pcs=") ->
+                bean.applyPinnedCert(it.substringAfter("="))
+            it.startsWith("ech=") ->
+                bean.applyEch(it.substringAfter("="))
             it.startsWith("tls-host=") -> bean.host = it.substringAfter("=")
             it.startsWith("obfs=") ->
                 bean.type = it.substringAfter("=").trim().lowercase()
@@ -593,6 +697,11 @@ internal fun VMessBean.vmessQRCodeOf(): VmessQRCode {
         fp = bean.utlsFingerprint.trim().lowercase()
         // 跳过验证恒写明布尔形，换壳/导出不丢默认值。
         allowInsecure = bean.allowInsecure
+        if (isTLS() && bean.realityPubKey.isBlank()) {
+            pcs = bean.pinnedCertSha256.blankAsNull()
+            if (bean.enableECH) ech = bean.echConfig.blankAsNull()
+                ?.let { echConfigToLink(it) }
+        }
     }
 }
 
@@ -677,6 +786,14 @@ fun VMessBean.toUri(): String {
             if (allowInsecure) add("allowInsecure", "1")
             if (utlsFingerprint.isNotBlank()) {
                 add("fp", utlsFingerprint.trim().lowercase())
+            }
+            if (realityPubKey.isBlank()) {
+                if (pinnedCertSha256.isNotBlank()) {
+                    add("pcs", pinnedCertSha256)
+                }
+                if (enableECH && echConfig.isNotBlank()) {
+                    add("ech", echConfigToLink(echConfig))
+                }
             }
             if (realityPubKey.isNotBlank()) {
                 set("security", "reality")
@@ -879,6 +996,16 @@ fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
             alpn = mutableListOf("h2", "http/1.1")
         }
         if (bean.certificates.isNotBlank()) certificate = bean.certificates
+        // 377 pcs：非 Reality 才下发（Reality 靠公钥校验，pin 无义）。
+        if (bean.realityPubKey.isBlank() &&
+            bean.pinnedCertSha256.isNotBlank()
+        ) {
+            // 非法条目不静默丢（fail-open）：原样下发让核心
+            // 点名拒绝，正常路径 validate 已先拦。
+            certificate_sha256 = bean.pinnedCertSha256.split(',')
+                .map { certificateSha256ToBase64(it.trim()) ?: it.trim() }
+                .toMutableList()
+        }
         var fp = bean.utlsFingerprint
         if (bean.realityPubKey.isNotBlank()) {
             reality = OutboundRealityOptions().apply {
@@ -903,7 +1030,8 @@ fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
                 ech = OutboundECHOptions().apply {
                     enabled = true
                     if (bean.echConfig.isNotBlank()) {
-                        config = bean.echConfig.lines().toMutableList()
+                        config = (normalizeEchConfig(bean.echConfig)
+                            ?: bean.echConfig).lines().toMutableList()
                     }
                 }
             }

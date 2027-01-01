@@ -49,6 +49,7 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
     private val sni = textField("sni")
     private val alpn = textField("alpn")
     private val certificates = textField("certificates")
+    private val pinnedCertSha256 = textField("pinnedCertSha256")
     private val allowInsecure = boolField("allowInsecure")
     private val utlsFingerprint = textField("utlsFingerprint")
     private val realityPubKey = textField("realityPubKey")
@@ -293,6 +294,9 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                 else R.string.ech_sum
             )
             echConfig.preference.isVisible = usesTls && enabled && !realityOn
+            // 377：pin 与 Reality 互斥口径同 ECH，存量有值露行可清。
+            pinnedCertSha256.preference.isVisible = !realityOn ||
+                pinnedCertSha256.readStringFromCache().isNotBlank()
         }
         updateEchFold()
         enableECH.preference.setOnPreferenceChangeListener { _, newValue ->

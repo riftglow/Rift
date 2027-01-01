@@ -5771,6 +5771,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                             when (it) {
                                 "mux" -> getString(R.string.mux_short)
                                 "ech" -> "ECH"
+                                "certificates" -> getString(
+                                    R.string.certificates_short
+                                )
+                                "mtls" -> "mTLS"
+                                "session" -> getString(
+                                    R.string.session_reuse_short
+                                )
                                 else -> "Reality"
                             }
                         }
@@ -5813,6 +5820,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                                                         R.string.mux_short
                                                     )
                                                     "ech" -> "ECH"
+                                                    "certificates" ->
+                                                        getString(
+                                                            R.string
+                                                                .certificates_short
+                                                        )
+                                                    "mtls" -> "mTLS"
+                                                    "session" -> getString(
+                                                        R.string
+                                                            .session_reuse_short
+                                                    )
                                                     else -> "Reality"
                                                 }
                                             }

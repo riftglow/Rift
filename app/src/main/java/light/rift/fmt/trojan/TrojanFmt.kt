@@ -7,6 +7,8 @@ import light.rift.fmt.hostForLink
 import light.rift.fmt.requireLinkPort
 import light.rift.fmt.percentDecode
 import light.rift.fmt.v2ray.XhttpExtraConverter
+import light.rift.fmt.v2ray.applyEch
+import light.rift.fmt.v2ray.applyPinnedCert
 import light.rift.ktx.urlSafe
 
 /**
@@ -71,6 +73,13 @@ fun parseTrojan(server: String): TrojanBean {
         link.queryParameter("cert")?.let { bean.certificates = it }
         link.queryParameter("pbk")?.let { bean.realityPubKey = it }
         link.queryParameter("sid")?.let { bean.realityShortId = it }
+        bean.applyPinnedCert(
+            listOf("pcs", "pinnedPeerCertSha256", "pinSHA256")
+                .firstNotNullOfOrNull {
+                    link.queryParameter(it)?.takeIf { v -> v.isNotBlank() }
+                }
+        )
+        bean.applyEch(link.queryParameter("ech"))
     }
 
     when (bean.type) {
@@ -183,6 +192,14 @@ fun TrojanBean.toUri(): String {
             if (allowInsecure) add("allowInsecure", "1")
             if (utlsFingerprint.isNotBlank()) {
                 add("fp", utlsFingerprint.trim().lowercase())
+            }
+            if (realityPubKey.isBlank()) {
+                if (pinnedCertSha256.isNotBlank()) {
+                    add("pcs", pinnedCertSha256)
+                }
+                if (enableECH && echConfig.isNotBlank()) {
+                    add("ech", light.rift.fmt.v2ray.echConfigToLink(echConfig))
+                }
             }
             if (realityPubKey.isNotBlank()) {
                 set("security", "reality")

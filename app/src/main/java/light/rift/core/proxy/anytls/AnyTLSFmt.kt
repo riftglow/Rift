@@ -6,6 +6,8 @@ import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
 import light.rift.fmt.requireLinkPort
+import light.rift.fmt.hysteria.certificateSha256ToBase64
+import light.rift.fmt.hysteria.normalizeCertificateSha256List
 import light.rift.ktx.blankAsNull
 import light.rift.ktx.urlSafe
 import light.rift.core.SingBoxOptions
@@ -38,6 +40,12 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
             bean.certificates.blankAsNull()?.let {
                 certificate = it
             }
+            if (bean.pinnedCertSha256.isNotBlank()) {
+                certificate_sha256 = bean.pinnedCertSha256.split(',')
+                    .map {
+                        certificateSha256ToBase64(it.trim()) ?: it.trim()
+                    }.toMutableList()
+            }
             // mTLS（B3）：核心要求证书与私钥成对出现，只给一个会拒绝启动，
             // 所以两个都填了才下发，缺一个当没配。
             val clientCertificate = bean.clientCertificate.blankAsNull()
@@ -56,7 +64,9 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
                 // In new version, some complex options will be deprecated, so we just do this.
                 ech = SingBoxOptions.OutboundECHOptions().apply {
                     enabled = true
-                    config = mutableListOf(it)
+                    config = mutableListOf(
+                        light.rift.fmt.v2ray.normalizeEchConfig(it) ?: it
+                    )
                 }
             }
         }
@@ -81,6 +91,13 @@ fun AnyTLSBean.toUri(): String {
     }
     if (!utlsFingerprint.isNullOrBlank()) {
         params.add("fp" to utlsFingerprint.trim().lowercase())
+    }
+    // hpkp 是 anytls URI 的证书 pin 参数名（377 补）。
+    if (pinnedCertSha256.isNotBlank()) {
+        params.add("hpkp" to pinnedCertSha256)
+    }
+    if (echConfig.isNotBlank()) {
+        params.add("ech" to light.rift.fmt.v2ray.echConfigToLink(echConfig))
     }
 
     val out = StringBuilder("anytls://")
@@ -119,5 +136,19 @@ fun parseAnytls(url: String): AnyTLSBean {
             // uTLS 指纹名规范形全小写，Chrome 这类写法归一后入库。
             utlsFingerprint = it.trim().lowercase()
         }
+        listOf("hpkp", "pcs", "pinnedPeerCertSha256", "pinSHA256")
+            .firstNotNullOfOrNull {
+                link.queryParameter(it)?.takeIf { v -> v.isNotBlank() }
+            }?.let {
+            val value = it.trim()
+            if (value.isNotEmpty()) {
+                pinnedCertSha256 =
+                    normalizeCertificateSha256List(value) ?: value
+            }
+        }
+        link.queryParameter("ech")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let {
+                echConfig = light.rift.fmt.v2ray.normalizeEchConfig(it) ?: it
+            }
     }
 }

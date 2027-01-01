@@ -650,10 +650,12 @@
     <string name="ech_reality_conflict_saved">Reality and ECH conflict: ECH will not be sent</string>
     <string name="reality_non_vless_saved">This non-VLESS node carries Reality values; connection still uses Reality</string>
     <string name="link_copied_dropped">Link copied · standard link omits %1$s (use SN Link to keep all)</string>
-    <string name="copy_share_links_dropped">Copied %1$d share links · %2$d omit mux/ECH/Reality in standard links</string>
+    <string name="copy_share_links_dropped">Copied %1$d share links · %2$d omit some fields in standard links</string>
     <string name="mux_short">mux</string>
+    <string name="certificates_short">certificate</string>
+    <string name="session_reuse_short">session reuse</string>
     <string name="qr_dropped">Standard-link QR omits %1$s (use SN Link to keep all)</string>
-    <string name="export_links_dropped">Exported %1$d links · %2$d omit mux/ECH/Reality in standard links</string>
+    <string name="export_links_dropped">Exported %1$d links · %2$d omit some fields in standard links</string>
     <string name="copy_share_links_dropped_skipped">Copied %1$d share links · %2$d omit fields, %3$d skipped</string>
     <string name="group_outbound_mode_manual">Manual selection</string>
     <string name="group_outbound_mode_urltest">Auto pick fastest</string>

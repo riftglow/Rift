@@ -49,6 +49,17 @@ fun certificateSha256FromClashFingerprint(raw: String?): String {
     return normalizeCertificateSha256(value) ?: value
 }
 
+// 377：通用 TLS 链接 pcs（pinned peer cert SHA-256）可逗号分隔
+// 多个指纹（Xray 口径），逐个归一后逗号拼回规范形；任一非法
+// 返回 null，调用方原样存让 validateBean 点名，不静默丢 pin。
+fun normalizeCertificateSha256List(raw: String): String? {
+    val parts = raw.split(',', ';', '\n').map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return null
+    val out = parts.map { normalizeCertificateSha256(it) ?: return null }
+    return out.distinct().sorted().joinToString(",")
+}
+
 // 规范形 hex（64 位）→ sing-box JSON 要的 Base64（32 字节）。
 fun certificateSha256ToBase64(canonicalHex: String): String? {
     if (canonicalHex.length != 64) return null

@@ -53,10 +53,11 @@ class FieldIsolation375Test {
     }
 
     @Test
-    fun anyTlsEch_reported() {
+    fun anyTlsEch_carriedNotReported() {
+        // 377：AnyTLS 链接带 ech，不再报丢。
         val bean = AnyTLSBean().apply { echConfig = "cfg" }
         assertEquals(
-            listOf("ech"),
+            emptyList<String>(),
             ProxyEntity().putBean(bean).standardLinkDroppedFields()
         )
     }

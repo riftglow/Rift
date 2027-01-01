@@ -693,22 +693,37 @@ object RawUpdater : GroupUpdater() {
             val outbound = bean.customOutboundJson
             val config = bean.customConfigJson
             val hy2 = bean as? HysteriaBean
+            // 377：通用 TLS pin 同 hy2 指纹口径临时置空。
+            val standard = bean as? StandardV2RayBean
+            val anyTls = bean as? AnyTLSBean
             val fingerprint = hy2?.certificateSha256
+                ?: standard?.pinnedCertSha256
+                ?: anyTls?.pinnedCertSha256
             bean.customOutboundJson = ""
             bean.customConfigJson = ""
             if (hy2 != null) hy2.certificateSha256 = ""
+            if (standard != null) standard.pinnedCertSha256 = ""
+            if (anyTls != null) anyTls.pinnedCertSha256 = ""
             try {
                 return Protocols.Deduplication(bean, bean.javaClass.toString())
             } finally {
                 bean.customOutboundJson = outbound
                 bean.customConfigJson = config
-                if (hy2 != null && fingerprint != null) {
-                    hy2.certificateSha256 = fingerprint
+                if (fingerprint != null) {
+                    if (hy2 != null) hy2.certificateSha256 = fingerprint
+                    if (standard != null) {
+                        standard.pinnedCertSha256 = fingerprint
+                    }
+                    if (anyTls != null) {
+                        anyTls.pinnedCertSha256 = fingerprint
+                    }
                 }
             }
         }
         fun claimFingerprint(bean: AbstractBean): String =
-            (bean as? HysteriaBean)?.certificateSha256 ?: ""
+            (bean as? HysteriaBean)?.certificateSha256
+                ?: (bean as? StandardV2RayBean)?.pinnedCertSha256
+                ?: (bean as? AnyTLSBean)?.pinnedCertSha256 ?: ""
         val nameMatched = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<ProxyEntity, Boolean>()
         ).apply { addAll(toReplace.values) }
@@ -2228,6 +2243,10 @@ object RawUpdater : GroupUpdater() {
                                 sni = proxy["sni"]?.toString() ?: ""
                                 name = proxy["name"]?.toString() ?: ""
                                 allowInsecure = proxy["skip-cert-verify"]?.toString() == "true"
+                                pinnedCertSha256 = light.rift.fmt.hysteria
+                                    .certificateSha256FromClashFingerprint(
+                                        proxy["fingerprint"]?.toString()
+                                    )
                             })
                         }
 
@@ -2428,6 +2447,14 @@ object RawUpdater : GroupUpdater() {
                                     "client-fingerprint" -> bean.utlsFingerprint =
                                         opt.value as String
 
+                                    // 377：mihomo fingerprint 是整证书
+                                    // SHA-256 pin（同 hy2 口径）。
+                                    "fingerprint" -> bean.pinnedCertSha256 =
+                                        light.rift.fmt.hysteria
+                                            .certificateSha256FromClashFingerprint(
+                                                opt.value?.toString()
+                                            )
+
                                     "reality-opts" -> (opt.value as? Map<String, Any?>)?.also {
                                         for (realityOpt in it) {
                                             bean.security = "tls"
@@ -2604,12 +2631,29 @@ object RawUpdater : GroupUpdater() {
                                     }
 
                                     "ech-opts" -> (opt.value as? Map<String, Any?>)?.also {
+                                        var explicitEnable: Boolean? = null
                                         for (echOpt in it) {
                                             when (echOpt.key) {
-                                                "enable" -> bean.enableECH =
+                                                "enable" -> explicitEnable =
                                                     echOpt.value.toString() == "true"
+
+                                                "config" -> {
+                                                    val raw = echOpt.value
+                                                        ?.toString()?.trim()
+                                                        .orEmpty()
+                                                    if (raw.isNotEmpty()) {
+                                                        bean.echConfig =
+                                                            light.rift.fmt.v2ray
+                                                                .normalizeEchConfig(raw)
+                                                                ?: raw
+                                                    }
+                                                }
                                             }
                                         }
+                                        // 显式 enable 定案，不被键序覆盖；
+                                        // 没写 enable 时有 config 即开。
+                                        bean.enableECH = explicitEnable
+                                            ?: bean.echConfig.isNotBlank()
                                     }
                                 }
                             }
@@ -2643,6 +2687,12 @@ object RawUpdater : GroupUpdater() {
                                         val alpn = (opt.value as? (List<String>))
                                         bean.alpn = alpn?.joinToString("\n") ?: ""
                                     }
+
+                                    "fingerprint" -> bean.pinnedCertSha256 =
+                                        light.rift.fmt.hysteria
+                                            .certificateSha256FromClashFingerprint(
+                                                opt.value?.toString()
+                                            )
                                 }
                             }
                             proxies.add(bean)
@@ -2677,7 +2727,7 @@ object RawUpdater : GroupUpdater() {
                                     "fingerprint" -> bean.certificateSha256 =
                                         light.rift.fmt.hysteria
                                             .certificateSha256FromClashFingerprint(
-                                                opt.value.toString()
+                                                opt.value?.toString()
                                             )
 
                                     "up" -> bean.uploadMbps =

@@ -52,6 +52,11 @@
             app:title="@string/certificates"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
+            app:icon="@drawable/ic_baseline_fingerprint_24"
+            app:key="pinnedCertSha256"
+            app:title="@string/hysteria_certificate_sha256"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
             app:icon="@drawable/ic_baseline_encrypted_24"
             app:key="clientCertificate"
             app:title="@string/client_certificate"

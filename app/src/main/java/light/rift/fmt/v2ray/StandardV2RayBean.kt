@@ -70,6 +70,9 @@ abstract class StandardV2RayBean : AbstractBean() {
 
     var packetEncoding: Int = 0 // 1:packet 2:xudp
 
+    // 377：证书 SHA-256 pin（链接 pcs，逗号分隔规范 hex）。
+    var pinnedCertSha256: String = ""
+
     override fun initializeDefaultValues() {
         super.initializeDefaultValues()
 
@@ -139,10 +142,11 @@ abstract class StandardV2RayBean : AbstractBean() {
         if (JavaUtil.isNullOrBlank(xhttpMode)) xhttpMode = "auto"
         else xhttpMode = xhttpMode!!.trim().lowercase()
         if (JavaUtil.isNullOrBlank(xhttpExtra)) xhttpExtra = ""
+        if (pinnedCertSha256 == null) pinnedCertSha256 = ""
     }
 
     override fun serialize(output: ByteBufferOutput) {
-        output.writeInt(4)
+        output.writeInt(5)
         super.serialize(output)
         output.writeString(uuid)
         output.writeString(encryption)
@@ -195,6 +199,10 @@ abstract class StandardV2RayBean : AbstractBean() {
         output.writeBoolean(muxPadding!!)
         output.writeInt(muxType!!)
         output.writeInt(muxConcurrency!!)
+
+        // v5 追加（377 pcs）：新版读旧版补空；旧版读新版
+        // 子类/extra 段错位（同 MASQUE 368 先例，不升备份顶层）。
+        output.writeString(pinnedCertSha256)
     }
 
     override fun deserialize(input: ByteBufferInput) {
@@ -286,6 +294,12 @@ abstract class StandardV2RayBean : AbstractBean() {
             muxPadding = input.readBoolean()
             muxType = input.readInt()
             muxConcurrency = input.readInt()
+        }
+
+        pinnedCertSha256 = if (version >= 5) {
+            input.readString() ?: ""
+        } else {
+            ""
         }
     }
 

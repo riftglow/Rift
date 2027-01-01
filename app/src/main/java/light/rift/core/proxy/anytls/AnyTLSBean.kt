@@ -28,6 +28,8 @@ class AnyTLSBean : AbstractBean() {
     var idleSessionCheckInterval: Int = 0
     var idleSessionTimeout: Int = 0
     var minIdleSession: Int = 0
+    // 377：证书 SHA-256 pin（链接 hpkp/pcs，逗号分隔规范 hex）。
+    var pinnedCertSha256: String = ""
 
     override fun initializeDefaultValues() {
         super.initializeDefaultValues()
@@ -43,10 +45,11 @@ class AnyTLSBean : AbstractBean() {
         if (idleSessionCheckInterval == null) idleSessionCheckInterval = 0
         if (idleSessionTimeout == null) idleSessionTimeout = 0
         if (minIdleSession == null) minIdleSession = 0
+        if (pinnedCertSha256 == null) pinnedCertSha256 = ""
     }
 
     override fun serialize(output: ByteBufferOutput) {
-        output.writeInt(2)
+        output.writeInt(3)
         super.serialize(output)
         output.writeString(password)
         output.writeString(sni)
@@ -60,6 +63,7 @@ class AnyTLSBean : AbstractBean() {
         output.writeInt(minIdleSession!!)
         output.writeString(clientCertificate)
         output.writeString(clientKey)
+        output.writeString(pinnedCertSha256)
     }
 
     override fun deserialize(input: ByteBufferInput) {
@@ -87,6 +91,11 @@ class AnyTLSBean : AbstractBean() {
         } else {
             clientCertificate = ""
             clientKey = ""
+        }
+        pinnedCertSha256 = if (version >= 3) {
+            input.readString() ?: ""
+        } else {
+            ""
         }
     }
 

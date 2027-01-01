@@ -26,6 +26,7 @@ class AnyTLSSettingsActivity : ProfileSettingsActivity<AnyTLSBean>() {
     private val sni = bind(Type.Text, "sni")
     private val alpn = bind(Type.Text, "alpn")
     private val certificates = bind(Type.Text, "certificates")
+    private val pinnedCertSha256 = bind(Type.Text, "pinnedCertSha256")
     private val clientCertificate = bind(Type.Text, "clientCertificate")
     private val clientKey = bind(Type.Text, "clientKey")
     private val allowInsecure = bind(Type.Bool, "allowInsecure")

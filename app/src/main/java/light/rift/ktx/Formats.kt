@@ -6,6 +6,7 @@ import light.rift.fmt.Serializable
 import light.rift.fmt.http.parseHttp
 import light.rift.fmt.hysteria.HysteriaBean
 import light.rift.fmt.hysteria.normalizeCertificateSha256
+import light.rift.fmt.hysteria.normalizeCertificateSha256List
 import light.rift.fmt.hysteria.parseHysteria2
 import light.rift.fmt.internal.InternalBean
 import light.rift.fmt.normalizeHostForExport
@@ -918,6 +919,17 @@ fun validateBean(bean: AbstractBean): String? {
         if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) {
             return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
         }
+        // 377 pcs：非法 pin 整条点名，不静默丢降级成不校验。
+        if (bean.pinnedCertSha256.isNotBlank()) {
+            bean.pinnedCertSha256 =
+                normalizeCertificateSha256List(bean.pinnedCertSha256)
+                    ?: return "invalid certificate sha256 fingerprint"
+        }
+        if (bean.echConfig.isNotBlank()) {
+            bean.echConfig =
+                light.rift.fmt.v2ray.normalizeEchConfig(bean.echConfig)
+                    ?: return "invalid ech config"
+        }
         if (type == "xhttp") {
             val mode = bean.xhttpMode.trim().lowercase()
             if (mode.isNotBlank() && mode !in VALID_XHTTP_MODES) {
@@ -939,6 +951,16 @@ fun validateBean(bean: AbstractBean): String? {
     if (bean is AnyTLSBean) {
         bean.utlsFingerprint = bean.utlsFingerprint.trim().lowercase()
         if (bean.utlsFingerprint !in VALID_UTLS_FINGERPRINTS) return "unsupported utls fingerprint: ${bean.utlsFingerprint}"
+        if (bean.pinnedCertSha256.isNotBlank()) {
+            bean.pinnedCertSha256 =
+                normalizeCertificateSha256List(bean.pinnedCertSha256)
+                    ?: return "invalid certificate sha256 fingerprint"
+        }
+        if (bean.echConfig.isNotBlank()) {
+            bean.echConfig =
+                light.rift.fmt.v2ray.normalizeEchConfig(bean.echConfig)
+                    ?: return "invalid ech config"
+        }
         if (bean.password.isBlank()) return "password required"
     }
     if (bean is ShadowsocksBean) {

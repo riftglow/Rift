@@ -59,6 +59,15 @@ private fun buildShadowTlsOutboundTLS(bean: ShadowTLSBean): SingBoxOptions.Outbo
             alpn = mutableListOf("h2", "http/1.1")
         }
         if (bean.certificates.isNotBlank()) certificate = bean.certificates
+        if (bean.realityPubKey.isBlank() &&
+            bean.pinnedCertSha256.isNotBlank()
+        ) {
+            certificate_sha256 = bean.pinnedCertSha256.split(',')
+                .map {
+                    light.rift.fmt.hysteria
+                        .certificateSha256ToBase64(it.trim()) ?: it.trim()
+                }.toMutableList()
+        }
         var fp = bean.utlsFingerprint
         if (bean.realityPubKey.isNotBlank()) {
             reality = SingBoxOptions.OutboundRealityOptions().apply {
@@ -82,7 +91,9 @@ private fun buildShadowTlsOutboundTLS(bean: ShadowTLSBean): SingBoxOptions.Outbo
                 ech = SingBoxOptions.OutboundECHOptions().apply {
                     enabled = true
                     if (bean.echConfig.isNotBlank()) {
-                        config = bean.echConfig.lines().toMutableList()
+                        config = (light.rift.fmt.v2ray
+                            .normalizeEchConfig(bean.echConfig)
+                            ?: bean.echConfig).lines().toMutableList()
                     }
                 }
             }

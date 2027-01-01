@@ -300,26 +300,38 @@ data class ProxyEntity(
     }
 
     /**
-     * 375：标准链接带不走的有效字段（复制/导出前提示用）。
-     * 只报真正生效的：Mux 仅 VMess/VLESS/Trojan 映射，
-     * ECH 仅 TLS 且无 Reality 时发出；其余开着也不生效，
-     * 丢了不算损失。返回字段名列表（"mux"/"ech"）。
+     * 375/377：标准链接带不走的有效字段（复制/导出前提示用）。
+     * 只报真正生效的；377 起 pcs/ech(config) 链接能带，
+     * ECH 只剩开着却无 config 的 enable-only 形带不走。
+     * AnyTLS 扩围：证书/mTLS（成对才生效）/会话复用。
      */
     fun standardLinkDroppedFields(): List<String> {
         val bean = requireBean()
-        // AnyTLS：echConfig 非空即生效 ECH，标准链接不带。
         if (bean is AnyTLSBean) {
-            return if (bean.echConfig.isNotBlank()) listOf("ech")
-            else emptyList()
+            return buildList {
+                if (bean.certificates.isNotBlank()) add("certificates")
+                if (bean.clientCertificate.isNotBlank() &&
+                    bean.clientKey.isNotBlank()
+                ) add("mtls")
+                if ((bean.idleSessionCheckInterval ?: 0) > 0 ||
+                    (bean.idleSessionTimeout ?: 0) > 0 ||
+                    (bean.minIdleSession ?: 0) > 0
+                ) add("session")
+            }
         }
         if (bean !is StandardV2RayBean || bean is ShadowTLSBean) {
             return emptyList()
         }
         return buildList {
             if (bean.enableMux && bean !is HttpBean) add("mux")
-            if (bean.enableECH && bean.isTLS() &&
-                bean.realityPubKey.isBlank()
+            if (bean.enableECH && bean.echConfig.isBlank() &&
+                bean.isTLS() && bean.realityPubKey.isBlank()
             ) add("ech")
+            // HTTP/VMess 链接不带证书（VLESS/Trojan 带 cert）。
+            if (bean.isTLS() && bean.certificates.isNotBlank() &&
+                (bean is HttpBean ||
+                    (bean is VMessBean && !bean.isVLESS))
+            ) add("certificates")
             // VMess/HTTP 标准链接不带 Reality 公钥（Trojan 带）。
             if (bean.realityPubKey.isNotBlank() && bean.isTLS() &&
                 (bean is HttpBean ||

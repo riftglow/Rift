@@ -574,10 +574,12 @@
     <string name="ech_reality_conflict_saved">Reality 与 ECH 冲突，ECH 不会发送</string>
     <string name="reality_non_vless_saved">该非 VLESS 节点带 Reality 值，连接仍按 Reality 处理</string>
     <string name="link_copied_dropped">已复制链接 · 标准链接不含%1$s（保全用 SN Link）</string>
-    <string name="copy_share_links_dropped">已复制 %1$d 条分享链接 · %2$d 条标准链接不含多路复用/ECH/Reality</string>
+    <string name="copy_share_links_dropped">已复制 %1$d 条分享链接 · %2$d 条标准链接不含部分字段</string>
     <string name="mux_short">多路复用</string>
+    <string name="certificates_short">证书</string>
+    <string name="session_reuse_short">会话复用</string>
     <string name="qr_dropped">标准链接二维码不含%1$s（保全用 SN Link）</string>
-    <string name="export_links_dropped">已导出 %1$d 条链接 · %2$d 条标准链接不含多路复用/ECH/Reality</string>
+    <string name="export_links_dropped">已导出 %1$d 条链接 · %2$d 条标准链接不含部分字段</string>
     <string name="copy_share_links_dropped_skipped">已复制 %1$d 条分享链接 · %2$d 条不含部分字段，%3$d 条已跳过</string>
     <string name="group_outbound_mode_manual">手动选择</string>
     <string name="group_outbound_mode_urltest">自动选择最优</string>

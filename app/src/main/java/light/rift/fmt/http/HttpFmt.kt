@@ -5,6 +5,8 @@ import light.rift.fmt.encodeQueryValue
 import light.rift.fmt.encodeUserinfo
 import light.rift.fmt.hostForLink
 import light.rift.fmt.requireLinkPort
+import light.rift.fmt.v2ray.applyEch
+import light.rift.fmt.v2ray.applyPinnedCert
 import light.rift.fmt.v2ray.isTLS
 import light.rift.fmt.v2ray.setTLS
 import light.rift.ktx.urlSafe
@@ -28,6 +30,13 @@ fun parseHttp(link: String): HttpBean {
     bean.username = parsed.username
     bean.password = parsed.password
     bean.sni = parsed.queryParameter("sni") ?: ""
+    bean.applyPinnedCert(
+        listOf("pcs", "pinnedPeerCertSha256", "pinSHA256")
+            .firstNotNullOfOrNull {
+                parsed.queryParameter(it)?.takeIf { v -> v.isNotBlank() }
+            }
+    )
+    bean.applyEch(parsed.queryParameter("ech"))
     bean.name = parsed.fragment ?: ""
     bean.setTLS(parsed.scheme == "https")
     return bean
@@ -51,7 +60,19 @@ fun HttpBean.toUri(): String {
         out.append(':').append(port)
     }
     out.append('/')
-    if (sni.isNotBlank()) out.append("?sni=").append(encodeQueryValue(sni))
+    val params = mutableListOf<Pair<String, String>>()
+    if (sni.isNotBlank()) params.add("sni" to sni)
+    if (tls && pinnedCertSha256.isNotBlank()) {
+        params.add("pcs" to pinnedCertSha256)
+    }
+    if (tls && enableECH && echConfig.isNotBlank()) {
+        params.add("ech" to light.rift.fmt.v2ray.echConfigToLink(echConfig))
+    }
+    if (params.isNotEmpty()) {
+        out.append(params.joinToString("&", prefix = "?") {
+            "${it.first}=${encodeQueryValue(it.second)}"
+        })
+    }
     if (name.isNotBlank()) out.append('#').append(name.urlSafe())
     return out.toString()
 }

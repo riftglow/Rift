@@ -240,9 +240,15 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         // 非法 host/端口导出抛 IllegalArgumentException：
                         // 单个坏节点只跳过它自己，不拖垮整组，并计数明示。
                         var skipped = 0
+                        var dropped = 0
                         val links = profiles.mapNotNull { profile ->
                             try {
-                                profile.toStdLink(compact = true)
+                                val link = profile.toStdLink(compact = true)
+                                if (profile.haveStandardLink() &&
+                                    profile.standardLinkDroppedFields()
+                                        .isNotEmpty()
+                                ) dropped++
+                                link
                             } catch (e: Exception) {
                                 Logs.w(e)
                                 skipped++
@@ -262,6 +268,13 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                             when {
                                 links.isEmpty() -> snackbar(
                                     getString(R.string.export_link_invalid)
+                                ).show()
+
+                                dropped > 0 -> snackbar(
+                                    getString(
+                                        R.string.export_links_dropped,
+                                        links.size, dropped
+                                    )
                                 ).show()
 
                                 skipped > 0 -> snackbar(
@@ -524,9 +537,15 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
                         // 非法 host/端口导出抛 IllegalArgumentException：
                         // 单个坏节点只跳过它自己，不拖垮整组，并计数明示。
                         var skipped = 0
+                        var dropped = 0
                         val links = profiles.mapNotNull { profile ->
                             try {
-                                profile.toStdLink(compact = true)
+                                val link = profile.toStdLink(compact = true)
+                                if (profile.haveStandardLink() &&
+                                    profile.standardLinkDroppedFields()
+                                        .isNotEmpty()
+                                ) dropped++
+                                link
                             } catch (e: Exception) {
                                 Logs.w(e)
                                 skipped++
@@ -541,6 +560,20 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group),
 
                                 !RiftApp.trySetPrimaryClip(links.joinToString("\n")) ->
                                     snackbar(getString(R.string.action_export_err)).show()
+
+                                dropped > 0 && skipped > 0 -> snackbar(
+                                    getString(
+                                        R.string.copy_share_links_dropped_skipped,
+                                        links.size, dropped, skipped
+                                    )
+                                ).show()
+
+                                dropped > 0 -> snackbar(
+                                    getString(
+                                        R.string.copy_share_links_dropped,
+                                        links.size, dropped
+                                    )
+                                ).show()
 
                                 skipped > 0 -> snackbar(
                                     getString(

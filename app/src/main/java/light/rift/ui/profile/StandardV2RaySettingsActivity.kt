@@ -126,6 +126,25 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
     // 不是合法 JSON 写不进去时，拦下保存并明说，不等连接时静默回落。
     // 没动过填空不拦——存量附加数据的问题不在这次保存里追责。
     override suspend fun saveAndExit() {
+        // 375 字段隔离：Reality 公钥在场且 TLS 开着时保存明示
+        // （非 VLESS 存量值保留、连接仍按 Reality；与 ECH
+        // 冲突合并一条）。security 口径与 isTLS 一致。
+        val bean = tmpBean
+        val sec = security.readStringFromCache().trim().lowercase()
+        val realityOn = realityPubKey.readStringFromCache().isNotBlank() &&
+            (sec == "tls" || sec == "reality")
+        val warnRes = when {
+            realityOn && enableECH.readBoolFromCache() ->
+                R.string.ech_reality_conflict_saved
+            realityOn && bean != null && !bean.isVLESS ->
+                R.string.reality_non_vless_saved
+            else -> null
+        }
+        if (warnRes != null && !xmuxGuiChanged()) {
+            runOnUiThread {
+                Toast.makeText(this, warnRes, Toast.LENGTH_LONG).show()
+            }
+        }
         if (xmuxGuiChanged()) {
             val concurrency = cacheString(KEY_XMUX_MAX_CONCURRENCY)
             val keepAlive = cacheString(KEY_XMUX_KEEP_ALIVE_PERIOD)
@@ -204,6 +223,13 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         encryption.preference.isVisible = isVmess || isVless
         username.preference.isVisible = isHttp
         password.preference.isVisible = isHttp
+        // 375：Reality 仅 VLESS 露；存量非 VLESS 已带值时露行
+        // 供查看/清除，干净的非 VLESS 不露。Mux 对 HTTP 隐藏。
+        val stockReality = realityPubKey.readStringFromCache().isNotBlank() ||
+            realityShortId.readStringFromCache().isNotBlank()
+        realityPubKey.preference.isVisible = isVless || stockReality
+        realityShortId.preference.isVisible = isVless || stockReality
+        enableMux.preference.isVisible = !isHttp
 
         if (tmpBean is TrojanBean) {
             uuid.preference.title = resources.getString(R.string.password)
@@ -244,9 +270,10 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         // 多路复用 / ECH 折叠（2026-12-21）：关时子项隐藏、开时展开，
         // 存值保留。ECH 还受 TLS 总开关管（见 updateTls）。
         fun updateMuxFold(enabled: Boolean) {
-            muxType.preference.isVisible = enabled
-            muxConcurrency.preference.isVisible = enabled
-            muxPadding.preference.isVisible = enabled
+            val show = enabled && !isHttp
+            muxType.preference.isVisible = show
+            muxConcurrency.preference.isVisible = show
+            muxPadding.preference.isVisible = show
         }
         updateMuxFold((enableMux.preference as androidx.preference.SwitchPreference).isChecked)
         enableMux.preference.setOnPreferenceChangeListener { _, newValue ->
@@ -256,12 +283,28 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
         fun updateEchFold() {
             val enabled =
                 (enableECH.preference as androidx.preference.SwitchPreference).isChecked
+            // 375：Reality 与 ECH 互斥（构建 Reality 优先不发
+            // ECH）。有公钥时 ECH 置灰并改摘要明示。
+            val realityOn = realityPubKey.readStringFromCache().isNotBlank()
             enableECH.preference.isVisible = usesTls
-            echConfig.preference.isVisible = usesTls && enabled
+            enableECH.preference.isEnabled = !realityOn
+            enableECH.preference.setSummary(
+                if (realityOn) R.string.ech_reality_conflict_sum
+                else R.string.ech_sum
+            )
+            echConfig.preference.isVisible = usesTls && enabled && !realityOn
         }
         updateEchFold()
         enableECH.preference.setOnPreferenceChangeListener { _, newValue ->
-            echConfig.preference.isVisible = usesTls && (newValue as Boolean)
+            echConfig.preference.isVisible = usesTls && (newValue as Boolean) &&
+                realityPubKey.readStringFromCache().isBlank()
+            true
+        }
+        realityPubKey.preference.setOnPreferenceChangeListener { _, newValue ->
+            DataStore.profileCacheStore.putString(
+                "realityPubKey", newValue as String
+            )
+            updateEchFold()
             true
         }
         // updateTls 需要刷新 ECH 折叠，挂到 security 监听链上重算一次。

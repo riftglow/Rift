@@ -455,12 +455,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         runOnDefaultDispatcher {
             val group = DataStore.currentGroup()
             var skipped = 0
+            var dropped = 0
             val links = RiftDatabase.proxyDao.getByGroup(group.id)
                 .filter { it.id in selectedIds }
                 .mapNotNull { entity ->
                     try {
                         when {
-                            entity.haveStandardLink() -> entity.toStdLink()
+                            entity.haveStandardLink() -> {
+                                val link = entity.toStdLink()
+                                if (entity.standardLinkDroppedFields()
+                                        .isNotEmpty()
+                                ) dropped++
+                                link
+                            }
                             entity.haveLink() -> entity.requireBean().toUniversalLink()
                             else -> null
                         }
@@ -482,6 +489,20 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                     !RiftApp.trySetPrimaryClip(links.joinToString("\n")) ->
                         snackbar(getString(R.string.copy_share_links_failed)).show()
+
+                    dropped > 0 && skipped > 0 -> snackbar(
+                        getString(
+                            R.string.copy_share_links_dropped_skipped,
+                            links.size, dropped, skipped
+                        )
+                    ).show()
+
+                    dropped > 0 -> snackbar(
+                        getString(
+                            R.string.copy_share_links_dropped,
+                            links.size, dropped
+                        )
+                    ).show()
 
                     skipped > 0 -> snackbar(
                         getString(R.string.export_links_partial, links.size, skipped)
@@ -5737,7 +5758,31 @@ class ConfigurationFragment @JvmOverloads constructor(
              * 导出收进编辑页底部「导出」卡。 */
             private fun copyLink(proxyEntity: ProxyEntity) {
                 try {
-                    export(proxyEntity.toStdLink(), R.string.link_copied)
+                    val link = proxyEntity.toStdLink()
+                    val dropped = if (proxyEntity.haveStandardLink()) {
+                        proxyEntity.standardLinkDroppedFields()
+                    } else emptyList()
+                    if (dropped.isEmpty()) {
+                        export(link, R.string.link_copied)
+                    } else {
+                        // 375：标准链接丢 mux/ECH，复制时明示，
+                        // 保全走编辑页 SN Link。
+                        val names = dropped.joinToString("/") {
+                            when (it) {
+                                "mux" -> getString(R.string.mux_short)
+                                "ech" -> "ECH"
+                                else -> "Reality"
+                            }
+                        }
+                        val success = RiftApp.trySetPrimaryClip(link)
+                        (activity as MainActivity).snackbar(
+                            if (success) {
+                                getString(R.string.link_copied_dropped, names)
+                            } else {
+                                getString(R.string.action_export_err)
+                            }
+                        ).show()
+                    }
                 } catch (e: IllegalArgumentException) {
                     // 非法 host/端口导出抛错：给本地化提示，不甩英文原文。
                     Logs.w(e)
@@ -5754,7 +5799,28 @@ class ConfigurationFragment @JvmOverloads constructor(
                 try {
                     currentName = proxyEntity.displayName()!!
                     when {
-                        proxyEntity.haveStandardLink() -> showCode(proxyEntity.toStdLink())
+                        proxyEntity.haveStandardLink() -> {
+                            if (proxyEntity.standardLinkDroppedFields()
+                                    .isNotEmpty()
+                            ) {
+                                (activity as MainActivity).snackbar(
+                                    getString(
+                                        R.string.qr_dropped,
+                                        proxyEntity.standardLinkDroppedFields()
+                                            .joinToString("/") {
+                                                when (it) {
+                                                    "mux" -> getString(
+                                                        R.string.mux_short
+                                                    )
+                                                    "ech" -> "ECH"
+                                                    else -> "Reality"
+                                                }
+                                            }
+                                    )
+                                ).show()
+                            }
+                            showCode(proxyEntity.toStdLink())
+                        }
                         proxyEntity.haveLink() -> showCode(proxyEntity.requireBean().toUniversalLink())
                     }
                 } catch (e: IllegalArgumentException) {

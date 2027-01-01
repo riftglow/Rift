@@ -299,6 +299,35 @@ data class ProxyEntity(
         }
     }
 
+    /**
+     * 375：标准链接带不走的有效字段（复制/导出前提示用）。
+     * 只报真正生效的：Mux 仅 VMess/VLESS/Trojan 映射，
+     * ECH 仅 TLS 且无 Reality 时发出；其余开着也不生效，
+     * 丢了不算损失。返回字段名列表（"mux"/"ech"）。
+     */
+    fun standardLinkDroppedFields(): List<String> {
+        val bean = requireBean()
+        // AnyTLS：echConfig 非空即生效 ECH，标准链接不带。
+        if (bean is AnyTLSBean) {
+            return if (bean.echConfig.isNotBlank()) listOf("ech")
+            else emptyList()
+        }
+        if (bean !is StandardV2RayBean || bean is ShadowTLSBean) {
+            return emptyList()
+        }
+        return buildList {
+            if (bean.enableMux && bean !is HttpBean) add("mux")
+            if (bean.enableECH && bean.isTLS() &&
+                bean.realityPubKey.isBlank()
+            ) add("ech")
+            // VMess/HTTP 标准链接不带 Reality 公钥（Trojan 带）。
+            if (bean.realityPubKey.isNotBlank() && bean.isTLS() &&
+                (bean is HttpBean ||
+                    (bean is VMessBean && !bean.isVLESS))
+            ) add("reality")
+        }
+    }
+
     fun toStdLink(compact: Boolean = false): String = with(requireBean()) {
         when (this) {
             is SOCKSBean -> toUri()

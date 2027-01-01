@@ -1066,7 +1066,7 @@ class ProtocolLinkRoundTripTest {
         val bean = parseMasque(
             "masque://fake-user:fake-password@example.com:443" +
                 "?path=%2Fmasque&version=2&sni=example.com" +
-                "&allowInsecure=1#golden-masque"
+                "&allowInsecure=1&mtu=1280#golden-masque"
         )
         assertEquals("fake-user", bean.username)
         assertEquals("fake-password", bean.password)
@@ -1074,6 +1074,7 @@ class ProtocolLinkRoundTripTest {
         assertEquals(2, bean.version)
         assertEquals("example.com", bean.serverName)
         assertTrue(bean.allowInsecure)
+        assertEquals(1280, bean.mtu)
 
         val again = parseMasque(bean.masqueToUri())
         assertEquals(bean.username, again.username)
@@ -1082,6 +1083,7 @@ class ProtocolLinkRoundTripTest {
         assertEquals(bean.version, again.version)
         assertEquals(bean.serverName, again.serverName)
         assertEquals(bean.allowInsecure, again.allowInsecure)
+        assertEquals(bean.mtu, again.mtu)
         assertEquals(bean.name, again.name)
     }
 
@@ -1399,6 +1401,17 @@ class ProtocolLinkRoundTripTest {
         for (bad in listOf("9", "-1", "abc", "2.5")) {
             assertThrows(bad, IllegalStateException::class.java) {
                 parseMasque("masque://example.com:443?version=$bad")
+            }
+        }
+        // mtu=0 = 核心默认保持 0；非法/越界点名报错，
+        // 不静默丢弃（脚本链接带 mtu=1280 须落 Bean）。
+        assertEquals(
+            0,
+            parseMasque("masque://example.com:443?mtu=0").mtu,
+        )
+        for (bad in listOf("-1", "575", "16001", "abc", "1280.5")) {
+            assertThrows(bad, IllegalStateException::class.java) {
+                parseMasque("masque://example.com:443?mtu=$bad")
             }
         }
         // 无凭据不写 userinfo 与 @，与旧版一致。

@@ -103,7 +103,7 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
     }
 }
 
-// URI 格式: masque://username:password@server:port?path=/xxx&version=3&sni=example.com&allowInsecure=1#name
+// URI 格式: masque://username:password@server:port?path=/xxx&version=3&sni=example.com&allowInsecure=1&mtu=1280#name
 // 无统一标准链接格式（订阅一般不下发 MASQUE），此格式只用于 Rift 自身导出/剪贴板导入。
 // 368：证书/私钥/headers/隧道地址不进链接（私钥绝不塞
 // URL 参数）；证书型节点完整迁移走 SN Link（整 Bean
@@ -113,15 +113,16 @@ fun buildMasqueEndpoint(bean: MasqueBean): SingBoxOptions.Endpoint_MASQUEClientO
 // 又 unUrlSafe 二次解码，字面 + 会被读成空格；现单次解码。
 /**
  * 是否带 masque:// 链接装不下的字段（368/369 的
- * protocol/headers/address/mtu/证书三件套与 http2
- * 五字段）。带任一非默认值的节点复制链接必须走
+ * protocol/headers/address/证书三件套与 http2
+ * 五字段；mtu 是标量、链接带 mtu 参数，不在此列）。
+ * 带任一非默认值的节点复制链接必须走
  * SN Link（整 Bean），走标准链接会把这些字段静默
  * 丢掉、导回来连不上；纯账号密码型（链接字段齐全）
  * 返回 false 照常走标准链接。
  */
 fun MasqueBean.hasFieldsOutsideStandardLink(): Boolean =
     protocol.isNotBlank() || headers.isNotBlank() ||
-        address.isNotBlank() || mtu != 0 ||
+        address.isNotBlank() ||
         clientCertificate.isNotBlank() ||
         clientKey.isNotBlank() ||
         certificatePublicKeySha256.isNotBlank() ||
@@ -157,6 +158,19 @@ fun parseMasque(url: String): MasqueBean {
         link.queryParameter("allowInsecure")?.let {
             allowInsecure = it == "1" || it.equals("true", ignoreCase = true)
         }
+        // mtu 写了就须落 Bean（脚本生成链接带 mtu=1280，
+        // 此前解析不认、导入后编辑页显 0）；0 = 核心默认
+        // 保持 0，区间同 validateBean（576..16000），
+        // 非法值点名报错，不静默丢弃或改写。
+        link.queryParameter("mtu")?.trim()
+            ?.takeIf { it.isNotEmpty() }?.let { raw ->
+                val parsed = raw.toIntOrNull()
+                mtu = when {
+                    parsed == 0 -> 0
+                    parsed != null && parsed in 576..16000 -> parsed
+                    else -> error("Invalid masque mtu: $raw")
+                }
+            }
     }
 }
 
@@ -167,6 +181,7 @@ fun MasqueBean.toUri(): String {
     if (version != 3) params.add("version" to version.toString())
     if (serverName.isNotBlank()) params.add("sni" to serverName)
     if (allowInsecure) params.add("allowInsecure" to "1")
+    if (mtu != 0) params.add("mtu" to mtu.toString())
 
     val out = StringBuilder("masque://")
     if (username.isNotBlank() || password.isNotBlank()) {

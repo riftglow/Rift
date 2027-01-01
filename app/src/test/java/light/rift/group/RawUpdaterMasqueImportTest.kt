@@ -620,11 +620,20 @@ class RawUpdaterMasqueImportTest {
         assertTrue(
             plainEntity.toStdLink().startsWith("masque://")
         )
+        // mtu 是标量、标准链接带 mtu 参数：只带 mtu
+        // 仍走标准链接且导出带上，不回退 SN Link。
+        val mtuOnly = MasqueBean().apply {
+            serverAddress = "m.example.com"
+            serverPort = 443
+            username = "u"
+            mtu = 1280
+        }
+        assertFalse(mtuOnly.hasFieldsOutsideStandardLink())
+        assertTrue(mtuOnly.toUri().contains("mtu=1280"))
         val variants: List<MasqueBean.() -> Unit> = listOf(
             { protocol = "cf-connect-ip" },
             { headers = "Host: example.com" },
             { address = "172.16.0.2/32" },
-            { mtu = 1280 },
             { clientCertificate = "cert" },
             { clientKey = "key" },
             { certificatePublicKeySha256 = "pin" },

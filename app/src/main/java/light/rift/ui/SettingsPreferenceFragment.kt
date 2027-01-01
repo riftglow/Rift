@@ -234,11 +234,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         }
         val mixedPort = findPreference<EditTextPreference>(Key.MIXED_PORT)
         val localProxyAuth = findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)
+        val mixedInboundUser = findPreference<EditTextPreference>(Key.MIXED_INBOUND_USER)
         val mixedInboundPass = findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)
         // 183：列表摘要只显示掩码圆点，点行进编辑弹窗仍可查看/修改原文。
         mixedInboundPass?.summaryProvider = PasswordSummaryProvider
         // 2026-12-21 设置整理：本地代理认证关时折叠隐藏密码行（原 dependency
         // 置灰），存值保留。局域网地址行随允许局域网连接展开，点击复制。
+        // 373：用户名行与密码行同口径折叠。
+        mixedInboundUser?.isVisible = localProxyAuth?.isChecked == true
         mixedInboundPass?.isVisible = localProxyAuth?.isChecked == true
         findPreference<Preference>("lanAddress")?.setOnPreferenceClickListener { pref ->
             val address = pref.summary?.toString()
@@ -501,10 +504,35 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         // 而诊断侧每次读最新 DataStore，错配会导致 URL 检查/流媒体报认证失败。
         localProxyAuth?.onPreferenceChangeListener =
             Preference.OnPreferenceChangeListener { _, newValue ->
-                mixedInboundPass?.isVisible = newValue as Boolean
+                val authOn = newValue as Boolean
+                mixedInboundUser?.isVisible = authOn
+                mixedInboundPass?.isVisible = authOn
                 needReload()
                 view?.post { if (isAdded) refreshLanAddress() }
                 true
+            }
+        // 373：用户名校验（trim 后非空、≤64、无空白/冒号/控制
+        // 字符），非法拒绝保存并明示；合法存 trim 值——与输入
+        // 不同时手动 setText 落 trim 值并返回 false，免框架把
+        // 未 trim 的原文存进去。改动同密码接 reload 提示。
+        mixedInboundUser?.onPreferenceChangeListener =
+            Preference.OnPreferenceChangeListener { preference, newValue ->
+                val raw = newValue as? String
+                val normalized = LocalProxyUsername.normalize(raw)
+                if (normalized == null) {
+                    Toast.makeText(
+                        requireContext(),
+                        R.string.local_proxy_username_invalid,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    false
+                } else {
+                    if (normalized != raw) {
+                        (preference as EditTextPreference).text = normalized
+                    }
+                    needReload()
+                    normalized == raw
+                }
             }
         mixedInboundPass?.onPreferenceChangeListener = reloadListener
         appendHttpProxy?.onPreferenceChangeListener = reloadListener
@@ -732,6 +760,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat(),
         findPreference<SwitchPreference>(Key.LOCAL_PROXY_AUTH)?.let { auth ->
             val value = DataStore.localProxyAuthEnabled
             setCheckedDisplayOnly(auth, value)
+            findPreference<EditTextPreference>(Key.MIXED_INBOUND_USER)?.isVisible =
+                value || highlightKey == Key.MIXED_INBOUND_USER
             findPreference<EditTextPreference>(Key.MIXED_INBOUND_PASS)?.isVisible =
                 value || highlightKey == Key.MIXED_INBOUND_PASS
         }

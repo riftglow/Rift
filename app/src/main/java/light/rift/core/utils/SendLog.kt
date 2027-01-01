@@ -31,12 +31,27 @@ object SendLog {
 
     private val uuidRegex =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    // 无连字符形 UUID（32 位十六进制，vmess id 偶见此形）：
+    // 与标准形同口径掩盖。独立词边界锚定，sha256 等更长
+    // 哈希串不误伤（64 位整串不匹配）。
+    private val uuidCompactRegex = Regex("\\b[0-9a-fA-F]{32}\\b")
     // naive 导出恒写 naive+https:// / naive+quic://（NaiveFmt
     // toUri），两种复合 scheme 必须排在裸 naive 前，否则
     // naive 后跟 + 不匹配 ://，整条带凭据链接明文进导出日志。
+    // 373 审核：snell:// 导出链接 psk 在 userinfo 位、
+    // userkey 在 query，旧表没有 snell 整条明文；排在
+    // sn 前，否则 sn 先匹配后 :// 对不上又回退不到。
+    // 373 终轮：scheme 大小写不敏感（VLESS://、SS:// 实测
+    // 整条明文），补 wireguard/wg；替换保留原文 scheme。
     private val proxyLinkRegex =
-        Regex("(vmess|vless|trojan|ssr|ss|trojan-go|naive\\+https|naive\\+quic|naive|sudoku|masque|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|sn|clash)://\\S+")
-    private val httpUrlRegex = Regex("https?://[^\\s\"'<>]+")
+        Regex("(?i)(vmess|vless|trojan|ssr|ss|trojan-go|naive\\+https|naive\\+quic|naive|sudoku|masque|mieru|hysteria2?|hy2|tuic|anytls|shadowtls|socks5?|socks4a?|snell|sn|clash|wireguard|wg)://\\S+")
+    private val httpUrlRegex = Regex("(?i)https?://[^\\s\"'<>]+")
+    // 通用 scheme 的 userinfo（ftp/grpc/ws 等带
+    // user:pass@ 的链接）：只掩 userinfo、留 host，与
+    // http 口径一致；协议相对形 //user:pass@host 同掩。
+    // 排在 proxyLink/http 之后跑，那两类已先处理。
+    private val genericUserinfoRegex =
+        Regex("(?i)([a-z][a-z0-9+.\\-]*://|//)[^\\s/@:\"'<>]+(?::[^\\s/@\"'<>]*)?@")
     private val ipv4Regex = Regex("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b")
     private val ipv6Regex = Regex("\\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\\b")
     // -79 D-1：key 部分加 [\w-]* 后缀。原先只认 password/passwd/pwd/
@@ -53,13 +68,59 @@ object SendLog {
     // api[-_]?key 排在裸 key 前，$1 捕获完整字段名。
     // 值前可带 Bearer/Basic 方案词（Authorization: Bearer xxx）：
     // 只掩第一个词会把 token 本体留在后面，方案词一并吃掉。
+    // 373 审核全协议扫出站/端点字段补漏（与下面 JSON 形
+    // 同一批）：Snell psk/userkey 是真凭据；REALITY/WG
+    // public_key、short_id 与 Sudoku server_key 同口径
+    // （能标识具体服务器、排障不需原文）一并掩；username
+    // 是凭据的另一半（常是机场账号名）掩，SSH 的 user
+    // 只认整词（user_id 这类 uid 排障字段不误伤）；uuid
+    // 词干兜非标准形 UUID（标准形 uuidRegex 已掩）；
+    // certificate 词干带 certificate_sha256 等 pin 与
+    // certificate_path；mac_key 是 ACME 外部账号密钥。
+    // obfs 只认整词：Hy1 的 obfs 字符串是混淆口令，而
+    // Snell obfs_mode/obfs_host 是模式与域名，保留排障；
+    // host_key 同理整词，host_key_algorithms 保留。
+    // 373 H1 同类坑（平铺形）：值里含引号（JSON 转义形
+    // \" 或裸引号）时旧 [^\s,;"']+ 在引号处停，尾段明文
+    // 漏出。值改三支：\\. 吃转义对、普通字符、引号仅当
+    // 后面还跟非分隔字符时才吃（内部引号，后面是尾段；
+    // 收尾引号后跟空白/逗号/分号/} 不吃，免吞相邻结构）。
+    // 373 终轮平铺补漏：license（WARP license 本体，
+    // license_bound 是布尔状态不掩）、credential/bearer/
+    // subscription 词干；连字符变体 user-key/user-name/
+    // client-key/pre-shared-key 与下划线形同掩；值可为
+    // 带空格的引号串（password = "a b" 旧写法在空格处
+    // 停、尾段明文），引号串整段吃。cert 词干（clash 形
+    // CA PEM 与 cert_path）。key 本身不带引号：带引号的
+    // "password" = x 形走下面 quotedKeyRegex——若在这里
+    // 放宽收尾引号，JSON 的 "host_key_algorithms":[...]
+    // 会被 key 词干从中间截胡整段误掩（实测）。
     private val credentialRegex =
-        Regex("(?i)(password|passwd|pwd|token|secret|passphrase|auth|private|pre_?shared_?key|client_?key|client_?certificate|server[_-]?key|api[-_]?key|cookie|key)[\\w-]*\\s*[:=]\\s*(?:(?:Bearer|Basic)\\s+)?[^\\s,;\"']+")
+        Regex("(?i)((?:obfs|user|ech|host[_-]?key)(?=\\s*[:=])|(?:password|passwd|pwd|token|secret|passphrase|auth|private|pre[-_]?shared[-_]?key|client[-_]?key|client[-_]?certificate|certificate|server[_-]?key|api[-_]?key|cookie|psk|user[-_]?key|user[-_]?name|public[_-]?key|short[_-]?id|uuid|mac[_-]?key|license(?![_-]bound\\b)|credential|bearer|subscription|cert|key)[\\w-]*)\\s*[:=]\\s*(?:(?:Bearer|Basic|Token)\\s+)?(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|(?:\\\\.|[^\\s,;\"']|[\"'](?=[^\\s,;}\\]]))+)")
+    // 引号 key 平铺形（"password" = x / 'password': x）：
+    // 开闭引号都要求有，词干表与 credentialRegex 同。
+    // 只认 = 分隔与单引号 key：双引号+冒号是标准 JSON
+    // 形，已由结构化扫描掩成 "key":"***"，这里再碰会
+    // 把 JSON 形改写成平铺形。
+    private val quotedKeyEqRegex =
+        Regex("(?i)[\"']((?:obfs|user|ech|host[_-]?key)|(?:password|passwd|pwd|token|secret|passphrase|auth|private|pre[-_]?shared[-_]?key|client[-_]?key|client[-_]?certificate|certificate|server[_-]?key|api[-_]?key|cookie|psk|user[-_]?key|user[-_]?name|public[_-]?key|short[_-]?id|uuid|mac[_-]?key|license(?![_-]bound\\b)|credential|bearer|subscription|cert|key)[\\w-]*)[\"']\\s*=\\s*(?:(?:Bearer|Basic|Token)\\s+)?(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|(?:\\\\.|[^\\s,;\"']|[\"'](?=[^\\s,;}\\]]))+)")
+    private val singleQuotedKeyRegex =
+        Regex("(?i)'((?:obfs|user|ech|host[_-]?key)|(?:password|passwd|pwd|token|secret|passphrase|auth|private|pre[-_]?shared[-_]?key|client[-_]?key|client[-_]?certificate|certificate|server[_-]?key|api[-_]?key|cookie|psk|user[-_]?key|user[-_]?name|public[_-]?key|short[_-]?id|uuid|mac[_-]?key|license(?![_-]bound\\b)|credential|bearer|subscription|cert|key)[\\w-]*)'\\s*:\\s*(?:(?:Bearer|Basic|Token)\\s+)?(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|(?:\\\\.|[^\\s,;\"']|[\"'](?=[^\\s,;}\\]]))+)")
+    // Authorization 平铺头整行掩盖：Digest 形参数在逗号后
+    // （response="..."），Token 形方案词不在 Bearer/Basic
+    // 表里，只掩首词都漏尾段。掩到分号/行尾；JSON 形
+    // "authorization":"..." 已由结构化扫描掩盖，引号
+    // 前缀的 key 不进这里，免吞同行相邻字段。
+    private val authHeaderRegex =
+        Regex("(?i)(?<![\"'\\w])(authorization\\s*[:=]\\s*)[^\\n;]+")
     // Cookie 平铺形是分号分隔的多对（Cookie: a=b; c=d），
     // credentialRegex 的值在第一个分号就停，第二对起明文；
-    // 整串掩盖，先于 credentialRegex 跑。
+    // 整串掩盖，先于 credentialRegex 跑。值同 credentialRegex
+    // 认转义/内部引号：带引号的 cookie 值（session="a\"b"）
+    // 旧写法在开引号处就停、整段明文；每对尾再吃一个可选
+    // 收尾引号，否则收尾引号挡在分号前、后一对接不上漏网。
     private val cookieRegex =
-        Regex("(?i)(\\bcookie\\s*[:=]\\s*)[^\\s,;\"']+(?:\\s*;\\s*[^\\s,;\"']+)*")
+        Regex("(?i)(\\bcookie\\s*[:=]\\s*)(?:\\\\.|[^\\s,;\"']|[\"'](?=[^\\s,;}\\]]))+[\"']?(?:\\s*;\\s*(?:\\\\.|[^\\s,;\"']|[\"'](?=[^\\s,;}\\]]))+[\"']?)*")
     // JSON 形式凭证："password": "xxx" / "secret": "..." —— 上面那条
     // 要求 key 后直接跟 : 或 =，撞上 key 与冒号之间的引号就匹配不上，
     // 而 rift.log 里的 [ProxyInstance] 配置转储正是 JSON 形式，Hysteria2
@@ -74,7 +135,36 @@ object SendLog {
         // 339：server[_-]?key（v2 公钥）同掩盖，理由同上。
         // [^"]*(?:api[-_]?key|cookie) 兜 X-Api-Key / session_cookie
         // 这类带前缀的头名（词干不在引号后第一位）。
-        Regex("(?i)(\"(?:[^\"]*(?:api[-_]?key|cookie)|password|passwd|pwd|token|secret|private_?key|pre_?shared_?key|passphrase|auth|client_?key|client_?certificate|server[_-]?key|key)[^\"]*\"\\s*:\\s*\")[^\"]*(\")")
+        // 373 审核：NodeJsonView 只靠本表遮盖，全协议扫
+        // 出站/端点实际发出字段后补漏——Snell psk/userkey
+        // （真凭据，原整段明文）、REALITY/WG public_key 与
+        // short_id（同 server_key 口径）、username（凭据
+        // 另一半）与 SSH user（整词）、uuid 词干（兜非
+        // 标准形）、certificate 词干（CA PEM 本体、
+        // certificate_sha256 / certificate_public_key_sha256
+        // pin 的字符串形、certificate_path）、mac_key。
+        // 子串支扩到 password/token/secret/psk/uuid/
+        // public_?key：access_token、shadow_tls_password、
+        // peer_public_key 这类词干不在首位的也进掩盖，
+        // token_type 之类误掩无排障损失。整词支：host_key
+        // （不误伤 host_key_algorithms）、obfs（Hy1 混淆
+        // 口令；不误伤 Snell obfs_mode/obfs_host）、
+        // obfs_param/protocol_param（SSR 参数可带 uid）、
+        // reserved（WG 三字节 client_id 字符串形）、user。
+        // x_padding_key/session_key/seq_key/uplink_data_key
+        // 是 XHTTP 参数名而非密钥，不进表（词干不在首位、
+        // 也不含子串支的词，天然保留）。
+        // 373 H1：值必须按 JSON 字符串结构匹配
+        // (?:\\.|[^"\\])*（与 extraHeaders/pemArray 同写法）——
+        // 旧 [^"]* 撞上密码/用户名里的转义引号 \" 就停，
+        // 引号后的尾段明文漏进节点 JSON 与导出日志；
+        // 值尾的 \\ 同理不能误当转义收尾引号。
+        // 373 终轮：连字符变体（private-key/public-key/
+        // short-id/user-key/user-name 等）与 license/
+        // credential/bearer/cert/ca 补进表；非字符串值与
+        // 嵌套形由下方结构化扫描 maskJsonCredentialValues
+        // 主掩，本正则作字符串形兜底。
+        Regex("(?i)(\"(?:[^\"]*(?:password|token|secret|psk|uuid|public[-_]?key|api[-_]?key|cookie|certificate|credential)|(?:passwd|pwd|private[-_]?key|pre[-_]?shared[-_]?key|passphrase|auth|client[-_]?key|client[-_]?certificate|server[_-]?key|mac[-_]?key|user[-_]?key|user[-_]?name|short[-_]?id|license(?!_bound)|bearer|key)[^\"]*|host[-_]?key|obfs|obfs_param|protocol_param|reserved|user|cert|ca)\"\\s*:\\s*\")(?:\\\\.|[^\"\\\\])*(\")")
 
     // naive extra_headers / MASQUE headers 整体掩盖：配置
     // 转储里是字符串→字符串（或字符串数组，Listable 形）
@@ -105,12 +195,145 @@ object SendLog {
     // "client_key":["-----BEGIN...","..."]。jsonCredentialRegex
     // 只认字符串值，数组形逐行 PEM 会整段漏网；数组整体
     // 掩盖，先于 jsonCredentialRegex 跑。
+    // 373 审核：同为 Listable/数组形的凭据与标识字段
+    // 一并进整词表——certificate（CA PEM 数组形）、
+    // certificate_sha256（Hy2 pin）、
+    // certificate_public_key_sha256（MASQUE pin）、
+    // host_key（SSH 主机公钥；host_key_algorithms 是
+    // 算法名不在表内）、short_id（入站 REALITY 列表形）、
+    // key（入站 TLS/ECH 私钥 PEM 行）、reserved（WG
+    // 三字节 client_id 整数数组形，元素可为裸数字）。
     private val pemArrayRegex =
         Regex(
-            "(?i)(\"(?:client_?certificate|client_?key)\"\\s*:\\s*)" +
-                "\\[(?:\\s*\"(?:\\\\.|[^\"\\\\])*\"" +
-                "(?:\\s*,\\s*\"(?:\\\\.|[^\"\\\\])*\")*)?\\s*\\]"
+            "(?i)(\"(?:client_?certificate|client_?key|certificate|" +
+                "certificate_sha256|certificate_public_key_sha256|" +
+                "host_?key|short_?id|reserved|key)\"\\s*:\\s*)" +
+                "\\[(?:\\s*(?:\"(?:\\\\.|[^\"\\\\])*\"|-?\\d+(?:\\.\\d+)?)" +
+                "(?:\\s*,\\s*(?:\"(?:\\\\.|[^\"\\\\])*\"|-?\\d+(?:\\.\\d+)?))*)?\\s*\\]"
         )
+
+    // 373 终轮结构化遮盖（选它不选纯正则的理由）：
+    // 凭据值的非字符串形——数组（"password":[...]）、
+    // 数字（"uuid":123）、对象（"password":{...}）、
+    // headers 的数组/数字/嵌套值形、证书数组里混对象——
+    // 正则要逐形枚举且嵌套深度无界，实测整段明文漏出；
+    // NodeJsonView 单独结构化又盖不住导出日志里的配置
+    // 转储（同一批字段）。故在 SendLog 共用层做线性扫描：
+    // 认出 JSON 形 "key": 后按 key 名判定，值按 JSON
+    // 结构平衡扫描（字符串认转义、数组/对象认嵌套）整段
+    // 掩盖。key 名先归一化（小写、去 -/_、解 \uXXXX），
+    // 连字符/下划线/驼峰变体一并命中；排障字段靠精确
+    // 排除表保留（host_key_algorithms 算法名、obfs_mode/
+    // obfs_host、user_id、license_bound 布尔、XHTTP 的
+    // x_padding_key/session_key 等参数名）。headers 类
+    // key（headers/header/
+    // extra_headers/custom_headers）任意值形整体掩盖。
+    private val jsonKeyRegex = Regex("\"((?:\\\\.|[^\"\\\\])*)\"\\s*:\\s*")
+    private val unicodeEscapeRegex = Regex("\\\\u([0-9a-fA-F]{4})")
+
+    private fun isCredentialJsonKey(rawKey: String): Boolean {
+        val unescaped = unicodeEscapeRegex.replace(rawKey) {
+            it.groupValues[1].toInt(16).toChar().toString()
+        }
+        val key = unescaped.lowercase().filter { it != '-' && it != '_' }
+        if (key in setOf(
+                "hostkeyalgorithms", "licensebound", "userid",
+                "xpaddingkey", "sessionkey", "seqkey",
+                "uplinkdatakey", "downlinkdatakey",
+            )
+        ) return false
+        if (key == "headers" || key == "header" ||
+            key.endsWith("headers")
+        ) return true
+        if (key in setOf(
+                "hostkey", "obfs", "obfsparam", "protocolparam",
+                "reserved", "user", "ca", "ech",
+            )
+        ) return true
+        // 词干不在首位也掩：access_token、ca_certificate、
+        // peer_public_key、shadow_tls_password 等。
+        if (listOf(
+                "password", "token", "secret", "psk", "uuid",
+                "publickey", "apikey", "cookie", "certificate",
+                "credential", "echconfig", "cert",
+            ).any { key.contains(it) }
+        ) return true
+        // 词干在首位：private_key_passphrase、auth_str、
+        // license_key、key_path 等带后缀形。
+        return listOf(
+            "passwd", "pwd", "private", "presharedkey",
+            "passphrase", "auth", "clientkey",
+            "clientcertificate", "serverkey", "mackey",
+            "userkey", "username", "shortid", "license",
+            "bearer", "subscription", "cert", "key",
+        ).any { key.startsWith(it) }
+    }
+
+    // 从 start 处扫一个 JSON 值，返回其结束下标（不含）。
+    // 字符串认转义；数组/对象平衡嵌套（内部字符串不计
+    // 括号）；数字/true/false/null 扫到分隔符为止。
+    // 扫不到完整值（截断行）返回文本末尾——宁可多掩
+    // 本行尾段，不留半截凭据。
+    private fun jsonValueEnd(text: String, start: Int): Int {
+        if (start >= text.length) return start
+        when (text[start]) {
+            '"' -> {
+                var i = start + 1
+                while (i < text.length) {
+                    when (text[i]) {
+                        '\\' -> i += 2
+                        '"' -> return i + 1
+                        else -> i++
+                    }
+                }
+                return text.length
+            }
+            '[', '{' -> {
+                var depth = 0
+                var i = start
+                while (i < text.length) {
+                    when (text[i]) {
+                        '"' -> i = jsonValueEnd(text, i)
+                        '[', '{' -> { depth++; i++ }
+                        ']', '}' -> {
+                            depth--; i++
+                            if (depth == 0) return i
+                        }
+                        else -> i++
+                    }
+                }
+                return text.length
+            }
+            else -> {
+                var i = start
+                while (i < text.length &&
+                    text[i] !in ",}] \t\r\n"
+                ) i++
+                return i
+            }
+        }
+    }
+
+    private fun maskJsonCredentialValues(text: String): String {
+        val out = StringBuilder(text.length)
+        var copied = 0
+        for (match in jsonKeyRegex.findAll(text)) {
+            if (match.range.first < copied) continue
+            if (!isCredentialJsonKey(match.groupValues[1])) continue
+            val valueStart = match.range.last + 1
+            val valueEnd = jsonValueEnd(text, valueStart)
+            if (valueEnd <= valueStart) continue
+            out.append(text, copied, valueStart)
+            // 字符串值保留引号形（"key":"***"），其余值形
+            // 整段换 ***（与 pemArray/extraHeaders 同形）。
+            if (text[valueStart] == '"') out.append("\"***\"")
+            else out.append("***")
+            copied = valueEnd
+        }
+        if (copied == 0) return text
+        out.append(text, copied, text.length)
+        return out.toString()
+    }
 
     // 日志脱敏：掩盖公网 IP、UUID、节点链接与带凭证的 URL；内网 / Fake-IP 段与回环保留（排障要看 DNS 走了哪段）。
     // 保留时间戳、级别、错误信息、协议名与出口标签，脱敏后的日志照样能定位问题。
@@ -120,7 +343,12 @@ object SendLog {
         redacted = proxyLinkRegex.replace(redacted) { "${it.groupValues[1]}://***" }
         // http(s) 链接：查询串一律掩盖，单段长令牌路径（如订阅链接）整段掩盖，短路径保留
         redacted = httpUrlRegex.replace(redacted) { redactHttpUrl(it.value) }
+        // 其余 scheme 与协议相对形的 userinfo 只掩凭据段。
+        redacted = genericUserinfoRegex.replace(redacted, "$1***@")
         redacted = uuidRegex.replace(redacted, "********-****-****-****-************")
+        redacted = uuidCompactRegex.replace(
+            redacted, "********************************"
+        )
         redacted = ipv4Regex.replace(redacted) { match ->
             if (isPrivateOrReservedIpv4(match.value)) match.value else "***.***.***.***"
         }
@@ -139,10 +367,16 @@ object SendLog {
                 "***"
             }
         }
+        // 结构化扫描主掩 JSON 形凭据值（任意值形/嵌套），
+        // 下面三条正则作兜底（扫描认不出的残形）。
+        redacted = maskJsonCredentialValues(redacted)
         redacted = extraHeadersRegex.replace(redacted, "$1***")
         redacted = pemArrayRegex.replace(redacted, "$1***")
         redacted = jsonCredentialRegex.replace(redacted, "$1***$2")
         redacted = cookieRegex.replace(redacted, "$1***")
+        redacted = authHeaderRegex.replace(redacted, "$1***")
+        redacted = quotedKeyEqRegex.replace(redacted, "$1=***")
+        redacted = singleQuotedKeyRegex.replace(redacted, "$1=***")
         redacted = credentialRegex.replace(redacted, "$1=***")
         return redacted
     }
@@ -155,9 +389,21 @@ object SendLog {
         val masked = if (beforeQuery != url) "$beforeQuery?***" else url
         val schemeEnd = masked.indexOf("://")
         if (schemeEnd < 0) return masked
-        val hostEnd = masked.indexOf('/', schemeEnd + 3)
-        if (hostEnd < 0) return masked
-        return masked.substring(0, hostEnd + 1) + "***"
+        // 373 审核顺带：http(s) 代理链接的 userinfo
+        // （http://user:pass@host/）是凭据，旧写法整段
+        // 当 host 保留明文；只留 host，userinfo 掩盖。
+        val authorityEnd = masked.indexOf('/', schemeEnd + 3)
+            .let { if (it < 0) masked.length else it }
+        val at = masked.lastIndexOf('@', authorityEnd - 1)
+        val stripped = if (at > schemeEnd + 2) {
+            masked.substring(0, schemeEnd + 3) + "***@" +
+                masked.substring(at + 1)
+        } else {
+            masked
+        }
+        val hostEnd = stripped.indexOf('/', schemeEnd + 3)
+        if (hostEnd < 0) return stripped
+        return stripped.substring(0, hostEnd + 1) + "***"
     }
 
     private fun isPrivateOrReservedIpv4(ip: String): Boolean {
@@ -351,7 +597,13 @@ object SendLog {
                     // 卡住的是整段；按行切开后最多只影响一行。各模式本来就是
                     // 行内匹配（链接、IP、UUID、凭证都不跨行），按行切不丢掩盖。
                     val riftText = try {
-                        riftBytes.toString(Charsets.UTF_8).lineSequence()
+                        // 先整段跑结构化扫描：pretty JSON 的数组/
+                        // 对象值跨行时，逐行脱敏会漏掉中间行的
+                        // 凭据元素；扫描是线性的，整段跑安全，
+                        // 其余正则仍逐行（防单行失控卡整段）。
+                        maskJsonCredentialValues(
+                            riftBytes.toString(Charsets.UTF_8)
+                        ).lineSequence()
                             .joinToString("\n") { redactLog(it) }
                     } catch (t: Throwable) {
                         Logs.w(t)

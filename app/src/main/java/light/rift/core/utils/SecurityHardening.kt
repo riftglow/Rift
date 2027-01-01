@@ -1,6 +1,7 @@
 package light.rift.core.utils
 
 import light.rift.database.DataStore
+import light.rift.ui.LocalProxyUsername
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -9,7 +10,7 @@ import java.security.SecureRandom
 /**
  * 安全加固（0.2.29 -26，俄罗斯 tr0mb1r hardening 的 Rift 版，只取官方核心支持的部分）：
  * - Clash API secret：随机 32 位 hex，应用内自己带上，对用户透明。
- * - 本地代理强制认证：mixed 入口 users，用户名固定 "rift"，密码随机 16 位 hex，设置里可见。
+ * - 本地代理强制认证：mixed 入口 users，用户名默认 "rift"（373 起设置里可改），密码随机 16 位 hex，设置里可见。
  * - 随机端口：mixedPort 若仍是默认 2080，随机一次、固定下来（不每次变），已手动改过的端口不动。
  * 幂等：只在值缺失时生成。由 ConfigBuilder.buildConfig 在后台线程调用；恶意应用扫描不搬
  * （tr0mb1r 的名单是俄罗斯专用的，对这边没用、误报风险大）。
@@ -63,6 +64,15 @@ object SecurityHardening {
         }
         if (DataStore.mixedInboundPass.isBlank()) {
             DataStore.mixedInboundPass = randomHex(16)
+        }
+        // 用户名自愈（373 审核）：设置页保存时已校验，但备份
+        // 恢复等路径能带进空/冒号/空白/超长的非法存值，照原样
+        // 进 mixed 入站 users 与各处 SOCKS5 认证会两边对不上。
+        // 非法回退 "rift"、合法写回 trim 后值；没变不写，
+        // ensureInitialized 每次建配置都跑。
+        val healedUser = LocalProxyUsername.healed(DataStore.mixedInboundUser)
+        if (healedUser != DataStore.mixedInboundUser) {
+            DataStore.mixedInboundUser = healedUser
         }
         // 端口只随机一次：仍是本 profile 的默认端口才换；用户手动改过的端口不动。
         // 默认端口是 2080 + userIndex（副 profile 下不是 2080，旧代码用 == 2080

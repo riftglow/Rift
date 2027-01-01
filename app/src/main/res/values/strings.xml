@@ -69,6 +69,8 @@
     <string name="kill_switch">Kill Switch</string>
     <string name="port_proxy">Proxy Port</string>
     <string name="local_proxy_auth">Local Proxy Authentication</string>
+    <string name="local_proxy_username">Local Proxy Username</string>
+    <string name="local_proxy_username_invalid">Invalid username: 1–64 characters, no spaces, colons or control characters</string>
     <string name="local_proxy_password">Local Proxy Password</string>
     <string name="cag_route">Route Settings</string>
     <string name="allow_access">Allow Connections from the LAN</string>
@@ -422,6 +424,11 @@
     <string name="sn_link_qr">SN Link QR code</string>
     <string name="export_config_clipboard">Export configuration to clipboard</string>
     <string name="export_config_file">Export configuration to file</string>
+    <string name="view_node_json">View node JSON</string>
+    <string name="node_json_copied">Node JSON copied</string>
+    <string name="node_json_empty">No node JSON in this configuration</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_close">Close</string>
     <string name="copy_subscription_link">Copy subscription link</string>
     <string name="subscription_qr">Subscription QR code</string>
     <string name="export_links_clipboard">Export links to clipboard</string>

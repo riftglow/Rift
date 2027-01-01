@@ -75,6 +75,8 @@ class ServiceLeavesLogicTest {
     @Test
     fun crash_sensitiveKeys_namedAndSubstring() {
         assertTrue(CrashReport.isSensitiveSettingKey("mixedInboundPass"))
+        // 373：用户名可自设后与密码同口径。
+        assertTrue(CrashReport.isSensitiveSettingKey("mixedInboundUser"))
         assertTrue(CrashReport.isSensitiveSettingKey("clashApiSecret"))
         assertTrue(CrashReport.isSensitiveSettingKey("globalCustomConfig"))
         assertTrue(CrashReport.isSensitiveSettingKey("routeQueryHistoryJson"))

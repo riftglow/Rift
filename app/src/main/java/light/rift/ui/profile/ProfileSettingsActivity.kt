@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.component1
 import androidx.activity.result.component2
@@ -950,6 +953,54 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                     throw e
                 }
             }
+            // 373：单节点 JSON 只读查看，遮盖后才显示/复制
+            // （NodeJsonView，与导出日志脱敏同口径）；dirty
+            // 拦截与解析失败明示都走 exportRow 同一条路。
+            // 373 审核：走单链构建而非整份导出——组模式/规则
+            // 引用下整份 outbounds 带全组，与「单节点」名实
+            // 不符；主链 tag 交 NodeJsonView 做可达闭包过滤。
+            exportRow(
+                "viewNodeJson", R.string.view_node_json,
+                R.drawable.ic_baseline_code_24,
+            ) {
+                val built = entity.buildSingleChainConfig()
+                val nodeJson = NodeJsonView.extractRedacted(
+                    built.config,
+                    built.profileTagMap[entity.id],
+                )
+                if (nodeJson == null) {
+                    Toast.makeText(
+                        requireContext(), R.string.node_json_empty,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    showNodeJsonDialog(nodeJson) {
+                        copyToClipboard(nodeJson, R.string.node_json_copied)
+                    }
+                }
+            }
+        }
+
+        // 节点 JSON 弹窗：只读可滚动等宽文本。自定义 view
+        // 而非 setMessage（与列表同用会被静默丢的坑不踩，
+        // 这里也无需 message）。复制的是遮盖后文本。
+        private fun showNodeJsonDialog(nodeJson: String, onCopy: () -> Unit) {
+            val context = requireContext()
+            val text = TextView(context).apply {
+                this.text = nodeJson
+                typeface = Typeface.MONOSPACE
+                textSize = 12f
+                setTextIsSelectable(true)
+                setPadding(dp2px(24), dp2px(8), dp2px(24), dp2px(8))
+            }
+            val view = ScrollView(context).apply { addView(text) }
+            RiftAlertDialogBuilder(context)
+                .setTitle(R.string.view_node_json)
+                .setView(view)
+                .setPositiveButton(R.string.action_copy) { _, _ -> onCopy() }
+                .setNegativeButton(R.string.action_close, null)
+                .create()
+                .tryToShow()
         }
 
         private fun appendDeleteCard() {

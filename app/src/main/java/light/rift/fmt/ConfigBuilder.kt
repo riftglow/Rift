@@ -212,7 +212,16 @@ fun buildConfig(
     // （平时 forTest 不带全局自定义，免得测速实例被它影响）。
     // null = 照旧。校验构建无入站，TUN 补丁段会被合并层丢弃，
     // 由 CoreConfigValidator 把补丁嫁接回假 tun-in 再交核心验。
-    globalCustomConfigOverride: String? = null
+    globalCustomConfigOverride: String? = null,
+    // 单节点 JSON 查看专用（373 审核）：只建本节点一条链
+    // （含链式/前置成员与 endpoint），不建分组全组、规则
+    // 引用节点/分组与全局自定义配置，也不带入站与 Clash
+    // secret。不能借 forTest：组模式（failover/urltest/
+    // balancer）下 forTest 照样建全组，且出站带测速专用
+    // domain_strategy=""，显示出来与真实配置对不上。
+    // 结果 profileTagMap[proxy.id] 即主链 tag，调用方再按
+    // tag 可达闭包过滤（customConfigJson 仍可能注入出站）。
+    singleChain: Boolean = false
 ): ConfigBuildResult {
 
     if (proxy.type == TYPE_CONFIG) {
@@ -280,7 +289,7 @@ fun buildConfig(
     fun ProxyEntity.resolveChain(): MutableList<ProxyEntity> =
         chainResolver.resolveChain(this)
 
-    val extraRules = if (forTest) listOf() else RiftDatabase.rulesDao.enabledRules()
+    val extraRules = if (forTest || singleChain) listOf() else RiftDatabase.rulesDao.enabledRules()
     // 分流模式（2026-11-10）：全局/直连模式下用户规则不参与生成，
     // 流量直接落到 route.final_；规则模式下与原来完全一致。
     val rulesToApply = if (DataStore.routeMode == 0) extraRules else emptyList()
@@ -292,10 +301,10 @@ fun buildConfig(
     val orderedRules =
         rulesToApply.filter { it.family.isBlank() } + rulesToApply.filter { it.family.isNotBlank() }
     val extraProxies =
-        if (forTest) mapOf() else RiftDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
+        if (forTest || singleChain) mapOf() else RiftDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
             rule.outbound.takeIf { it > 0 && it != proxy.id }
         }.toHashSet().toList()).associateBy { it.id }
-    val buildSelector = !forTest && group?.isSelector == true && !forExport
+    val buildSelector = !forTest && !singleChain && group?.isSelector == true && !forExport
     // 主分组出站模式（apply 块外算，结尾 ConfigBuildResult 的
     // selectorGroupId 也要用：M6 见下方）。
     val mainGroupMode =
@@ -335,7 +344,7 @@ fun buildConfig(
         // default cache.db (bbolt) with the main instance and crashed it.
         // Path omitted on purpose: core defaults to cache.db under the
         // process working dir (no_backup), private to the app.
-        if (!forTest) experimental = ExperimentalOptions().apply {
+        if (!forTest && !singleChain) experimental = ExperimentalOptions().apply {
             cache_file = CacheFile().apply {
                 enabled = true
                 store_fakeip = true
@@ -348,7 +357,7 @@ fun buildConfig(
                 // 随机 secret 由应用内自己带上（连接页 Bearer 头、仪表盘 ?secret=），对用户透明。
                 secret = DataStore.clashApiSecret
             }
-        } else {
+        } else if (forTest) {
             // forTest 发 disabled 的 cache_file（358）：测速/校验
             // 实例走 NewTestSingBoxInstance（writer=nil），
             // needCacheFile = enabled || writer!=nil，两边不成立便
@@ -579,7 +588,7 @@ fun buildConfig(
 
         inbounds = mutableListOf()
 
-        if (!forTest) {
+        if (!forTest && !singleChain) {
             if (isVPN) inbounds?.add(Inbound_TunOptions().apply {
                 type = "tun"
                 tag = "tun-in"
@@ -1051,7 +1060,7 @@ fun buildConfig(
         // 修法：只要模式是 failover 或 urltest，就按分组建出站（与 isSelector 无关）；
         // 只有纯 selector 模式才继续要求 isSelector。
         val mainMode = mainGroupMode
-        if (group != null && (buildSelector || validateGroup || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
+        if (!singleChain && group != null && (buildSelector || validateGroup || mainMode == "failover" || mainMode == "urltest" || mainMode == "balancer")) {
             val list = group.id.let { RiftDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
@@ -1795,7 +1804,7 @@ fun buildConfig(
         }
 
         _hack_custom_config = globalCustomConfigOverride
-            ?: if (!forTest) DataStore.globalCustomConfig else null
+            ?: if (!forTest && !singleChain) DataStore.globalCustomConfig else null
     }.let {
         val configMap = it.asMap().toMutableMap()
         Util.mergeJSON(configMap, proxy.requireBean().customConfigJson)

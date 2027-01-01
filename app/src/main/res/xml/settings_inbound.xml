@@ -12,6 +12,12 @@
         app:key="localProxyAuth"
         app:title="@string/local_proxy_auth" />
     <EditTextPreference
+        app:defaultValue="rift"
+        app:icon="@drawable/ic_baseline_person_24"
+        app:key="mixedInboundUser"
+        app:title="@string/local_proxy_username"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
         app:dialogLayout="@layout/layout_password_dialog"
         app:icon="@drawable/ic_baseline_password_24"
         app:key="mixedInboundPass"

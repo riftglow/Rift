@@ -127,7 +127,10 @@ object CrashReport {
      * history is usage traces, not diagnostics.
      */
     private val namedSensitiveKeys = setOf(
-        Key.MIXED_INBOUND_PASS, Key.CLASH_API_SECRET, Key.GLOBAL_CUSTOM_CONFIG,
+        // 373：用户名开放自设后与密码同口径不进报告头
+        // （此前固定 "rift" 无所谓）。
+        Key.MIXED_INBOUND_USER, Key.MIXED_INBOUND_PASS,
+        Key.CLASH_API_SECRET, Key.GLOBAL_CUSTOM_CONFIG,
         "routeQueryHistoryJson",
         // profileTagMapJson 的值是 selector 命名 tag 表，tag 里
         // 带节点名（机场/地区信息），键名不含敏感子串，须点名。

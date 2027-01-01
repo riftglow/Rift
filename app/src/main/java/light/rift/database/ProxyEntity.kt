@@ -344,6 +344,15 @@ data class ProxyEntity(
         } to name
     }
 
+    /**
+     * 单节点 JSON 查看（373 审核）：只建本节点一条链的配置，
+     * 不带分组全组/规则引用/全局自定义（见 buildConfig 的
+     * singleChain）。整份导出仍走 [exportConfig] 不变。
+     * 调用方用结果 profileTagMap[id] 作主链 tag 过滤出站。
+     */
+    fun buildSingleChainConfig(): ConfigBuildResult =
+        buildConfig(this, singleChain = true)
+
     // 外挂已全部删除（2026-11-16）：没有任何类型需要外部进程，恒为 false。
     // 调用方（ConfigBuilder 的链式外挂分支）保留原结构，恒走内部出站分支。
     fun needExternal(): Boolean {

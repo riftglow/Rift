@@ -58,6 +58,8 @@
     <string name="kill_switch">Kill Switch</string>
     <string name="port_proxy">代理端口</string>
     <string name="local_proxy_auth">本地代理认证</string>
+    <string name="local_proxy_username">本地代理用户名</string>
+    <string name="local_proxy_username_invalid">用户名无效：1–64 个字符，不能含空白、冒号或控制字符</string>
     <string name="local_proxy_password">本地代理密码</string>
     <string name="allow_access">允许来自局域网的连接</string>
     <string name="settings_group_external_control">外部控制</string>
@@ -164,6 +166,11 @@
     <string name="sn_link_qr">SN Link 二维码</string>
     <string name="export_config_clipboard">导出配置到剪贴板</string>
     <string name="export_config_file">导出配置到文件</string>
+    <string name="view_node_json">查看节点 JSON</string>
+    <string name="node_json_copied">已复制节点 JSON</string>
+    <string name="node_json_empty">此配置里没有节点 JSON</string>
+    <string name="action_copy">复制</string>
+    <string name="action_close">关闭</string>
     <string name="copy_subscription_link">复制订阅链接</string>
     <string name="subscription_qr">订阅二维码</string>
     <string name="export_links_clipboard">导出链接到剪贴板</string>

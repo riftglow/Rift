@@ -63,9 +63,10 @@ class SettingsSearchTest {
 
     /**
      * 索引全覆盖（365）：六个 settings_*.xml 实文件喂纯索引
-     * 构建，71 行全进、key 全非空且不重复（含 android:
-     * 命名空间的 TUN 实现行与路由资源更新源行）；新增设置
-     * 项忘给 key 或改名，这里先红。SDK<28 少 metered 一行。
+     * 构建，72 行全进、key 全非空且不重复（含 android:
+     * 命名空间的 TUN 实现行与路由资源更新源行、373 新增的
+     * 本地代理用户名行）；新增设置项忘给 key 或改名，这里
+     * 先红。SDK<28 少 metered 一行。
      */
     @Test
     fun indexCoversAllSettingsXmlRows() {
@@ -91,14 +92,15 @@ class SettingsSearchTest {
             )
         }
         val all = entries(sdkInt = 28)
-        assertEquals(71, all.size)
+        assertEquals(72, all.size)
         assertTrue(all.all { it.key.isNotBlank() && it.title.isNotBlank() })
-        assertEquals(71, all.map { it.key }.distinct().size)
+        assertEquals(72, all.map { it.key }.distinct().size)
         assertTrue(all.any { it.key == "tunImplementation" })
         assertTrue(all.any { it.key == "rulesProvider" })
         assertTrue(all.any { it.key == "egressAutoQuery" })
+        assertTrue(all.any { it.key == "mixedInboundUser" })
         val sdk27 = entries(sdkInt = 27)
-        assertEquals(70, sdk27.size)
+        assertEquals(71, sdk27.size)
         assertTrue(sdk27.none { it.key == "meteredNetwork" })
     }
 

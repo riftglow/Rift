@@ -111,6 +111,7 @@ type Outbound struct {
 	config clientConfig
 	v2     *v2Pool       // non-nil for sudoku v2
 	httpht *httphtDialer // non-nil for v2 with httpmask on
+	udpOff bool          // v2 udp_mode "off": UDP explicitly refused
 }
 
 var (
@@ -146,25 +147,82 @@ type v2MaskOptions struct {
 	host    string
 }
 
+// checkHTTPMaskSpellings rejects httpmask and http_mask written
+// together when they genuinely conflict: explicit enable flags
+// pointing opposite ways, or both masks on with different
+// contents (compared after the core's own normalization: trim,
+// mode "" = legacy, multiplex "" = off). Anything else keeps the
+// historical primary-spelling-wins behaviour, so generators
+// emitting both copies and disabled-side stale values that worked
+// before keep working (378 audit).
+func checkHTTPMaskSpellings(options OutboundOptions) error {
+	a, b := options.HTTPMask, options.HTTPMaskAlias
+	if a == nil || b == nil {
+		return nil
+	}
+	// A self-contradictory primary (disable+enabled both set)
+	// counts as both explicit on and off, so any explicit alias
+	// flag conflicts with it instead of silently winning.
+	primaryExplicitOn := a.Enabled != nil && *a.Enabled
+	primaryExplicitOff := (a.Enabled != nil && !*a.Enabled) || a.Disable
+	aliasExplicitOn := b.Enabled != nil && *b.Enabled && !b.Disable
+	aliasExplicitOff := (b.Enabled != nil && !*b.Enabled) || b.Disable
+	if (primaryExplicitOff && aliasExplicitOn) ||
+		(aliasExplicitOff && primaryExplicitOn) {
+		return E.New("sudoku: httpmask and http_mask have conflicting enable flags, keep one spelling")
+	}
+	primaryOn := !a.Disable && (a.Enabled == nil || *a.Enabled)
+	aliasOn := aliasExplicitOn
+	if !primaryOn || !aliasOn {
+		return nil
+	}
+	normMode := func(mode string) string {
+		mode = strings.ToLower(strings.TrimSpace(mode))
+		if mode == "" {
+			return "legacy"
+		}
+		return mode
+	}
+	normMux := func(mux string) string {
+		mux = strings.ToLower(strings.TrimSpace(mux))
+		if mux == "" {
+			return "off"
+		}
+		return mux
+	}
+	if normMode(a.Mode) == normMode(b.Mode) && a.TLS == b.TLS &&
+		strings.TrimSpace(a.Host) == strings.TrimSpace(b.Host) &&
+		strings.TrimSpace(a.PathRoot) == strings.TrimSpace(b.PathRoot) &&
+		normMux(a.Multiplex) == normMux(b.Multiplex) {
+		return nil
+	}
+	return E.New("sudoku: httpmask and http_mask are both set with different contents, keep one spelling")
+}
+
 // parseV2Options validates the v2-only options and resolves their
 // defaults. The v1-only fields (aead_method, custom tables,
 // multiplex, pure downlink, padding_min/max) are ignored in v2; the
 // app layer already gates them.
-func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, conns int, mask v2MaskOptions, err error) {
+func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, conns int, mask v2MaskOptions, udpOff bool, err error) {
 	if options.PaddingRate != nil {
 		rate = *options.PaddingRate
 		if rate < 0 || rate > 1 {
-			return 0, 0, 0, mask, E.New("sudoku: padding_rate must be between 0 and 1")
+			return 0, 0, 0, mask, false, E.New("sudoku: padding_rate must be between 0 and 1")
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(options.UDPMode)) {
-	case "", "on", "off":
-		// Both ride the TCP session as datagram streams for now;
+	case "", "on":
+		// UDP rides the TCP session as datagram streams for now;
 		// native QUIC ("on" upstream) is deferred.
+	case "off":
+		// Explicitly no UDP: the outbound advertises TCP only
+		// and UDP dials fail fast instead of silently riding
+		// the session anyway (378).
+		udpOff = true
 	case "force":
-		return 0, 0, 0, mask, E.New("sudoku: udp_mode \"force\" (native QUIC) is not supported yet")
+		return 0, 0, 0, mask, false, E.New("sudoku: udp_mode \"force\" (native QUIC) is not supported yet")
 	default:
-		return 0, 0, 0, mask, E.New("sudoku: udp_mode must be on, off or force")
+		return 0, 0, 0, mask, false, E.New("sudoku: udp_mode must be on, off or force")
 	}
 	switch strings.ToLower(strings.TrimSpace(options.TableType)) {
 	case "", "ascii", "prefer_ascii":
@@ -172,19 +230,22 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 	case "entropy", "prefer_entropy":
 		layout = layoutLowEntropy
 	default:
-		return 0, 0, 0, mask, E.New("sudoku: table_type for v2 must be prefer_ascii or prefer_entropy")
+		return 0, 0, 0, mask, false, E.New("sudoku: table_type for v2 must be prefer_ascii or prefer_entropy")
 	}
 	conns = 2
 	if options.Conns != nil {
 		conns = *options.Conns
 		if conns < 1 || conns > 64 {
-			return 0, 0, 0, mask, E.New("sudoku: conns must be between 1 and 64")
+			return 0, 0, 0, mask, false, E.New("sudoku: conns must be between 1 and 64")
 		}
 	}
 	// httpmask in v2: the object written and not disabled turns
 	// the httpht tunnel on; absent or disabled is plain TCP. The
 	// httpmask spelling enables by presence (disable=false), the
 	// http_mask spelling needs enabled=true.
+	if err := checkHTTPMaskSpellings(options); err != nil {
+		return 0, 0, 0, mask, false, err
+	}
 	hm := options.HTTPMask
 	alias := false
 	if hm == nil {
@@ -202,15 +263,15 @@ func parseV2Options(options OutboundOptions) (layout tsuLayout, rate float64, co
 	if enabled {
 		if strings.TrimSpace(hm.Mode) != "" || strings.TrimSpace(hm.PathRoot) != "" ||
 			strings.TrimSpace(hm.Multiplex) != "" {
-			return 0, 0, 0, mask, E.New("sudoku: httpmask mode, path_root and multiplex are for sudoku v1; v2 takes disable, tls and host")
+			return 0, 0, 0, mask, false, E.New("sudoku: httpmask mode, path_root and multiplex are for sudoku v1; v2 takes disable, tls and host")
 		}
 		host := normalizeMaskAuthority(hm.Host, options.ServerPort)
 		if err := validateMaskAuthority(host); err != nil {
-			return 0, 0, 0, mask, err
+			return 0, 0, 0, mask, false, err
 		}
 		mask = v2MaskOptions{enabled: true, tls: hm.tlsEnabled(), host: host}
 	}
-	return layout, rate, conns, mask, nil
+	return layout, rate, conns, mask, udpOff, nil
 }
 
 func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, options OutboundOptions) (adapter.Outbound, error) {
@@ -221,7 +282,7 @@ func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, op
 	if options.Server == "" {
 		return nil, E.New("sudoku: server cannot be empty")
 	}
-	layout, rate, conns, mask, err := parseV2Options(options)
+	layout, rate, conns, mask, udpOff, err := parseV2Options(options)
 	if err != nil {
 		return nil, err
 	}
@@ -252,12 +313,17 @@ func newV2Outbound(ctx context.Context, logger log.ContextLogger, tag string, op
 		}
 	}
 	pool := newV2Pool(cfg, conns, dialSession)
+	networks := []string{N.NetworkTCP, N.NetworkUDP}
+	if udpOff {
+		networks = []string{N.NetworkTCP}
+	}
 	return &Outbound{
-		Adapter: outbound.NewAdapterWithDialerOptions(TypeSudoku, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.DialerOptions),
+		Adapter: outbound.NewAdapterWithDialerOptions(TypeSudoku, tag, networks, options.DialerOptions),
 		logger:  logger,
 		dialer:  outboundDialer,
 		v2:      pool,
 		httpht:  tunnel,
+		udpOff:  udpOff,
 	}, nil
 }
 
@@ -306,6 +372,9 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		pureDownlink = *options.EnablePureDownlink
 	}
 
+	if err := checkHTTPMaskSpellings(options); err != nil {
+		return nil, err
+	}
 	// HTTP mask: absent means legacy on. The httpmask spelling uses
 	// disable; the http_mask spelling uses enabled (absent = off).
 	disableMask := false
@@ -501,6 +570,9 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination 
 		}
 		return h.dialSession(ctx, kipOpenTCP, addrBuf, "sudoku: send target address")
 	case N.NetworkUDP:
+		if h.udpOff {
+			return nil, E.New("sudoku: udp_mode is off, UDP is not supported by this outbound")
+		}
 		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
 		packetConn, err := h.listenPacket(ctx)
 		if err != nil {
@@ -531,6 +603,9 @@ func (h *Outbound) listenPacket(ctx context.Context) (net.PacketConn, error) {
 }
 
 func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+	if h.udpOff {
+		return nil, E.New("sudoku: udp_mode is off, UDP is not supported by this outbound")
+	}
 	ctx, metadata := adapter.ExtendContext(ctx)
 	metadata.Outbound = h.Tag()
 	metadata.Destination = destination

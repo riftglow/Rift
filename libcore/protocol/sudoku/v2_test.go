@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-box/option"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -248,6 +249,12 @@ func TestV2OptionsErrors(t *testing.T) {
 		{"httpmask host ipv6", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "[::1]:443"}}, false},
 		{"http_mask enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true)}}, false},
 		{"http_mask absent-enabled", OutboundOptions{HTTPMaskAlias: &HTTPMaskOptions{}}, false},
+		{"httpmask both same", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com"}, HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true), Host: "example.com"}}, false},
+		{"httpmask both differ", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com"}, HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true), Host: "other.example.com"}}, true},
+		{"httpmask both normalized same", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: " example.com "}, HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true), Mode: "legacy", Host: "example.com", Multiplex: "off"}}, false},
+		{"httpmask disabled side stale", OutboundOptions{HTTPMask: &HTTPMaskOptions{Disable: true, Host: "old.example.com"}, HTTPMaskAlias: &HTTPMaskOptions{Host: "new.example.com"}}, false},
+		{"httpmask explicit flag conflict", OutboundOptions{HTTPMask: &HTTPMaskOptions{Disable: true, Host: "example.com"}, HTTPMaskAlias: &HTTPMaskOptions{Enabled: boolPtr(true), Host: "example.com"}}, true},
+		{"httpmask alias implicit off copy", OutboundOptions{HTTPMask: &HTTPMaskOptions{Host: "example.com"}, HTTPMaskAlias: &HTTPMaskOptions{Host: "other.example.com"}}, false},
 		{"directional table", OutboundOptions{TableType: "up_ascii_down_entropy"}, true},
 		{"entropy table", OutboundOptions{TableType: "prefer_entropy"}, false},
 		{"rate too big", OutboundOptions{PaddingRate: &rate}, true},
@@ -255,7 +262,7 @@ func TestV2OptionsErrors(t *testing.T) {
 		{"conns 65", OutboundOptions{Conns: &conns65}, true},
 	}
 	for _, tc := range cases {
-		_, _, _, _, err := parseV2Options(tc.options)
+		_, _, _, _, _, err := parseV2Options(tc.options)
 		if tc.wantErr && err == nil {
 			t.Errorf("%s: accepted, want error", tc.name)
 		}
@@ -263,21 +270,52 @@ func TestV2OptionsErrors(t *testing.T) {
 			t.Errorf("%s: rejected: %v", tc.name, err)
 		}
 	}
-	layout, _, conns, mask, err := parseV2Options(OutboundOptions{TableType: "entropy"})
-	if err != nil || layout != layoutLowEntropy || conns != 2 || mask.enabled {
+	layout, _, conns, mask, udpOff, err := parseV2Options(OutboundOptions{TableType: "entropy"})
+	if err != nil || layout != layoutLowEntropy || conns != 2 || mask.enabled || udpOff {
 		t.Fatalf("entropy defaults: layout %d conns %d mask %+v err %v", layout, conns, mask, err)
 	}
-	_, _, _, mask, err = parseV2Options(OutboundOptions{
+	_, _, _, mask, _, err = parseV2Options(OutboundOptions{
 		HTTPMask: &HTTPMaskOptions{TLS: true, Host: " example.com:443 "},
 	})
 	if err != nil || !mask.enabled || !mask.tls || mask.host != "example.com:443" {
 		t.Fatalf("httpmask resolve: mask %+v err %v", mask, err)
 	}
-	_, _, _, mask, err = parseV2Options(OutboundOptions{
+	_, _, _, mask, _, err = parseV2Options(OutboundOptions{
 		HTTPMask: &HTTPMaskOptions{Enabled: boolPtr(false)},
 	})
 	if err != nil || mask.enabled {
 		t.Fatalf("httpmask enabled:false: mask %+v err %v", mask, err)
+	}
+}
+
+// udp_mode "off" must mean no UDP: TCP-only advertisement and
+// fast explicit failure on both UDP entry points, not datagrams
+// silently riding the session (378).
+func TestV2UDPOff(t *testing.T) {
+	_, _, _, _, udpOff, err := parseV2Options(OutboundOptions{UDPMode: " OFF "})
+	if err != nil || !udpOff {
+		t.Fatalf("off parse: udpOff %v err %v", udpOff, err)
+	}
+	_, userPriv, _ := genV2Key(t)
+	_, _, serverPub := genV2Key(t)
+	out, err := newV2Outbound(context.Background(), nil, "test", OutboundOptions{
+		ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: 443},
+		Key:           userPriv,
+		ServerKey:     serverPub,
+		UDPMode:       "off",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out.Network(); len(got) != 1 || got[0] != N.NetworkTCP {
+		t.Fatalf("off networks = %v, want TCP only", got)
+	}
+	dest := M.Socksaddr{Addr: netip.MustParseAddr("8.8.8.8"), Port: 53}
+	if _, err := out.DialContext(context.Background(), N.NetworkUDP, dest); err == nil {
+		t.Fatal("UDP dial accepted with udp_mode off")
+	}
+	if _, err := out.ListenPacket(context.Background(), dest); err == nil {
+		t.Fatal("ListenPacket accepted with udp_mode off")
 	}
 }
 

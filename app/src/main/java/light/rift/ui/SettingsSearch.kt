@@ -3,6 +3,7 @@ package light.rift.ui
 import android.content.Context
 import android.content.res.XmlResourceParser
 import android.os.Build
+import light.rift.ktx.Logs
 import org.xmlpull.v1.XmlPullParser
 
 // 设置搜索（364）：索引直接解析六个 settings_*.xml 的
@@ -51,6 +52,15 @@ object SettingsSearch {
                     tags = parseTags(context, category),
                     sdkInt = sdkInt,
                 )
+            }.onFailure {
+                // 日志本身失败也不能击穿单页隔离。
+                runCatching {
+                    Logs.w(
+                        "SettingsSearch index failed " +
+                            "for ${category.name}",
+                        it,
+                    )
+                }
             }.getOrDefault(emptyList())
         }
 

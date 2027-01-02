@@ -479,6 +479,29 @@ func TestHTTPMaskTLSRejected(t *testing.T) {
 	}
 }
 
+// Both httpmask spellings on with different contents is a v1
+// configuration error too, not just v2; normalized-equal copies
+// stay accepted (378).
+func TestHTTPMaskBothSpellingsV1(t *testing.T) {
+	base := OutboundOptions{
+		ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: 443},
+		Key:           "test-key",
+	}
+	conflict := base
+	conflict.HTTPMask = &HTTPMaskOptions{Mode: "legacy", Host: "example.com"}
+	conflict.HTTPMaskAlias = &HTTPMaskOptions{Enabled: boolPtr(true), Host: "other.example.com"}
+	if _, err := NewOutbound(context.Background(), nil, nil, "test", conflict); err == nil ||
+		!strings.Contains(err.Error(), "both set") {
+		t.Fatalf("v1 both-spellings conflict: err = %v", err)
+	}
+	same := base
+	same.HTTPMask = &HTTPMaskOptions{Host: "example.com"}
+	same.HTTPMaskAlias = &HTTPMaskOptions{Enabled: boolPtr(true), Mode: "legacy", Host: " example.com "}
+	if _, err := NewOutbound(context.Background(), nil, nil, "test", same); err != nil {
+		t.Fatalf("v1 both-spellings normalized same rejected: %v", err)
+	}
+}
+
 // A UoT reply larger than the caller's buffer is truncated like a
 // real UDP socket, and the association stays framed for the next
 // datagram instead of dying on io.ErrShortBuffer.

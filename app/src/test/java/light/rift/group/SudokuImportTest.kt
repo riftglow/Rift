@@ -660,6 +660,43 @@ class SudokuImportTest {
     }
 
     @Test
+    fun configBeanSudokuHttpMaskBothSpellings() {
+        fun config(json: String) = ConfigBean().apply {
+            type = 1
+            config = json
+        }
+        val base = "\"type\":\"sudoku\",\"server\":\"example.com\"," +
+            "\"server_port\":443,\"key\":\"fake-key\""
+        // 双写都开内容冲突、显式启用标志互斥：导入期点名
+        // （378，与核心同口径）。
+        for (extra in listOf(
+            "\"httpmask\":{\"host\":\"example.com\"}," +
+                "\"http_mask\":{\"enabled\":true," +
+                "\"host\":\"other.example.com\"}",
+            "\"httpmask\":{\"disable\":true," +
+                "\"host\":\"example.com\"}," +
+                "\"http_mask\":{\"enabled\":true," +
+                "\"host\":\"example.com\"}",
+        )) {
+            val reason = validateBean(config("{$base,$extra}"))
+            assertNotNull(extra, reason)
+            assertTrue(extra, reason!!.contains("http_mask"))
+        }
+        // 归一等价副本、禁用侧存量值：照常过不误伤。
+        for (extra in listOf(
+            "\"httpmask\":{\"mode\":\"legacy\"," +
+                "\"host\":\" example.com \"}," +
+                "\"http_mask\":{\"enabled\":true," +
+                "\"host\":\"example.com\"}",
+            "\"httpmask\":{\"disable\":true," +
+                "\"host\":\"old.example.com\"}," +
+                "\"http_mask\":{\"host\":\"new.example.com\"}",
+        )) {
+            assertNull(extra, validateBean(config("{$base,$extra}")))
+        }
+    }
+
+    @Test
     fun sudokuTableAliasNormalizedOnImport() {
         // 核心两版都认 ascii/entropy 别名，导入三路归一
         // 为规范值（339 审查修复），不被 validate 跳过。

@@ -458,6 +458,71 @@ private fun splitHostPort(address: String): Pair<String, Int?> {
 }
 
 /**
+ * httpmask/http_mask 双写冲突判定（378，与核心
+ * checkHTTPMaskSpellings 同口径）：显式启用标志互斥、或
+ * 两边都开且内容归一（trim、mode 空=legacy、multiplex
+ * 空=off）后不同才算冲突；其余保持主拼写生效的旧行为，
+ * 生成器双写副本与禁用侧存量值不误伤。冲突返回点名
+ * 文案，无冲突 null。
+ */
+fun sudokuHttpMaskSpellingConflict(
+    primary: JSONObject?,
+    alias: JSONObject?,
+): String? {
+    if (primary == null || alias == null) return null
+    fun boolField(obj: JSONObject, field: String): Boolean? =
+        obj.opt(field)?.takeIf { it != JSONObject.NULL } as? Boolean
+    fun stringField(obj: JSONObject, field: String): String =
+        (obj.opt(field)?.takeIf { it != JSONObject.NULL }
+            as? String)?.trim() ?: ""
+    fun tlsField(obj: JSONObject): Boolean =
+        when (val raw = obj.opt("tls")?.takeIf {
+            it != JSONObject.NULL
+        }) {
+            is Boolean -> raw
+            is JSONObject -> boolField(raw, "enabled") ?: false
+            else -> false
+        }
+    val aDisable = boolField(primary, "disable") ?: false
+    val aEnabled = boolField(primary, "enabled")
+    val bDisable = boolField(alias, "disable") ?: false
+    val bEnabled = boolField(alias, "enabled")
+    // 主拼写 disable+enabled 自相矛盾时两边都算显式，
+    // 与别名任一显式标志都冲突点名（同核心口径）。
+    val primaryExplicitOn = aEnabled == true
+    val primaryExplicitOff = aEnabled == false || aDisable
+    val aliasExplicitOn = bEnabled == true && !bDisable
+    val aliasExplicitOff = bEnabled == false || bDisable
+    if ((primaryExplicitOff && aliasExplicitOn) ||
+        (aliasExplicitOff && primaryExplicitOn)
+    ) {
+        return "sudoku: httpmask and http_mask have " +
+            "conflicting enable flags, keep one spelling"
+    }
+    val primaryOn = !aDisable && aEnabled != false
+    if (!primaryOn || !aliasExplicitOn) return null
+    fun normMode(obj: JSONObject): String =
+        stringField(obj, "mode").lowercase()
+            .ifEmpty { "legacy" }
+    fun normMux(obj: JSONObject): String =
+        stringField(obj, "multiplex").lowercase()
+            .ifEmpty { "off" }
+    val same = normMode(primary) == normMode(alias) &&
+        tlsField(primary) == tlsField(alias) &&
+        stringField(primary, "host") ==
+        stringField(alias, "host") &&
+        stringField(primary, "path_root") ==
+        stringField(alias, "path_root") &&
+        normMux(primary) == normMux(alias)
+    return if (same) {
+        null
+    } else {
+        "sudoku: httpmask and http_mask are both set with " +
+            "different contents, keep one spelling"
+    }
+}
+
+/**
  * sing-box JSON sudoku 出站条目 → SudokuBean（337/339）：
  * snake_case 字段（server_key/padding_rate/udp_mode/
  * conns 同），httpmask 对象在场即 httpmaskPresent（v2
@@ -538,6 +603,13 @@ fun parseSingBoxSudoku(
         f["httpmaskDisable"] = if (raw is Boolean) !raw else raw
     }
     val bean = buildSudokuBean(f)
+    // 双拼写冲突与核心同口径点名，不静默丢别名（378）。
+    if (bean.importError.isEmpty()) {
+        sudokuHttpMaskSpellingConflict(
+            maskRaw as? JSONObject,
+            maskAltRaw as? JSONObject,
+        )?.let { bean.importError = it }
+    }
     // 官方服务端配置（mode=server）的 key 是主公钥，
     // 不是客户端私钥，导进来也连不上，点名跳过。
     if (entry.optString("mode").trim().lowercase() == "server" &&

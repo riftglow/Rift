@@ -279,6 +279,7 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 			return h.client.DialEarlyXUDPPacketConn(conn, destination)
 		} else if h.packetAddr {
 			if destination.IsDomain() {
+				conn.Close()
 				return nil, E.New("packetaddr: domain destination is not supported")
 			}
 			packetConn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})
@@ -290,6 +291,7 @@ func (h *vlessDialer) DialContext(ctx context.Context, network string, destinati
 			return h.client.DialEarlyPacketConn(conn, destination)
 		}
 	default:
+		conn.Close()
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
 }
@@ -309,13 +311,13 @@ func (h *vlessDialer) ListenPacket(ctx context.Context, destination M.Socksaddr)
 		conn, err = h.dialer.DialContext(ctx, N.NetworkTCP, h.serverAddr)
 	}
 	if err != nil {
-		common.Close(conn)
 		return nil, err
 	}
 	if h.xudp {
 		return h.client.DialEarlyXUDPPacketConn(conn, destination)
 	} else if h.packetAddr {
 		if destination.IsDomain() {
+			conn.Close()
 			return nil, E.New("packetaddr: domain destination is not supported")
 		}
 		conn, err := h.client.DialEarlyPacketConn(conn, M.Socksaddr{Fqdn: packetaddr.SeqPacketMagicAddress})

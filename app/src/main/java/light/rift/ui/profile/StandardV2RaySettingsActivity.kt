@@ -141,11 +141,6 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                 R.string.reality_non_vless_saved
             else -> null
         }
-        if (warnRes != null && !xmuxGuiChanged()) {
-            runOnUiThread {
-                Toast.makeText(this, warnRes, Toast.LENGTH_LONG).show()
-            }
-        }
         if (xmuxGuiChanged()) {
             val concurrency = cacheString(KEY_XMUX_MAX_CONCURRENCY)
             val keepAlive = cacheString(KEY_XMUX_KEEP_ALIVE_PERIOD)
@@ -168,6 +163,13 @@ abstract class StandardV2RaySettingsActivity : ProfileSettingsActivity<StandardV
                     Toast.makeText(this, errorRes, Toast.LENGTH_LONG).show()
                 }
                 return
+            }
+        }
+        // xmux 校验过后才发 Reality/ECH 警告：同次改 xmux
+        // 不再吞警告，校验拦截未保存时也不误报已保存。
+        if (warnRes != null) {
+            runOnUiThread {
+                Toast.makeText(this, warnRes, Toast.LENGTH_LONG).show()
             }
         }
         super.saveAndExit()

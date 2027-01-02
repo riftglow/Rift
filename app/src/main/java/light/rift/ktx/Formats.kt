@@ -32,6 +32,7 @@ import light.rift.fmt.sudoku.isValidSudokuCustomTable
 import light.rift.fmt.sudoku.isValidSudokuMaskAuthority
 import light.rift.fmt.sudoku.isValidSudokuV2KeyFormat
 import light.rift.fmt.sudoku.parseSudoku
+import light.rift.fmt.sudoku.sudokuHttpMaskSpellingConflict
 import light.rift.fmt.trojan.TrojanBean
 import light.rift.fmt.trojan.parseTrojan
 import light.rift.fmt.tuic.TuicBean
@@ -593,9 +594,9 @@ fun validateBean(bean: AbstractBean): String? {
                 }
                 // 348 M2：http_mask 别名与 enabled/multiplex
                 // 一并查，与核心 parseV2Options/NewOutbound
-                // 同口径。两拼写都在场时核心只认 httpmask，
-                // 但别名的类型错核心 JSON 解码同样会拒，
-                // 类型两边都查、语义只取生效那份。tls 认
+                // 同口径。类型两边都查；双写冲突（378）
+                // 与核心同口径导入期点名，不等连接时整组
+                // 失败，无冲突时语义取生效那份。tls 认
                 // 布尔与 {enabled} 对象两形（核心 tlsFlag）。
                 val maskRawField = json.rawField("httpmask")
                 val maskAliasRawField = json.rawField("http_mask")
@@ -635,6 +636,10 @@ fun validateBean(bean: AbstractBean): String? {
                         else -> return "invalid sudoku $maskKey.tls"
                     }
                 }
+                sudokuHttpMaskSpellingConflict(
+                    maskRawField as? JSONObject,
+                    maskAliasRawField as? JSONObject,
+                )?.let { return it }
                 val maskObject = (maskRawField as? JSONObject)
                     ?: (maskAliasRawField as? JSONObject)
                 val maskIsAlias = maskRawField == null &&
